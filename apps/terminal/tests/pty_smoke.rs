@@ -2289,6 +2289,50 @@ fn production_pty_analysis_reports_heading_hierarchy_and_opens_prose_document() 
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_compares_document_readability_and_drills_down() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Document Readability");
+    let mut app = WriterApp::create_project(&project, "Document Readability").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let opening = app.create_scene(chapter, "Opening", 0).unwrap();
+    let french = app.create_scene(chapter, "French note", 1).unwrap();
+    app.create_scene(chapter, "Other scene", 2).unwrap();
+    app.set_scene_language(french, Some("fr-FR")).unwrap();
+    for (scene, text) in [
+        (
+            opening,
+            "The river bends beneath the distant hill. Mara walks toward the quiet station. The morning signal remains unseen. Opening document source for analysis.",
+        ),
+        (french, "Le narrateur arrive dans la ville."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-document-readability")
+        .output()
+        .expect("open per-document readability through the production Analysis menu");
+    assert!(
+        result.status.success(),
+        "document readability workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_analysis_shows_issue_status_and_linked_scenes() {
     let _guard = lock_pty_test();
     use std::process::Command;

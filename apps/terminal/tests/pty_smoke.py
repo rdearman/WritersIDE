@@ -311,6 +311,7 @@ def main():
     analytics_character_events = modes == ["analysis-character-events"]
     analytics_scene_purpose = bool(modes and modes[0] == "analysis-scene-purpose")
     analytics_heading_hierarchy = modes == ["analysis-heading-hierarchy"]
+    analytics_document_readability = modes == ["analysis-document-readability"]
     analytics_purpose_target_index = int(modes[1]) if analytics_scene_purpose and len(modes) > 1 else 0
     analytics_conflict_profile = modes == ["analysis-conflict-profile"]
     word_budget_workflow = modes == ["word-budget-workflow"]
@@ -1312,6 +1313,7 @@ def main():
             or analytics_scene_purpose
             or analytics_conflict_profile
             or analytics_heading_hierarchy
+            or analytics_document_readability
         ):
             set_size(master, 70, 180)
             screen_rows, screen_columns = 70, 180
@@ -1469,6 +1471,24 @@ def main():
                         "Figures and Objects",
                     )
                 )
+            if analytics_document_readability:
+                categories = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Overview",
+                        "Scene status",
+                        "Point of view",
+                        "Characters",
+                        "Locations",
+                        "Plots and subplots",
+                        "Structure & budgets",
+                        "Custom metadata",
+                        "Chronology",
+                        "Writing activity",
+                        "Linguistic Analysis",
+                        "Figures and Objects",
+                    )
+                )
             if not wait_for_screen_fragments((b"Overview", b"Analysis", b"3 scenes"), menu_start, timeout=4.0):
                 raise AssertionError(
                     "Analysis did not open its category/results browser; screen: "
@@ -1558,6 +1578,65 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit after heading hierarchy workflow")
                 print("PTY Analysis passed: heading hierarchy and exact prose-document drill-down work.")
+                return
+            if analytics_document_readability:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                for _ in range(10):
+                    os.write(master, b"j")
+                    read_for(0.08)
+                readability_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Linguistic Analysis",
+                        "Document readability · Scene · Opening · en-GB",
+                        "Document readability · Scene · French note · fr-FR",
+                        "Document detail · Scene · French note · Readability · unavailable",
+                        "language-appropriate formula is implemented for fr-FR",
+                        "Document source · Scene · Opening",
+                    )
+                )
+                if not wait_for_screen_fragments(readability_markers, menu_start, timeout=3.0):
+                    raise AssertionError(
+                        "per-document readability omitted language scope or document rows; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                target_selected = False
+                for _ in range(40):
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    if any(
+                        row.rsplit("▸", 1)[-1].strip().startswith("Document source · Scene · Opening")
+                        for row in rows
+                        if "▸" in row
+                    ):
+                        target_selected = True
+                        break
+                    os.write(master, b"\x1b[6~")
+                    read_for(0.1)
+                if not target_selected:
+                    raise AssertionError(
+                        "Linguistic Analysis did not expose a selectable source document row; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"Opening document source for analysis.",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "Linguistic Analysis did not open its exact source Scene; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("document readability Analysis workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after document readability workflow")
+                print("PTY Analysis passed: per-document language scores drill down to the exact Scene.")
                 return
             if analytics_issue_coverage:
                 set_size(master, 70, 320)

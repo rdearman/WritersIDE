@@ -145,6 +145,14 @@ such data was deleted. Continue the approved backlog.
 
 # Current checkpoint — 13 December 2026
 
+Linguistic Analysis now shows per-Scene and per-prose-document readability
+under the document's effective language, including unsupported-language and
+short-sample details, and provides a source row that opens the exact document.
+Focused calculation and identity-resolution unit tests plus the production
+Analysis PTY journey pass. T4 and human acceptance were not run; additional
+language formulas, chapter/selection comparisons and saved reports remain
+outstanding.
+
 Linguistic Analysis now calculates Swedish LIX from the effective language of
 each prose document and displays sample size and short-sample caveats without
 applying English formulae. The production Analysis PTY renders correctly

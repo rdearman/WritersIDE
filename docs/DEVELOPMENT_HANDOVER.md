@@ -1,3 +1,15 @@
+## 13 December 2026 — #102 per-document readability drill-down
+
+Linguistic Analysis now reports readability measures for each manuscript
+Scene and prose document, tagged with that document's effective language, in
+addition to the existing language-grouped manuscript report. Results retain
+unsupported-language and short-sample explanations and end in a source row
+that opens the exact document. Calculations use currently loaded text.
+Focused calculation and identity-resolution unit tests and a production
+Analysis PTY journey pass. Other language algorithms, chapter/selection
+comparison, saved report definitions, full T4 and human acceptance remain
+open; #102 is still partial.
+
 ## 13 December 2026 — #102 Research Coverage
 
 Analysis now summarizes explicit scene-to-research `Cites` links, reports the

@@ -1,3 +1,11 @@
+## 13 December 2026 — #102 per-document readability remains partial
+
+Linguistic Analysis now displays per-document measures and exact source
+drill-down, in addition to manuscript-level language groups. English formulas
+and Swedish LIX are available; other languages remain explicitly unsupported.
+No chapter- or selection-scoped comparisons, saved report definitions, full
+T4, or human acceptance are claimed.
+
 ## 13 December 2026 — #102 research analysis remains partial
 
 Research Coverage now reports explicit Cites links, uncited scenes, linked

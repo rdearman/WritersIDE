@@ -52531,6 +52531,9 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         {
             "Research Coverage"
         } else if row_start.starts_with("Linguistic analysis")
+            || row_start.starts_with("Document readability")
+            || row_start.starts_with("Document detail")
+            || row_start.starts_with("Document source")
             || row_start.starts_with("Readability ·")
             || row_start.starts_with("Linguistic method ·")
         {
@@ -52736,6 +52739,13 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             "Writing activity" => "Writing progress",
             "Linguistic Analysis" if trimmed.starts_with("Linguistic method ·") => {
                 "Method and scope"
+            }
+            "Linguistic Analysis"
+                if trimmed.starts_with("Document readability")
+                    || trimmed.starts_with("Document detail")
+                    || trimmed.starts_with("Document source") =>
+            {
+                "Document comparisons"
             }
             "Linguistic Analysis" => "Readability measures",
             "Custom metadata"
@@ -53775,7 +53785,10 @@ fn analytics_result_scene_id(
             .split_once('│')
             .map_or(title, |(title, _)| title)
             .trim()
-    } else if let Some(title) = row.strip_prefix("Heading document · Scene ·") {
+    } else if let Some(title) = row
+        .strip_prefix("Heading document · Scene ·")
+        .or_else(|| row.strip_prefix("Document source · Scene ·"))
+    {
         title.trim()
     } else if let Some(title) = row
         .strip_prefix("Scene ·")
@@ -53820,6 +53833,10 @@ fn analytics_result_content_unit_id(
     let Some(title) = row
         .trim_start()
         .strip_prefix("Heading document · Prose document ·")
+        .or_else(|| {
+            row.trim_start()
+                .strip_prefix("Document source · Prose document ·")
+        })
     else {
         return Ok(None);
     };
@@ -55665,6 +55682,23 @@ fn analytics_readability_rows(language: &str, text: &str) -> Vec<String> {
             measures.sentences
         ));
     }
+    rows
+}
+
+fn analytics_document_readability_rows(label: &str, language: &str, text: &str) -> Vec<String> {
+    let language = if language.trim().is_empty() {
+        "und"
+    } else {
+        language.trim()
+    };
+    let mut rows = vec![format!("Document readability · {label} · {language}")];
+    rows.extend(
+        analytics_readability_rows(language, text)
+            .into_iter()
+            .skip(1)
+            .map(|detail| format!("Document detail · {label} · {detail}")),
+    );
+    rows.push(format!("Document source · {label}"));
     rows
 }
 
@@ -58030,6 +58064,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 Err(error) => return vec![format!("Linguistic analysis unavailable: {error}")],
             };
             let mut manuscript_by_language = BTreeMap::<String, Vec<String>>::new();
+            let mut document_readability = Vec::new();
             for scene in &data {
                 let Ok(uuid) = uuid::Uuid::parse_str(&scene.scene_id) else {
                     return vec![format!(
@@ -58061,6 +58096,11 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                         }
                     }
                 };
+                document_readability.extend(analytics_document_readability_rows(
+                    &format!("Scene · {}", scene.title),
+                    &language,
+                    &text,
+                ));
                 manuscript_by_language
                     .entry(language)
                     .or_default()
@@ -58082,6 +58122,11 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                         }
                     }
                 };
+                document_readability.extend(analytics_document_readability_rows(
+                    &format!("Prose document · {}", unit.title),
+                    &language,
+                    &text,
+                ));
                 manuscript_by_language
                     .entry(language)
                     .or_default()
@@ -58093,6 +58138,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                     &documents.join("\n\n"),
                 ));
             }
+            rows.extend(document_readability);
             let budget_units = units
                 .iter()
                 .cloned()
@@ -96121,7 +96167,16 @@ mod tests {
             Some(scene)
         );
         assert_eq!(
+            analytics_result_scene_id(&app, "Document source · Scene · Opening").unwrap(),
+            Some(scene)
+        );
+        assert_eq!(
             analytics_result_content_unit_id(&app, "Heading document · Prose document · Preface")
+                .unwrap(),
+            Some(prose)
+        );
+        assert_eq!(
+            analytics_result_content_unit_id(&app, "Document source · Prose document · Preface")
                 .unwrap(),
             Some(prose)
         );
@@ -96130,6 +96185,40 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn analytics_document_readability_keeps_language_and_source_scope_explicit() {
+        let english = analytics_document_readability_rows(
+            "Scene · Opening",
+            "en-GB",
+            "The river bends beneath the distant hill. Mara walks toward the quiet station.",
+        );
+        assert!(
+            english
+                .iter()
+                .any(|row| row == "Document readability · Scene · Opening · en-GB")
+        );
+        assert!(english.iter().any(|row| {
+            row.contains("Document detail · Scene · Opening · Readability · Flesch Reading Ease")
+        }));
+        assert_eq!(english.last().unwrap(), "Document source · Scene · Opening");
+
+        let french = analytics_document_readability_rows(
+            "Scene · French note",
+            "fr-FR",
+            "Le narrateur arrive dans la ville.",
+        );
+        assert!(french.iter().any(|row| {
+            row.contains("no approved language-appropriate formula is implemented for fr-FR")
+        }));
+        let sections = analytics_sections(&english);
+        assert!(sections.iter().any(|(category, rows)| {
+            category == "Linguistic Analysis"
+                && analytics_subsections(category, rows)
+                    .iter()
+                    .any(|subsection| subsection.title == "Document comparisons")
+        }));
     }
 
     #[test]
