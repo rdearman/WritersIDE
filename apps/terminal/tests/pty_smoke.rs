@@ -2395,6 +2395,76 @@ fn production_pty_analysis_shows_required_metadata_completeness() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_shows_parallel_character_events_and_drilldown() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::{EventCharacterParticipation, EventParticipationRole, StoryEvent, StoryTime};
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Parallel Character Events");
+    let mut app = WriterApp::create_project(&project, "Parallel Character Events").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let linked_scene = app.create_scene(chapter, "The council", 0).unwrap();
+    app.create_scene(chapter, "Another scene", 1).unwrap();
+    app.create_scene(chapter, "A third scene", 2).unwrap();
+    let mara = app.create_character("Mara").unwrap();
+    let signal = StoryEvent {
+        id: story_core::EventId::new(),
+        title: "The signal".into(),
+        description: String::new(),
+        start: StoryTime::exact(10),
+        end: StoryTime::exact(20),
+        source_time_text: "before dawn".into(),
+    };
+    let council = StoryEvent {
+        id: story_core::EventId::new(),
+        title: "The council".into(),
+        description: String::new(),
+        start: StoryTime::exact(30),
+        end: StoryTime::exact(50),
+        source_time_text: "morning".into(),
+    };
+    app.add_story_event(&signal).unwrap();
+    app.add_story_event(&council).unwrap();
+    app.set_event_characters(
+        signal.id,
+        &[EventCharacterParticipation {
+            character_id: mara,
+            role: EventParticipationRole::Witness,
+        }],
+    )
+    .unwrap();
+    app.set_event_characters(
+        council.id,
+        &[EventCharacterParticipation {
+            character_id: mara,
+            role: EventParticipationRole::Participant,
+        }],
+    )
+    .unwrap();
+    app.link_event(linked_scene, council.id, "depicts").unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-character-events")
+        .output()
+        .expect("open parallel character events through the production Analysis menu");
+    assert!(
+        result.status.success(),
+        "parallel character event Analysis workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_hierarchical_word_budget_editing_persists_author_allocations() {
     let _guard = lock_pty_test();
     use std::process::Command;

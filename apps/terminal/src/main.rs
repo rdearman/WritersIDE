@@ -52446,6 +52446,8 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         {
             "Point of view"
         } else if row_start.starts_with("Character")
+            || row_start.starts_with("Parallel character events")
+            || row_start.starts_with("Character event lane ·")
             || row_start.starts_with("Heatmap ·")
             || row_start.starts_with("Interaction ·")
             || row_start.starts_with("First/last appearance ·")
@@ -52618,6 +52620,8 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             }
             "Characters"
                 if trimmed.starts_with("Character timeline")
+                    || trimmed.starts_with("Parallel character events")
+                    || trimmed.starts_with("Character event lane ·")
                     || trimmed.starts_with("Mentioned-only links")
                     || trimmed.starts_with("First/last appearance ·")
                     || trimmed.starts_with("Longest absence ·")
@@ -53993,6 +53997,163 @@ fn analytics_character_timeline_rows(
                 data.get(to)
                     .map_or("Unknown scene", |scene| scene.title.as_str())
             ));
+        }
+    }
+    rows
+}
+
+/// Present existing story events as parallel character lanes. Event records
+/// remain independent of scenes; linked scenes are included only as optional
+/// navigation evidence. Unknown event times sort after events with known
+/// starts, while each event's uncertainty-aware interval remains visible.
+fn analytics_parallel_character_event_rows(
+    app: &WriterApp,
+    characters: &[(String, String)],
+) -> Vec<String> {
+    let events = match app.list_events() {
+        Ok(events) => events,
+        Err(error) => return vec![format!("Parallel character events unavailable: {error}")],
+    };
+    if events.is_empty() {
+        return Vec::new();
+    }
+
+    let mut event_scenes = BTreeMap::<String, Vec<String>>::new();
+    match app.list_scenes(false) {
+        Ok(scenes) => {
+            for record in scenes {
+                match app.scene_event_links(record.scene.id) {
+                    Ok(links) => {
+                        for (event, _) in links {
+                            event_scenes
+                                .entry(event.to_string())
+                                .or_default()
+                                .push(record.scene.title.clone());
+                        }
+                    }
+                    Err(error) => {
+                        return vec![format!("Parallel character events unavailable: {error}")];
+                    }
+                }
+            }
+        }
+        Err(error) => return vec![format!("Parallel character events unavailable: {error}")],
+    }
+
+    let event_count = events.len();
+    let character_names = characters
+        .iter()
+        .map(|(id, name)| (id.as_str(), name.as_str()))
+        .collect::<BTreeMap<_, _>>();
+    let mut lanes =
+        BTreeMap::<String, (String, Vec<(String, String, String, i64, Vec<String>)>)>::new();
+    let mut unassigned = Vec::<((String, String, String, i64), Vec<String>)>::new();
+    for event in events {
+        let interval = match app.story_event_interval(event.id) {
+            Ok(interval) => interval,
+            Err(error) => {
+                return vec![format!("Parallel character events unavailable: {error}")];
+            }
+        };
+        let scenes = event_scenes
+            .remove(&event.id.to_string())
+            .unwrap_or_default();
+        let start_order = interval
+            .start
+            .lower
+            .or(interval.start.nominal)
+            .unwrap_or(i64::MAX);
+        let event_row = (
+            event.title.clone(),
+            event.source_time.clone(),
+            format!(
+                "{}{} .. {}{}",
+                if interval.start_boundary == story_core::IntervalBoundary::Inclusive {
+                    '['
+                } else {
+                    '('
+                },
+                format_story_interval(interval.start),
+                format_story_interval(interval.end),
+                if interval.end_boundary == story_core::IntervalBoundary::Inclusive {
+                    ']'
+                } else {
+                    ')'
+                }
+            ),
+            start_order,
+        );
+        let participants = match app.event_characters(event.id) {
+            Ok(participants) => participants,
+            Err(error) => {
+                return vec![format!("Parallel character events unavailable: {error}")];
+            }
+        };
+        if participants.is_empty() {
+            unassigned.push((event_row, scenes));
+            continue;
+        }
+        for participant in participants {
+            let participant_id = participant.character_id.to_string();
+            let name = character_names
+                .get(participant_id.as_str())
+                .copied()
+                .unwrap_or("Unknown character");
+            lanes
+                .entry(participant_id)
+                .or_insert_with(|| (name.to_owned(), Vec::new()))
+                .1
+                .push((
+                    event_row.0.clone(),
+                    format!("{} · {}", participant.role.as_str(), event_row.1),
+                    event_row.2.clone(),
+                    event_row.3,
+                    scenes.clone(),
+                ));
+        }
+    }
+
+    let mut rows = vec![format!(
+        "Parallel character events · {event_count} story events · lanes can overlap · known start times first",
+    )];
+    rows.push(
+        "Event lanes use story-time order; linked manuscript scenes retain manuscript order".into(),
+    );
+    for (name, lane) in lanes.values_mut() {
+        lane.sort_by(|left, right| left.3.cmp(&right.3).then_with(|| left.0.cmp(&right.0)));
+        rows.push(format!(
+            "Character event lane · {name} · {} event associations",
+            lane.len()
+        ));
+        for (title, role_source, interval, _, scenes) in lane.iter() {
+            rows.push(format!("  Event · {title} · {role_source}"));
+            rows.push(format!("    Interval · {interval}"));
+            if scenes.is_empty() {
+                rows.push("    No linked manuscript scene".into());
+            } else {
+                rows.extend(scenes.iter().map(|scene| format!("    Scene · {scene}")));
+            }
+        }
+    }
+    if !unassigned.is_empty() {
+        unassigned.sort_by(|left, right| {
+            left.0
+                .3
+                .cmp(&right.0.3)
+                .then_with(|| left.0.0.cmp(&right.0.0))
+        });
+        rows.push(format!(
+            "Unassigned character events · {}",
+            unassigned.len()
+        ));
+        for ((title, source, interval, _), scenes) in unassigned {
+            rows.push(format!("  Event · {title} · {source}"));
+            rows.push(format!("    Interval · {interval}"));
+            if scenes.is_empty() {
+                rows.push("    No linked manuscript scene".into());
+            } else {
+                rows.extend(scenes.iter().map(|scene| format!("    Scene · {scene}")));
+            }
         }
     }
     rows
@@ -57475,6 +57636,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             {
                 rows.splice(index..index, character_timeline);
             }
+            rows.extend(analytics_parallel_character_event_rows(&s.app, &characters));
             let locations = match s.app.list_locations() {
                 Ok(locations) => locations
                     .into_iter()
@@ -96181,6 +96343,116 @@ mod tests {
         assert_eq!(
             analytics_result_scene_id(&app, evidence).unwrap(),
             Some(shared)
+        );
+    }
+
+    #[test]
+    fn analytics_parallel_character_events_keeps_event_only_rows_and_shared_lanes() {
+        use story_core::{
+            EventCharacterParticipation, EventParticipationRole, StoryEvent, StoryTime,
+        };
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let linked_scene = app.create_scene(chapter, "The council", 0).unwrap();
+        let mara = app.create_character("Mara").unwrap();
+        let lee = app.create_character("Lee").unwrap();
+        let earlier = StoryEvent {
+            id: story_core::EventId::new(),
+            title: "The signal".into(),
+            description: String::new(),
+            start: StoryTime::exact(10),
+            end: StoryTime::exact(20),
+            source_time_text: "before dawn".into(),
+        };
+        let later = StoryEvent {
+            id: story_core::EventId::new(),
+            title: "The council".into(),
+            description: String::new(),
+            start: StoryTime::exact(15),
+            end: StoryTime::exact(30),
+            source_time_text: "morning".into(),
+        };
+        let unlinked = StoryEvent {
+            id: story_core::EventId::new(),
+            title: "The distant fire".into(),
+            description: String::new(),
+            start: StoryTime::unknown(),
+            end: StoryTime::unknown(),
+            source_time_text: "time unknown".into(),
+        };
+        for event in [&earlier, &later, &unlinked] {
+            app.add_story_event(event).unwrap();
+        }
+        app.set_event_characters(
+            earlier.id,
+            &[EventCharacterParticipation {
+                character_id: mara,
+                role: EventParticipationRole::Witness,
+            }],
+        )
+        .unwrap();
+        app.set_event_characters(
+            later.id,
+            &[
+                EventCharacterParticipation {
+                    character_id: mara,
+                    role: EventParticipationRole::Participant,
+                },
+                EventCharacterParticipation {
+                    character_id: lee,
+                    role: EventParticipationRole::Affected,
+                },
+            ],
+        )
+        .unwrap();
+        app.link_event(linked_scene, later.id, "depicts").unwrap();
+        let characters = vec![
+            (mara.to_string(), "Mara".to_owned()),
+            (lee.to_string(), "Lee".to_owned()),
+        ];
+        let rows = analytics_parallel_character_event_rows(&app, &characters);
+        assert!(rows.iter().any(|row| row == "Parallel character events · 3 story events · lanes can overlap · known start times first"));
+        let mara_lane = rows
+            .iter()
+            .position(|row| row == "Character event lane · Mara · 2 event associations")
+            .unwrap();
+        let signal = rows
+            .iter()
+            .position(|row| row == "  Event · The signal · witness · before dawn")
+            .unwrap();
+        let council = rows
+            .iter()
+            .position(|row| row == "  Event · The council · participant · morning")
+            .unwrap();
+        assert!(mara_lane < signal && signal < council, "{rows:#?}");
+        assert!(
+            rows.iter()
+                .any(|row| row == "Character event lane · Lee · 1 event associations")
+        );
+        assert!(rows.iter().any(|row| {
+            row == "Event lanes use story-time order; linked manuscript scenes retain manuscript order"
+        }));
+        assert!(
+            rows.iter()
+                .any(|row| row == "Unassigned character events · 1")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "  Event · The distant fire · time unknown")
+        );
+        assert!(rows.iter().any(|row| row == "    Scene · The council"));
+        assert_eq!(
+            analytics_result_scene_id(&app, "    Scene · The council").unwrap(),
+            Some(linked_scene)
+        );
+        assert_eq!(
+            analytics_sections(&rows)
+                .iter()
+                .find(|(name, _)| name == "Characters")
+                .map(|(name, _)| name.as_str()),
+            Some("Characters")
         );
     }
 

@@ -1204,3 +1204,8 @@ Metadata distribution and required completeness now share the same rule for
 empty defaults; a focused regression covers that agreement and PTY verifies
 missing-scene navigation. Saved report definitions and remaining #102 analytics
 work remain open.
+
+#102 parallel story-event lanes are currently a text Analysis report, not a
+graphical timeline. Event-only records and scene drill-down work, but explicit
+off-camera event roles, saved configurable reports, the remaining approved
+analysis scope, T4 and human acceptance remain outstanding.

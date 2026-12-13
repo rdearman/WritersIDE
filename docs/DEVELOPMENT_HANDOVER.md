@@ -4889,3 +4889,17 @@ empty required-field default is not simultaneously counted as set in the
 metadata distribution. The production Analysis PTY selects a listed missing
 Scene value and verifies that Enter opens that scene. Focused unit and PTY pass;
 T4 and human acceptance remain open.
+
+## 13 December 2026 — #102 parallel character event lanes
+
+Analysis > Characters now includes a text-based parallel character event
+report built from existing StoryEvent and event-character records. Each
+character lane is ordered by known story-time start (unknown starts last),
+shows the participation role, source-time label and uncertainty-aware interval,
+and preserves linked-scene references in manuscript order. Events without a
+character association are listed separately; events without a scene association
+remain visible in their character lane. Enter on a linked scene result opens
+that scene. Focused calculation and production-menu PTY tests pass, along with
+strict terminal Clippy, formatting, PTY syntax and diff checks. This is not a
+graphical timeline, does not add an explicit off-camera event role, and does
+not complete #102, T4 or human acceptance.

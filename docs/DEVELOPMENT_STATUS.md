@@ -11823,3 +11823,14 @@ empty defaults by using one shared value-presence rule. The production PTY also
 verifies Enter from a missing Scene result opens the corresponding scene.
 Focused unit/PTY, strict terminal Clippy, formatting, harness syntax and diff
 checks pass; no T4 or human acceptance is claimed.
+
+## 13 December 2026 — #102 parallel event lanes
+
+The Characters Analysis category now shows existing story events in separate
+character lanes, sorted by known story-time start with interval and
+participation role; scene links are listed in manuscript order, and event-only
+records remain visible. Enter on a linked scene opens its manuscript document.
+Focused unit and production PTY checks pass; strict terminal Clippy, formatting,
+PTY syntax and diff checks pass. The view is text-based; graphical timelines,
+explicit off-camera event roles, remaining #102 scope, T4 and human acceptance
+remain open.
