@@ -1,3 +1,13 @@
+## 13 December 2026 — #102 Figure/table analysis is partial
+
+The Analysis browser counts semantic Markdown image references and table
+blocks from current scene/prose buffers and identifies contributing
+documents. Equations are explicitly not classified because the semantic
+Markdown model has no equation nodes. Captions, managed asset metadata,
+cross-references, and the remainder of the approved figures/objects analysis
+are still incomplete. Focused unit and author-menu production PTY tests pass;
+T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 Topics and Themes
 
 Topic/theme-named Scene Enum metadata is now summarized in its own navigable

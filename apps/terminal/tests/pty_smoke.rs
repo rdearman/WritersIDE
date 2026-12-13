@@ -2192,6 +2192,46 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_reports_semantic_images_and_tables() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Media Inventory");
+    let mut app = WriterApp::create_project(&project, "Media Inventory").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Illustrated scene", 0).unwrap();
+    app.create_scene(chapter, "Text-only scene", 1).unwrap();
+    app.create_scene(chapter, "Empty scene", 2).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(
+        scene,
+        Some(&hash),
+        "Text.\n\n![](diagram.svg)\n\n| Name | Value |\n| --- | --- |\n| A | 1 |",
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-media-inventory")
+        .output()
+        .expect("open figure and table analysis through the production author menu");
+    assert!(
+        result.status.success(),
+        "figure and table analysis author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_hierarchical_word_budget_editing_persists_author_allocations() {
     let _guard = lock_pty_test();
     use std::process::Command;

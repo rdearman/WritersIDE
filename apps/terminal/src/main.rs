@@ -52478,6 +52478,12 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             "Plots and subplots"
         } else if row_start.starts_with("Chronology") {
             "Chronology"
+        } else if row_start.starts_with("Figures and objects")
+            || row_start.starts_with("Embedded images")
+            || row_start.starts_with("Markdown tables")
+            || row_start.starts_with("Equation analysis")
+        {
+            "Figures and Objects"
         } else if row_start.starts_with("Topics and themes")
             || row_start.starts_with("Topic/theme category")
         {
@@ -52546,6 +52552,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         "Linguistic Analysis",
         "Content Composition",
         "Topics and Themes",
+        "Figures and Objects",
     ]
     .into_iter()
     .filter_map(|category| {
@@ -52567,6 +52574,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
         "Custom metadata" => "Field coverage",
         "Content Composition" => "Category coverage",
         "Topics and Themes" => "Topic and theme coverage",
+        "Figures and Objects" => "Figure and table inventory",
         "Chronology" => "Chronology findings",
         "Writing activity" => "Writing progress",
         _ => "Manuscript overview",
@@ -54416,6 +54424,100 @@ fn analytics_content_composition_rows(
         }
     }
     rows
+}
+
+/// Inventory image references and Markdown tables in each manuscript prose
+/// document. Equation syntax is intentionally not inferred: the current
+/// semantic Markdown model does not classify math nodes.
+fn analytics_figures_and_tables_rows(state: &AppState) -> Vec<String> {
+    let mut documents = Vec::<(String, String)>::new();
+    let scenes = match state.app.list_scenes(false) {
+        Ok(scenes) => scenes,
+        Err(error) => return vec![format!("Figures and objects unavailable: {error}")],
+    };
+    for record in scenes {
+        let key = format!("scene:{}", record.scene.id);
+        let text = if let Some(buffer) = state.editor.get_buffer(&key) {
+            buffer.lines().join("\n")
+        } else {
+            match state.app.load_scene_text(record.scene.id) {
+                Ok((text, _)) => text,
+                Err(error) => {
+                    return vec![format!("Figures and objects unavailable: {error}")];
+                }
+            }
+        };
+        documents.push((format!("Scene · {}", record.scene.title), text));
+    }
+    let units = match state.app.list_content_units(false) {
+        Ok(units) => units,
+        Err(error) => return vec![format!("Figures and objects unavailable: {error}")],
+    };
+    for unit in units {
+        let key = format!("content-unit:{}", unit.id);
+        let text = if let Some(buffer) = state.editor.get_buffer(&key) {
+            buffer.lines().join("\n")
+        } else {
+            match state.app.load_content_unit_text(unit.id) {
+                Ok((text, _)) => text,
+                Err(error) => {
+                    return vec![format!("Figures and objects unavailable: {error}")];
+                }
+            }
+        };
+        documents.push((format!("Prose document · {}", unit.title), text));
+    }
+
+    let mut images = 0usize;
+    let mut tables = 0usize;
+    let mut rows = vec!["Figures and objects · semantic manuscript inventory".to_owned()];
+    for (label, source) in &documents {
+        let (image_count, table_count) = analytics_semantic_media_counts(source);
+        images += image_count;
+        tables += table_count;
+        if image_count > 0 {
+            rows.push(format!(
+                "{label} · {image_count} embedded image reference(s)"
+            ));
+        }
+        if table_count > 0 {
+            rows.push(format!("{label} · {table_count} Markdown table(s)"));
+        }
+    }
+    rows.insert(
+        1,
+        format!(
+            "Embedded images · {images} references across {} manuscript prose documents",
+            documents.len()
+        ),
+    );
+    rows.insert(
+        2,
+        format!(
+            "Markdown tables · {tables} across {} manuscript prose documents",
+            documents.len()
+        ),
+    );
+    rows.push(
+        "Equation analysis unavailable · the semantic Markdown model does not classify equations"
+            .into(),
+    );
+    rows
+}
+
+fn analytics_semantic_media_counts(source: &str) -> (usize, usize) {
+    let semantic = story_document::SemanticDocument::parse(source);
+    let images = semantic
+        .nodes
+        .iter()
+        .filter(|node| matches!(node.kind, story_document::SemanticKind::Image { .. }))
+        .count();
+    let tables = semantic
+        .nodes
+        .iter()
+        .filter(|node| matches!(node.kind, story_document::SemanticKind::Table))
+        .count();
+    (images, tables)
 }
 
 fn analytics_chapter_progress_rows(
@@ -57213,6 +57315,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             ));
             rows.extend(analytics_structural_custom_metadata_rows(s));
             rows.extend(analytics_content_composition_rows(s, &data));
+            rows.extend(analytics_figures_and_tables_rows(s));
             rows.extend(writing_goal_graph_rows(&s.app));
             rows.extend(challenge_progress_rows(
                 &s.app.list_writing_challenges().unwrap_or_default(),
@@ -95126,6 +95229,33 @@ mod tests {
         assert_eq!(tsv_escape_field("series\ttitle"), "\"series\ttitle\"");
         assert_eq!(tsv_escape_field("the \"first\""), "\"the \"\"first\"\"\"");
         assert_eq!(tsv_escape_field("two\nlines"), "\"two\nlines\"");
+    }
+
+    #[test]
+    fn analytics_semantic_media_counts_images_and_markdown_tables_without_inference() {
+        let source = "![map](map.svg)\n\n| Heading | Value |\n| --- | --- |\n| A | 1 |\n\n$e=mc^2$";
+        assert_eq!(analytics_semantic_media_counts(source), (1, 1));
+        assert_eq!(analytics_semantic_media_counts("plain prose only"), (0, 0));
+    }
+
+    #[test]
+    fn analytics_figures_and_objects_has_its_own_navigable_category() {
+        let rows = vec![
+            "Figures and objects · semantic manuscript inventory".into(),
+            "Embedded images · 1 references across 1 manuscript prose documents".into(),
+            "Markdown tables · 0 across 1 manuscript prose documents".into(),
+            "Scene · Map · 1 embedded image reference(s)".into(),
+            "Equation analysis unavailable · the semantic Markdown model does not classify equations".into(),
+        ];
+        let sections = analytics_sections(&rows);
+        let (_, report_rows) = sections
+            .iter()
+            .find(|(name, _)| name == "Figures and Objects")
+            .unwrap();
+        let subsections = analytics_subsections("Figures and Objects", report_rows);
+        assert_eq!(subsections.len(), 1);
+        assert_eq!(subsections[0].title, "Figure and table inventory");
+        assert_eq!(subsections[0].rows, rows);
     }
 
     #[test]

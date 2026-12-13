@@ -1,3 +1,16 @@
+## 13 December 2026 — #102 figures and tables
+
+Analysis now exposes a Figures and Objects report based on the semantic
+manuscript model. It counts Markdown image references and table blocks across
+scene/prose documents, identifies each contributing document, and explicitly
+states that equations are not classified. Focused unit and production PTY
+tests pass. Equation, caption/asset, cross-reference, configurable-report
+coverage, T4 and human acceptance remain outstanding.
+
+Verification: two focused unit tests, the new production figure/table PTY,
+the existing comprehensive Analysis-menu PTY, formatting, PTY Python syntax
+and strict terminal Clippy all pass. No full T4 was run.
+
 ## 13 December 2026 — #102 Topics and Themes
 
 Scene Enum fields whose names identify a topic or theme now appear in their

@@ -1,3 +1,16 @@
+## 13 December 2026 — #102 Figures and Objects semantic inventory
+
+The Analysis browser now has a Figures and Objects category. It counts
+semantic Markdown image references and table blocks across scene and prose
+buffers, identifies contributing documents, and states that equations are not
+classified by the current semantic model. A focused calculation/navigation
+unit test and a production author-menu PTY fixture verify positive image/table
+counts. This does not provide caption/asset metadata analysis, equations,
+cross-reference analysis, configurable reports, full T4 or human acceptance.
+The focused figure/table PTY (1/1, 3.03 s), existing comprehensive Analysis
+menu PTY (1/1, 96.83 s), two unit tests, formatting, Python syntax and strict
+terminal Clippy passed. No full T4 was run.
+
 ## 13 December 2026 — #102 Topics and Themes from author metadata
 
 Scene-applicable Enum fields named for topics or themes now appear in their
