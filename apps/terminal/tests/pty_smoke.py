@@ -1699,6 +1699,40 @@ def main():
                 exported = output_files[0].read_bytes()
                 if not all(marker in exported for marker in row_markers):
                     raise AssertionError(f"Analysis {format_name} omitted saved coverage content")
+            open_global_menu_category("Analysis")
+            select_visible_menu_item("Export Report…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Export Analysis Report", b"SVG", b"plotline coverage chart"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Export Report did not expose the plotline SVG chart")
+            for _ in range(6):
+                os.write(master, b"\x1b[B")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Analysis SVG plotline coverage exported",), menu_start, timeout=4.0
+            ):
+                raise AssertionError("Analysis menu did not export the plotline chart")
+            plotline_charts = list(exports.glob("analysis-plotline-coverage-*.svg"))
+            if len(plotline_charts) != 1:
+                raise AssertionError(
+                    f"expected one plotline SVG chart, got {plotline_charts!r}"
+                )
+            plotline_chart = plotline_charts[0].read_bytes()
+            if not all(
+                marker in plotline_chart
+                for marker in (
+                    b"Plotline scene coverage",
+                    b"Denominator: 3 manuscript scenes",
+                    b"Associations overlap",
+                    b"Main Plot",
+                    b"2/3, 66.7%",
+                    b"Subplot",
+                )
+            ):
+                raise AssertionError("plotline SVG omitted overlap-aware coverage data")
             for _ in range(7):  # Writing progress → Characters with activity expanded.
                 os.write(master, b"k")
                 read_for(0.05)

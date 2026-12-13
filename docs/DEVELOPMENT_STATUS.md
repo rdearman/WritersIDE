@@ -1,3 +1,14 @@
+## Current checkpoint — 13 December 2026
+
+Analysis export now includes a distinct plotline-coverage SVG in addition to
+the existing scene-status SVG. The chart lists unused plotlines, states the
+manuscript-scene denominator, warns that assignments overlap, XML-escapes
+plotline names and saves under a separate non-overwriting name. Unit and
+production Analysis PTY tests use two plotlines each present in two of three
+scenes, confirming combined coverage is 133.3%. Strict terminal Clippy,
+formatting, harness syntax and diff checks. No T4 or human acceptance is
+claimed; #102 remains incomplete.
+
 ## 13 December 2026 — #79 stale-count journey rerun
 
 The production authoring journey covering Edit > Paste, Outline/Cards scene and

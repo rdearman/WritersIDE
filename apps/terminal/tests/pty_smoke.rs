@@ -2038,11 +2038,18 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
     .unwrap();
     app.set_scene_plotlines(
         first,
-        &[story_core::ScenePlotline {
-            plotline_id: main,
-            role: "main".into(),
-            share_basis_points: None,
-        }],
+        &[
+            story_core::ScenePlotline {
+                plotline_id: main,
+                role: "main".into(),
+                share_basis_points: None,
+            },
+            story_core::ScenePlotline {
+                plotline_id: subplot,
+                role: "subplot".into(),
+                share_basis_points: None,
+            },
+        ],
         story_core::WordAttributionPolicy::Overlap,
     )
     .unwrap();

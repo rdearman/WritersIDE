@@ -1,3 +1,19 @@
+## 13 December 2026 — #102 plotline coverage SVG export
+
+Analysis > Export Report now offers a second SVG visualization for plotline
+coverage. It lists defined plotlines (including unused ones), uses all active
+manuscript scenes as its denominator, calls out overlapping associations, and
+escapes author-provided names in SVG text. Its separate filename avoids
+colliding with scene-status SVG exports and both retain no-overwrite synced
+publication. A calculation/escaping/zero-scene unit test and the production
+Analysis menu PTY verify the generated chart, selected format, denominator,
+overlap statement and coverage values. The PTY fixture assigns both plotlines
+to two of three scenes, so their percentages total 133.3% and confirm overlap
+is represented rather than normalized away. The original `Analysis SVG exported`
+confirmation and chart remain unchanged. Formatting, strict terminal Clippy,
+PTY Python syntax and diff checks pass. No T4 or human acceptance is claimed;
+saved configurable reports and wider #102 chart coverage remain outstanding.
+
 ## 13 December 2026 — #102 Swedish LIX report
 
 Linguistic Analysis now recognizes Swedish (`sv`/`sv-SE`) separately from

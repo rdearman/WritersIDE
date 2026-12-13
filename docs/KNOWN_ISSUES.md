@@ -1,3 +1,12 @@
+## 13 December 2026 — #102 SVG plotline coverage
+
+The current source can export plotline scene coverage as an accessible SVG
+with explicit all-scene denominator and overlap disclosure. The production
+Analysis PTY verifies the generated file and values with overlapping plotline
+coverage exceeding 100% in aggregate. This does not complete
+the configurable report builder, other suitable charts, non-fiction analyses,
+full T4 or human acceptance.
+
 ## 13 December 2026 — #102 Swedish readability coverage
 
 The current source supports Swedish LIX in the Linguistic Analysis report and
