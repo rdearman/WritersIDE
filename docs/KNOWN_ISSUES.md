@@ -1222,3 +1222,8 @@ conflict profile text and lists associated scenes for drill-down. It does not
 classify conflict types or infer narrative conflict from manuscript prose.
 Typed conflict taxonomy, saved configurable reports, remaining #102 scope, T4
 and human acceptance remain outstanding.
+Structural Analysis now inventories heading levels and potential skipped
+levels, with source-document rows and uniquely resolved drill-down. It does
+not judge headings as editorially complete; captions, managed asset metadata,
+equations, cross-references, saved report definitions and broader #102 scope
+remain outstanding.

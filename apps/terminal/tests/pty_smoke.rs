@@ -2232,6 +2232,63 @@ fn production_pty_analysis_reports_semantic_images_and_tables() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_reports_heading_hierarchy_and_opens_prose_document() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Heading Analysis");
+    let mut app = WriterApp::create_project(&project, "Heading Analysis").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let opening = app.create_scene(chapter, "Opening", 0).unwrap();
+    let plain = app.create_scene(chapter, "Plain scene", 1).unwrap();
+    let third = app.create_scene(chapter, "Another scene", 2).unwrap();
+    let preface = app
+        .create_content_unit(
+            story_core::ContentUnitKind::FrontMatter,
+            "Preface",
+            None,
+            0,
+            None,
+        )
+        .unwrap();
+    for (id, source) in [
+        (opening, "# Welcome\n\n### Safety\n\nOpening prose."),
+        (plain, "Unstructured scene prose."),
+        (third, "Another unstructured scene."),
+    ] {
+        let (_, hash) = app.load_scene_text(id).unwrap();
+        app.save_scene_text(id, Some(&hash), source).unwrap();
+    }
+    let (_, hash) = app.load_content_unit_text(preface).unwrap();
+    app.save_content_unit_text(
+        preface,
+        Some(&hash),
+        "## Reader guide\n\nPreface prose target.",
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-heading-hierarchy")
+        .output()
+        .expect("open heading hierarchy analysis through the production menu");
+    assert!(
+        result.status.success(),
+        "heading hierarchy author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_analysis_shows_issue_status_and_linked_scenes() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -52487,6 +52487,14 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             "Plots and subplots"
         } else if row_start.starts_with("Chronology") {
             "Chronology"
+        } else if row_start.starts_with("Manuscript heading hierarchy")
+            || row_start.starts_with("Heading level ·")
+            || row_start.starts_with("Heading ·")
+            || row_start.starts_with("Potential heading level skip ·")
+            || row_start.starts_with("No heading markup ·")
+            || row_start.starts_with("Heading document ·")
+        {
+            "Structural Analysis"
         } else if row_start.starts_with("Figures and objects")
             || row_start.starts_with("Embedded images")
             || row_start.starts_with("Image alt text")
@@ -52578,6 +52586,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         "Locations",
         "Plots and subplots",
         "Structure & budgets",
+        "Structural Analysis",
         "Custom metadata",
         "Issues",
         "Research Coverage",
@@ -52606,6 +52615,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
         "Conflict Analysis" => "Recorded character profiles",
         "Plots and subplots" => "Plotline coverage",
         "Structure & budgets" => "Structural distribution",
+        "Structural Analysis" => "Heading hierarchy",
         "Custom metadata" => "Field coverage",
         "Issues" => "Status distribution",
         "Research Coverage" => "Evidence coverage",
@@ -52619,6 +52629,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
     for row in rows {
         let trimmed = row.trim_start();
         let next = match category {
+            "Structural Analysis" => "Heading hierarchy",
             "Conflict Analysis"
                 if trimmed.starts_with("Character conflict analysis")
                     || trimmed.starts_with("Character conflict ·")
@@ -53764,6 +53775,8 @@ fn analytics_result_scene_id(
             .split_once('│')
             .map_or(title, |(title, _)| title)
             .trim()
+    } else if let Some(title) = row.strip_prefix("Heading document · Scene ·") {
+        title.trim()
     } else if let Some(title) = row
         .strip_prefix("Scene ·")
         .or_else(|| row.strip_prefix("Shared scene ·"))
@@ -53795,6 +53808,33 @@ fn analytics_result_scene_id(
         [] => Err(format!("No current scene matches Analysis result '{title}'").into()),
         _ => Err(format!(
             "Analysis result '{title}' matches multiple scenes; open it from the Outliner"
+        )
+        .into()),
+    }
+}
+
+fn analytics_result_content_unit_id(
+    app: &WriterApp,
+    row: &str,
+) -> Result<Option<story_core::ContentUnitId>, Box<dyn std::error::Error>> {
+    let Some(title) = row
+        .trim_start()
+        .strip_prefix("Heading document · Prose document ·")
+    else {
+        return Ok(None);
+    };
+    let title = title.trim();
+    let matches = app
+        .list_content_units(false)?
+        .into_iter()
+        .filter(|unit| unit.title == title)
+        .map(|unit| unit.id)
+        .collect::<Vec<_>>();
+    match matches.as_slice() {
+        [unit] => Ok(Some(*unit)),
+        [] => Err(format!("No current prose document matches Analysis result '{title}'").into()),
+        _ => Err(format!(
+            "Analysis result '{title}' matches multiple prose documents; open it from the Outliner"
         )
         .into()),
     }
@@ -54862,50 +54902,37 @@ fn analytics_content_composition_rows(
 /// Inventory image references and Markdown tables in each manuscript prose
 /// document. Equation syntax is intentionally not inferred: the current
 /// semantic Markdown model does not classify math nodes.
-fn analytics_figures_and_tables_rows(state: &AppState) -> Vec<String> {
+fn analytics_prose_documents(
+    state: &AppState,
+) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
     let mut documents = Vec::<(String, String)>::new();
-    let scenes = match state.app.list_scenes(false) {
-        Ok(scenes) => scenes,
-        Err(error) => return vec![format!("Figures and objects unavailable: {error}")],
-    };
-    for record in scenes {
+    for record in state.app.list_scenes(false)? {
         let key = format!("scene:{}", record.scene.id);
         let text = if let Some(buffer) = state.editor.get_buffer(&key) {
             buffer.lines().join("\n")
         } else {
-            match state.app.load_scene_text(record.scene.id) {
-                Ok((text, _)) => text,
-                Err(error) => {
-                    return vec![format!("Figures and objects unavailable: {error}")];
-                }
-            }
+            state.app.load_scene_text(record.scene.id)?.0
         };
         documents.push((format!("Scene · {}", record.scene.title), text));
     }
-    let units = match state.app.list_content_units(false) {
-        Ok(units) => units,
-        Err(error) => return vec![format!("Figures and objects unavailable: {error}")],
-    };
-    for unit in units {
+    for unit in state.app.list_content_units(false)? {
         let key = format!("content-unit:{}", unit.id);
         let text = if let Some(buffer) = state.editor.get_buffer(&key) {
             buffer.lines().join("\n")
         } else {
-            match state.app.load_content_unit_text(unit.id) {
-                Ok((text, _)) => text,
-                Err(error) => {
-                    return vec![format!("Figures and objects unavailable: {error}")];
-                }
-            }
+            state.app.load_content_unit_text(unit.id)?.0
         };
         documents.push((format!("Prose document · {}", unit.title), text));
     }
+    Ok(documents)
+}
 
+fn analytics_figures_and_tables_rows(documents: &[(String, String)]) -> Vec<String> {
     let mut images = 0usize;
     let mut images_with_alt_text = 0usize;
     let mut tables = 0usize;
     let mut rows = vec!["Figures and objects · semantic manuscript inventory".to_owned()];
-    for (label, source) in &documents {
+    for (label, source) in documents {
         let (image_count, table_count) = analytics_semantic_media_counts(source);
         images += image_count;
         tables += table_count;
@@ -54951,6 +54978,89 @@ fn analytics_figures_and_tables_rows(state: &AppState) -> Vec<String> {
     rows.push(
         "Equation analysis unavailable · the semantic Markdown model does not classify equations"
             .into(),
+    );
+    rows
+}
+
+fn semantic_heading_text(
+    semantic: &story_document::SemanticDocument,
+    heading_index: usize,
+) -> String {
+    let heading = &semantic.nodes[heading_index];
+    semantic
+        .nodes
+        .iter()
+        .filter(|node| {
+            node.source.start >= heading.source.start
+                && node.source.end <= heading.source.end
+                && semantic_node_has_ancestor(&semantic.nodes, node, heading_index)
+        })
+        .filter_map(|node| match &node.kind {
+            story_document::SemanticKind::Text { value }
+            | story_document::SemanticKind::InlineCode { value } => Some(value.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn analytics_heading_hierarchy_rows(documents: &[(String, String)]) -> Vec<String> {
+    let mut rows = Vec::new();
+    let mut heading_count = 0usize;
+    let mut level_counts = [0usize; 6];
+    for (label, source) in documents {
+        let semantic = story_document::SemanticDocument::parse(source);
+        let mut previous_level: Option<u8> = None;
+        let mut document_headings = Vec::new();
+        for (heading_index, heading) in semantic.nodes.iter().enumerate() {
+            let story_document::SemanticKind::Heading { level } = &heading.kind else {
+                continue;
+            };
+            let level = *level;
+            let title = semantic_heading_text(&semantic, heading_index);
+            let title = if title.is_empty() {
+                "(empty heading)".to_owned()
+            } else {
+                title
+            };
+            if let Some(previous) = previous_level
+                && level > previous.saturating_add(1)
+            {
+                rows.push(format!(
+                    "Potential heading level skip · {label} · H{previous} to H{level}"
+                ));
+            }
+            previous_level = Some(level);
+            heading_count += 1;
+            level_counts[usize::from(level.saturating_sub(1)).min(5)] += 1;
+            document_headings.push(format!("Heading · H{level} · {title}"));
+            document_headings.push(format!("Heading document · {label}"));
+        }
+        if document_headings.is_empty() {
+            rows.push(format!("No heading markup · {label}"));
+        } else {
+            rows.extend(document_headings);
+        }
+    }
+    if heading_count == 0 {
+        return Vec::new();
+    }
+    let distribution = level_counts
+        .iter()
+        .enumerate()
+        .filter(|(_, count)| **count > 0)
+        .map(|(index, count)| format!("H{} {count}", index + 1))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    rows.insert(
+        0,
+        format!(
+            "Manuscript heading hierarchy · {heading_count} headings across {} prose documents · {distribution}",
+            documents.len()
+        ),
     );
     rows
 }
@@ -58001,7 +58111,14 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             rows.extend(analytics_content_composition_rows(s, &data));
             rows.extend(analytics_issue_rows(&s.app));
             rows.extend(analytics_research_coverage_rows(&s.app));
-            rows.extend(analytics_figures_and_tables_rows(s));
+            let prose_documents = match analytics_prose_documents(s) {
+                Ok(documents) => documents,
+                Err(error) => {
+                    return vec![format!("Manuscript document analysis unavailable: {error}")];
+                }
+            };
+            rows.extend(analytics_figures_and_tables_rows(&prose_documents));
+            rows.extend(analytics_heading_hierarchy_rows(&prose_documents));
             rows.extend(writing_goal_graph_rows(&s.app));
             rows.extend(challenge_progress_rows(
                 &s.app.list_writing_challenges().unwrap_or_default(),
@@ -64327,9 +64444,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.open_scene(scene)?;
                     s.message = format!("Opened {title} from its Analysis result");
                 }
-                Ok(None) => {
-                    s.message = "This summary has no direct scene target · select a Heatmap row to open its scene".into();
-                }
+                Ok(None) => match analytics_result_content_unit_id(&s.app, &row) {
+                    Ok(Some(unit)) => {
+                        let title = s.app.get_content_unit(unit)?.title;
+                        s.open_content_unit(unit)?;
+                        s.message = format!("Opened {title} from its Analysis result");
+                    }
+                    Ok(None) => {
+                        s.message = "This summary has no direct manuscript target · select a contributing document row".into();
+                    }
+                    Err(error) => s.message = error.to_string(),
+                },
                 Err(error) => s.message = error.to_string(),
             }
         }
@@ -95935,6 +96060,76 @@ mod tests {
             vec![true, false]
         );
         assert_eq!(analytics_semantic_media_counts("plain prose only"), (0, 0));
+    }
+
+    #[test]
+    fn analytics_heading_hierarchy_reports_levels_skips_and_documents_without_headings() {
+        let documents = vec![
+            ("Scene · Opening".into(), "# Welcome\n\n### Safety".into()),
+            (
+                "Prose document · Preface".into(),
+                "## A reader's guide".into(),
+            ),
+            ("Scene · Plain scene".into(), "Unstructured prose.".into()),
+        ];
+        let rows = analytics_heading_hierarchy_rows(&documents);
+        assert!(rows.iter().any(|row| {
+            row == "Manuscript heading hierarchy · 3 headings across 3 prose documents · H1 1 · H2 1 · H3 1"
+        }));
+        assert!(
+            rows.iter().any(|row| {
+                row == "Potential heading level skip · Scene · Opening · H1 to H3"
+            })
+        );
+        assert!(rows.iter().any(|row| row == "Heading · H1 · Welcome"));
+        assert!(
+            rows.iter()
+                .any(|row| row == "Heading document · Prose document · Preface")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "No heading markup · Scene · Plain scene")
+        );
+        let sections = analytics_sections(&rows);
+        assert!(
+            sections
+                .iter()
+                .any(|(category, _)| category == "Structural Analysis")
+        );
+        assert!(
+            analytics_heading_hierarchy_rows(&[("Scene · Plain".into(), "Text".into())]).is_empty()
+        );
+    }
+
+    #[test]
+    fn analytics_heading_document_results_resolve_exact_scene_and_prose_identities() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let prose = app
+            .create_content_unit(
+                story_core::ContentUnitKind::FrontMatter,
+                "Preface",
+                None,
+                0,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            analytics_result_scene_id(&app, "Heading document · Scene · Opening").unwrap(),
+            Some(scene)
+        );
+        assert_eq!(
+            analytics_result_content_unit_id(&app, "Heading document · Prose document · Preface")
+                .unwrap(),
+            Some(prose)
+        );
+        assert!(
+            analytics_result_content_unit_id(&app, "Heading · H1 · Opening")
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

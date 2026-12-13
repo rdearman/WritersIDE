@@ -4932,3 +4932,16 @@ the contributing manuscript scene. Strict terminal Clippy, formatting,
 Python syntax and diff checks pass. Typed conflict classification, saved
 configurable reports, the remaining #102 scope, T4 and human acceptance remain
 outstanding.
+
+## 13 December 2026 — #102 manuscript heading hierarchy
+
+Structural Analysis now reads heading nodes from current Scene and structural
+prose buffers, reports level totals and potential skipped levels, and
+identifies documents without heading markup when headings are used elsewhere.
+A level skip is an observation, not a judgment that the author's structure is
+wrong. Heading rows identify their source document; Enter opens the uniquely
+titled Scene or prose document, while duplicate titles are rejected as
+ambiguous. Focused semantic/report tests and a production Analysis PTY verify
+H1/H2/H3 counts, an H1-to-H3 skip, a no-heading document and opening the exact
+Preface content unit. T4, human acceptance and the remaining #102 scope remain
+open.

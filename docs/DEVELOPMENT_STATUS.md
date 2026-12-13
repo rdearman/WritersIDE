@@ -11865,3 +11865,16 @@ conflict classification. Focused unit and production PTY tests pass, including
 opening the correct contributing scene. Strict terminal Clippy, formatting,
 Python harness syntax and diff checks pass. Saved reports, typed conflict
 taxonomy, remaining #102 requirements, T4 and human acceptance remain open.
+
+## 13 December 2026 — #102 manuscript heading hierarchy
+
+Structural Analysis now inventories semantic Markdown headings across current
+Scene and prose-document buffers, gives H1–H6 totals, notes potential level
+skips, and identifies documents without heading markup when other headings
+exist. These are descriptive observations, not automatic completeness
+judgments. Result rows identify their source; Enter opens the uniquely titled
+Scene or prose document and refuses ambiguous titles. Focused unit tests and a
+production Analysis PTY passed, including navigation to a Preface prose buffer.
+Strict terminal Clippy, formatting, PTY harness syntax and diff checks remain
+the targeted verification for this increment; T4 and human acceptance remain
+open.
