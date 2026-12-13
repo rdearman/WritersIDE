@@ -1,3 +1,13 @@
+## 13 December 2026 — #102 Research Coverage
+
+Analysis now summarizes explicit scene-to-research `Cites` links, reports the
+active-scene denominator and uncited scenes, lists source coverage including
+unused research items, and provides canonical scene-result drill-down.
+Unrelated `Related` links are not counted as evidence citations; source
+associations may overlap. A focused unit test and production Analysis-menu
+PTY verify overlapping citations, uncited scenes, unused sources and opening
+the contributing manuscript scene. T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 issue status and scene drill-down
 
 Analysis now adds an Issues category only when the project contains tracked

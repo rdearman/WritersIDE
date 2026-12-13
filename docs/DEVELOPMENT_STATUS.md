@@ -1,3 +1,11 @@
+## 13 December 2026 — #102 research evidence coverage
+
+Research Coverage uses explicit Cites relations, counts scenes with at least
+one cited research item, lists uncited scenes and unused sources, and supports
+scene drill-down. Related links are not treated as citations; multiple source
+associations can overlap. Focused calculation and production PTY workflows
+pass. T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 tracked issues report
 
 The Analysis browser now summarizes tracked issue status counts, linked-scene

@@ -52500,6 +52500,13 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             || row_start.starts_with("Unlinked issue")
         {
             "Issues"
+        } else if row_start.starts_with("Research coverage")
+            || row_start.starts_with("Evidence citation coverage")
+            || row_start.starts_with("Research item ·")
+            || row_start.starts_with("Unused research")
+            || row_start.starts_with("Uncited scenes")
+        {
+            "Research Coverage"
         } else if row_start.starts_with("Linguistic analysis")
             || row_start.starts_with("Readability ·")
             || row_start.starts_with("Linguistic method ·")
@@ -52554,6 +52561,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         "Structure & budgets",
         "Custom metadata",
         "Issues",
+        "Research Coverage",
         "Chronology",
         "Writing activity",
         "Linguistic Analysis",
@@ -52580,6 +52588,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
         "Structure & budgets" => "Structural distribution",
         "Custom metadata" => "Field coverage",
         "Issues" => "Status distribution",
+        "Research Coverage" => "Evidence coverage",
         "Content Composition" => "Category coverage",
         "Topics and Themes" => "Topic and theme coverage",
         "Figures and Objects" => "Figure and table inventory",
@@ -52678,6 +52687,14 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                 "Issue records"
             }
             "Issues" => "Status distribution",
+            "Research Coverage"
+                if trimmed.starts_with("Research item ·")
+                    || trimmed.starts_with("Unused research") =>
+            {
+                "Source coverage"
+            }
+            "Research Coverage" if trimmed.starts_with("Uncited scenes") => "Uncited scenes",
+            "Research Coverage" => "Evidence coverage",
             _ => current,
         };
         current = next;
@@ -54572,6 +54589,85 @@ fn analytics_issue_rows(app: &WriterApp) -> Vec<String> {
                     .map(|scene| format!("  Scene · {}", scene.title)),
             ),
             Err(error) => rows.push(format!("Issue scene links unavailable: {error}")),
+        }
+    }
+    rows
+}
+
+fn analytics_research_coverage_rows(app: &WriterApp) -> Vec<String> {
+    let research = match app.list_research_items() {
+        Ok(research) => research,
+        Err(error) => return vec![format!("Research coverage unavailable: {error}")],
+    };
+    if research.is_empty() {
+        return Vec::new();
+    }
+    let scenes = match app.list_scenes(false) {
+        Ok(scenes) => scenes,
+        Err(error) => return vec![format!("Research coverage unavailable: {error}")],
+    };
+    let mut citing_scenes = BTreeSet::<String>::new();
+    let mut source_scenes = BTreeMap::<String, BTreeSet<String>>::new();
+    for scene in &scenes {
+        let links = match app.outgoing_links(story_core::EntityRef::Scene(scene.scene.id)) {
+            Ok(links) => links,
+            Err(error) => return vec![format!("Research coverage unavailable: {error}")],
+        };
+        for link in links {
+            let story_core::EntityRef::Research(research_id) = link.target else {
+                continue;
+            };
+            if link.kind != story_core::LinkKind::Cites {
+                continue;
+            }
+            let source_key = research_id.to_string();
+            if research.iter().any(|item| item.id == research_id) {
+                citing_scenes.insert(scene.scene.id.to_string());
+                source_scenes
+                    .entry(source_key)
+                    .or_default()
+                    .insert(scene.scene.id.to_string());
+            }
+        }
+    }
+    let denominator = scenes.len();
+    let uncited = denominator.saturating_sub(citing_scenes.len());
+    let mut rows = vec![format!(
+        "Research coverage · explicit Cites links · denominator {denominator} active scenes · source associations overlap"
+    )];
+    rows.push(format!(
+        "Evidence citation coverage · {}/{} scenes cite at least one research source ({})",
+        citing_scenes.len(),
+        denominator,
+        analytics_percentage(citing_scenes.len() as u128, denominator as u128)
+    ));
+    rows.push(format!(
+        "Uncited scenes · {uncited}/{denominator} active scenes ({})",
+        analytics_percentage(uncited as u128, denominator as u128)
+    ));
+    for scene in scenes
+        .iter()
+        .filter(|scene| !citing_scenes.contains(&scene.scene.id.to_string()))
+    {
+        rows.push(format!("  Scene · {}", scene.scene.title));
+    }
+    for item in research {
+        let key = item.id.to_string();
+        let linked = source_scenes.get(&key);
+        let count = linked.map_or(0, BTreeSet::len);
+        rows.push(format!(
+            "Research item · {} · {count}/{} citing scenes",
+            item.title, denominator
+        ));
+        if let Some(linked) = linked {
+            rows.extend(
+                scenes
+                    .iter()
+                    .filter(|scene| linked.contains(&scene.scene.id.to_string()))
+                    .map(|scene| format!("  Scene · {}", scene.scene.title)),
+            );
+        } else {
+            rows.push(format!("Unused research · {}", item.title));
         }
     }
     rows
@@ -57373,6 +57469,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             rows.extend(analytics_structural_custom_metadata_rows(s));
             rows.extend(analytics_content_composition_rows(s, &data));
             rows.extend(analytics_issue_rows(&s.app));
+            rows.extend(analytics_research_coverage_rows(&s.app));
             rows.extend(analytics_figures_and_tables_rows(s));
             rows.extend(writing_goal_graph_rows(&s.app));
             rows.extend(challenge_progress_rows(
@@ -95358,6 +95455,62 @@ mod tests {
                 .iter()
                 .any(|row| row.contains("Evidence missing"))
         );
+    }
+
+    #[test]
+    fn analytics_research_coverage_counts_only_explicit_citations_and_lists_scenes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app =
+            WriterApp::create_project(directory.path().join("Research"), "Research").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let third = app.create_scene(chapter, "Third", 2).unwrap();
+        assert!(analytics_research_coverage_rows(&app).is_empty());
+        let map = app
+            .create_research_item("Survey map", "map notes", "text", None, None)
+            .unwrap();
+        let census = app
+            .create_research_item("Census", "population notes", "text", None, None)
+            .unwrap();
+        app.create_research_item("Unused source", "unused", "text", None, None)
+            .unwrap();
+        for (scene, research, kind) in [
+            (first, map, story_core::LinkKind::Cites),
+            (second, map, story_core::LinkKind::Cites),
+            (first, census, story_core::LinkKind::Cites),
+            (third, map, story_core::LinkKind::Related),
+        ] {
+            app.create_story_link(&story_core::StoryLink {
+                id: story_core::LinkId::new(),
+                source: story_core::EntityRef::Scene(scene),
+                source_anchor: None,
+                target: story_core::EntityRef::Research(research),
+                target_anchor: None,
+                kind,
+                label: String::new(),
+            })
+            .unwrap();
+        }
+        let rows = analytics_research_coverage_rows(&app);
+        for expected in [
+            "Research coverage · explicit Cites links · denominator 3 active scenes · source associations overlap",
+            "Evidence citation coverage · 2/3 scenes cite at least one research source (66.7%)",
+            "Uncited scenes · 1/3 active scenes (33.3%)",
+            "  Scene · Third",
+            "Research item · Survey map · 2/3 citing scenes",
+            "Research item · Census · 1/3 citing scenes",
+            "Research item · Unused source · 0/3 citing scenes",
+            "Unused research · Unused source",
+        ] {
+            assert!(
+                rows.iter().any(|row| row == expected),
+                "{expected}: {rows:#?}"
+            );
+        }
+        assert!(rows.iter().any(|row| row == "  Scene · First"));
+        let sections = analytics_sections(&rows);
+        assert!(sections.iter().any(|(name, _)| name == "Research Coverage"));
     }
 
     #[test]

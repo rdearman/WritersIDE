@@ -2274,6 +2274,73 @@ fn production_pty_analysis_shows_issue_status_and_linked_scenes() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_shows_research_evidence_coverage_and_drilldown() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Research Coverage");
+    let mut app = WriterApp::create_project(&project, "Research Coverage").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "First", 0).unwrap();
+    app.create_scene(chapter, "Second", 1).unwrap();
+    app.create_scene(chapter, "Third", 2).unwrap();
+    let (_, hash) = app.load_scene_text(first).unwrap();
+    app.save_scene_text(first, Some(&hash), "Primary evidence in this scene.")
+        .unwrap();
+    let map = app
+        .create_research_item("Survey map", "map notes", "text", None, None)
+        .unwrap();
+    let census = app
+        .create_research_item("Census", "population notes", "text", None, None)
+        .unwrap();
+    app.create_research_item("Unused source", "unused", "text", None, None)
+        .unwrap();
+    for (research, label) in [(map, "map citation"), (census, "census citation")] {
+        app.create_story_link(&story_core::StoryLink {
+            id: story_core::LinkId::new(),
+            source: story_core::EntityRef::Scene(first),
+            source_anchor: None,
+            target: story_core::EntityRef::Research(research),
+            target_anchor: None,
+            kind: story_core::LinkKind::Cites,
+            label: label.into(),
+        })
+        .unwrap();
+    }
+    let second = app.list_scenes(false).unwrap()[1].scene.id;
+    app.create_story_link(&story_core::StoryLink {
+        id: story_core::LinkId::new(),
+        source: story_core::EntityRef::Scene(second),
+        source_anchor: None,
+        target: story_core::EntityRef::Research(map),
+        target_anchor: None,
+        kind: story_core::LinkKind::Cites,
+        label: "second citation".into(),
+    })
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-research-coverage")
+        .output()
+        .expect("open Research Coverage through the production Analysis menu");
+    assert!(
+        result.status.success(),
+        "Research Coverage author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_hierarchical_word_budget_editing_persists_author_allocations() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -1,3 +1,11 @@
+## 13 December 2026 — #102 research analysis remains partial
+
+Research Coverage now reports explicit Cites links, uncited scenes, linked
+and unused research sources, and scene drill-down. It does not yet report
+evidence quality, claims, terminology coverage or configured coverage rules.
+Focused unit and production PTY evidence passes; broader #102 scope, T4 and
+human acceptance remain open.
+
 ## 13 December 2026 — #102 analytics remains partial
 
 The Analysis browser now contains a tracked-issues report with status

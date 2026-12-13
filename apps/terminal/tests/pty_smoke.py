@@ -306,6 +306,7 @@ def main():
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
     analytics_media_inventory = modes == ["analysis-media-inventory"]
     analytics_issue_coverage = modes == ["analysis-issue-coverage"]
+    analytics_research_coverage = modes == ["analysis-research-coverage"]
     word_budget_workflow = modes == ["word-budget-workflow"]
     structural_custom_metadata = modes == ["structural-custom-metadata"]
     structural_metadata_filter = modes == ["structural-metadata-filter"]
@@ -1295,7 +1296,12 @@ def main():
             print("PTY Keybinding Manager passed: direct shortcuts and named menu routes are distinct and visible.")
             return
 
-        if analytics_plot_coverage or analytics_media_inventory or analytics_issue_coverage:
+        if (
+            analytics_plot_coverage
+            or analytics_media_inventory
+            or analytics_issue_coverage
+            or analytics_research_coverage
+        ):
             set_size(master, 70, 180)
             screen_rows, screen_columns = 70, 180
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
@@ -1339,6 +1345,25 @@ def main():
                         "Writing activity",
                         "Linguistic Analysis",
                         optional_category,
+                    )
+                )
+            if analytics_research_coverage:
+                categories = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Overview",
+                        "Scene status",
+                        "Point of view",
+                        "Characters",
+                        "Locations",
+                        "Plots and subplots",
+                        "Structure & budgets",
+                        "Custom metadata",
+                        "Research Coverage",
+                        "Chronology",
+                        "Writing activity",
+                        "Linguistic Analysis",
+                        "Figures and Objects",
                     )
                 )
             if not wait_for_screen_fragments((b"Overview", b"Analysis", b"3 scenes"), menu_start, timeout=4.0):
@@ -1427,6 +1452,52 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit after issue Analysis workflow")
                 print("PTY Analysis passed: issue status and linked-scene results are visible.")
+                return
+            if analytics_research_coverage:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                for _ in range(8):
+                    os.write(master, b"j")
+                    read_for(0.04)
+                research_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Research Coverage",
+                        "Evidence citation coverage · 2/3 scenes cite at least one research source (66.7%)",
+                        "Uncited scenes · 1/3 active scenes (33.3%)",
+                        "Scene · Third",
+                        "Research item · Survey map · 2/3 citing scenes",
+                        "Research item · Census · 1/3 citing scenes",
+                        "Unused research · Unused source",
+                    )
+                )
+                if not wait_for_screen_fragments(research_markers, menu_start, timeout=3.0):
+                    raise AssertionError(
+                        "Research Coverage omitted citation, source, or uncited-scene results; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                for _ in range(5):
+                    os.write(master, b"\x1b[6~")
+                    read_for(0.04)
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"Primary evidence in this scene.",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "Research Coverage scene drill-down did not open its cited manuscript passage; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("Research Coverage workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after Research Coverage workflow")
+                print("PTY Analysis passed: citation coverage, unused/uncited results, and scene drill-down.")
                 return
             # Give the report pane enough width to expose full methodology and
             # unsupported-language diagnostics rather than asserting clipped
