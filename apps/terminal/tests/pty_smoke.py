@@ -1513,7 +1513,8 @@ def main():
                         "Figures and Objects",
                     )
                 )
-            if not wait_for_screen_fragments((b"Overview", b"Analysis", b"3 scenes"), menu_start, timeout=4.0):
+            expected_scene_total = b"4 scenes" if analytics_document_readability else b"3 scenes"
+            if not wait_for_screen_fragments((b"Overview", b"Analysis", expected_scene_total), menu_start, timeout=4.0):
                 raise AssertionError(
                     "Analysis did not open its category/results browser; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
@@ -1615,11 +1616,14 @@ def main():
                         "Linguistic Analysis",
                         "Document readability · Scene · Opening · en-GB",
                         "Document readability · Scene · French note · fr-FR",
+                        "Document readability · Scene · Spanish note · es-ES",
+                        "Document detail · Scene · Spanish note · Readability · Fernández-Huerta Reading Ease",
                         "Document detail · Scene · French note · Readability · unavailable",
                         "language-appropriate formula is implemented for fr-FR",
                         "Document source · Scene · Opening",
                         "Chapter readability · Chapter One · en-GB · 2 documents",
                         "Chapter readability · Chapter One · fr-FR · 1 documents",
+                        "Chapter readability · Chapter One · es-ES · 1 documents",
                         "Chapter source · Scene · Opening",
                     )
                 )

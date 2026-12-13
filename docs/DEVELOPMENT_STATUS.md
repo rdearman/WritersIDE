@@ -12019,3 +12019,12 @@ inclusion. Focused unit and production PTY passed; strict terminal Clippy,
 formatting and diff checks passed. PTY duration was 111.63 seconds. Broader
 #102 reporting, profile-aware inclusion, full T4 and human acceptance remain
 open.
+
+## 13 December 2026 — #102 Spanish readability
+
+Added Spanish-specific Fernández-Huerta reading ease using estimated Spanish
+vowel nuclei, with transparent methodology and short-sample qualification.
+Focused formula/syllable unit and production per-document/chapter readability
+PTY passed; prior English/Swedish and unsupported French behavior remains
+covered. Human linguistic validation, additional languages, broader #102
+coverage, T4 and acceptance remain open.

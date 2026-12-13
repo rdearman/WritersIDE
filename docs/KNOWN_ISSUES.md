@@ -1342,3 +1342,10 @@ Scene and word denominators, included/excluded percentages and contributing
 Scene navigation. It is not a profile-specific effective-inclusion preview.
 Focused unit and production PTY verification pass; profile-aware inclusion,
 saved report definitions, full T4 and human acceptance remain outstanding.
+
+Spanish readability now uses Fernández-Huerta (1959) with estimated
+orthographic syllable nuclei; the result states its method and short-sample
+warning. Automated unit and production language-group PTY checks pass. The
+syllable estimator has not received independent linguistic corpus validation;
+other unsupported languages still have no approved formula. Human acceptance,
+remaining #102 analytics and T4 remain open.

@@ -56015,6 +56015,66 @@ fn estimated_english_syllables(word: &str) -> usize {
     groups.saturating_sub(usize::from(silent_terminal_e)).max(1)
 }
 
+/// Estimate Spanish syllable nuclei for the Fernández-Huerta readability
+/// measure. Unstressed i/u/ü combine with adjacent vowel nuclei; written
+/// accents on weak vowels mark hiatus. This is a deterministic orthographic
+/// estimate, not a pronunciation dictionary.
+fn estimated_spanish_syllables(word: &str) -> usize {
+    let chars = word.to_lowercase().chars().collect::<Vec<_>>();
+    let is_vowel = |character: char| {
+        matches!(
+            character,
+            'a' | 'e' | 'i' | 'o' | 'u' | 'á' | 'é' | 'í' | 'ó' | 'ú' | 'ü'
+        )
+    };
+    let mut pronounced = Vec::with_capacity(chars.len());
+    for (index, character) in chars.iter().copied().enumerate() {
+        // An h between vowels is silent and does not itself break a diphthong.
+        if character == 'h'
+            && index > 0
+            && index + 1 < chars.len()
+            && is_vowel(chars[index - 1])
+            && is_vowel(chars[index + 1])
+        {
+            continue;
+        }
+        pronounced.push(character);
+    }
+    if pronounced.as_slice() == ['y'] {
+        return 1;
+    }
+    let mut syllables = 0usize;
+    let mut index = 0usize;
+    while index < pronounced.len() {
+        let character = pronounced[index];
+        let terminal_y = character == 'y' && index + 1 == pronounced.len();
+        if !is_vowel(character) && !terminal_y {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        index += 1;
+        while index < pronounced.len() {
+            let next_is_vowel = is_vowel(pronounced[index])
+                || (pronounced[index] == 'y' && index + 1 == pronounced.len());
+            if !next_is_vowel {
+                break;
+            }
+            index += 1;
+        }
+        let strong_nuclei = pronounced[start..index]
+            .iter()
+            .filter(|vowel| matches!(vowel, 'a' | 'e' | 'o' | 'á' | 'é' | 'í' | 'ó' | 'ú'))
+            .count();
+        syllables = syllables.saturating_add(if strong_nuclei > 0 {
+            strong_nuclei
+        } else {
+            (index - start).div_ceil(2)
+        });
+    }
+    syllables.max(1)
+}
+
 fn readability_text_measures(text: &str) -> Option<ReadabilityTextMeasures> {
     let words = text.unicode_words().collect::<Vec<_>>();
     let word_count = words.len();
@@ -56090,6 +56150,7 @@ fn analytics_readability_rows(language: &str, text: &str) -> Vec<String> {
     let language_name = match normalized_language.split(['-', '_']).next().unwrap_or("") {
         "en" => "English",
         "sv" => "Swedish",
+        "es" => "Spanish",
         _ => "unsupported language",
     };
     let mut rows = vec![format!(
@@ -56104,6 +56165,9 @@ fn analytics_readability_rows(language: &str, text: &str) -> Vec<String> {
         "English" => "deterministic English formulae with estimated syllables",
         "Swedish" => {
             "Swedish LIX: average words per sentence plus the percentage of words longer than six letters"
+        }
+        "Spanish" => {
+            "Fernández-Huerta Spanish reading-ease formula (1959) with estimated syllable nuclei; this is a linguistic measure, not an assessment of literary quality"
         }
         _ => "language-specific formula unavailable",
     };
@@ -56136,6 +56200,34 @@ fn analytics_readability_rows(language: &str, text: &str) -> Vec<String> {
         let lix = measures.words as f64 / measures.sentences as f64
             + measures.long_words as f64 * 100.0 / words;
         rows.push(format!("Readability · LIX · {lix:.1}"));
+        return rows;
+    }
+    if language_name == "Spanish" {
+        let Some(measures) = readability_text_measures(text) else {
+            rows.push("Readability · unavailable · sample contains no complete sentence".into());
+            return rows;
+        };
+        let syllables = text
+            .unicode_words()
+            .map(estimated_spanish_syllables)
+            .sum::<usize>();
+        rows.push(format!(
+            "Readability sample · {} words · {} sentences · {} letters · {} estimated Spanish syllables",
+            measures.words, measures.sentences, measures.letters, syllables
+        ));
+        if measures.words < 100 || measures.sentences < 3 {
+            rows.push(format!(
+                "Readability sample is short · scores are unstable below 100 words and 3 sentences (current: {} words, {} sentences)",
+                measures.words, measures.sentences
+            ));
+        }
+        let words = measures.words as f64;
+        let syllables_per_100_words = syllables as f64 * 100.0 / words;
+        let sentences_per_100_words = measures.sentences as f64 * 100.0 / words;
+        rows.push(format!(
+            "Readability · Fernández-Huerta Reading Ease · {:.1}",
+            206.84 - 0.60 * syllables_per_100_words - 1.02 * sentences_per_100_words
+        ));
         return rows;
     }
     let Some(measures) = english_readability_measures(text) else {
@@ -96836,6 +96928,29 @@ mod tests {
         assert!(rows.iter().any(|row| row.contains("sample is short")));
         assert!(!rows.iter().any(|row| row.contains("estimated syllables")));
         assert!(!rows.iter().any(|row| row.contains("Flesch")));
+    }
+
+    #[test]
+    fn spanish_readability_uses_vowel_nuclei_and_fernandez_huerta() {
+        assert_eq!(estimated_spanish_syllables("corazón"), 3);
+        assert_eq!(estimated_spanish_syllables("aire"), 2);
+        assert_eq!(estimated_spanish_syllables("país"), 2);
+        assert_eq!(estimated_spanish_syllables("pingüino"), 3);
+        assert_eq!(estimated_spanish_syllables("hoy"), 1);
+        assert_eq!(estimated_spanish_syllables("hielo"), 2);
+
+        let rows = analytics_readability_rows("es-ES", "El gato come. La niña lee.");
+        assert!(rows.iter().any(|row| row.contains("Spanish (es-ES)")));
+        assert!(rows.iter().any(|row| row.contains("Fernández-Huerta")));
+        assert!(rows.iter().any(|row| {
+            row == "Readability sample · 6 words · 2 sentences · 19 letters · 10 estimated Spanish syllables"
+        }));
+        assert!(
+            rows.iter()
+                .any(|row| { row == "Readability · Fernández-Huerta Reading Ease · 72.8" })
+        );
+        assert!(rows.iter().any(|row| row.contains("sample is short")));
+        assert!(!rows.iter().any(|row| row.contains("Flesch Reading Ease")));
     }
 
     #[test]

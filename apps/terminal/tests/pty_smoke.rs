@@ -2303,14 +2303,17 @@ fn production_pty_analysis_compares_document_readability_and_drills_down() {
     let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
     let opening = app.create_scene(chapter, "Opening", 0).unwrap();
     let french = app.create_scene(chapter, "French note", 1).unwrap();
-    app.create_scene(chapter, "Other scene", 2).unwrap();
+    let spanish = app.create_scene(chapter, "Spanish note", 2).unwrap();
+    app.create_scene(chapter, "Other scene", 3).unwrap();
     app.set_scene_language(french, Some("fr-FR")).unwrap();
+    app.set_scene_language(spanish, Some("es-ES")).unwrap();
     for (scene, text) in [
         (
             opening,
             "The river bends beneath the distant hill. Mara walks toward the quiet station. The morning signal remains unseen. Opening document source for analysis.",
         ),
         (french, "Le narrateur arrive dans la ville."),
+        (spanish, "El gato come. La niña lee."),
     ] {
         let (_, hash) = app.load_scene_text(scene).unwrap();
         app.save_scene_text(scene, Some(&hash), text).unwrap();

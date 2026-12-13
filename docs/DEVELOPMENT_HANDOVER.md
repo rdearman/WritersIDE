@@ -5138,3 +5138,19 @@ words and 1/7 excluded words across 2/3 and 1/3 scenes. Strict terminal
 Clippy, formatting and diff checks pass. This is current Scene-flag coverage
 only; profile-specific effective inclusion, broader configurable reports, T4
 and human acceptance remain open.
+
+## 13 December 2026 — #102 Spanish readability method
+
+Linguistic Analysis now applies the Spanish Fernández-Huerta (1959) reading-
+ease formula for `es` documents, with a deterministic orthographic estimate
+of Spanish syllable nuclei. The report labels the language and formula, shows
+word/sentence/syllable counts, retains the short-sample warning, and avoids
+English readability scores for Spanish text. References: Fernández Huerta,
+“Medidas sencillas de lecturabilidad,” *Consigna* 214 (1959), 29–32; the
+formula is `206.84 − 0.60 × syllables-per-100-words − 1.02 ×
+sentences-per-100-words`. Focused unit tests cover vowel groups, accented
+hiatus, silent `h`, `ü`, final `y`, the score, and short samples. The production
+per-document readability PTY now displays Spanish and French documents in
+their respective chapter language groups and confirms French remains
+unsupported. Human linguistic validation, other non-English formulas, T4 and
+human acceptance remain open.
