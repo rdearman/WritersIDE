@@ -998,3 +998,21 @@ Targeted production PTYs cover collapsed Chapter destinations and a populated
 Chapter↔Section move in both directions; storage, compile-IR, Clippy and check
 evidence are recorded in the handover. This is automated evidence only; author
 retest and all remaining #114 hierarchy cases remain open.
+# 13 December 2026 — Alpha 116 and continued acceptance gates
+
+Alpha 116 (`b6d4b6524aad4d81630009b4bc351a02569d8326`) is an exploratory
+snapshot. Its isolated build, package integrity/relocation, sample-open and
+clean-exit, pane regression, and diagnostic PTY checks passed. No complete T4
+regression or human acceptance is claimed. The focused #102 reports and
+drill-downs do not complete the approved analytics scope.
+
+UAT 110 remains a human failure until the author retests its Book-level
+insertion/movement/collapse, structural metadata and budgets, top-level menu
+mnemonics, actual paragraph indentation, and pane maximise/restore workflows.
+Related hierarchy, pane, compiler, analytics, persistence, and Beta 1 gates
+remain open as recorded by their owning issues.
+
+UAT retention cleanup is deferred: preserved environments contain potentially
+unique author preferences, tutorial state, and diagnostics, and some
+preservation checksums mismatch. No deletion was made. GitHub API access was
+unavailable for the latest #105/#106/#112/#114 comments during this update.

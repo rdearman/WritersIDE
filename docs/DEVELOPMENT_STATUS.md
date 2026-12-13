@@ -11582,3 +11582,19 @@ removed rather than changing unrelated status behavior. The corrected PTY
 passed (1/1, 11.00 s); formatting, terminal check, strict Clippy, harness syntax
 and diff checks passed. This verifies the UAT 89 context requirement in this
 workflow but does not close #33 human acceptance.
+# Current checkpoint — 13 December 2026
+
+- **Source:** pushed `b6d4b6524aad4d81630009b4bc351a02569d8326`.
+- **Exploratory UAT:** Alpha 116 at `test-builds/alpha-uat-116-b6d4b65`; launch
+  with `./test-builds/current-test/run.sh`.
+- **Verification:** isolated locked release build, package integrity and
+  relocation, sample database, launch/open/clean-exit, pane regression, and
+  diagnostic PTY passed. This is not full T4; human acceptance is pending.
+- **Retention:** older author environments were inspected read-only. Unique
+  preferences/tutorial/diagnostic data and checksum mismatches prevent safe
+  cleanup; no package or author data was deleted.
+- **Current work:** continue approved #102 analytical reports/drill-down and
+  other Beta 1 author workflows. Alpha 110 and earlier human retests remain
+  open; do not equate focused tests with acceptance.
+- **GitHub:** API unavailable in this checkpoint; latest comments on #105,
+  #106, #112 and #114 could not be independently retrieved.

@@ -1,5 +1,29 @@
 # Development handover
 
+## 13 December 2026 — Alpha UAT 116 packaged; continued development checkpoint
+
+Exploratory Alpha UAT 116 was built and verified from pushed revision
+`b6d4b6524aad4d81630009b4bc351a02569d8326` and is available at
+`test-builds/alpha-uat-116-b6d4b65` (`./test-builds/current-test/run.sh`). The
+isolated locked release build, sample integrity, checksums before/after
+relocation, startup/sample-open/clean-exit, pane regression, diagnostic PTY,
+and checksum verification passed. The package is not a T4 release candidate;
+full workspace/PTY regression and author acceptance remain open. It contains
+the focused #102 scene-length, plot, location, status, POV, budget and
+character-timeline results and drill-down improvements recorded below.
+
+Retention cleanup was inspected but deferred: preserved Alpha environments
+contain author-created recent-project settings, tutorial state and diagnostic
+captures; several saved-preservation checksums do not match. No package or
+preserved data was deleted. The independent packaging procedure remains
+`./tools/build_latest_uat.sh`; launch via `./test-builds/current-test/run.sh`.
+
+Current implementation continues #102 and the v1.0 backlog. GitHub API access
+failed during this checkpoint, so no later comments on #105/#106/#112/#114
+could be verified; no implementation decision is based on unseen updates.
+Automated targeted evidence is not human acceptance. Preserve the Alpha 110
+human failure/retest gates and the broader Beta 1 requirements.
+
 ## 13 December 2026 — character absence boundaries are navigable
 
 Character Timeline longest-gap results now include separate scene rows for
