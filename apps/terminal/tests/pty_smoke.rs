@@ -2898,6 +2898,16 @@ fn production_pty_creates_and_edits_section_and_chapter_custom_metadata() {
     let mut app = WriterApp::create_project(&project, "Structural Metadata Novel").unwrap();
     let section = app.create_section("Part One", 0).unwrap();
     let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+    app.update_structural_node_synopsis(
+        section,
+        "A betrayal changes the plan.\n\nThe consequences reach the whole Part.",
+    )
+    .unwrap();
+    app.update_structural_node_synopsis(
+        chapter,
+        "The letter arrives before dawn.\n\nIts seal is already broken.",
+    )
+    .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");

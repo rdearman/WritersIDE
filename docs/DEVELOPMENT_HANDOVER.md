@@ -1,3 +1,13 @@
+## 13 December 2026 — structural metadata with multiline synopses
+
+The production Section/Chapter custom-metadata journey now seeds multiline
+synopses (including a blank paragraph) on both container types before testing
+the normal Tab/Down/Enter path into Custom Metadata. It creates/edits values,
+manages the field and verifies persistence after reopening. The PTY passes
+(1/1, 13.62 s), guarding against the synopsis row offset hiding the field
+selection. Human acceptance, full T4 and remaining metadata requirements
+remain open.
+
 ## 13 December 2026 — hierarchy collapse discoverability
 
 Section/Chapter selected-item details now show the existing Left/Right

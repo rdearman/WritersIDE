@@ -1,3 +1,10 @@
+## 13 December 2026 — structural metadata with multiline synopses
+
+The production Section/Chapter metadata PTY now includes multiline synopsis
+paragraphs and verifies the ordinary keyboard path to Custom Metadata, value
+editing, field management and save/reopen persistence. It passes (1/1,
+13.62 s). Human acceptance and full T4 remain open.
+
 ## 13 December 2026 — hierarchy collapse discoverability
 
 Section and Chapter inspectors now expose Left/Right collapse/expand
