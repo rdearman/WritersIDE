@@ -1,3 +1,15 @@
+## 13 December 2026 — Alpha UAT 117 packaged; continued development
+
+Alpha UAT 117 is an immutable exploratory package from pushed commit
+`bb19013be4d19c531bfa6d6104558af616800f42` at
+`test-builds/alpha-uat-117-bb19013` (`./test-builds/current-test/run.sh`). The
+isolated release build, sample integrity, checksums/relocation, launch/sample
+open/clean exit, pane regression and diagnostic-sidebar PTY checks passed.
+Language-aware English readability analysis is included. Full T4 was not run;
+human acceptance is pending. Package cleanup remains safety-deferred where
+prior bundles contain unverified author data. Independent packaging remains
+`./tools/build_latest_uat.sh`. Continue #102 beyond this package.
+
 # Development handover
 
 ## 13 December 2026 — English readability analysis

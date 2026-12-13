@@ -1,3 +1,13 @@
+## Alpha UAT 117 — exploratory only (13 December 2026)
+
+Package `test-builds/alpha-uat-117-bb19013` is built from exact pushed revision
+`bb19013be4d19c531bfa6d6104558af616800f42`. Packaging and its listed build,
+sample, relocation, launch, pane and diagnostic PTY checks passed. Full T4 and
+author acceptance were not performed. The new English readability report is
+heuristic and partial: non-English formulas, configurable reading targets,
+chapter/selection comparisons, saved report definitions and SVG export remain
+incomplete under #102. Do not treat Alpha 117 as a release candidate.
+
 # Outstanding v1.0 requirements and known defects
 
 ## 13 December 2026 — #102 exports remain partial

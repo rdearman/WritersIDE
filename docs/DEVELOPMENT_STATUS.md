@@ -1,3 +1,13 @@
+## 13 December 2026 — Alpha UAT 117 packaged
+
+Exploratory Alpha 117 is frozen from `bb19013be4d19c531bfa6d6104558af616800f42`.
+The isolated build, generated sample integrity, package checksums/relocation,
+startup/sample-open/clean-exit, pane regression and diagnostic PTY checks passed.
+The package includes English readability reporting. Full T4 was not run and
+human acceptance remains pending. Managed retention cleanup is deferred where
+prior bundles contain author data that cannot be independently verified; no
+such data was deleted. Continue the approved backlog.
+
 # Writer's IDE Development Status
 
 ## 13 December 2026 — English readability analysis
