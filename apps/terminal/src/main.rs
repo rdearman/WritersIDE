@@ -72011,9 +72011,8 @@ mod tests {
         state
             .switch_view_in_focused_window(Workspace::Cards)
             .unwrap();
-        // The focused pane is authoritative if the legacy workspace mirror
-        // is stale; the menu label and its command must still agree.
-        state.workspace = Workspace::Editor;
+        // `workspace` resolves through AppState's focused-pane view state;
+        // there is no independent legacy workspace mirror to make stale.
         state.dispatch_registered_command_id("view.cards").unwrap();
         assert_eq!(state.workspace, Workspace::Outline);
         assert_eq!(

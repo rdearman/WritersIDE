@@ -1,3 +1,15 @@
+## 13 December 2026 — T4 terminal unit failure classified
+
+The full regression on `4236336e0f9f9868e91fa6eb4022c4249887e0b8` reached
+the terminal unit suite and stopped at one invalid test setup. That test tried
+to make an obsolete global workspace mirror stale by assigning
+`state.workspace = Editor`; `AppState` now dereferences this field to the
+focused pane, so the setup actually changed the pane. The focused test now
+checks the real Cards-to-Outline command transition and passes. This is a test
+correction, not a product defect. T4 did not reach the production PTY suite;
+rerun the full gate on the next committed revision. Full log:
+`/tmp/wide-t4-4236336-unsandboxed.log`.
+
 ## 13 December 2026 — PTY checks wait for visible author state
 
 Two more T4 failures were traced to acceptance-check defects, not application behavior. Dirty Find navigated to and rendered the target scene; the test stopped because it expected the internal scope token `all` while the screen says `All scenes`. It now uses the documented terminal-safe F4 scope cycle and checks the rendered label, then completes save/quit/reopen assertions (PTY passes). Unicode activity Escape did close its temporary pane, but the test considered an intermediate full-screen clear sufficient evidence and immediately sampled an empty frame while the application was still running. It now waits until Pane 1 · Editor is rendered/focused before asserting Pane 2 is absent; the production PTY passes. No functional assertions were removed. These are targeted test corrections; the full T4 baseline remains the failing exact revision and requires a later integrated rerun.

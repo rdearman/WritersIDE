@@ -1,3 +1,19 @@
+## 13 December 2026 — current T4 failure was an obsolete mirror test
+
+The full T4 run on `4236336e0f9f9868e91fa6eb4022c4249887e0b8` passed the
+workspace crates preceding the terminal and reached 762 passing terminal unit
+tests, then stopped on `outline_and_card_presentation_share_selection_order_and_scene_actions`.
+The failing test wrote `state.workspace = Editor` to simulate a stale global
+workspace mirror. In the current implementation, `AppState` dereferences
+workspace access to the focused `PaneState`; the assignment changed the actual
+focused pane to Editor. The test therefore expected a Cards-to-Outline toggle
+after it had changed the active pane to Editor. Removed that invalid setup,
+retained the real Cards toggle assertions, and the focused test passes. This
+was an obsolete regression-test assumption, not a reproduced application
+defect. The failed T4 log is `/tmp/wide-t4-4236336-unsandboxed.log`; PTY tests
+did not run because Cargo stopped at the terminal unit failure. Repeat T4 on
+the next exact pushed revision to reach and verify the production PTY suite.
+
 ## 13 December 2026 — PTY checks wait for visible author state
 
 Two more T4 failures were traced to acceptance-check defects, not application behavior. Dirty Find navigated to and rendered the target scene; the test stopped because it expected the internal scope token `all` while the screen says `All scenes`. It now uses the documented terminal-safe F4 scope cycle and checks the rendered label, then completes save/quit/reopen assertions (PTY passes). Unicode activity Escape did close its temporary pane, but the test considered an intermediate full-screen clear sufficient evidence and immediately sampled an empty frame while the application was still running. It now waits until Pane 1 · Editor is rendered/focused before asserting Pane 2 is absent; the production PTY passes. No functional assertions were removed. These are targeted test corrections; the full T4 baseline remains the failing exact revision and requires a later integrated rerun.
