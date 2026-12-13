@@ -2,11 +2,10 @@
 
 ## 13 December 2026 — #102 exports remain partial
 
-The approved Analysis **Export Report…** menu action currently offers CSV,
-TSV, Markdown and plain text; all four are exercised through the production
-menu and their files are read back in the PTY workflow. HTML and SVG where
-suitable, plus configurable reusable report definitions, remain outstanding.
-No full T4 or human acceptance is claimed.
+The approved Analysis **Export Report…** menu action offers CSV, TSV,
+Markdown, plain text and HTML; the production PTY reads all five outputs back
+and verifies report content. SVG chart export and configurable reusable report
+definitions remain outstanding. No full T4 or human acceptance is claimed.
 
 ## 13 December 2026 — #102 character gap findings identify boundary scenes
 

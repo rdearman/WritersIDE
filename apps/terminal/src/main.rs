@@ -38509,7 +38509,8 @@ impl AppState {
             0 => ("CSV", write_analytics_csv(self)?),
             1 => ("TSV", write_analytics_tsv(self)?),
             2 => ("Markdown", write_analytics_markdown(self)?),
-            _ => ("Plain text", write_analytics_plain_text(self)?),
+            3 => ("Plain text", write_analytics_plain_text(self)?),
+            _ => ("HTML", write_analytics_html(self)?),
         };
         self.message = format!("Analysis {format} exported · {}", path.display());
         Ok(())
@@ -47160,6 +47161,7 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         "TSV · tab-separated values",
         "Markdown · structured headings and lists",
         "Plain text · readable category sections",
+        "HTML · semantic report document",
     ];
     let mut lines = options
         .iter()
@@ -52874,6 +52876,44 @@ fn write_analytics_plain_text(state: &AppState) -> Result<PathBuf, Box<dyn std::
     write_analytics_text(state, "txt", &report)
 }
 
+fn escape_analytics_html(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        escaped.push_str(match character {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            '\'' => "&#39;",
+            '\n' => "<br>",
+            _ => {
+                escaped.push(character);
+                continue;
+            }
+        });
+    }
+    escaped
+}
+
+fn write_analytics_html(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let mut report = String::from(
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>WIDE Analysis Report</title></head><body><main><h1>WIDE Analysis Report</h1>\n",
+    );
+    for (category, rows) in analytics_sections(&workspace_items(state)) {
+        report.push_str("<section><h2>");
+        report.push_str(&escape_analytics_html(&category));
+        report.push_str("</h2><ul>\n");
+        for row in rows {
+            report.push_str("<li>");
+            report.push_str(&escape_analytics_html(&row));
+            report.push_str("</li>\n");
+        }
+        report.push_str("</ul></section>\n");
+    }
+    report.push_str("</main></body></html>\n");
+    write_analytics_text(state, "html", &report)
+}
+
 fn draw_analytics_browser(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
@@ -58116,9 +58156,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
                 if let Some(picker) = s.analytics_export_picker.as_mut() {
                     picker.selected = if k.code == KeyCode::Up || k.code == KeyCode::BackTab {
-                        (picker.selected + 3) % 4
+                        (picker.selected + 4) % 5
                     } else {
-                        (picker.selected + 1) % 4
+                        (picker.selected + 1) % 5
                     };
                 }
             }
@@ -93710,6 +93750,15 @@ mod tests {
         assert_eq!(tsv_escape_field("series\ttitle"), "\"series\ttitle\"");
         assert_eq!(tsv_escape_field("the \"first\""), "\"the \"\"first\"\"\"");
         assert_eq!(tsv_escape_field("two\nlines"), "\"two\nlines\"");
+    }
+
+    #[test]
+    fn analytics_html_escapes_markup_and_preserves_line_breaks() {
+        assert_eq!(
+            escape_analytics_html("<chapter title> & \"quoted\"\nnext"),
+            "&lt;chapter title&gt; &amp; &quot;quoted&quot;<br>next"
+        );
+        assert_eq!(escape_analytics_html("it's safe"), "it&#39;s safe");
     }
 
     #[test]

@@ -3,11 +3,11 @@
 ## 13 December 2026 — Analysis export format selection
 
 The approved Analysis **Export Report…** menu action now offers CSV, TSV,
-Markdown and plain text through a keyboard-operated selector. The production
-PTY exports all four and reads the files back to verify report content. TSV
-escaping, strict Clippy, formatting, harness syntax and diff checks pass.
-HTML/SVG exports, the configurable report builder and human acceptance remain
-open.
+Markdown, plain text and HTML through a keyboard-operated selector. The
+production PTY exports all five and reads the files back to verify report
+content; HTML escaping is unit-tested. Strict Clippy, formatting, harness
+syntax and diff checks pass. SVG chart export, the configurable report
+builder and human acceptance remain open.
 
 ## 13 December 2026 — saved coverage report author workflow
 

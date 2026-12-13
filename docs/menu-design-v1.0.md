@@ -443,10 +443,10 @@ the production menu or reports exist.
 | / | Search All Commands… | Ctrl+P |
 
 The current production Analysis menu implements Writing Progress and
-**Export Report…**. Export Report opens a format selector for CSV and TSV.
-These implemented routes are partial evidence only; report-family selectors,
-configurable saved reports, the remaining approved formats and author
-acceptance are incomplete.
+**Export Report…**. Export Report opens a format selector for CSV, TSV,
+Markdown, plain text and HTML. These implemented routes are partial evidence
+only; report-family selectors, configurable saved reports, SVG chart output,
+other approved report formats and author acceptance remain incomplete.
 
 Use selection dialogues for report families, metadata-driven applicability
 rather than rigid book-type restrictions, explicit denominators and unknowns,
