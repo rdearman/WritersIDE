@@ -9,10 +9,11 @@ HTML formats preserve the same category/result hierarchy. HTML values are
 escaped and line breaks retained. All formats use synced, non-overwriting
 file publication. The production Analysis PTY selects all five formats from
 the visible menu, reads each generated file and checks its saved-coverage
-result. TSV and HTML escaping tests, the PTY journey, warnings-denied terminal
-Clippy, formatting, harness syntax and diff checks pass. SVG chart export, the
-report builder and saved-definition workflows remain incomplete under #102.
-No T4 or human acceptance is claimed.
+result. HTML uses the project's configured language tag, escapes values, and
+preserves line breaks. TSV and HTML escaping tests, the PTY journey,
+warnings-denied terminal Clippy, formatting, harness syntax and diff checks
+pass. SVG chart export, the report builder and saved-definition workflows
+remain incomplete under #102. No T4 or human acceptance is claimed.
 
 ## 13 December 2026 — saved narrative coverage is navigable in Analysis
 

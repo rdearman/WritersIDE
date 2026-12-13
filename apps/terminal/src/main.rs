@@ -52896,8 +52896,10 @@ fn escape_analytics_html(value: &str) -> String {
 }
 
 fn write_analytics_html(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let mut report = String::from(
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>WIDE Analysis Report</title></head><body><main><h1>WIDE Analysis Report</h1>\n",
+    let language = state.app.get_project()?.language_code;
+    let mut report = format!(
+        "<!doctype html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>WIDE Analysis Report</title></head><body><main><h1>WIDE Analysis Report</h1>\n",
+        escape_analytics_html(&language)
     );
     for (category, rows) in analytics_sections(&workspace_items(state)) {
         report.push_str("<section><h2>");

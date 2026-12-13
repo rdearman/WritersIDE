@@ -1645,7 +1645,7 @@ def main():
             for format_name, extension, row_markers, down_count in (
                 ("Markdown", "md", (b"## Writing activity", b"Coverage PASS"), 2),
                 ("Plain text", "txt", (b"Writing activity", b"Coverage PASS"), 3),
-                ("HTML", "html", (b"<h2>Writing activity</h2>", b"Coverage PASS"), 4),
+                ("HTML", "html", (b'<html lang="en-GB">', b"<h2>Writing activity</h2>", b"Coverage PASS"), 4),
             ):
                 open_global_menu_category("Analysis")
                 select_visible_menu_item("Export Report…")
