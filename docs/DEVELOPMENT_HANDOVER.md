@@ -1,3 +1,15 @@
+## 13 December 2026 — #102 metadata-driven content composition
+
+The Analytics browser now exposes Content Composition when scene-applicable
+Enum metadata exists, regardless of the Book type. It reports each field's allowed values,
+including categories with zero scenes, plus unclassified scenes, per-field
+scene/word denominators and contributing scene titles. Counts use live loaded
+prose buffers without saving. Focused calculation tests and the production
+Analysis-menu PTY verify category navigation and a three-scene synthetic
+fixture. This is a first non-fiction composition report, not full #102 scope;
+topic/evidence/object analysis, saved report configuration, drill-down,
+human acceptance and T4 remain outstanding.
+
 ## 13 December 2026 — #102 hierarchical word-budget SVG export
 
 Analysis > Export Report now offers an actual-versus-planned words SVG using

@@ -52478,6 +52478,10 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             "Plots and subplots"
         } else if row_start.starts_with("Chronology") {
             "Chronology"
+        } else if row_start.starts_with("Content composition")
+            || row_start.starts_with("Composition category")
+        {
+            "Content Composition"
         } else if row_start.starts_with("Custom metadata") {
             "Custom metadata"
         } else if row_start.starts_with("Linguistic analysis")
@@ -52536,6 +52540,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         "Chronology",
         "Writing activity",
         "Linguistic Analysis",
+        "Content Composition",
     ]
     .into_iter()
     .filter_map(|category| {
@@ -52555,6 +52560,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
         "Plots and subplots" => "Plotline coverage",
         "Structure & budgets" => "Structural distribution",
         "Custom metadata" => "Field coverage",
+        "Content Composition" => "Category coverage",
         "Chronology" => "Chronology findings",
         "Writing activity" => "Writing progress",
         _ => "Manuscript overview",
@@ -54291,6 +54297,97 @@ fn analytics_pov_distribution_rows(data: &[story_analysis::SceneAnalysisInput]) 
             })
             .map(|scene| format!("  Scene · {}", scene.title)),
     );
+    rows
+}
+
+/// Summarize scene composition from author-defined, scene-applicable Enum
+/// fields. A value is exclusive within one field, but reports stay separate
+/// by field because a scene may carry several different classifications.
+fn analytics_content_composition_rows(
+    state: &AppState,
+    data: &[story_analysis::SceneAnalysisInput],
+) -> Vec<String> {
+    use story_core::{CustomFieldOwner, FieldType, FieldValue};
+
+    let scenes = match state.app.list_scenes(false) {
+        Ok(scenes) => scenes,
+        Err(error) => return vec![format!("Content composition unavailable: {error}")],
+    };
+    let actual_words = data
+        .iter()
+        .map(|scene| (scene.scene_id.as_str(), scene.actual_words))
+        .collect::<BTreeMap<_, _>>();
+    let mut fields = BTreeMap::<
+        String,
+        (
+            String,
+            usize,
+            u128,
+            BTreeMap<String, (usize, u128, Vec<String>)>,
+        ),
+    >::new();
+
+    for record in scenes {
+        let values = match state
+            .app
+            .custom_field_values_for_owner(CustomFieldOwner::Scene(record.scene.id))
+        {
+            Ok(values) => values,
+            Err(error) => return vec![format!("Content composition unavailable: {error}")],
+        };
+        let actual = actual_words
+            .get(record.scene.id.to_string().as_str())
+            .copied()
+            .map(|words| state.displayed_scene_words(record.scene.id, words))
+            .unwrap_or_default();
+        for (definition, value) in values
+            .into_iter()
+            .filter(|(definition, _)| definition.field_type == FieldType::Enum)
+        {
+            let group = fields.entry(definition.id.to_string()).or_insert_with(|| {
+                let mut categories = definition
+                    .enum_values
+                    .iter()
+                    .map(|value| (value.clone(), (0, 0, Vec::new())))
+                    .collect::<BTreeMap<_, _>>();
+                categories.insert("(not set)".into(), (0, 0, Vec::new()));
+                (definition.name.clone(), 0, 0, categories)
+            });
+            group.1 += 1;
+            group.2 = group.2.saturating_add(u128::from(actual));
+            let category = match value {
+                Some(FieldValue::Enum(value)) => value,
+                None => "(not set)".into(),
+                Some(other) => custom_field_display_value(state, &definition, Some(other)),
+            };
+            let distribution = group.3.entry(category).or_default();
+            distribution.0 += 1;
+            distribution.1 = distribution.1.saturating_add(u128::from(actual));
+            distribution.2.push(record.scene.title.clone());
+        }
+    }
+
+    if fields.is_empty() {
+        return Vec::new();
+    }
+    let mut rows = vec!["Content composition · scene-level author-defined categories".into()];
+    for (_, (name, total, total_words, categories)) in fields {
+        rows.push(format!(
+            "Content composition field · {name} · denominator {total} applicable scenes · {total_words} actual words"
+        ));
+        for (category, (count, words, scene_titles)) in categories {
+            rows.push(format!(
+                "Composition category · {name} · {category} · {count}/{total} scenes ({}) · {words}/{total_words} words ({})",
+                analytics_percentage(count as u128, total as u128),
+                analytics_percentage(words, total_words),
+            ));
+            rows.extend(
+                scene_titles
+                    .into_iter()
+                    .map(|title| format!("  Scene · {title}")),
+            );
+        }
+    }
     rows
 }
 
@@ -57088,6 +57185,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 &budget_units,
             ));
             rows.extend(analytics_structural_custom_metadata_rows(s));
+            rows.extend(analytics_content_composition_rows(s, &data));
             rows.extend(writing_goal_graph_rows(&s.app));
             rows.extend(challenge_progress_rows(
                 &s.app.list_writing_challenges().unwrap_or_default(),
@@ -95075,6 +95173,88 @@ mod tests {
             rows.iter().any(|row| {
                 row == "  Narrative Function · Section · Inciting incident · 1/1"
             })
+        );
+    }
+
+    #[test]
+    fn analytics_content_composition_uses_scene_choice_fields_and_live_words() {
+        let directory = tempfile::tempdir().unwrap();
+        let empty_app =
+            WriterApp::create_project(directory.path().join("Plain Book"), "Plain Book").unwrap();
+        let empty_state = AppState::new(empty_app, default_bindings());
+        assert!(analytics_content_composition_rows(&empty_state, &[]).is_empty());
+
+        let project_path = directory.path().join("Reference Book");
+        let mut app = WriterApp::create_project(&project_path, "Reference Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Figure scene", 0).unwrap();
+        let second = app.create_scene(chapter, "Exercise scene", 1).unwrap();
+        let unclassified = app.create_scene(chapter, "Unclassified scene", 2).unwrap();
+        for (scene, text) in [
+            (first, "one two"),
+            (second, "three four five"),
+            (unclassified, "six"),
+        ] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), text).unwrap();
+        }
+        let field = story_core::FieldId::new();
+        app.define_custom_field_for_owners(
+            &story_core::CustomFieldDefinition {
+                id: field,
+                name: "Content type".into(),
+                field_type: story_core::FieldType::Enum,
+                required: false,
+                default_value: None,
+                enum_values: vec!["Narrative".into(), "Exercise".into(), "Figure".into()],
+                reference_kind: None,
+            },
+            &[story_core::CustomFieldOwnerKind::Scene],
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Scene(first),
+            field,
+            &story_core::FieldValue::Enum("Figure".into()),
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Scene(second),
+            field,
+            &story_core::FieldValue::Enum("Exercise".into()),
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .editor
+            .seed_loaded_buffer(format!("scene:{first}"), vec!["one two three four".into()]);
+        let rows =
+            analytics_content_composition_rows(&state, &state.app.analytics_dataset().unwrap());
+        assert!(rows.iter().any(|row| {
+            row == "Content composition field · Content type · denominator 3 applicable scenes · 8 actual words"
+        }), "{rows:#?}");
+        assert!(rows.iter().any(|row| {
+            row == "Composition category · Content type · Exercise · 1/3 scenes (33.3%) · 3/8 words (37.5%)"
+        }), "{rows:#?}");
+        assert!(rows.iter().any(|row| {
+            row == "Composition category · Content type · Figure · 1/3 scenes (33.3%) · 4/8 words (50.0%)"
+        }), "{rows:#?}");
+        assert!(rows.iter().any(|row| {
+            row == "Composition category · Content type · Narrative · 0/3 scenes (0.0%) · 0/8 words (0.0%)"
+        }), "{rows:#?}");
+        assert!(rows.iter().any(|row| {
+            row == "Composition category · Content type · (not set) · 1/3 scenes (33.3%) · 1/8 words (12.5%)"
+        }), "{rows:#?}");
+        let sections = analytics_sections(&rows);
+        assert!(
+            sections
+                .iter()
+                .any(|(name, _)| name == "Content Composition")
+        );
+        assert_eq!(
+            state.app.load_scene_text(first).unwrap().0,
+            "one two",
+            "metadata-driven analysis must not save loaded prose"
         );
     }
 

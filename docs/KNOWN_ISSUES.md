@@ -1,3 +1,12 @@
+## 13 December 2026 — #102 content composition coverage
+
+Analytics has an initial Content Composition branch, shown when Scene-applicable
+Enum metadata exists regardless of Book type; it includes unclassified and unused category values. It reports
+scene/word denominators and contributing scenes, using loaded unsaved counts.
+This does not implement full non-fiction topic, evidence, object, terminology
+or educational analysis; saved configurable reports, full T4 and human
+acceptance remain open.
+
 ## 13 December 2026 — #102 hierarchical word-budget SVG
 
 The export menu now visualizes Book, structural container and Scene actual

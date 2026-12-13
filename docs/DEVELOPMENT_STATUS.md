@@ -1,3 +1,12 @@
+## 13 December 2026 — #102 metadata-driven content composition
+
+Analytics now groups scene-level author-defined Enum metadata into a navigable
+Content Composition report, available whenever that metadata exists regardless
+of Book type. It shows allowed/unused values, unclassified
+scenes, denominators, associated words and scene titles. Live unsaved scene
+word counts are used without saving. Focused unit and production menu PTY
+checks pass; T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 hierarchical word-budget SVG
 
 Analysis export now visualizes actual versus planned words at Book, structural
@@ -32,8 +41,9 @@ T4 or human acceptance is claimed.
 
 Analysis export now includes scene-status, plotline-coverage,
 character-coverage, location-coverage and POV-distribution SVGs, plus a
-hierarchical actual-versus-target word chart. Association charts state the
-manuscript-scene denominator, disclose overlap, retain unused entities and use separate non-overwriting filenames. Production Analysis PTY
+hierarchical actual-versus-target word chart and metadata-driven Content
+Composition branch. Association charts state the manuscript-scene denominator,
+disclose overlap, retain unused entities and use separate non-overwriting filenames. Production Analysis PTY
 tests verify overlapping plotline/character assignments, absent characters,
 unassigned locations and no-recorded-POV scenes. Focused tests, strict terminal
 Clippy, formatting, harness syntax and diff checks pass. No T4 or human

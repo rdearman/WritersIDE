@@ -2110,6 +2110,32 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
         &story_core::FieldValue::Text("Verified".into()),
     )
     .unwrap();
+    let content_type = story_core::FieldId::new();
+    app.define_custom_field_for_owners(
+        &story_core::CustomFieldDefinition {
+            id: content_type,
+            name: "Content type".into(),
+            field_type: story_core::FieldType::Enum,
+            required: false,
+            default_value: None,
+            enum_values: vec!["Narrative".into(), "Reference".into()],
+            reference_kind: None,
+        },
+        &[story_core::CustomFieldOwnerKind::Scene],
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Scene(first),
+        content_type,
+        &story_core::FieldValue::Enum("Narrative".into()),
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Scene(second),
+        content_type,
+        &story_core::FieldValue::Enum("Reference".into()),
+    )
+    .unwrap();
     drop(app);
     let coverage_directory = project.join(".writers-ide");
     std::fs::create_dir_all(&coverage_directory).unwrap();

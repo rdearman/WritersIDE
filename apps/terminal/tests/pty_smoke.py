@@ -1315,6 +1315,7 @@ def main():
                     "Structure & budgets",
                     "Custom metadata",
                     "Linguistic Analysis",
+                    "Content Composition",
                 )
             )
             if not wait_for_screen_fragments((b"Overview", b"Analysis", b"3 scenes"), menu_start, timeout=4.0):
@@ -1333,6 +1334,27 @@ def main():
             set_size(master, 70, 320)
             screen_rows, screen_columns = 70, 320
             read_for(0.25)
+            for _ in range(11):
+                os.write(master, b"j")
+                read_for(0.04)
+            composition_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Content Composition",
+                    "Content composition field · Content type · denominator 3 applicable scenes · 7 actual words",
+                    "Composition category · Content type · Narrative · 1/3 scenes (33.3%) · 2/7 words (28.6%)",
+                    "Composition category · Content type · Reference · 1/3 scenes (33.3%) · 4/7 words (57.1%)",
+                    "Composition category · Content type · (not set) · 1/3 scenes (33.3%) · 1/7 words (14.3%)",
+                )
+            )
+            if not wait_for_screen_fragments(composition_markers, menu_start, timeout=4.0):
+                raise AssertionError(
+                    "author-defined content composition was not navigable or omitted category coverage; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            for _ in range(11):
+                os.write(master, b"k")
+                read_for(0.04)
             # The approved language-aware report is a real navigable category,
             # not just a registered calculation or export-only row.
             for _ in range(10):
