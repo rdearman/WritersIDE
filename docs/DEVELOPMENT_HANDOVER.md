@@ -4,11 +4,12 @@ Linguistic Analysis now recognizes Swedish (`sv`/`sv-SE`) separately from
 English and unsupported languages. Swedish results use LIX (mean words per
 sentence plus the percentage of words longer than six letters), show the
 sample size and short-sample warning, and do not present English syllable
-estimates or English formulae. The PTY fixture assigns distinct English,
-Swedish and unsupported-language documents and verifies all three visible
-report paths. Its first rerun exposed a stale English count expectation after
-that assignment; the rendered report correctly showed two English words and
-the expectation now reflects the fixture. Swedish formula unit and
+estimates or English formulae. The PTY fixture uses an English sample and
+native Swedish and French sentences with matching document-language
+assignments, and verifies all three visible report paths. Its first rerun
+exposed a stale English count expectation after that assignment; the rendered
+report correctly showed two English words and the expectation now reflects the
+fixture. Swedish formula unit and
 author-menu production PTY tests pass, as do formatting, terminal strict
 Clippy, PTY harness syntax and diff checks. #102 remains partial; no T4 or
 human acceptance is claimed. Alpha 117 predates this work.

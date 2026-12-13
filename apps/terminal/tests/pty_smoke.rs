@@ -1999,8 +1999,8 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
         .unwrap();
     for (scene, text) in [
         (first, "one two"),
-        (second, "one two three four"),
-        (unassigned, "one"),
+        (second, "Vi går hem nu."),
+        (unassigned, "Bonjour."),
     ] {
         let (_, hash) = app.load_scene_text(scene).unwrap();
         app.save_scene_text(scene, Some(&hash), text).unwrap();
