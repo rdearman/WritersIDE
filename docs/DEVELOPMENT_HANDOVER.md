@@ -1,5 +1,20 @@
 # Development handover
 
+## 13 December 2026 — saved narrative coverage is navigable in Analysis
+
+Saved coverage rules now accept all evaluator-supported dimensions:
+characters, plotlines, POV, locations and events. Coverage result rows include
+the matching scene titles, use the existing scene-result navigation, and are
+grouped under Analysis > Writing activity > Writing progress. The production
+Analysis PTY creates a saved character rule, verifies its PASS result and both
+contributing scenes, exports the report, then continues through character
+interaction analysis. The first PTY run exposed an old assertion that assumed
+character-pair ordering; the report showed both names, the shared scene and the
+correct relationship, so the assertion now checks those semantics without
+requiring an order. Targeted PTY, the two coverage/grouping unit tests, strict
+terminal Clippy, formatting, PTY Python syntax and diff checks pass. #102
+remains partial; this is not T4 or human acceptance.
+
 ## 13 December 2026 — custom metadata Analysis lists contributing Scenes
 
 Scene-owned custom metadata value distributions now include the contributing

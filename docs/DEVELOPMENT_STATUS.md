@@ -1,5 +1,14 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — saved coverage report author workflow
+
+Coverage definitions now support character, plotline, POV, location and event
+dimensions. The Analysis browser lists the matching scenes beneath each
+result, and the saved rules are grouped under Writing activity > Writing
+progress. Targeted unit and production PTY workflows pass, along with strict
+terminal Clippy, formatting and PTY syntax checks. #102 and human acceptance
+remain open; no full T4 run was performed.
+
 ## 13 December 2026 — character timeline gap endpoints
 
 Timeline absence findings expose both boundary scenes as individually

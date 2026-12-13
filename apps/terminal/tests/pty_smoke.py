@@ -1406,7 +1406,6 @@ def main():
                 marker.encode("utf-8")
                 for marker in (
                     "Characters / Interactions",
-                    "Interaction · Mara Vale ↔ Orin Vale",
                     "Shared scene · First",
                 )
             )
@@ -1416,6 +1415,18 @@ def main():
                 raise AssertionError(
                     "character interaction report omitted its contributing scene; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            interaction_rows = terminal_snapshot(output, screen_rows, screen_columns)
+            if not any(
+                "Interaction ·" in row
+                and "Mara Vale" in row
+                and "Orin Vale" in row
+                and "↔" in row
+                for row in interaction_rows
+            ):
+                raise AssertionError(
+                    "character interaction report omitted one of its participants; screen: "
+                    + repr(interaction_rows)
                 )
             os.write(master, b"\x1b[D")  # collapse before opening the Timeline report
             read_for(0.2)
@@ -1570,6 +1581,27 @@ def main():
                     "custom metadata category did not show its report rows; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            os.write(master, b"j")  # Chronology.
+            read_for(0.08)
+            os.write(master, b"j")  # Writing activity.
+            read_for(0.08)
+            os.write(master, b"\x1b[C")  # Expand activity reports.
+            read_for(0.12)
+            os.write(master, b"j")  # Writing progress includes coverage rules.
+            coverage_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Writing activity / Writing progress",
+                    "Coverage PASS · Mara coverage",
+                    "Scene · First",
+                    "Scene · Second",
+                )
+            )
+            if not wait_for_screen_fragments(coverage_markers, menu_start, timeout=3.0):
+                raise AssertionError(
+                    "saved coverage analysis omitted its matched scenes; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             open_global_menu_category("Analysis")
             select_visible_menu_item("Export Analysis Report as CSV…")
             os.write(master, b"\r")
@@ -1587,11 +1619,14 @@ def main():
                 for row in report_rows
             ):
                 raise AssertionError("exported Analysis CSV omitted the plotline coverage result")
-            for _ in range(4):
+            for _ in range(7):  # Writing progress → Characters with activity expanded.
                 os.write(master, b"k")
                 read_for(0.05)
             if not wait_for_screen_fragments((b"Characters", b"Character coverage"), menu_start, timeout=3.0):
-                raise AssertionError("Analysis did not return to character results")
+                raise AssertionError(
+                    "Analysis did not return to character results; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x1b[6~" * 7)  # Select the First scene heatmap row.
             if not wait_for_screen_fragments(
                 ("Heatmap · First".encode("utf-8"),), menu_start, timeout=3.0

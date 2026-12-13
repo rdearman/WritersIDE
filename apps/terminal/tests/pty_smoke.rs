@@ -2102,6 +2102,15 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
     )
     .unwrap();
     drop(app);
+    let coverage_directory = project.join(".writers-ide");
+    std::fs::create_dir_all(&coverage_directory).unwrap();
+    std::fs::write(
+        coverage_directory.join("coverage.toml"),
+        format!(
+            "version = 1\n\n[[requirements]]\nid = \"mara-scenes\"\nlabel = \"Mara coverage\"\nentity_id = \"{mara}\"\ndimension = \"character\"\nminimum_scenes = 2\n"
+        ),
+    )
+    .unwrap();
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")

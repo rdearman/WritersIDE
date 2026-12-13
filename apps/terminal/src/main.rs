@@ -5169,7 +5169,7 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         legacy_command("search.query-assert-save", "Save Query Assertions", "Persist count assertions for a saved query", "View", "query-assert-save", true),
         legacy_command("search.query-assert-check", "Check Query Assertions", "Evaluate saved count assertions against refreshed results", "View", "query-assert-check", true),
-        legacy_command("analysis.coverage-add", "Add Coverage Rule", "Add a project-local character or plotline appearance requirement", "Plot", "coverage-add", true),
+        legacy_command("analysis.coverage-add", "Add Coverage Rule", "Add a project-local character, plotline, POV, location, or event coverage requirement", "Plot", "coverage-add", true),
         legacy_command("analysis.event-dependency-add", "Add Event Dependency", "Record a story-time precedence or prerequisite assertion", "Plot", "event-dependency-add", true),
         legacy_command("analysis.event-characters-set", "Set Event Participants", "Replace an event's explicit character participation", "Plot", "event-characters-set", true),
         legacy_command("analysis.event-locations-set", "Set Event Locations", "Replace an event's explicit location associations", "Plot", "event-locations-set", true),
@@ -52395,6 +52395,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         {
             "Structure & budgets"
         } else if row_start.starts_with("Writing")
+            || row_start.starts_with("Coverage ")
             || row_start.starts_with("No custom writing")
             || row_start.starts_with("Daily ")
             || row_start.starts_with("Challenge")
@@ -52526,10 +52527,14 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             "Writing activity"
                 if trimmed.starts_with("Session")
                     || trimmed.starts_with("Daily ")
-                    || trimmed.starts_with("Challenge") =>
+                    || trimmed.starts_with("Challenge")
+                    || trimmed.starts_with("Hall of Shame")
+                    || trimmed.starts_with("Streak")
+                    || trimmed.starts_with("Writing streak") =>
             {
                 "Writing sessions"
             }
+            "Writing activity" if trimmed.starts_with("Coverage ") => "Writing progress",
             "Writing activity" => "Writing progress",
             _ => current,
         };
@@ -56736,7 +56741,10 @@ fn load_coverage_config(root: &Path) -> Result<CoverageConfig, Box<dyn std::erro
                 if entry.id.trim().is_empty()
                     || entry.label.trim().is_empty()
                     || entry.entity_id.trim().is_empty()
-                    || !matches!(entry.dimension.as_str(), "character" | "plotline")
+                    || !matches!(
+                        entry.dimension.as_str(),
+                        "character" | "plotline" | "pov" | "location" | "event"
+                    )
                     || !ids.insert(&entry.id)
                 {
                     return Err(
@@ -56931,19 +56939,29 @@ fn coverage_report_rows(root: &Path, scenes: &[story_analysis::SceneAnalysisInpu
         })
         .collect::<Result<Vec<_>, String>>();
     match requirements {
-        Ok(requirements) => story_analysis::evaluate_coverage(scenes, &requirements)
-            .into_iter()
-            .map(|result| {
-                format!(
+        Ok(requirements) => {
+            let titles = scenes
+                .iter()
+                .map(|scene| (scene.scene_id.as_str(), scene.title.as_str()))
+                .collect::<BTreeMap<_, _>>();
+            let mut rows = Vec::new();
+            for result in story_analysis::evaluate_coverage(scenes, &requirements) {
+                rows.push(format!(
                     "Coverage {} · {} · {}/{} scenes · {}",
                     if result.coverage_met { "PASS" } else { "GAP" },
                     result.label,
                     result.matching_scene_ids.len(),
                     result.minimum_scenes,
                     result.requirement_id
-                )
-            })
-            .collect(),
+                ));
+                rows.extend(result.matching_scene_ids.into_iter().filter_map(|id| {
+                    titles
+                        .get(id.as_str())
+                        .map(|title| format!("  Scene · {title}"))
+                }));
+            }
+            rows
+        }
         Err(error) => vec![format!("Coverage config error: {error}")],
     }
 }
@@ -71505,6 +71523,73 @@ mod tests {
                 .requirements
                 .len(),
             0
+        );
+    }
+
+    #[test]
+    fn coverage_reports_accept_all_supported_dimensions_and_list_matching_scenes() {
+        let root = tempfile::tempdir().unwrap();
+        let scenes = vec![story_analysis::SceneAnalysisInput {
+            scene_id: "scene-1".into(),
+            title: "Evidence scene".into(),
+            chapter_id: None,
+            actual_words: 10,
+            target_words: None,
+            start_time: story_core::StoryTime::unknown(),
+            end_time: story_core::StoryTime::unknown(),
+            start_boundary: story_core::IntervalBoundary::Inclusive,
+            end_boundary: story_core::IntervalBoundary::Inclusive,
+            characters: vec![story_analysis::CharacterOnScene {
+                id: "entity-1".into(),
+                name: "Mara".into(),
+                role: story_core::ParticipationRole::Pov,
+            }],
+            plotlines: vec![story_analysis::PlotlineOnScene {
+                id: "entity-1".into(),
+                name: "Main plot".into(),
+            }],
+            locations: vec![story_analysis::StoryEntityOnScene {
+                id: "entity-1".into(),
+                name: "Harbor".into(),
+            }],
+            events: vec![story_analysis::StoryEntityOnScene {
+                id: "entity-1".into(),
+                name: "Signal".into(),
+            }],
+        }];
+        let dimensions = ["character", "plotline", "pov", "location", "event"];
+        save_coverage_config(
+            root.path(),
+            &CoverageConfig {
+                version: 1,
+                requirements: dimensions
+                    .iter()
+                    .map(|dimension| CoverageConfigEntry {
+                        id: format!("{dimension}-requirement"),
+                        label: format!("{dimension} coverage"),
+                        entity_id: "entity-1".into(),
+                        dimension: (*dimension).into(),
+                        minimum_scenes: 1,
+                    })
+                    .collect(),
+            },
+        )
+        .unwrap();
+
+        let rows = coverage_report_rows(root.path(), &scenes);
+        for dimension in dimensions {
+            assert!(
+                rows.iter().any(|row| row.starts_with(&format!(
+                    "Coverage PASS · {dimension} coverage · 1/1 scenes"
+                ))),
+                "{dimension} coverage was not evaluated: {rows:#?}"
+            );
+        }
+        assert_eq!(
+            rows.iter()
+                .filter(|row| row.as_str() == "  Scene · Evidence scene")
+                .count(),
+            dimensions.len()
         );
     }
 
@@ -93194,6 +93279,39 @@ mod tests {
                 "Book · 100/100 words",
             ]
         );
+    }
+
+    #[test]
+    fn analytics_coverage_and_contributors_belong_to_writing_progress() {
+        let rows = vec![
+            "Writing streak · current 1 day".into(),
+            "Coverage PASS · Mara appearance · 2/2 scenes · rule-1".into(),
+            "  Scene · First".into(),
+            "  Scene · Second".into(),
+        ];
+        let sections = analytics_sections(&rows);
+        let (category, category_rows) = sections
+            .iter()
+            .find(|(name, _)| name == "Writing activity")
+            .unwrap();
+        let subsections = analytics_subsections(category, category_rows);
+        let progress = subsections
+            .iter()
+            .find(|subsection| subsection.title == "Writing progress")
+            .unwrap();
+        assert!(
+            progress
+                .rows
+                .iter()
+                .any(|row| row.starts_with("Coverage PASS"))
+        );
+        assert!(progress.rows.iter().any(|row| row == "  Scene · First"));
+        assert!(progress.rows.iter().any(|row| row == "  Scene · Second"));
+        let sessions = subsections
+            .iter()
+            .find(|subsection| subsection.title == "Writing sessions")
+            .unwrap();
+        assert_eq!(sessions.rows, ["Writing streak · current 1 day"]);
     }
 
     #[test]
