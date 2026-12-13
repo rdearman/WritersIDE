@@ -11834,3 +11834,11 @@ Focused unit and production PTY checks pass; strict terminal Clippy, formatting,
 PTY syntax and diff checks pass. The view is text-based; graphical timelines,
 explicit off-camera event roles, remaining #102 scope, T4 and human acceptance
 remain open.
+
+## 13 December 2026 — #102 Scene Purpose analysis
+
+Structure & budgets now shows the distribution of standard Scene Purpose,
+including scene/word denominators, associated words, unspecified scenes and
+contributing-scene drill-down. Focused unit and production Analysis PTY pass.
+Strict terminal Clippy, formatting, harness syntax and diff checks pass. This
+is partial #102 work; T4 and human acceptance remain open.

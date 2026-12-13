@@ -309,6 +309,8 @@ def main():
     analytics_research_coverage = modes == ["analysis-research-coverage"]
     analytics_metadata_completeness = modes == ["analysis-metadata-completeness"]
     analytics_character_events = modes == ["analysis-character-events"]
+    analytics_scene_purpose = bool(modes and modes[0] == "analysis-scene-purpose")
+    analytics_purpose_target_index = int(modes[1]) if analytics_scene_purpose and len(modes) > 1 else 0
     word_budget_workflow = modes == ["word-budget-workflow"]
     structural_custom_metadata = modes == ["structural-custom-metadata"]
     structural_metadata_filter = modes == ["structural-metadata-filter"]
@@ -1305,6 +1307,7 @@ def main():
             or analytics_research_coverage
             or analytics_metadata_completeness
             or analytics_character_events
+            or analytics_scene_purpose
         ):
             set_size(master, 70, 180)
             screen_rows, screen_columns = 70, 180
@@ -1389,6 +1392,24 @@ def main():
                     )
                 )
             if analytics_character_events:
+                categories = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Overview",
+                        "Scene status",
+                        "Point of view",
+                        "Characters",
+                        "Locations",
+                        "Plots and subplots",
+                        "Structure & budgets",
+                        "Custom metadata",
+                        "Chronology",
+                        "Writing activity",
+                        "Linguistic Analysis",
+                        "Figures and Objects",
+                    )
+                )
+            if analytics_scene_purpose:
                 categories = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -1593,7 +1614,7 @@ def main():
                     rows = terminal_snapshot(output, screen_rows, screen_columns)
                     if any(
                         "▸" in row
-                        and row.split("▸", 1)[1].strip().startswith("Scene · The council")
+                        and row.rsplit("▸", 1)[1].strip().startswith("Scene · The council")
                         for row in rows
                     ):
                         break
@@ -1638,6 +1659,65 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit after Character timeline workflow")
                 print("PTY Analysis passed: parallel character event lanes and linked-scene drill-down work.")
+                return
+            if analytics_scene_purpose:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                for _ in range(6):
+                    os.write(master, b"j")
+                    read_for(0.04)
+                purpose_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Scene purpose coverage · 3 active manuscript scenes · 6 scene words · one purpose per scene",
+                        "Scene purpose · Setup · 2/3 scenes (66.7%) · 6/6 words (100.0%)",
+                        "Unspecified scene purpose · 1/3 scenes (33.3%)",
+                        "Scene · Unassigned",
+                    )
+                )
+                if not wait_for_screen_fragments(purpose_markers, menu_start, timeout=3.0):
+                    raise AssertionError(
+                        "Scene purpose report omitted its denominator, category, or unspecified scenes; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                target_selected = False
+                for _ in range(analytics_purpose_target_index):
+                    os.write(master, b"\x1b[6~")
+                    read_for(0.1)
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    if any(
+                        "▸" in row
+                        and row.rsplit("▸", 1)[1].strip().startswith("Scene · Setup One")
+                        for row in rows
+                    ):
+                        target_selected = True
+                        break
+                if not target_selected:
+                    raise AssertionError(
+                        "Scene purpose result did not expose its contributing manuscript scene; screen: "
+                        + repr(rows)
+                        + " selected lines: "
+                        + repr([row for row in rows if "▸" in row])
+                    )
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"Purpose analysis first.",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "Scene purpose drill-down did not open the correct manuscript scene; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("Scene purpose Analysis workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after Scene purpose workflow")
+                print("PTY Analysis passed: scene purpose coverage and contributing-scene drill-down work.")
                 return
             # Give the report pane enough width to expose full methodology and
             # unsupported-language diagnostics rather than asserting clipped

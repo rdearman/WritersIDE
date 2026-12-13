@@ -52521,6 +52521,9 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         } else if row_start.starts_with("Chapter")
             || row_start.starts_with("Section")
             || row_start.starts_with("Part ")
+            || row_start.starts_with("Scene purpose coverage")
+            || row_start.starts_with("Scene purpose ·")
+            || row_start.starts_with("Unspecified scene purpose")
             || row_start.starts_with("Scene length")
             || row_start.starts_with("Mean ·")
             || row_start.starts_with("Median ·")
@@ -52673,6 +52676,13 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                     || trimmed.starts_with("Budget") =>
             {
                 "Word budgets"
+            }
+            "Structure & budgets"
+                if trimmed.starts_with("Scene purpose coverage")
+                    || trimmed.starts_with("Scene purpose ·")
+                    || trimmed.starts_with("Unspecified scene purpose") =>
+            {
+                "Scene purpose"
             }
             "Structure & budgets" => "Structural distribution",
             "Writing activity"
@@ -55055,6 +55065,66 @@ fn analytics_scene_length_rows(data: &[story_analysis::SceneAnalysisInput]) -> V
         data.iter().filter(|scene| scene.actual_words == 0).count(),
         count
     ));
+    rows
+}
+
+fn analytics_scene_purpose_rows(
+    app: &WriterApp,
+    data: &[story_analysis::SceneAnalysisInput],
+) -> Vec<String> {
+    let scenes = match app.list_scenes(false) {
+        Ok(scenes) => scenes,
+        Err(error) => return vec![format!("Scene purpose analysis unavailable: {error}")],
+    };
+    let actual_words = data
+        .iter()
+        .map(|scene| (scene.scene_id.as_str(), scene.actual_words))
+        .collect::<BTreeMap<_, _>>();
+    let denominator = scenes.len();
+    let word_denominator = data
+        .iter()
+        .map(|scene| u128::from(scene.actual_words))
+        .sum::<u128>();
+    let mut purposes = BTreeMap::<String, (usize, u128, Vec<String>)>::new();
+    let mut unspecified = Vec::new();
+    for record in scenes {
+        let words = u128::from(
+            actual_words
+                .get(record.scene.id.to_string().as_str())
+                .copied()
+                .unwrap_or(record.actual_words),
+        );
+        let purpose = record.scene.purpose.trim();
+        if purpose.is_empty() {
+            unspecified.push(record.scene.title);
+        } else {
+            let entry = purposes.entry(purpose.to_owned()).or_default();
+            entry.0 += 1;
+            entry.1 = entry.1.saturating_add(words);
+            entry.2.push(record.scene.title);
+        }
+    }
+    let mut rows = vec![format!(
+        "Scene purpose coverage · {denominator} active manuscript scenes · {word_denominator} scene words · one purpose per scene"
+    )];
+    for (purpose, (count, words, titles)) in purposes {
+        rows.push(format!(
+            "Scene purpose · {purpose} · {count}/{denominator} scenes ({}) · {words}/{word_denominator} words ({})",
+            analytics_percentage(count as u128, denominator as u128),
+            analytics_percentage(words, word_denominator)
+        ));
+        rows.extend(titles.into_iter().map(|title| format!("  Scene · {title}")));
+    }
+    rows.push(format!(
+        "Unspecified scene purpose · {}/{denominator} scenes ({})",
+        unspecified.len(),
+        analytics_percentage(unspecified.len() as u128, denominator as u128)
+    ));
+    rows.extend(
+        unspecified
+            .into_iter()
+            .map(|title| format!("  Scene · {title}")),
+    );
     rows
 }
 
@@ -57665,6 +57735,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 &names,
             ));
             rows.extend(analytics_scene_length_rows(&data));
+            rows.extend(analytics_scene_purpose_rows(&s.app, &data));
             let project = match s.app.get_project() {
                 Ok(project) => project,
                 Err(error) => return vec![format!("Linguistic analysis unavailable: {error}")],
@@ -96862,6 +96933,45 @@ mod tests {
                 "No manuscript scenes to measure"
             ]
         );
+    }
+
+    #[test]
+    fn scene_purpose_report_has_exclusive_scene_and_word_denominators() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Setup One", 0).unwrap();
+        let second = app.create_scene(chapter, "Setup Two", 1).unwrap();
+        let unspecified = app.create_scene(chapter, "Unassigned", 2).unwrap();
+        for (scene, purpose, prose) in [
+            (first, "Setup", "alpha beta"),
+            (second, "Setup", "gamma delta epsilon"),
+            (unspecified, "", ""),
+        ] {
+            let mut metadata = app.get_scene(scene).unwrap().scene;
+            metadata.purpose = purpose.into();
+            app.update_scene_metadata(&metadata).unwrap();
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), prose).unwrap();
+        }
+        let data = app.analytics_dataset().unwrap();
+        let rows = analytics_scene_purpose_rows(&app, &data);
+        assert!(rows.iter().any(|row| {
+            row == "Scene purpose coverage · 3 active manuscript scenes · 5 scene words · one purpose per scene"
+        }));
+        assert!(rows.iter().any(|row| {
+            row == "Scene purpose · Setup · 2/3 scenes (66.7%) · 5/5 words (100.0%)"
+        }));
+        assert!(
+            rows.iter()
+                .any(|row| row == "Unspecified scene purpose · 1/3 scenes (33.3%)")
+        );
+        assert_eq!(
+            analytics_result_scene_id(&app, "  Scene · Setup One").unwrap(),
+            Some(first)
+        );
+        assert!(rows.iter().any(|row| row == "  Scene · Setup Two"));
+        assert!(rows.iter().any(|row| row == "  Scene · Unassigned"));
     }
 
     #[test]

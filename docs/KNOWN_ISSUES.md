@@ -1209,3 +1209,7 @@ work remain open.
 graphical timeline. Event-only records and scene drill-down work, but explicit
 off-camera event roles, saved configurable reports, the remaining approved
 analysis scope, T4 and human acceptance remain outstanding.
+
+Scene-purpose distribution is now available with explicit active-scene and
+word denominators plus drill-down. Conflict-type analysis and saved configurable
+reports remain outstanding in #102; no T4 or human acceptance is claimed.

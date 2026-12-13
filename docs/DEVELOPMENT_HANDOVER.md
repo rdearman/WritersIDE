@@ -4903,3 +4903,16 @@ that scene. Focused calculation and production-menu PTY tests pass, along with
 strict terminal Clippy, formatting, PTY syntax and diff checks. This is not a
 graphical timeline, does not add an explicit off-camera event role, and does
 not complete #102, T4 or human acceptance.
+
+## 13 December 2026 — #102 scene-purpose distribution
+
+Analysis > Structure & budgets now summarizes standard Scene Purpose values
+using one-purpose-per-scene counts, active-scene and actual-word denominators,
+associated word totals, an explicit unspecified-purpose bucket, and contributing
+Scene rows. Word counts use the current analytics dataset, including loaded
+buffer counts. A focused unit fixture checks exclusive count/word arithmetic
+and safe scene identity; a production Analysis-menu PTY verifies visible values
+and Enter opening the correct purpose-bearing Scene. Strict terminal Clippy,
+formatting, PTY syntax and diff checks pass. No T4 or human acceptance is
+claimed; conflict reports, saved configurable reports, and the wider #102
+scope remain open.

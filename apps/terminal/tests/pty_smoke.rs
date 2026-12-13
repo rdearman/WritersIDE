@@ -2465,6 +2465,50 @@ fn production_pty_analysis_shows_parallel_character_events_and_drilldown() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_shows_scene_purpose_coverage_and_drilldown() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scene Purpose");
+    let mut app = WriterApp::create_project(&project, "Scene Purpose").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Setup One", 0).unwrap();
+    let second = app.create_scene(chapter, "Setup Two", 1).unwrap();
+    app.create_scene(chapter, "Unassigned", 2).unwrap();
+    for (scene, purpose, prose) in [
+        (first, "Setup", "Purpose analysis first."),
+        (second, "Setup", "gamma delta epsilon"),
+    ] {
+        let mut metadata = app.get_scene(scene).unwrap().scene;
+        metadata.purpose = purpose.into();
+        app.update_scene_metadata(&metadata).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), prose).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-scene-purpose")
+        .arg("9")
+        .output()
+        .expect("open scene purpose report through the production Analysis menu");
+    assert!(
+        result.status.success(),
+        "scene purpose Analysis workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_hierarchical_word_budget_editing_persists_author_allocations() {
     let _guard = lock_pty_test();
     use std::process::Command;
