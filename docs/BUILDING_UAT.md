@@ -87,11 +87,12 @@ refuses to replace a real directory so existing user data cannot be lost.
 Inspect and migrate such data before the next build. `UAT/`, source manuscripts
 and paths outside exact managed package names are never retention targets.
 
-The repository's existing `preserved-uat-data` was inspected before cleanup:
-its project manuscript text and default project/scene metadata match the
-committed synthetic fixtures; diagnostic JSONL logs are unique and are kept.
-The application binaries and generated sample projects are reproducible, not
-author manuscripts. See the current handover for the one-time cleanup record.
+The repository's `preserved-uat-data` was inspected as part of retention.
+Verified author data and diagnostic logs remain preserved. On 13 December
+2026, Alpha 89 was removed after inspection showed its only file was a
+LibreOffice registry preference matching an existing verified preserved
+copy; no manuscript, report or diagnostic was present. See the current
+handover for the cleanup record.
 
 Inspect preserved state before manually removing it; it may contain author
 work. The monotonically increasing version is stored outside numbered packages

@@ -1,3 +1,13 @@
+## 13 December 2026 — UAT retention verified
+
+The corrected preservation hashing passed 13 packaging-state tests (one
+fixture skip). Real-package retention verified author-data snapshots,
+removed older managed bundles and left Alphas 117–119. Alpha 89's sole
+LibreOffice registry file matched its existing preserved copy before removal.
+`current-test` remains verified Alpha 119. No manuscript, report or
+diagnostic file was removed. Alpha 119 is exploratory; full T4 and human
+acceptance remain open.
+
 ## 13 December 2026 — #102 chapter-scoped readability
 
 Linguistic Analysis now aggregates documents by containing Chapter and
@@ -9,7 +19,7 @@ human acceptance remain open.
 
 ## 13 December 2026 — Alpha UAT 119
 
-Exploratory Alpha 119 is frozen at `6000061b1e5c96cf4a4b785362145a7309ac48b5` and `test-builds/current-test` points to it. Package release build, sample DB integrity, checksum/relocation, launch/sample-open/clean-exit, pane and diagnostics smoke passed. Full T4 and human acceptance were not performed. Retention preserved older packages because a filter mismatch prevented author-data checksums from matching. A focused helper correction and 13 packaging-state tests now pass; one test skips because its old package fixture has already been retired. The corrected retention still needs a real-bundle run. Alpha 89 is incomplete and remains untouched.
+Exploratory Alpha 119 is frozen at `6000061b1e5c96cf4a4b785362145a7309ac48b5` and `test-builds/current-test` points to it. Package release build, sample DB integrity, checksum/relocation, launch/sample-open/clean-exit, pane and diagnostics smoke passed. Full T4 and human acceptance were not performed. Retention initially deferred cleanup because of a filter mismatch; the helper correction and 13 packaging-state tests pass (one skip because Alpha 107 was retired), and the real-bundle run preserved current data and removed older packages. Alpha 89's only file was checksum-matched to its preserved copy before removal. Only Alphas 117–119 remain.
 
 ## 13 December 2026 — #102 Scene Purpose chart export
 
