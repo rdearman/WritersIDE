@@ -2333,6 +2333,42 @@ fn production_pty_analysis_compares_document_readability_and_drills_down() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_measures_a_selected_manuscript_passage() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Selected Passage Readability");
+    let mut app = WriterApp::create_project(&project, "Selected Passage Readability").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let opening = app.create_scene(chapter, "Opening", 0).unwrap();
+    app.create_scene(chapter, "Second scene", 1).unwrap();
+    app.create_scene(chapter, "Third scene", 2).unwrap();
+    let source = "The river bends beneath the distant hill. Mara walks toward the quiet station. The morning signal remains unseen.";
+    let (_, hash) = app.load_scene_text(opening).unwrap();
+    app.save_scene_text(opening, Some(&hash), source).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-selection-readability")
+        .output()
+        .expect("open selection readability through the production Analysis menu");
+    assert!(
+        result.status.success(),
+        "selected-passage readability workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_analysis_shows_issue_status_and_linked_scenes() {
     let _guard = lock_pty_test();
     use std::process::Command;

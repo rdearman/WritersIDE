@@ -1,3 +1,20 @@
+## 13 December 2026 — #102 selected-passage readability
+
+Opening Analysis > Writing Progress from a selected manuscript passage now
+captures that passage in the focused pane and adds a Selected passage group to
+Linguistic Analysis. The group uses the source document's effective language
+and explicitly identifies the captured snapshot and source. Continuous
+selections spanning documents are analyzed only if their sources are all
+manuscript buffers; mixed language is reported as unsupported rather than
+combining formulae. Scratch and external-text selections are excluded. The
+snapshot is cleared when the pane leaves Analytics and is not duplicated in
+the persisted session. Verification: readability unit tests (7/7), capture
+unit test (1/1), production menu/editor PTY author journey (1/1, 7.67 s),
+terminal all-target Clippy with warnings denied, formatting, PTY Python syntax
+and diff checks passed. No T4 or human acceptance. The broader #102 scope
+remains open, including saved report definitions, additional language
+algorithms and report configuration/export completeness.
+
 ## 13 December 2026 — UAT retention verified
 
 After Alpha 119 publication, the corrected retention helper verified and

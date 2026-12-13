@@ -5,6 +5,16 @@ descendant documents through nested Sections, and provides exact source
 drill-down. Selection-level comparison, additional language algorithms,
 saved report definitions, T4 and human acceptance remain outstanding.
 
+## 13 December 2026 — selected-passage readability needs UAT
+
+Linguistic Analysis now includes a captured selected-manuscript-passage
+scope when opened from an editor selection. The source and effective language
+are stated; scratch/external selections are excluded and mixed-language
+selections do not combine formulae. Targeted unit and production PTY checks
+pass. Human acceptance, session restoration of selection snapshots, language
+coverage beyond English/Swedish, selection-to-document/chapter/book comparison
+and saved configurable report definitions remain unverified or incomplete.
+
 ## 13 December 2026 — UAT retention safeguard corrected
 
 Alpha UAT 119 packaged successfully from `6000061b1e5c96cf4a4b785362145a7309ac48b5`; its manifest accurately says full T4/human acceptance were not performed. Preservation verification previously hashed cache/shared-memory files omitted by the copy. The corrected helper and packaging-state tests pass; the real-bundle run leaves only Alphas 117–119. Alpha 89's sole LibreOffice registry file matched its verified preserved copy before removal. Retention still defers unsafe, active, missing or incomplete targets.

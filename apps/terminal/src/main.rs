@@ -50,8 +50,8 @@ mod project_persistence_tests;
 mod session_recovery;
 
 use pane_registry::{
-    DocumentBuffer, DocumentBuffers, OutlinerColumn, PaneOwnership, PaneState, PaneStates,
-    ScenePresentationSort,
+    AnalyticsSelectionSnapshot, DocumentBuffer, DocumentBuffers, OutlinerColumn, PaneOwnership,
+    PaneState, PaneStates, ScenePresentationSort,
 };
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
@@ -12594,6 +12594,7 @@ impl AppState {
                     analytics_expanded_categories: saved_view
                         .map(|pane| pane.analytics_expanded_categories.iter().cloned().collect())
                         .unwrap_or_default(),
+                    analytics_selection_snapshot: None,
                     selection_key,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
@@ -17956,6 +17957,7 @@ impl AppState {
             workspace: Workspace::Outline,
             selected,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selection_snapshot: None,
             selection_key: selected_key,
             outline_detail_focused: false,
             outline_detail_field: 0,
@@ -18075,6 +18077,7 @@ impl AppState {
             workspace: Workspace::Editor,
             selected: focused_selected,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
@@ -20565,6 +20568,7 @@ impl AppState {
                     workspace: Workspace::Editor,
                     selected,
                     analytics_expanded_categories,
+                    analytics_selection_snapshot: None,
                     selection_key: None,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
@@ -20699,6 +20703,7 @@ impl AppState {
                     workspace: Workspace::Editor,
                     selected,
                     analytics_expanded_categories,
+                    analytics_selection_snapshot: None,
                     selection_key: None,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
@@ -20787,6 +20792,7 @@ impl AppState {
                 workspace: Workspace::Editor,
                 selected: self.selected,
                 analytics_expanded_categories: BTreeSet::new(),
+                analytics_selection_snapshot: None,
                 selection_key: None,
                 outline_detail_focused: false,
                 outline_detail_field: 0,
@@ -24567,6 +24573,11 @@ impl AppState {
             return;
         }
         if self.workspace != w {
+            let analytics_selection_snapshot = if w == Workspace::Analytics {
+                self.analytics_selection_snapshot()
+            } else {
+                None
+            };
             if w == Workspace::Analytics {
                 self.selected = 0;
                 self.scroll = 0;
@@ -24679,6 +24690,10 @@ impl AppState {
                 self.proposal_review_index = 0;
             }
             self.workspace = w;
+            let focused_pane_id = self.pane_states.focused_id();
+            if let Some(pane) = self.pane_states.get_mut(focused_pane_id) {
+                pane.analytics_selection_snapshot = analytics_selection_snapshot;
+            }
             if w == Workspace::Outline {
                 self.record_tutorial_action("outline");
                 self.record_tutorial_action("show-outline");
@@ -39945,6 +39960,73 @@ impl AppState {
         );
         Some(lines.join("\n"))
     }
+    fn analytics_selection_snapshot(&self) -> Option<AnalyticsSelectionSnapshot> {
+        let pane = self.focused_registered_pane()?;
+        if pane.workspace != Workspace::Editor {
+            return None;
+        }
+        let text = self.selected_text()?.trim().to_owned();
+        if text.is_empty() {
+            return None;
+        }
+        let current_key = self.pane_buffer_identity(pane.pane_id)?.to_owned();
+        let source_keys = if let Some(context) = pane.continuous_edit.as_ref() {
+            let anchor = context.selection_anchor.as_ref()?;
+            let start = context
+                .sources
+                .iter()
+                .position(|source| source.key == anchor.source_key)?;
+            let end = context
+                .sources
+                .iter()
+                .position(|source| source.key == current_key)?;
+            let (start, end) = if start <= end {
+                (start, end)
+            } else {
+                (end, start)
+            };
+            context.sources[start..=end]
+                .iter()
+                .map(|source| source.key.clone())
+                .collect::<Vec<_>>()
+        } else {
+            vec![current_key]
+        };
+        let project = self.app.get_project().ok()?;
+        let mut sources = Vec::new();
+        let mut languages = BTreeSet::new();
+        for key in source_keys {
+            if let Some(raw_id) = key.strip_prefix("scene:") {
+                let id = SceneId(uuid::Uuid::parse_str(raw_id).ok()?);
+                let record = self.app.get_scene(id).ok()?;
+                languages.insert(record.scene.effective_language_code(&project).to_owned());
+                sources.push(format!("Scene · {}", record.scene.title));
+            } else {
+                // Scratch and external-text selections are not manuscript
+                // readability samples and must not be misreported as such.
+                let raw_id = key.strip_prefix("content-unit:")?;
+                let id = story_core::ContentUnitId(uuid::Uuid::parse_str(raw_id).ok()?);
+                let unit = self.app.get_content_unit(id).ok()?;
+                languages.insert(unit.effective_language_code(&project).to_owned());
+                sources.push(format!("Prose document · {}", unit.title));
+            }
+        }
+        let language = if languages.len() == 1 {
+            languages.into_iter().next()?
+        } else {
+            "mixed".into()
+        };
+        let source_label = if sources.len() == 1 {
+            sources.pop()?
+        } else {
+            format!("Continuous selection · {} documents", sources.len())
+        };
+        Some(AnalyticsSelectionSnapshot {
+            source_label,
+            language,
+            text,
+        })
+    }
     fn cut_selected_text(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(text) = self.selected_text() else {
             self.message = "Select manuscript text before cutting".into();
@@ -52536,6 +52618,9 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         {
             "Research Coverage"
         } else if row_start.starts_with("Linguistic analysis")
+            || row_start.starts_with("Selection readability")
+            || row_start.starts_with("Selection detail")
+            || row_start.starts_with("Selection scope")
             || row_start.starts_with("Document readability")
             || row_start.starts_with("Document detail")
             || row_start.starts_with("Document source")
@@ -52747,6 +52832,13 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             "Writing activity" => "Writing progress",
             "Linguistic Analysis" if trimmed.starts_with("Linguistic method ·") => {
                 "Method and scope"
+            }
+            "Linguistic Analysis"
+                if trimmed.starts_with("Selection readability")
+                    || trimmed.starts_with("Selection detail")
+                    || trimmed.starts_with("Selection scope") =>
+            {
+                "Selected passage"
             }
             "Linguistic Analysis"
                 if trimmed.starts_with("Document readability")
@@ -55803,6 +55895,24 @@ fn analytics_document_readability_rows(label: &str, language: &str, text: &str) 
     rows
 }
 
+fn analytics_selection_readability_rows(snapshot: &AnalyticsSelectionSnapshot) -> Vec<String> {
+    let mut rows = vec![format!(
+        "Selection readability · {} · {}",
+        snapshot.source_label, snapshot.language
+    )];
+    rows.extend(
+        analytics_readability_rows(&snapshot.language, &snapshot.text)
+            .into_iter()
+            .skip(1)
+            .map(|detail| format!("Selection detail · {} · {detail}", snapshot.source_label)),
+    );
+    rows.push(format!(
+        "Selection scope · captured manuscript text from {} when Linguistic Analysis was opened",
+        snapshot.source_label
+    ));
+    rows
+}
+
 struct AnalyticsReadabilityDocument {
     title: String,
     kind: &'static str,
@@ -58342,6 +58452,12 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 &structural_nodes,
                 &readability_documents,
             ));
+            if let Some(snapshot) = s
+                .focused_registered_pane()
+                .and_then(|pane| pane.analytics_selection_snapshot.as_ref())
+            {
+                rows.extend(analytics_selection_readability_rows(snapshot));
+            }
             rows.extend(document_readability);
             let budget_units = units
                 .iter()
@@ -96288,6 +96404,69 @@ mod tests {
     }
 
     #[test]
+    fn selected_passage_readability_is_a_labeled_snapshot_and_groups_in_linguistics() {
+        let snapshot = AnalyticsSelectionSnapshot {
+            source_label: "Scene · Opening".into(),
+            language: "en-GB".into(),
+            text: "The river bends beneath the hill. Mara walks toward the station.".into(),
+        };
+        let rows = analytics_selection_readability_rows(&snapshot);
+        assert!(
+            rows.iter()
+                .any(|row| { row == "Selection readability · Scene · Opening · en-GB" })
+        );
+        assert!(rows.iter().any(|row| {
+            row.starts_with(
+                "Selection detail · Scene · Opening · Readability · Flesch Reading Ease",
+            )
+        }));
+        assert!(rows.iter().any(|row| {
+            row.starts_with("Selection scope · captured manuscript text from Scene · Opening")
+        }));
+        let sections = analytics_sections(&rows);
+        let linguistic = sections
+            .iter()
+            .find(|(category, _)| category == "Linguistic Analysis")
+            .unwrap();
+        let selected = analytics_subsections(&linguistic.0, &linguistic.1)
+            .into_iter()
+            .find(|subsection| subsection.title == "Selected passage")
+            .unwrap();
+        assert_eq!(selected.rows, rows);
+    }
+
+    #[test]
+    fn opening_linguistic_analysis_captures_only_selected_manuscript_text() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "The river bends beneath the hill.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor_selection = Some((0, 0));
+        state.cursor = (0, 5);
+        state.switch(Workspace::Analytics);
+        let snapshot = state
+            .focused_registered_pane()
+            .and_then(|pane| pane.analytics_selection_snapshot.as_ref())
+            .unwrap();
+        assert_eq!(snapshot.source_label, "Scene · Opening");
+        assert_eq!(snapshot.language, "en-GB");
+        assert_eq!(snapshot.text, "The r");
+        state.switch(Workspace::Outline);
+        assert!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .analytics_selection_snapshot
+                .is_none()
+        );
+    }
+
+    #[test]
     fn analytics_readability_uses_unsaved_buffers_and_document_language_overrides() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -104044,6 +104223,7 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
@@ -104218,6 +104398,7 @@ mod tests {
             workspace: Workspace::Outline,
             selected: 2,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selection_snapshot: None,
             selection_key: Some(format!("scene:{later}")),
             outline_detail_focused: false,
             outline_detail_field: 0,
@@ -104363,6 +104544,7 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
@@ -104507,6 +104689,7 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,

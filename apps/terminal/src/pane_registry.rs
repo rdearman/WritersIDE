@@ -873,6 +873,11 @@ pub(super) struct PaneState {
     pub(super) selected: usize,
     /// Expanded report branches in this pane's hierarchical Analysis browser.
     pub(super) analytics_expanded_categories: BTreeSet<String>,
+    /// Optional text captured when opening Linguistic Analysis from a
+    /// manuscript selection. This is a report snapshot, not another editable
+    /// document buffer; it remains local to the pane and is intentionally not
+    /// persisted as duplicate manuscript text in the session file.
+    pub(super) analytics_selection_snapshot: Option<AnalyticsSelectionSnapshot>,
     /// Focus within the Outline pane's Selected Outline Item form. This is
     /// pane-local because Outline panes retain independent selections.
     pub(super) outline_detail_focused: bool,
@@ -959,6 +964,13 @@ pub(super) struct PaneState {
     pub(super) series_references: Vec<crate::SeriesReferenceRow>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct AnalyticsSelectionSnapshot {
+    pub(super) source_label: String,
+    pub(super) language: String,
+    pub(super) text: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct ContinuousEditPane {
     pub(super) root: NodeId,
@@ -1012,6 +1024,7 @@ impl PaneState {
             scene_search_ids: None,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selection_snapshot: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),

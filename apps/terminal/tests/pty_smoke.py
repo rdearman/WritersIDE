@@ -313,6 +313,7 @@ def main():
     analytics_scene_purpose_svg = modes == ["analysis-scene-purpose-svg"]
     analytics_heading_hierarchy = modes == ["analysis-heading-hierarchy"]
     analytics_document_readability = modes == ["analysis-document-readability"]
+    analytics_selection_readability = modes == ["analysis-selection-readability"]
     analytics_purpose_target_index = int(modes[1]) if analytics_scene_purpose and len(modes) > 1 else 0
     analytics_conflict_profile = modes == ["analysis-conflict-profile"]
     word_budget_workflow = modes == ["word-budget-workflow"]
@@ -1316,11 +1317,32 @@ def main():
             or analytics_conflict_profile
             or analytics_heading_hierarchy
             or analytics_document_readability
+            or analytics_selection_readability
         ):
             set_size(master, 70, 180)
             screen_rows, screen_columns = 70, 180
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
                 os.write(master, b"\x1b")
+            if analytics_selection_readability:
+                show_outline_tree_presentation()
+                if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
+                    raise AssertionError("Outline could not select the readability test Scene")
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"The river bends beneath the distant hill.",), timeout=3.0
+                ):
+                    raise AssertionError(
+                        "the selected readability Scene did not open in the Editor; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x01")  # Ctrl+A selects the current manuscript text.
+                if not wait_for_screen_fragments(
+                    (b"Selected all text in the current manuscript document",), timeout=2.0
+                ):
+                    raise AssertionError(
+                        "Ctrl+A did not establish the manuscript selection; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
             menu_start = open_global_menu_category("Analysis")
             select_visible_menu_item("Writing Progress")
             os.write(master, b"\r")
@@ -1473,7 +1495,7 @@ def main():
                         "Figures and Objects",
                     )
                 )
-            if analytics_document_readability:
+            if analytics_document_readability or analytics_selection_readability:
                 categories = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -1642,6 +1664,39 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit after document readability workflow")
                 print("PTY Analysis passed: per-document language scores drill down to the exact Scene.")
+                return
+            if analytics_selection_readability:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                for _ in range(10):
+                    os.write(master, b"j")
+                    read_for(0.08)
+                selection_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Linguistic Analysis",
+                        "Selection readability · Scene · Opening · en-GB",
+                        "Selection detail · Scene · Opening · Linguistic method",
+                        "Selection detail · Scene · Opening · Readability · Flesch Reading Ease",
+                        "Selection scope · captured manuscript text from Scene · Opening",
+                    )
+                )
+                if not wait_for_screen_fragments(selection_markers, menu_start, timeout=3.0):
+                    raise AssertionError(
+                        "Linguistic Analysis omitted the selected manuscript passage; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("selected-passage Analysis workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after selected-passage analysis")
+                print("PTY Analysis passed: selected manuscript text is measured in Linguistic Analysis.")
                 return
             if analytics_issue_coverage:
                 set_size(master, 70, 320)

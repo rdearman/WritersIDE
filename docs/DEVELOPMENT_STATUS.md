@@ -1,3 +1,13 @@
+## 13 December 2026 — #102 selected-passage readability
+
+Opening Analysis > Writing Progress with selected manuscript text adds a
+pane-local selected-passage report under Linguistic Analysis, labeled with
+source and effective language and explicitly marked as a captured snapshot.
+Scratch/external selections are excluded; mixed-language ranges do not run a
+single-language formula. Unit/readability tests (8), focused production PTY,
+strict terminal Clippy, format and harness syntax passed. No T4 or human
+acceptance. Saved configurable reports and remaining #102 scope remain open.
+
 ## 13 December 2026 — UAT retention verified
 
 The corrected preservation hashing passed 13 packaging-state tests (one
