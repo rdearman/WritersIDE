@@ -1596,6 +1596,9 @@ def main():
                         "Document detail · Scene · French note · Readability · unavailable",
                         "language-appropriate formula is implemented for fr-FR",
                         "Document source · Scene · Opening",
+                        "Chapter readability · Chapter One · en-GB · 2 documents",
+                        "Chapter readability · Chapter One · fr-FR · 1 documents",
+                        "Chapter source · Scene · Opening",
                     )
                 )
                 if not wait_for_screen_fragments(readability_markers, menu_start, timeout=3.0):
@@ -1607,7 +1610,7 @@ def main():
                 for _ in range(40):
                     rows = terminal_snapshot(output, screen_rows, screen_columns)
                     if any(
-                        row.rsplit("▸", 1)[-1].strip().startswith("Document source · Scene · Opening")
+                        row.rsplit("▸", 1)[-1].strip().startswith("Chapter source · Scene · Opening")
                         for row in rows
                         if "▸" in row
                     ):

@@ -1,3 +1,12 @@
+## 13 December 2026 — #102 chapter-scoped readability
+
+Linguistic Analysis now aggregates documents by containing Chapter and
+effective language, including descendants beneath nested Sections. Chapter
+results list their source documents and drill down to the exact selected
+document. Focused hierarchy/language unit, identity and production PTY tests
+pass. Selection-level comparison, additional language algorithms, T4 and
+human acceptance remain open.
+
 ## 13 December 2026 — #102 Scene Purpose chart export
 
 Scene Purpose can now be exported as SVG from Analysis > Export Report. The

@@ -52539,6 +52539,9 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             || row_start.starts_with("Document readability")
             || row_start.starts_with("Document detail")
             || row_start.starts_with("Document source")
+            || row_start.starts_with("Chapter readability")
+            || row_start.starts_with("Chapter detail")
+            || row_start.starts_with("Chapter source")
             || row_start.starts_with("Readability ·")
             || row_start.starts_with("Linguistic method ·")
         {
@@ -52748,7 +52751,10 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             "Linguistic Analysis"
                 if trimmed.starts_with("Document readability")
                     || trimmed.starts_with("Document detail")
-                    || trimmed.starts_with("Document source") =>
+                    || trimmed.starts_with("Document source")
+                    || trimmed.starts_with("Chapter readability")
+                    || trimmed.starts_with("Chapter detail")
+                    || trimmed.starts_with("Chapter source") =>
             {
                 "Document comparisons"
             }
@@ -53878,6 +53884,7 @@ fn analytics_result_scene_id(
     } else if let Some(title) = row
         .strip_prefix("Heading document · Scene ·")
         .or_else(|| row.strip_prefix("Document source · Scene ·"))
+        .or_else(|| row.strip_prefix("Chapter source · Scene ·"))
     {
         title.trim()
     } else if let Some(title) = row
@@ -53926,6 +53933,10 @@ fn analytics_result_content_unit_id(
         .or_else(|| {
             row.trim_start()
                 .strip_prefix("Document source · Prose document ·")
+        })
+        .or_else(|| {
+            row.trim_start()
+                .strip_prefix("Chapter source · Prose document ·")
         })
     else {
         return Ok(None);
@@ -55789,6 +55800,74 @@ fn analytics_document_readability_rows(label: &str, language: &str, text: &str) 
             .map(|detail| format!("Document detail · {label} · {detail}")),
     );
     rows.push(format!("Document source · {label}"));
+    rows
+}
+
+struct AnalyticsReadabilityDocument {
+    title: String,
+    kind: &'static str,
+    parent: Option<story_core::NodeId>,
+    language: String,
+    text: String,
+}
+
+fn analytics_chapter_readability_rows(
+    nodes: &[story_storage::StructuralNodeSummary],
+    documents: &[AnalyticsReadabilityDocument],
+) -> Vec<String> {
+    let nodes_by_id = nodes
+        .iter()
+        .map(|node| (node.id, node))
+        .collect::<BTreeMap<_, _>>();
+    let mut chapter_documents =
+        BTreeMap::<(story_core::NodeId, String), Vec<&AnalyticsReadabilityDocument>>::new();
+    for document in documents {
+        let mut ancestor = document.parent;
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(id) = ancestor {
+            if !visited.insert(id) {
+                break;
+            }
+            let Some(node) = nodes_by_id.get(&id) else {
+                break;
+            };
+            if node.kind == "chapter" {
+                chapter_documents
+                    .entry((id, document.language.clone()))
+                    .or_default()
+                    .push(document);
+            }
+            ancestor = node.parent_id;
+        }
+    }
+
+    let mut rows = Vec::new();
+    for ((chapter_id, language), documents) in chapter_documents {
+        let Some(chapter) = nodes_by_id.get(&chapter_id) else {
+            continue;
+        };
+        let label = format!("{} · {}", chapter.title, language);
+        rows.push(format!(
+            "Chapter readability · {label} · {} documents",
+            documents.len()
+        ));
+        let text = documents
+            .iter()
+            .map(|document| document.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        rows.extend(
+            analytics_readability_rows(&language, &text)
+                .into_iter()
+                .skip(1)
+                .map(|detail| format!("Chapter detail · {label} · {detail}")),
+        );
+        rows.extend(
+            documents
+                .into_iter()
+                .map(|document| format!("Chapter source · {} · {}", document.kind, document.title)),
+        );
+    }
     rows
 }
 
@@ -58155,6 +58234,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             };
             let mut manuscript_by_language = BTreeMap::<String, Vec<String>>::new();
             let mut document_readability = Vec::new();
+            let mut readability_documents = Vec::new();
             for scene in &data {
                 let Ok(uuid) = uuid::Uuid::parse_str(&scene.scene_id) else {
                     return vec![format!(
@@ -58191,6 +58271,25 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                     &language,
                     &text,
                 ));
+                let parent = match scene.chapter_id.as_deref() {
+                    Some(parent) => match uuid::Uuid::parse_str(parent) {
+                        Ok(parent) => Some(story_core::NodeId(parent)),
+                        Err(error) => {
+                            return vec![format!(
+                                "Linguistic analysis unavailable: invalid parent identity for scene {}: {error}",
+                                scene.title
+                            )];
+                        }
+                    },
+                    None => None,
+                };
+                readability_documents.push(AnalyticsReadabilityDocument {
+                    title: scene.title.clone(),
+                    kind: "Scene",
+                    parent,
+                    language: language.clone(),
+                    text: text.clone(),
+                });
                 manuscript_by_language
                     .entry(language)
                     .or_default()
@@ -58217,6 +58316,13 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                     &language,
                     &text,
                 ));
+                readability_documents.push(AnalyticsReadabilityDocument {
+                    title: unit.title.clone(),
+                    kind: "Prose document",
+                    parent: unit.parent_id,
+                    language: language.clone(),
+                    text: text.clone(),
+                });
                 manuscript_by_language
                     .entry(language)
                     .or_default()
@@ -58228,6 +58334,14 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                     &documents.join("\n\n"),
                 ));
             }
+            let structural_nodes = match s.app.list_structural_nodes() {
+                Ok(nodes) => nodes,
+                Err(error) => return vec![format!("Linguistic analysis unavailable: {error}")],
+            };
+            rows.extend(analytics_chapter_readability_rows(
+                &structural_nodes,
+                &readability_documents,
+            ));
             rows.extend(document_readability);
             let budget_units = units
                 .iter()
@@ -96296,12 +96410,21 @@ mod tests {
             Some(scene)
         );
         assert_eq!(
+            analytics_result_scene_id(&app, "Chapter source · Scene · Opening").unwrap(),
+            Some(scene)
+        );
+        assert_eq!(
             analytics_result_content_unit_id(&app, "Heading document · Prose document · Preface")
                 .unwrap(),
             Some(prose)
         );
         assert_eq!(
             analytics_result_content_unit_id(&app, "Document source · Prose document · Preface")
+                .unwrap(),
+            Some(prose)
+        );
+        assert_eq!(
+            analytics_result_content_unit_id(&app, "Chapter source · Prose document · Preface")
                 .unwrap(),
             Some(prose)
         );
@@ -96344,6 +96467,85 @@ mod tests {
                     .iter()
                     .any(|subsection| subsection.title == "Document comparisons")
         }));
+    }
+
+    #[test]
+    fn analytics_chapter_readability_aggregates_descendants_by_effective_language() {
+        let section = story_core::NodeId::new();
+        let chapter = story_core::NodeId::new();
+        let nested_section = story_core::NodeId::new();
+        let nodes = vec![
+            story_storage::StructuralNodeSummary {
+                id: section,
+                parent_id: None,
+                kind: "section".into(),
+                title: "Part One".into(),
+                synopsis: String::new(),
+                position: 0,
+                target_words: None,
+                archived: false,
+            },
+            story_storage::StructuralNodeSummary {
+                id: chapter,
+                parent_id: Some(section),
+                kind: "chapter".into(),
+                title: "The Arrival".into(),
+                synopsis: String::new(),
+                position: 0,
+                target_words: None,
+                archived: false,
+            },
+            story_storage::StructuralNodeSummary {
+                id: nested_section,
+                parent_id: Some(chapter),
+                kind: "section".into(),
+                title: "The Station".into(),
+                synopsis: String::new(),
+                position: 0,
+                target_words: None,
+                archived: false,
+            },
+        ];
+        let documents = vec![
+            AnalyticsReadabilityDocument {
+                title: "Opening scene".into(),
+                kind: "Scene",
+                parent: Some(nested_section),
+                language: "en-GB".into(),
+                text: "Mara entered the station. The train arrived.".into(),
+            },
+            AnalyticsReadabilityDocument {
+                title: "Chapter prose".into(),
+                kind: "Prose document",
+                parent: Some(chapter),
+                language: "en-GB".into(),
+                text: "The platform stood empty.".into(),
+            },
+            AnalyticsReadabilityDocument {
+                title: "French scene".into(),
+                kind: "Scene",
+                parent: Some(chapter),
+                language: "fr-FR".into(),
+                text: "Le train arrive.".into(),
+            },
+        ];
+        let rows = analytics_chapter_readability_rows(&nodes, &documents);
+        assert!(
+            rows.iter()
+                .any(|row| { row == "Chapter readability · The Arrival · en-GB · 2 documents" })
+        );
+        assert!(
+            rows.iter()
+                .any(|row| { row == "Chapter readability · The Arrival · fr-FR · 1 documents" })
+        );
+        assert!(
+            rows.iter()
+                .any(|row| { row == "Chapter source · Scene · Opening scene" })
+        );
+        assert!(
+            rows.iter()
+                .any(|row| { row == "Chapter source · Prose document · Chapter prose" })
+        );
     }
 
     #[test]

@@ -1,3 +1,14 @@
+## 13 December 2026 — #102 chapter-scoped readability
+
+Linguistic Analysis now aggregates readability separately for each Chapter and
+effective language. Documents inherit into every containing Chapter, including
+through nested Sections; Chapter prose and descendant Scene prose are included
+without merging different language formulae. The report lists its source
+documents, and selecting a Chapter source opens the exact manuscript Scene or
+prose document. Focused hierarchy/language unit tests, resolver identity
+tests and the production Analysis PTY pass. T4 and human acceptance remain
+open; selection-level comparisons and additional language algorithms remain.
+
 ## 13 December 2026 — #102 Scene Purpose chart export
 
 Analysis > Export Report now offers an SVG Scene Purpose distribution chart.
@@ -16,7 +27,7 @@ addition to the existing language-grouped manuscript report. Results retain
 unsupported-language and short-sample explanations and end in a source row
 that opens the exact document. Calculations use currently loaded text.
 Focused calculation and identity-resolution unit tests and a production
-Analysis PTY journey pass. Other language algorithms, chapter/selection
+Analysis PTY journey pass. Other language algorithms, selection-level
 comparison, saved report definitions, full T4 and human acceptance remain
 open; #102 is still partial.
 

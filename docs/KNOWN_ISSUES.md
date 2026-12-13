@@ -1,3 +1,10 @@
+## 13 December 2026 — #102 chapter readability remains partial
+
+Chapter-level readability is now grouped by effective language, includes
+descendant documents through nested Sections, and provides exact source
+drill-down. Selection-level comparison, additional language algorithms,
+saved report definitions, T4 and human acceptance remain outstanding.
+
 ## 13 December 2026 — #102 Scene Purpose SVG remains a partial export
 
 Analysis can export one-purpose-per-scene coverage, including unspecified
@@ -9,8 +16,9 @@ report definitions, full T4 and human acceptance remain open.
 Linguistic Analysis now displays per-document measures and exact source
 drill-down, in addition to manuscript-level language groups. English formulas
 and Swedish LIX are available; other languages remain explicitly unsupported.
-No chapter- or selection-scoped comparisons, saved report definitions, full
-T4, or human acceptance are claimed.
+No chapter-content regression has been reported; chapter-level comparison is
+now covered by focused tests. Selection-scoped comparison, saved reports,
+full T4 and human acceptance remain unverified.
 
 ## 13 December 2026 — #102 research analysis remains partial
 
