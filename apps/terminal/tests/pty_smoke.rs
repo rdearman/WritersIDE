@@ -9797,6 +9797,37 @@ fn structural_synopsis_paragraphs_remain_visible_in_the_outline_inspector() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_book_and_section_containers_collapse_and_expand() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Hierarchy Collapse Project");
+    let mut app = WriterApp::create_project(&project, "Hierarchy Collapse").unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+    app.create_scene(chapter, "Opening", 0).unwrap();
+    drop(app);
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("hierarchy-collapse")
+        .output()
+        .expect("exercise Book and Section collapse through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "production PTY hierarchy collapse failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_insertion_shortcuts_work_in_cards_and_outline_from_an_empty_fiction_project() {
     let _guard = lock_pty_test();
     use std::process::Command;

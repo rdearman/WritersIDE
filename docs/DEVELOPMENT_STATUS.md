@@ -1,3 +1,11 @@
+## 13 December 2026 — hierarchy collapse discoverability
+
+Section and Chapter inspectors now expose Left/Right collapse/expand
+instructions. A production PTY workflow verifies visible instructions and
+collapse/expand of both Book and Section (1/1, 6.55 s). Clippy, formatting and
+Python harness compilation pass. Alpha 110's human acceptance gate remains
+open; this is not a full T4 run.
+
 ## 13 December 2026 — synopsis field alignment
 
 Focused Outliner rendering now preserves multiline scene synopsis paragraphs

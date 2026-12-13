@@ -1266,8 +1266,11 @@ regression or human acceptance is claimed. The focused #102 reports and
 drill-downs do not complete the approved analytics scope.
 
 UAT 110 remains a human failure until the author retests its Book-level
-insertion/movement/collapse, structural metadata and budgets, top-level menu
-mnemonics, actual paragraph indentation, and pane maximise/restore workflows.
+insertion/movement, structural metadata and budgets, top-level menu mnemonics,
+actual paragraph indentation, and pane maximise/restore workflows. Current
+source now exposes Left/Right collapse instructions for Book, Section and
+Chapter, and a production PTY verifies Book and Section collapse/expand; human
+acceptance of this correction is still pending.
 Related hierarchy, pane, compiler, analytics, persistence, and Beta 1 gates
 remain open as recorded by their owning issues.
 

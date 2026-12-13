@@ -1,3 +1,13 @@
+## 13 December 2026 — hierarchy collapse discoverability
+
+Section/Chapter selected-item details now show the existing Left/Right
+collapse/expand controls, matching the Book-root guidance. A production PTY
+journey selects the Book root and a Section, checks that each inspector gives
+the instructions, then collapses and expands each container. It passes (1/1,
+6.55 s). This addresses discoverability in current source; the Alpha 110 human
+acceptance gate remains open. Formatting, Python harness compilation and
+warnings-denied terminal Clippy pass. No full T4 is claimed.
+
 ## 13 December 2026 — Outliner synopsis field alignment
 
 Scene synopsis paragraphs now render without flattening, matching the existing

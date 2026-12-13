@@ -43573,7 +43573,7 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                     };
                     let custom_metadata = outline_item_custom_metadata_summary(state, owner);
                     format!(
-                        "{}: {}\nPlanned words: {}\nSynopsis:\n{}\nCustom metadata: {} · Enter to edit",
+                        "{}: {}\nPlanned words: {}\nSynopsis:\n{}\nCustom metadata: {} · Enter to edit\nLeft collapses · Right expands · Enter opens item",
                         if node.kind == "section" {
                             "Section"
                         } else {
