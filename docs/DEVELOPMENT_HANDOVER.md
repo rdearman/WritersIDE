@@ -5290,3 +5290,16 @@ and Python cache directories remain untouched. Continue production author
 journeys around editing/revision, Outliner state and compiler reliability.
 Keep T4 for a coherent integration/release checkpoint rather than rerunning it
 after each bounded correction.
+
+## 13 December 2026 — publication presentation PTY
+
+Added a production-terminal author journey for publication heading visibility
+and independent TOC inclusion. It edits profile-level Section headings and
+TOC settings through Publish menus, applies per-Section heading and TOC
+overrides through the Outline menu, saves, reopens, compiles Markdown, checks
+the rendered output and confirms source prose is unchanged. `cargo fmt
+--check`, Python harness compilation, `git diff --check`, and the focused PTY
+passed. The first test run exposed a brittle expectation for the compiled
+heading anchor syntax; the assertion now checks the actual rendered heading.
+No full T4 run or human acceptance is claimed. Continue with ordinary author
+workflows and remaining v1.0 requirements; retain the frozen Alpha 121 package.

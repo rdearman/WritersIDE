@@ -12149,6 +12149,17 @@ failed eight terminal unit cases, now addressed by this increment; its full
 workspace and production PTY stages were not reached. Human acceptance remains
 open.
 
+## 13 December 2026 — publication heading and TOC author workflow
+
+Added a production PTY journey that changes publication-profile Section
+heading visibility and TOC inclusion, sets independent overrides on a selected
+Section, then reopens and compiles. It verifies rendered Markdown heading/TOC
+behavior and unchanged manuscript prose. The focused PTY passed (1 passed,
+20.31 seconds), along with `cargo fmt --check`, Python harness compilation and
+`git diff --check`. No T4 run or human acceptance is claimed. Alpha UAT 121 is
+the latest packaged snapshot and remains immutable. Continue authoring workflow
+verification and the outstanding v1.0 backlog.
+
 Implementation completeness, automated verification and human acceptance are
 separate. Do not describe this increment as a release candidate or as complete
 UAT acceptance. Immediate next step is to review and push the focused change,

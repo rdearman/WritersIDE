@@ -318,6 +318,7 @@ def main():
     analytics_purpose_target_index = int(modes[1]) if analytics_scene_purpose and len(modes) > 1 else 0
     analytics_conflict_profile = modes == ["analysis-conflict-profile"]
     word_budget_workflow = modes == ["word-budget-workflow"]
+    publication_heading_toc = modes == ["publication-heading-toc"]
     structural_custom_metadata = modes == ["structural-custom-metadata"]
     structural_metadata_filter = modes == ["structural-metadata-filter"]
     book_root_workflow = modes == ["book-root-workflow"]
@@ -2849,6 +2850,62 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after word-budget editing")
             print("PTY word-budget workflow passed: Book and Section targets, manual Chapter override, save and clean exit.")
+            return
+
+        if publication_heading_toc:
+            set_size(master, 40, 140)
+            screen_rows, screen_columns = 40, 140
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            start = open_global_menu_category("Publish")
+            select_visible_menu_item("Publication Headings and Contents…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Publication Profiles", "Edit · review".encode()), start, timeout=3.0):
+                raise AssertionError("Publish menu did not open the named profile chooser")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(("Edit Publication Profile · review".encode(), b"Section headings: Show"), timeout=3.0):
+                raise AssertionError("the publication heading controls did not open")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Section headings: Hide",), timeout=3.0):
+                raise AssertionError("the Section heading profile toggle did not save")
+            os.write(master, b"\x1b[B" * 3 + b"\r")
+            if not wait_for_screen_fragments((b"Contents page: Include",), timeout=3.0):
+                raise AssertionError("TOC inclusion could not be enabled independently")
+            os.write(master, b"\x1b\x1b")
+            if not wait_for_screen_absence(b"Publication Profiles", timeout=3.0):
+                raise AssertionError("the profile controls did not close predictably")
+
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Part Two" in row, "down", attempts=20
+            ):
+                raise AssertionError("Part Two was not selectable for item overrides")
+            start = open_named_menu("Outline")
+            select_visible_menu_item("Heading and Contents for Selected Item…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(("Publication Profiles · Item".encode(), "Edit · review".encode()), start, timeout=3.0):
+                raise AssertionError("selected-item publication settings did not open the profile chooser")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(("Edit Item Publication · review".encode(), b"Heading visibility: Inherit profile"), timeout=3.0):
+                raise AssertionError("selected-item heading/TOC controls did not open")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Heading visibility: Show",), timeout=3.0):
+                raise AssertionError("the item did not override its inherited hidden heading")
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments((b"Contents entry: Omit",), timeout=3.0):
+                raise AssertionError("the item's TOC entry did not toggle independently")
+            os.write(master, b"\x1b\x1b")
+            if not wait_for_screen_absence(b"Publication Profiles", timeout=3.0):
+                raise AssertionError("selected-item publication controls did not close")
+            request_saved_quit()
+            finished_pid, status = 0, 0
+            deadline = time.monotonic() + 5.0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("publication heading/TOC workflow did not exit cleanly")
+            print("PTY publication workflow passed: profile and per-item heading visibility and TOC inclusion were changed independently.")
             return
 
         if structural_custom_metadata:

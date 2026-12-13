@@ -2887,6 +2887,95 @@ fn production_pty_hierarchical_word_budget_editing_persists_author_allocations()
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Publication Presentation Novel");
+    let mut app = WriterApp::create_project(&project, "Publication Presentation").unwrap();
+    let first_section = app.create_section("Part One", 0).unwrap();
+    let first_chapter = app
+        .create_chapter(Some(first_section), "First Chapter", 0)
+        .unwrap();
+    let first_scene = app.create_scene(first_chapter, "First Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(first_scene).unwrap();
+    app.save_scene_text(first_scene, Some(&hash), "First section prose.")
+        .unwrap();
+    let second_section = app.create_section("Part Two", 1).unwrap();
+    let second_chapter = app
+        .create_chapter(Some(second_section), "Second Chapter", 0)
+        .unwrap();
+    let second_scene = app.create_scene(second_chapter, "Second Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(second_scene).unwrap();
+    app.save_scene_text(second_scene, Some(&hash), "Second section prose.")
+        .unwrap();
+    app.create_builtin_compile_configuration("review", "markdown")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("publication-heading-toc")
+        .output()
+        .expect("configure publication heading and TOC controls through production menus");
+    assert!(
+        result.status.success(),
+        "publication heading/TOC PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let recipe = reopened.get_compile_configuration("review").unwrap();
+    let second_identity = format!("group:{second_section}");
+    assert!(!recipe.presentation.include_section_titles);
+    assert!(recipe.presentation.include_table_of_contents);
+    assert_eq!(
+        recipe.presentation.heading_overrides.get(&second_identity),
+        Some(&story_document::HeadingVisibility::Show)
+    );
+    assert_eq!(
+        recipe.presentation.toc_overrides.get(&second_identity),
+        Some(&false)
+    );
+    let build = reopened.compile_configuration("review", false).unwrap();
+    assert_eq!(build.status, "success");
+    let compiled = std::fs::read_to_string(project.join(&recipe.output)).unwrap();
+    assert!(compiled.contains("# Contents"), "{compiled}");
+    assert!(compiled.contains("[Part One](#"), "{compiled}");
+    assert!(!compiled.contains("[Part Two](#"), "{compiled}");
+    assert!(!compiled.contains("# Part One\n"), "{compiled}");
+    assert!(compiled.contains("# Part Two {"), "{compiled}");
+    assert!(compiled.contains("First section prose."), "{compiled}");
+    assert!(compiled.contains("Second section prose."), "{compiled}");
+    assert_eq!(
+        reopened.load_scene_text(first_scene).unwrap().0,
+        "First section prose."
+    );
+    assert_eq!(
+        reopened.load_scene_text(second_scene).unwrap().0,
+        "Second section prose."
+    );
+    assert_eq!(
+        reopened
+            .list_structural_nodes()
+            .unwrap()
+            .iter()
+            .find(|node| node.id == second_chapter)
+            .unwrap()
+            .parent_id,
+        Some(second_section)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_creates_and_edits_section_and_chapter_custom_metadata() {
     let _guard = lock_pty_test();
     use std::process::Command;
