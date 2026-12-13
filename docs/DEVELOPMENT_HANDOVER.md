@@ -1,5 +1,23 @@
 # Development handover
 
+## 13 December 2026 — objective scene-length analytics
+
+Issue #102 now adds objective scene-length results to Structure & budgets:
+manuscript scene count, mean, median, shortest and longest scene, and empty
+scene count. Calculations use the current analytics dataset's actual word
+counts and state explicitly that they are not language-dependent readability
+or pacing judgments. The report appears under a dedicated Scene lengths
+subcategory.
+
+The analytics browser previously created duplicate subcategory nodes when one
+report family appeared before and after other rows. Categories now merge into
+one child in first-seen order, with regression coverage for the non-contiguous
+word-budget rows. Verification: scene-length and subsection unit tests pass;
+the production Analysis PTY verifies the visible scene-length report; strict
+terminal Clippy, formatting, PTY Python syntax and `git diff --check` pass. No
+T4, UAT package, or human acceptance is claimed. Continue the remaining #102
+reports and Beta 1 backlog; human acceptance of analytics is still open.
+
 ## 13 December 2026 — Analysis reports location transitions
 
 Issue #102's Locations branch now separates changes within each scene from

@@ -1479,6 +1479,31 @@ def main():
             )
             if not wait_for_screen_fragments(budget_markers, menu_start, timeout=3.0):
                 raise AssertionError("structure category did not show hierarchical budgets")
+            os.write(master, b"\x1b[C")  # Expand Structure & budgets.
+            read_for(0.2)
+            os.write(master, b"j")  # Word budgets.
+            read_for(0.08)
+            os.write(master, b"j")  # Structural distribution.
+            read_for(0.08)
+            os.write(master, b"j")  # Scene lengths.
+            scene_length_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Structure & budgets / Scene lengths",
+                    "Mean · 2.3 words",
+                    "Median · 2.0 words",
+                    "Shortest scene · Unassigned · 1 words",
+                    "Longest scene · Second · 4 words",
+                    "Empty scenes · 0/3",
+                )
+            )
+            if not wait_for_screen_fragments(scene_length_markers, menu_start, timeout=3.0):
+                raise AssertionError(
+                    "Scene lengths report omitted objective counts; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[D")  # Collapse the branch and restore parent selection.
+            read_for(0.2)
             os.write(master, b"j")
             custom_markers = tuple(
                 marker.encode("utf-8")

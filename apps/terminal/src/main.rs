@@ -52364,6 +52364,12 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         } else if row_start.starts_with("Chapter")
             || row_start.starts_with("Section")
             || row_start.starts_with("Part ")
+            || row_start.starts_with("Scene length")
+            || row_start.starts_with("Mean ·")
+            || row_start.starts_with("Median ·")
+            || row_start.starts_with("Shortest scene ·")
+            || row_start.starts_with("Longest scene ·")
+            || row_start.starts_with("Empty scenes ·")
             || row_start.starts_with("Book ·")
             || row_start.starts_with("Budget")
             || row_start.starts_with("Hierarchical word budget")
@@ -52478,6 +52484,16 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             }
             "Plots and subplots" => "Plotline coverage",
             "Structure & budgets"
+                if trimmed.starts_with("Scene length")
+                    || trimmed.starts_with("Mean ·")
+                    || trimmed.starts_with("Median ·")
+                    || trimmed.starts_with("Shortest scene ·")
+                    || trimmed.starts_with("Longest scene ·")
+                    || trimmed.starts_with("Empty scenes ·") =>
+            {
+                "Scene lengths"
+            }
+            "Structure & budgets"
                 if trimmed.starts_with("Hierarchical word budget")
                     || trimmed.starts_with("Book ·")
                     || trimmed.starts_with("Budget") =>
@@ -52497,6 +52513,10 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
         };
         current = next;
         if groups.last().is_none_or(|group| group.title != next) {
+            if let Some(group) = groups.iter_mut().find(|group| group.title == next) {
+                group.rows.push(row.clone());
+                continue;
+            }
             groups.push(AnalyticsSubsection {
                 title: next.to_owned(),
                 rows: Vec::new(),
@@ -53360,6 +53380,67 @@ fn analytics_chapter_progress_rows(
             }
         })
         .collect()
+}
+
+/// Deterministic manuscript scene-length measurements. These are objective
+/// counts, not a language-dependent readability grade or pacing judgment.
+fn analytics_scene_length_rows(data: &[story_analysis::SceneAnalysisInput]) -> Vec<String> {
+    let count = data.len();
+    let total = data
+        .iter()
+        .map(|scene| u64::from(scene.actual_words))
+        .sum::<u64>();
+    let mut rows = vec![format!(
+        "Scene length statistics · {count} manuscript scenes · actual words"
+    )];
+    if data.is_empty() {
+        rows.push("No manuscript scenes to measure".into());
+        return rows;
+    }
+    let mean_tenths = (u128::from(total) * 10 + count as u128 / 2) / count as u128;
+    rows.push(format!(
+        "Mean · {}.{:01} words",
+        mean_tenths / 10,
+        mean_tenths % 10
+    ));
+    let mut lengths = data
+        .iter()
+        .map(|scene| u64::from(scene.actual_words))
+        .collect::<Vec<_>>();
+    lengths.sort_unstable();
+    let middle = count / 2;
+    let median_twice = if count.is_multiple_of(2) {
+        lengths[middle - 1] + lengths[middle]
+    } else {
+        lengths[middle] * 2
+    };
+    rows.push(format!(
+        "Median · {}{} words",
+        median_twice / 2,
+        if median_twice.is_multiple_of(2) {
+            ".0"
+        } else {
+            ".5"
+        }
+    ));
+    if let Some(shortest) = data.iter().min_by_key(|scene| scene.actual_words) {
+        rows.push(format!(
+            "Shortest scene · {} · {} words",
+            shortest.title, shortest.actual_words
+        ));
+    }
+    if let Some(longest) = data.iter().max_by_key(|scene| scene.actual_words) {
+        rows.push(format!(
+            "Longest scene · {} · {} words",
+            longest.title, longest.actual_words
+        ));
+    }
+    rows.push(format!(
+        "Empty scenes · {}/{}",
+        data.iter().filter(|scene| scene.actual_words == 0).count(),
+        count
+    ));
+    rows
 }
 
 /// Build an outline-shaped word-budget report from the same structural
@@ -55715,6 +55796,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 &chapter_prose,
                 &names,
             ));
+            rows.extend(analytics_scene_length_rows(&data));
             let budget_units = units
                 .iter()
                 .cloned()
@@ -92959,6 +93041,40 @@ mod tests {
     }
 
     #[test]
+    fn analytics_subsections_merge_non_contiguous_rows_without_duplicate_categories() {
+        let rows = vec![
+            "Budget preview · Book · 100 words".into(),
+            "Chapter progress · 2/4 chapters".into(),
+            "Scene length statistics · 3 manuscript scenes · actual words".into(),
+            "Mean · 42.0 words".into(),
+            "Hierarchical word budget · manual and calculated allocations".into(),
+            "Book · 100/100 words".into(),
+        ];
+        let sections = analytics_sections(&rows);
+        let (category, category_rows) = sections
+            .iter()
+            .find(|(name, _)| name == "Structure & budgets")
+            .unwrap();
+        let subsections = analytics_subsections(category, category_rows);
+        let titles = subsections
+            .iter()
+            .map(|section| section.title.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            titles,
+            ["Word budgets", "Structural distribution", "Scene lengths"]
+        );
+        assert_eq!(
+            subsections[0].rows,
+            [
+                "Budget preview · Book · 100 words",
+                "Hierarchical word budget · manual and calculated allocations",
+                "Book · 100/100 words",
+            ]
+        );
+    }
+
+    #[test]
     fn analytics_outline_expansion_survives_session_restore() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Analytics Workspace");
@@ -93660,6 +93776,53 @@ mod tests {
         );
         let rows = analytics_report_rows(&[], None, 50, 0, false);
         assert!(rows.iter().any(|row| row.contains("target not set")));
+    }
+
+    #[test]
+    fn scene_length_report_uses_live_word_counts_and_handles_empty_manuscripts() {
+        let scene = |id: &str, title: &str, actual_words| story_analysis::SceneAnalysisInput {
+            scene_id: id.into(),
+            title: title.into(),
+            chapter_id: None,
+            actual_words,
+            target_words: None,
+            start_time: story_core::StoryTime::unknown(),
+            end_time: story_core::StoryTime::unknown(),
+            start_boundary: story_core::IntervalBoundary::Inclusive,
+            end_boundary: story_core::IntervalBoundary::Inclusive,
+            characters: vec![],
+            plotlines: vec![],
+            locations: vec![],
+            events: vec![],
+        };
+        let rows = analytics_scene_length_rows(&[
+            scene("empty", "Empty", 0),
+            scene("short", "Short", 1),
+            scene("middle", "Middle", 4),
+            scene("long", "Long", 9),
+        ]);
+        assert_eq!(
+            rows[0],
+            "Scene length statistics · 4 manuscript scenes · actual words"
+        );
+        assert!(rows.iter().any(|row| row == "Mean · 3.5 words"));
+        assert!(rows.iter().any(|row| row == "Median · 2.5 words"));
+        assert!(
+            rows.iter()
+                .any(|row| row == "Shortest scene · Empty · 0 words")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Longest scene · Long · 9 words")
+        );
+        assert!(rows.iter().any(|row| row == "Empty scenes · 1/4"));
+        assert_eq!(
+            analytics_scene_length_rows(&[]),
+            [
+                "Scene length statistics · 0 manuscript scenes · actual words",
+                "No manuscript scenes to measure"
+            ]
+        );
     }
 
     #[test]

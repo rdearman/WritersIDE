@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — scene-length analytics
+
+Structure & budgets now includes an objective Scene lengths report with mean,
+median, shortest/longest scene and empty-scene counts based on actual manuscript
+word counts. A category grouping correction prevents duplicate subcategory
+nodes when report rows recur later in a category. Two focused unit tests and
+the production Analysis PTY pass; strict terminal Clippy, formatting, PTY
+Python syntax and diff checks pass. This is partial #102 implementation; full
+analytics coverage, T4 verification and human acceptance remain outstanding.
+
 ## 13 December 2026 — location transition analysis
 
 Analysis > Locations > Transitions now reports within-scene and between-scene

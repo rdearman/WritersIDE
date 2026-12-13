@@ -1,5 +1,14 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 scene-length report implemented, requirement remains partial
+
+Structure & budgets now reports actual scene count, mean, median, shortest and
+longest scene, and empty-scene count, with targeted unit and production PTY
+verification. The broader #102 scope remains incomplete: remaining approved
+narrative/non-fiction analyses, configurable saved reports, comprehensive
+drill-down/export coverage and independent human acceptance are still open.
+No complete T4 run was performed for this increment.
+
 ## 13 December 2026 — #102 location transitions partially implemented
 
 The Locations > Transitions report now distinguishes within-scene and
