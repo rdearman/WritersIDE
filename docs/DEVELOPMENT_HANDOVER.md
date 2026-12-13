@@ -1,3 +1,13 @@
+## 13 December 2026 — #105 hierarchical budget rounding author journey
+
+Expanded the production Outliner word-budget PTY from three to thirteen
+Chapters. Through the author menu it sets a 52,000-word Book/Section target
+and an 8,000-word manual Chapter target, then reopens the project and verifies
+the remaining 12 calculated Chapters split deterministically into eight at
+3,667 and four at 3,666, totalling exactly 52,000. Targeted PTY passes (1/1,
+27.72 s); strict terminal Clippy and final formatting checks are pending. No
+full T4 or human acceptance is claimed.
+
 ## 13 December 2026 — #105/#115 Book metadata compile acceptance journey
 
 Extended the production Publish-menu PTY so it creates a Book-scoped

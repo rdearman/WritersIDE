@@ -2723,7 +2723,7 @@ fn production_pty_hierarchical_word_budget_editing_persists_author_allocations()
     let project = root.path().join("Budget Novel");
     let mut app = WriterApp::create_project(&project, "Budget Novel").unwrap();
     let section = app.create_section("Part One", 0).unwrap();
-    let chapter_titles = (1..=3)
+    let chapter_titles = (1..=13)
         .map(|index| format!("Chapter {index}"))
         .collect::<Vec<_>>();
     let chapters = app
@@ -2778,8 +2778,28 @@ fn production_pty_hierarchical_word_budget_editing_persists_author_allocations()
         .collect::<Vec<_>>();
     assert_eq!(targets[0].target_words, Some(8_000));
     assert_eq!(targets[0].mode, story_core::WordBudgetMode::Manual);
-    assert_eq!(targets[1].target_words, Some(22_000));
-    assert_eq!(targets[2].target_words, Some(22_000));
+    assert_eq!(
+        targets[1..]
+            .iter()
+            .filter(|target| target.target_words == Some(3_667))
+            .count(),
+        8
+    );
+    assert_eq!(
+        targets[1..]
+            .iter()
+            .filter(|target| target.target_words == Some(3_666))
+            .count(),
+        4
+    );
+    assert_eq!(
+        targets
+            .iter()
+            .map(|target| target.target_words.unwrap())
+            .sum::<u64>(),
+        52_000,
+        "manual and calculated Chapter targets must reconcile exactly to the Section target"
+    );
     assert!(
         targets[1..]
             .iter()

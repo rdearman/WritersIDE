@@ -1,3 +1,11 @@
+## 13 December 2026 — #105 hierarchical budget 13-Chapter journey
+
+The production Outliner PTY now exercises the approved 13-Chapter/manual
+override scenario and verifies persisted equal distribution with deterministic
+integer remainders: eight × 3,667, four × 3,666, plus the 8,000 manual target
+reconcile to 52,000. Targeted PTY passes (1/1, 27.72 s). This is automation
+evidence, not author acceptance or T4.
+
 ## 13 December 2026 — #105/#115 Book metadata compile journey verified in PTY
 
 The Publish-menu author workflow now has a production PTY regression that

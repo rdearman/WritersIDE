@@ -1,3 +1,11 @@
+## 13 December 2026 — hierarchical budget acceptance coverage
+
+The production Outliner journey now checks the approved 13-Chapter example:
+52,000-word parent, one 8,000-word manual override, eight calculated targets
+of 3,667, four of 3,666, and exact 52,000 reconciliation after reopen. The
+targeted PTY passes (1/1, 27.72 s). Strict terminal Clippy and final formatting
+checks are pending. No T4 or author acceptance is claimed.
+
 ## 13 December 2026 — Book metadata and compile author journey
 
 The production Publish-menu PTY now creates and edits a custom Book field via
