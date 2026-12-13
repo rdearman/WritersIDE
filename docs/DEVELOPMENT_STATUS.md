@@ -3,8 +3,9 @@
 Focused Outliner rendering now preserves multiline scene synopsis paragraphs
 and keeps subsequent field focus attached to the visible field label. This
 also prevents structural Custom Metadata focus from being displaced by
-multiline synopses. Both relevant terminal unit tests pass, as do formatting
-and warnings-denied terminal Clippy. No full T4 or human acceptance is claimed.
+multiline synopses. Both relevant terminal unit tests and the structural
+synopsis production PTY pass, as do formatting and warnings-denied terminal
+Clippy. No full T4 or human acceptance is claimed.
 
 ## 13 December 2026 — authoring priority and latest workflow evidence
 

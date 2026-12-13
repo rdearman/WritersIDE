@@ -5,10 +5,11 @@ structural-item behaviour. The Selected Outline Item panel maps keyboard focus
 to the rendered field label rather than assuming fixed line numbers, so
 multiline synopses do not move the highlight away from Purpose, Goal, Outcome,
 Custom Metadata or other later fields. Focused renderer tests pass for scene
-and structural synopsis layout; terminal warnings-denied Clippy and formatting
-pass. This is targeted automated evidence only; no T4 or human acceptance is
-claimed. Next: continue exercising complete outline, edit, persistence and
-compile author workflows, fixing shared usability defects as found.
+and structural synopsis layout. The structural synopsis production PTY journey
+passes (2.52 s); terminal warnings-denied Clippy and formatting pass. This is
+targeted automated evidence only; no T4 or human acceptance is claimed. Next:
+continue exercising complete outline, edit, persistence and compile author
+workflows, fixing shared usability defects as found.
 
 ## 13 December 2026 — latest increment
 
