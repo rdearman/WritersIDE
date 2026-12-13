@@ -12905,6 +12905,20 @@ def main():
                     "nested creation lost pending additions, removals or roles; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            # The participation picker must spell out POV consistently with
+            # the inspector. Cycle John through every role and back to Major
+            # so this presentation check does not alter the saved workflow.
+            os.write(master, b"\x1b[A\x1b[A")  # Select John Good.
+            read_for(0.2)
+            for role_label in (b"[Minor] John Good", b"[Off-camera] John Good", b"[Mentioned] John Good", b"[POV] John Good", b"[Major] John Good"):
+                os.write(master, b"r")
+                if not wait_for_screen_fragments((role_label,), menu_start, timeout=3.0):
+                    raise AssertionError(
+                        f"character role did not display {role_label.decode()}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+            if b"[P] John Good" in terminal_snapshot(output, screen_rows, screen_columns):
+                raise AssertionError("POV participation was abbreviated ambiguously as [P]")
             os.write(master, b"\r")  # Save the pending assignments.
             if not wait_for_screen_fragments(
                 (b"Saved character participation for 1 scene",), menu_start, timeout=3.0

@@ -1502,3 +1502,13 @@ separate from manuscript data, survives Cancel, and requires explicit discard
 to close. Focused unit and production PTY pass. Human Windows Terminal/SSH
 retest remains open, especially the report that opening a second external file
 from Pane 2 replaced Pane 1. No full T4 or UAT package is claimed.
+
+## 13 December 2026 — character participation role labels
+
+The production character-assignment PTY now verifies that cycling the
+selected participation displays the complete labels Major, Minor, Off-camera,
+Mentioned and POV, then returns the assignment to its original Major value
+before saving. This confirms the renderer's existing `POV` label and guards
+against the confusing `[P]` abbreviation reported in UAT 104-008. Focused
+production PTY passes 1/1. Human retest remains open; no product change was
+needed for this verification increment.

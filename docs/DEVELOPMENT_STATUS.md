@@ -17,6 +17,13 @@ tests now assert consolidated owner-row behavior and pass. Formatting,
 warnings-denied terminal Clippy, PTY Python syntax and diff checks pass. Human
 acceptance, T4 and UAT remain outstanding.
 
+The existing production character-participation workflow now cycles one
+assignment through Major, Minor, Off-camera, Mentioned, POV and back to Major,
+asserting the complete visible labels and explicitly rejecting the ambiguous
+`[P]` abbreviation. This is automated regression evidence for UAT 104-008;
+the focused PTY passed 1/1. No production behavior change was needed because
+the picker already uses the shared `POV` label. Human acceptance remains open.
+
 ## 13 December 2026 — close external reference from File menu
 
 Added contextual File > Close External Reference using the existing safe

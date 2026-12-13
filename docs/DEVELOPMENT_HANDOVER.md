@@ -5556,3 +5556,20 @@ Three more failed PTY cases from the `5db75b4` baseline have now passed focused 
 Full serial T4 passed on pushed revision `cc41f114fb3415d7f536cf291dade0c8397a09c2` with `cargo test --locked --workspace -- --test-threads=1`: 1,445 passed, 0 failed, 5 ignored (4 marked unit tests and 1 protected private-manuscript PTY). All 180 production PTYs passed; elapsed PTY time was 3,608.05 seconds. The complete log is `/tmp/wide-t4-cc41f11.log`. Formatting and warnings-denied terminal Clippy passed before this run.
 
 This T4 includes the nine formerly failing PTYs from the `6756d3a` run. The test harness now waits for rendered pane/menu transitions, sends Find query and F4 scope inputs sequentially, and asserts the current unified Scene Cards and spell-check presentation/count labels. The search-return workflow also verifies and passes the real product correction in `switch_view_in_focused_window`: the current focused view selection takes precedence over stale pane context when switching Search → Cards → Outline, retaining the matched Scene 05 selection. Inline-character save/quit passed in T4 after two focused passes. T4 is automated verification only; human acceptance remains open. Continue the approved Beta 1 backlog; this gate is not goal completion.
+
+## 13 December 2026 — current checkpoint after Alpha 121 UAT corrections
+
+Latest pushed revision is `30ee0311e20450d88eae82755df27662cf909c6e`.
+It consolidates container-owned Section/Chapter prose into the owner row
+without merging or deleting the separate stable content-unit buffer. The
+owner row indicates own prose, Enter opens it, and Outline exposes a
+recoverable Move Own Prose to Removed action. Targeted Outline tests (58/58),
+prose tests (24/24), focused production PTYs including save/reopen and compile,
+strict terminal Clippy, formatting, Python PTY syntax and diff checks passed.
+The character participation production PTY is being extended to verify all
+complete role labels, including POV, before saving its original Major value;
+the focused run passed 1/1. These changes have not received author UAT. Human
+Windows Terminal/SSH acceptance remains open, and the latest full T4 result
+applies only to `cc41f11`, not these later changes. No new UAT package is
+claimed. Untracked `.serena/`, `UAT/`, and Python cache directories are
+author/environment data and must remain untouched.
