@@ -52807,6 +52807,11 @@ fn analytics_result_scene_id(
             .trim()
     } else if let Some(title) = row.strip_prefix("Scene ·") {
         title.trim()
+    } else if let Some(title) = row
+        .strip_prefix("First:")
+        .or_else(|| row.strip_prefix("Last:"))
+    {
+        title.trim()
     } else if let Some(unassigned) = row.strip_prefix("Unassigned scene ·") {
         unassigned.trim()
     } else {
@@ -93180,6 +93185,14 @@ mod tests {
             Some(first)
         );
         assert_eq!(
+            analytics_result_scene_id(&app, "  First: Arrival").unwrap(),
+            Some(first)
+        );
+        assert_eq!(
+            analytics_result_scene_id(&app, "  Last: Arrival").unwrap(),
+            Some(first)
+        );
+        assert_eq!(
             analytics_result_scene_id(&app, "  Scene · Arrival").unwrap(),
             Some(first)
         );
@@ -93194,6 +93207,10 @@ mod tests {
             .to_string();
         assert!(error.contains("multiple scenes"), "{error}");
         let error = analytics_result_scene_id(&app, "Scene · Arrival")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("multiple scenes"), "{error}");
+        let error = analytics_result_scene_id(&app, "Last: Arrival")
             .unwrap_err()
             .to_string();
         assert!(error.contains("multiple scenes"), "{error}");

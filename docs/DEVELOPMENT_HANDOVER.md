@@ -1,5 +1,15 @@
 # Development handover
 
+## 13 December 2026 — character timeline first/last rows resolve to scenes
+
+Analysis character-timeline `First:` and `Last:` result rows now resolve to
+their manuscript scenes through the shared unique-title guard. Focused tests
+verify both endpoints and reject a duplicate-title match; the existing
+production Analysis PTY renders and navigates the Timeline report. Formatting,
+strict terminal Clippy and diff checks pass. The timeline report's automated
+calculation and presentation are covered, but human acceptance and the wider
+#102 report requirements remain open.
+
 ## 13 December 2026 — location coverage identifies its scenes
 
 Location-coverage summaries now list the scenes associated with each location

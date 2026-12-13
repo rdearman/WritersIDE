@@ -1,5 +1,12 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 character timeline endpoints are navigable
+
+First/Last appearance rows now resolve to unique manuscript scenes; ambiguous
+duplicate titles are rejected. Focused identity tests and production Analysis
+timeline coverage are recorded. Wider analytics, T4 and human acceptance
+remain open.
+
 ## 13 December 2026 — #102 location coverage identifies contributing scenes
 
 Location summaries now list associated scenes, and the no-location summary

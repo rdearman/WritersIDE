@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — character timeline endpoint navigation
+
+First/Last appearance rows now resolve through the duplicate-title-safe scene
+result path. Focused unit tests verify endpoint lookup and ambiguity handling;
+the production Analysis PTY continues to verify timeline presentation.
+Formatting, strict terminal Clippy and diff checks pass. No T4 or human
+acceptance is claimed.
+
 ## 13 December 2026 — location coverage scene drill-down
 
 Location coverage now lists contributing and unassigned scenes. Focused unit
