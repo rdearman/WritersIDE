@@ -1316,6 +1316,7 @@ def main():
                     "Custom metadata",
                     "Linguistic Analysis",
                     "Content Composition",
+                    "Topics and Themes",
                 )
             )
             if not wait_for_screen_fragments((b"Overview", b"Analysis", b"3 scenes"), menu_start, timeout=4.0):
@@ -1353,6 +1354,27 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             for _ in range(11):
+                os.write(master, b"k")
+                read_for(0.04)
+            for _ in range(12):
+                os.write(master, b"j")
+                read_for(0.04)
+            topic_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Topics and Themes",
+                    "Topics and themes field · Primary Theme · denominator 3 applicable scenes · 7 actual words",
+                    "Topic/theme category · Primary Theme · Identity · 1/3 scenes (33.3%) · 2/7 words (28.6%)",
+                    "Topic/theme category · Primary Theme · Power · 1/3 scenes (33.3%) · 4/7 words (57.1%)",
+                    "Topic/theme category · Primary Theme · (not set) · 1/3 scenes (33.3%) · 1/7 words (14.3%)",
+                )
+            )
+            if not wait_for_screen_fragments(topic_markers, menu_start, timeout=4.0):
+                raise AssertionError(
+                    "author-defined Topics and Themes report omitted metadata coverage; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            for _ in range(12):
                 os.write(master, b"k")
                 read_for(0.04)
             # The approved language-aware report is a real navigable category,

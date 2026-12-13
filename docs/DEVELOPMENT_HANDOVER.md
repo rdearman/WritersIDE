@@ -1,8 +1,19 @@
+## 13 December 2026 — #102 Topics and Themes from author metadata
+
+Scene-applicable Enum fields named for topics or themes now appear in their
+own navigable Topics and Themes report branch; other Enum fields remain in
+Content Composition. This is independent of fiction/non-fiction Book type and
+uses the same custom metadata store. Allowed/unused values, unclassified
+scenes, denominators, actual words and contributing scene titles are shown.
+Focused category-selection unit tests and the production Analysis-menu PTY
+verify both branches. No T4 or human acceptance is claimed; broader topic
+modeling, configurable reports, and remaining #102 work remain open.
+
 ## 13 December 2026 — #102 metadata-driven content composition
 
 The Analytics browser now exposes Content Composition when scene-applicable
-Enum metadata exists, regardless of the Book type. It reports each field's allowed values,
-including categories with zero scenes, plus unclassified scenes, per-field
+Enum metadata exists, regardless of the Book type. It reports each field's
+allowed values, including categories with zero scenes, plus unclassified scenes, per-field
 scene/word denominators and contributing scene titles. Counts use live loaded
 prose buffers without saving. Focused calculation tests and the production
 Analysis-menu PTY verify category navigation and a three-scene synthetic

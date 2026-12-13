@@ -52478,6 +52478,10 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             "Plots and subplots"
         } else if row_start.starts_with("Chronology") {
             "Chronology"
+        } else if row_start.starts_with("Topics and themes")
+            || row_start.starts_with("Topic/theme category")
+        {
+            "Topics and Themes"
         } else if row_start.starts_with("Content composition")
             || row_start.starts_with("Composition category")
         {
@@ -52541,6 +52545,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         "Writing activity",
         "Linguistic Analysis",
         "Content Composition",
+        "Topics and Themes",
     ]
     .into_iter()
     .filter_map(|category| {
@@ -52561,6 +52566,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
         "Structure & budgets" => "Structural distribution",
         "Custom metadata" => "Field coverage",
         "Content Composition" => "Category coverage",
+        "Topics and Themes" => "Topic and theme coverage",
         "Chronology" => "Chronology findings",
         "Writing activity" => "Writing progress",
         _ => "Manuscript overview",
@@ -54318,7 +54324,7 @@ fn analytics_content_composition_rows(
         .map(|scene| (scene.scene_id.as_str(), scene.actual_words))
         .collect::<BTreeMap<_, _>>();
     let mut fields = BTreeMap::<
-        String,
+        (bool, String),
         (
             String,
             usize,
@@ -54344,15 +54350,22 @@ fn analytics_content_composition_rows(
             .into_iter()
             .filter(|(definition, _)| definition.field_type == FieldType::Enum)
         {
-            let group = fields.entry(definition.id.to_string()).or_insert_with(|| {
-                let mut categories = definition
-                    .enum_values
-                    .iter()
-                    .map(|value| (value.clone(), (0, 0, Vec::new())))
-                    .collect::<BTreeMap<_, _>>();
-                categories.insert("(not set)".into(), (0, 0, Vec::new()));
-                (definition.name.clone(), 0, 0, categories)
-            });
+            let is_topic_or_theme = definition
+                .name
+                .to_ascii_lowercase()
+                .split(|character: char| !character.is_ascii_alphanumeric())
+                .any(|word| matches!(word, "topic" | "topics" | "theme" | "themes"));
+            let group = fields
+                .entry((is_topic_or_theme, definition.id.to_string()))
+                .or_insert_with(|| {
+                    let mut categories = definition
+                        .enum_values
+                        .iter()
+                        .map(|value| (value.clone(), (0, 0, Vec::new())))
+                        .collect::<BTreeMap<_, _>>();
+                    categories.insert("(not set)".into(), (0, 0, Vec::new()));
+                    (definition.name.clone(), 0, 0, categories)
+                });
             group.1 += 1;
             group.2 = group.2.saturating_add(u128::from(actual));
             let category = match value {
@@ -54370,14 +54383,28 @@ fn analytics_content_composition_rows(
     if fields.is_empty() {
         return Vec::new();
     }
-    let mut rows = vec!["Content composition · scene-level author-defined categories".into()];
-    for (_, (name, total, total_words, categories)) in fields {
+    let mut rows = Vec::new();
+    let mut last_kind = None;
+    for ((is_topic_or_theme, _), (name, total, total_words, categories)) in fields {
+        if last_kind != Some(is_topic_or_theme) {
+            rows.push(if is_topic_or_theme {
+                "Topics and themes · author-defined scene metadata".into()
+            } else {
+                "Content composition · scene-level author-defined categories".into()
+            });
+            last_kind = Some(is_topic_or_theme);
+        }
+        let (field_prefix, category_prefix) = if is_topic_or_theme {
+            ("Topics and themes field", "Topic/theme category")
+        } else {
+            ("Content composition field", "Composition category")
+        };
         rows.push(format!(
-            "Content composition field · {name} · denominator {total} applicable scenes · {total_words} actual words"
+            "{field_prefix} · {name} · denominator {total} applicable scenes · {total_words} actual words"
         ));
         for (category, (count, words, scene_titles)) in categories {
             rows.push(format!(
-                "Composition category · {name} · {category} · {count}/{total} scenes ({}) · {words}/{total_words} words ({})",
+                "{category_prefix} · {name} · {category} · {count}/{total} scenes ({}) · {words}/{total_words} words ({})",
                 analytics_percentage(count as u128, total as u128),
                 analytics_percentage(words, total_words),
             ));
@@ -95224,6 +95251,26 @@ mod tests {
             &story_core::FieldValue::Enum("Exercise".into()),
         )
         .unwrap();
+        let theme_field = story_core::FieldId::new();
+        app.define_custom_field_for_owners(
+            &story_core::CustomFieldDefinition {
+                id: theme_field,
+                name: "Primary Theme".into(),
+                field_type: story_core::FieldType::Enum,
+                required: false,
+                default_value: None,
+                enum_values: vec!["Identity".into(), "Belonging".into()],
+                reference_kind: None,
+            },
+            &[story_core::CustomFieldOwnerKind::Scene],
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Scene(first),
+            theme_field,
+            &story_core::FieldValue::Enum("Identity".into()),
+        )
+        .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state
             .editor
@@ -95245,12 +95292,23 @@ mod tests {
         assert!(rows.iter().any(|row| {
             row == "Composition category · Content type · (not set) · 1/3 scenes (33.3%) · 1/8 words (12.5%)"
         }), "{rows:#?}");
+        assert!(
+            rows.iter()
+                .any(|row| row == "Topics and themes · author-defined scene metadata")
+        );
+        assert!(rows.iter().any(|row| {
+            row == "Topics and themes field · Primary Theme · denominator 3 applicable scenes · 8 actual words"
+        }), "{rows:#?}");
+        assert!(rows.iter().any(|row| {
+            row == "Topic/theme category · Primary Theme · Identity · 1/3 scenes (33.3%) · 4/8 words (50.0%)"
+        }), "{rows:#?}");
         let sections = analytics_sections(&rows);
         assert!(
             sections
                 .iter()
                 .any(|(name, _)| name == "Content Composition")
         );
+        assert!(sections.iter().any(|(name, _)| name == "Topics and Themes"));
         assert_eq!(
             state.app.load_scene_text(first).unwrap().0,
             "one two",

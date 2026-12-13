@@ -1,3 +1,11 @@
+## 13 December 2026 — #102 Topics and Themes
+
+Topic/theme-named Scene Enum metadata is now summarized in its own navigable
+Analysis category, independent of fiction/non-fiction Book type. It reuses
+the existing metadata store and includes unused/unclassified values and scene
+results. This does not implement broader topic modeling, saved reports, full
+T4 or human acceptance.
+
 ## 13 December 2026 — #102 content composition coverage
 
 Analytics has an initial Content Composition branch, shown when Scene-applicable

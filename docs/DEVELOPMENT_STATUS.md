@@ -1,3 +1,11 @@
+## 13 December 2026 — #102 Topics and Themes
+
+Scene Enum fields whose names identify a topic or theme now appear in their
+own Analysis category; other Enum fields remain in Content Composition.
+Availability is metadata-driven, not restricted by Book type. Focused unit
+and production Analysis-menu PTY checks pass. Full approved non-fiction
+analysis, T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 metadata-driven content composition
 
 Analytics now groups scene-level author-defined Enum metadata into a navigable
