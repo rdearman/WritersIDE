@@ -52329,6 +52329,14 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         } else if row_start.starts_with("Character")
             || row_start.starts_with("Heatmap ·")
             || row_start.starts_with("Interaction ·")
+            || row_start.starts_with("First/last appearance ·")
+            || row_start.starts_with("Longest absence ·")
+            || row_start.starts_with("No recorded appearance ·")
+            || row_start.starts_with("Mentioned only ·")
+            || row_start.starts_with("Appearance ·")
+            || row_start.starts_with("Longest gap ·")
+            || row_start.starts_with("No presence ·")
+            || row_start.starts_with("mentioned only ·")
             || row_start.starts_with("No-character scenes")
         {
             "Characters"
@@ -52428,6 +52436,23 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                     || trimmed.starts_with("Interaction ·") =>
             {
                 "Interactions"
+            }
+            "Characters"
+                if trimmed.starts_with("Character timeline")
+                    || trimmed.starts_with("Mentioned-only links")
+                    || trimmed.starts_with("First/last appearance ·")
+                    || trimmed.starts_with("Longest absence ·")
+                    || trimmed.starts_with("No recorded appearance ·")
+                    || trimmed.starts_with("Mentioned only ·")
+                    || trimmed.starts_with("Appearance ·")
+                    || trimmed.starts_with("Longest gap ·")
+                    || trimmed.starts_with("No presence ·")
+                    || trimmed.starts_with("mentioned only ·")
+                    || trimmed.starts_with("First:")
+                    || trimmed.starts_with("Last:")
+                    || trimmed.starts_with("Between:") =>
+            {
+                "Timeline"
             }
             "Characters" => "Coverage",
             "Locations" => "Location coverage",
@@ -52889,6 +52914,93 @@ fn analytics_character_coverage_rows(
         )
     ));
     rows.push("Character word totals overlap across multiple characters".into());
+    rows
+}
+
+/// Report first/last manuscript appearances and the longest internal gap for
+/// each defined character. Explicit "mentioned" links are not counted as
+/// physical or on-page presence; POV, major, minor and off-camera links are.
+fn analytics_character_timeline_rows(
+    data: &[story_analysis::SceneAnalysisInput],
+    characters: &[(String, String)],
+) -> Vec<String> {
+    let denominator = data.len();
+    let mut appearances = BTreeMap::<&str, Vec<usize>>::new();
+    for (scene_index, scene) in data.iter().enumerate() {
+        let present = scene
+            .characters
+            .iter()
+            .filter(|character| character.role != story_core::ParticipationRole::Mentioned)
+            .map(|character| character.id.as_str())
+            .collect::<BTreeSet<_>>();
+        for character_id in present {
+            appearances
+                .entry(character_id)
+                .or_default()
+                .push(scene_index);
+        }
+    }
+
+    let mut rows = vec![format!(
+        "Character timeline · {denominator} manuscript scenes"
+    )];
+    rows.push("Mentioned-only links are not presence".into());
+    let mut ordered = characters.to_vec();
+    ordered.sort_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0)));
+    for (id, name) in ordered {
+        let scenes = appearances.get(id.as_str()).cloned().unwrap_or_default();
+        let Some(first_index) = scenes.first().copied() else {
+            let mentioned = data.iter().any(|scene| {
+                scene.characters.iter().any(|character| {
+                    character.id == id && character.role == story_core::ParticipationRole::Mentioned
+                })
+            });
+            rows.push(format!(
+                "{} · {name} · 0/{denominator}",
+                if mentioned {
+                    "Mentioned only"
+                } else {
+                    "No presence"
+                }
+            ));
+            continue;
+        };
+        let last_index = *scenes.last().unwrap_or(&first_index);
+        let first_title = data
+            .get(first_index)
+            .map_or("Unknown scene", |scene| scene.title.as_str());
+        let last_title = data
+            .get(last_index)
+            .map_or("Unknown scene", |scene| scene.title.as_str());
+        rows.push(format!(
+            "Appearance · {name} · {}/{} scenes",
+            scenes.len(),
+            denominator
+        ));
+        rows.push(format!("  First: {first_title}"));
+        rows.push(format!("  Last: {last_title}"));
+
+        let mut longest: Option<(usize, usize, usize)> = None;
+        for pair in scenes.windows(2) {
+            let intervening = pair[1].saturating_sub(pair[0]).saturating_sub(1);
+            if longest.is_none_or(|(_, _, current)| intervening > current) {
+                longest = Some((pair[0], pair[1], intervening));
+            }
+        }
+        if let Some((from, to, intervening)) = longest.filter(|(_, _, gap)| *gap > 0) {
+            rows.push(format!(
+                "Longest gap · {name} · {intervening} {}",
+                if intervening == 1 { "scene" } else { "scenes" }
+            ));
+            rows.push(format!(
+                "Between: {} → {}",
+                data.get(from)
+                    .map_or("Unknown scene", |scene| scene.title.as_str()),
+                data.get(to)
+                    .map_or("Unknown scene", |scene| scene.title.as_str())
+            ));
+        }
+    }
     rows
 }
 
@@ -55484,6 +55596,13 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 .position(|row| row.starts_with("Character appearance heatmap"))
             {
                 rows.splice(index..index, character_coverage);
+            }
+            let character_timeline = analytics_character_timeline_rows(&data, &characters);
+            if let Some(index) = rows
+                .iter()
+                .position(|row| row.starts_with("Subplot gaps ·"))
+            {
+                rows.splice(index..index, character_timeline);
             }
             let locations = match s.app.list_locations() {
                 Ok(locations) => locations
@@ -93186,6 +93305,78 @@ mod tests {
             analytics_character_coverage_rows(&[], &[("empty".into(), "Empty".into())])
                 .iter()
                 .any(|row| row.contains("0/0 scenes"))
+        );
+    }
+
+    #[test]
+    fn character_timeline_counts_presence_and_longest_internal_absence_in_manuscript_order() {
+        let scene =
+            |id: &str, title: &str, characters: &[(&str, &str, story_core::ParticipationRole)]| {
+                story_analysis::SceneAnalysisInput {
+                    scene_id: id.into(),
+                    title: title.into(),
+                    chapter_id: None,
+                    actual_words: 10,
+                    target_words: None,
+                    start_time: story_core::StoryTime::unknown(),
+                    end_time: story_core::StoryTime::unknown(),
+                    start_boundary: story_core::IntervalBoundary::Inclusive,
+                    end_boundary: story_core::IntervalBoundary::Inclusive,
+                    characters: characters
+                        .iter()
+                        .map(|(id, name, role)| story_analysis::CharacterOnScene {
+                            id: (*id).into(),
+                            name: (*name).into(),
+                            role: *role,
+                        })
+                        .collect(),
+                    plotlines: Vec::new(),
+                    locations: Vec::new(),
+                    events: Vec::new(),
+                }
+            };
+        let data = vec![
+            scene(
+                "one",
+                "Opening",
+                &[("mara", "Mara", story_core::ParticipationRole::Pov)],
+            ),
+            scene(
+                "two",
+                "Mention",
+                &[("orin", "Orin", story_core::ParticipationRole::Mentioned)],
+            ),
+            scene(
+                "three",
+                "Return",
+                &[
+                    ("mara", "Mara", story_core::ParticipationRole::OffCamera),
+                    ("orin", "Orin", story_core::ParticipationRole::Mentioned),
+                ],
+            ),
+        ];
+        let rows = analytics_character_timeline_rows(
+            &data,
+            &[
+                ("mara".into(), "Mara".into()),
+                ("orin".into(), "Orin".into()),
+                ("absent".into(), "Absent".into()),
+            ],
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Appearance · Mara · 2/3 scenes")
+        );
+        assert!(rows.iter().any(|row| row == "  First: Opening"));
+        assert!(rows.iter().any(|row| row == "  Last: Return"));
+        assert!(rows.iter().any(|row| row == "Mentioned only · Orin · 0/3"));
+        assert!(rows.iter().any(|row| row == "No presence · Absent · 0/3"));
+        assert!(rows.iter().any(|row| row == "Longest gap · Mara · 1 scene"));
+        assert!(rows.iter().any(|row| row == "Between: Opening → Return"));
+        assert!(
+            analytics_character_timeline_rows(&[], &[("empty".into(), "Empty".into())])
+                .iter()
+                .any(|row| row == "No presence · Empty · 0/0")
         );
     }
 

@@ -1,5 +1,23 @@
 # Development handover
 
+## 13 December 2026 — Analysis reports character appearance timelines
+
+Issue #102's Character branch now includes first/last manuscript appearance
+and longest internal absence for every defined character, including characters
+with no recorded presence. Calculations use canonical manuscript scene order;
+POV, major, minor and off-camera associations count as presence, while
+Mentioned-only links are explicitly excluded. Results are compact in a split
+terminal pane and retain first/last and gap endpoints on separate lines.
+
+Focused evidence: deterministic calculation test covers off-camera presence,
+mentioned-only records, absent characters and an internal one-scene gap; the
+production Analysis PTY creates a synthetic novel with overlapping character
+appearances, expands Characters > Timeline, verifies the rendered results,
+continues through CSV export and heatmap drill-down. Both targeted tests pass;
+strict terminal Clippy, workspace formatting, PTY Python syntax and diff checks
+pass. No T4 or human acceptance is claimed. The remaining #102 report families,
+configurable definitions, series timelines and export formats remain open.
+
 ## 13 December 2026 — pane maximise/restore retains independent editor viewports
 
 The production split-pane workflow exposed a real Alpha 110 defect: drawing a

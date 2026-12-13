@@ -2015,10 +2015,22 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
         .unwrap();
     let mara = app.create_character("Mara Vale").unwrap();
     app.create_character("Absent Character").unwrap();
-    app.set_scene_characters(first, &[(mara, story_core::ParticipationRole::Pov)])
-        .unwrap();
+    let orin = app.create_character("Orin Vale").unwrap();
     app.set_scene_characters(second, &[(mara, story_core::ParticipationRole::Major)])
         .unwrap();
+    app.set_scene_characters(
+        unassigned,
+        &[(orin, story_core::ParticipationRole::OffCamera)],
+    )
+    .unwrap();
+    app.set_scene_characters(
+        first,
+        &[
+            (mara, story_core::ParticipationRole::Pov),
+            (orin, story_core::ParticipationRole::Minor),
+        ],
+    )
+    .unwrap();
     app.set_scene_plotlines(
         first,
         &[story_core::ScenePlotline {

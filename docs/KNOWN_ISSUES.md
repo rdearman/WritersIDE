@@ -1,5 +1,16 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 remains partial after character timeline report
+
+Current source now reports first/last character appearance and longest
+internal absence in manuscript order, with explicit treatment of
+Mentioned-only versus on-page/off-camera presence. Calculation and production
+PTY verification pass. Still outstanding under #102: remaining fiction and
+non-fiction analyses, language-aware readability measures, saved configurable
+report definitions and cross-tabulation, report filtering/drill-down breadth,
+character event timelines, exports beyond the current CSV path, and human
+acceptance. This increment does not close the issue or Beta 1 gate.
+
 ## 13 December 2026 — pane maximise human retest pending
 
 The Alpha 110 maximize/restore concern is corrected in current source: a

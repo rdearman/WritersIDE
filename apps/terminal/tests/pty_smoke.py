@@ -1391,6 +1391,30 @@ def main():
                 terminal_snapshot(output, screen_rows, screen_columns)
             ):
                 raise AssertionError("Left did not collapse the expanded Characters branch")
+            os.write(master, b"\x1b[C")  # expand again and open the timeline report
+            read_for(0.2)
+            for _ in range(4):  # Coverage, participation, interactions, timeline.
+                os.write(master, b"j")
+                read_for(0.08)
+            timeline_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Characters / Timeline",
+                    "Appearance · Orin Vale · 2/3 scenes",
+                    "First: First",
+                    "Last: Unassigned",
+                    "Longest gap · Orin Vale · 1 scene",
+                    "Between: First → Unassigned",
+                    "No presence · Absent Character · 0/3",
+                )
+            )
+            if not wait_for_screen_fragments(timeline_markers, menu_start, timeout=4.0):
+                raise AssertionError(
+                    "character Timeline did not show first/last appearances and internal absence; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[D")  # Return to the Characters parent before Locations.
+            read_for(0.2)
             os.write(master, b"j")
             location_markers = tuple(
                 marker.encode("utf-8")
@@ -1470,7 +1494,7 @@ def main():
                 read_for(0.05)
             if not wait_for_screen_fragments((b"Characters", b"Character coverage"), menu_start, timeout=3.0):
                 raise AssertionError("Analysis did not return to character results")
-            os.write(master, b"\x1b[6~" * 6)  # Select the First scene heatmap row.
+            os.write(master, b"\x1b[6~" * 7)  # Select the First scene heatmap row.
             if not wait_for_screen_fragments(
                 ("Heatmap · First".encode("utf-8"),), menu_start, timeout=3.0
             ):

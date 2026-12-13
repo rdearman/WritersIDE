@@ -1,5 +1,17 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — character first/last appearance and absence analysis
+
+The Analysis > Characters branch now reports each defined character's first
+and last manuscript appearance and longest internal gap, with presence
+denominators. POV, major, minor and off-camera roles count; Mentioned-only
+links do not. Unrepresented characters remain visible in the report. The
+synthetic production Analysis PTY verifies an off-camera character's first and
+last scenes and one intervening scene, then exercises report export and
+heatmap navigation. Calculation test and PTY pass; strict Clippy, format,
+harness syntax and diff checks pass. No T4 or human acceptance; #102 remains
+incomplete.
+
 ## 13 December 2026 — pane maximise/restore preserves scrolled views
 
 Corrected a production defect where editor resize handling moved the active
