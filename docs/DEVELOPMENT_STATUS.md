@@ -1,3 +1,14 @@
+## 13 December 2026 — Alpha UAT 118
+
+Packaged from exact pushed revision `c4e8dec470706340d147a946fe178bcd0e153ae6`
+at `test-builds/alpha-uat-118-c4e8dec`; launch with
+`./test-builds/current-test/run.sh`. Release build, fresh sample DB integrity,
+checksums, relocation, startup/sample-open/clean-exit, pane regression and
+diagnostic-sidebar checks passed. Exploratory package only: no T4; human
+acceptance pending. Automatic old-package cleanup was safely deferred where
+author-data preservation checksums did not match; alpha 89 remains incomplete
+and untouched.
+
 ## 13 December 2026 — #102 figures and tables
 
 Analysis now exposes a Figures and Objects report based on the semantic

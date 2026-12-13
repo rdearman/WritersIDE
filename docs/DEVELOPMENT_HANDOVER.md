@@ -1,3 +1,17 @@
+## 13 December 2026 — Alpha UAT 118 packaged
+
+Alpha UAT 118 is frozen from pushed commit
+`c4e8dec470706340d147a946fe178bcd0e153ae6` at
+`test-builds/alpha-uat-118-c4e8dec` (`./test-builds/current-test/run.sh`).
+The isolated release build, generated sample database checks, checksums,
+startup/sample-open/clean-exit smoke, pane regression and diagnostic-sidebar
+journeys passed. This is exploratory: no complete T4 was run and human
+acceptance remains pending. The package includes the #102 Figures and Objects
+semantic image/table inventory. Cleanup was deferred for old packages whose
+preserved author-data checksums did not match; alpha 89 is incomplete and was
+left untouched. Do not treat the retention target as met until those data
+preservation discrepancies are resolved safely.
+
 ## 13 December 2026 — #102 Figures and Objects semantic inventory
 
 The Analysis browser now has a Figures and Objects category. It counts

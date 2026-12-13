@@ -1,3 +1,12 @@
+## 13 December 2026 — Alpha UAT retention could not clean to three
+
+Alpha 118 packaged successfully. The retention helper identified older
+verified bundles whose preserved author-data copies failed checksum
+comparison, so it deliberately left those bundles untouched; Alpha 89 is
+also incomplete/unmanaged and untouched. The requested three-package
+retention target is therefore not met. Reconcile preserved copies against
+their source bundles before any deletion; never bypass the safety checks.
+
 ## 13 December 2026 — #102 Figure/table analysis is partial
 
 The Analysis browser counts semantic Markdown image references and table
