@@ -957,13 +957,13 @@ def main():
             os.write(master, b"\x1b")  # Already in the card presentation.
         else:
             raise AssertionError("View menu did not identify the active Outline presentation")
-        if not wait_for_screen_fragments(
-            ("Outline · Scene Cards".encode("utf-8"),), menu_start, timeout=3.0
-        ):
+        if not wait_for_pane_title(1, "Outline · Scene Cards", timeout=3.0):
             raise AssertionError(
                 "the unified Scene Cards presentation did not render; screen: "
                 + repr(terminal_snapshot(output, screen_rows, screen_columns))
             )
+        if not wait_for_screen_absence("▸ Show Scene Cards".encode("utf-8"), timeout=3.0):
+            raise AssertionError("View menu remained open after selecting Scene Cards")
         # Do not queue the next author action against the render that opened
         # the view; wait through its normal input/render interval first.
         read_for(0.22)
@@ -987,6 +987,17 @@ def main():
         """Open the unified Outline through the visible View menu."""
         if wait_for_workspace_title("Outline", timeout=0.1):
             return
+        if wait_for_pane_title(1, "Outline · Scene Cards", timeout=0.1):
+            menu_start = open_global_menu_category("View")
+            if not wait_for_screen_fragments((b"Show Outline Tree",), menu_start, timeout=3.0):
+                raise AssertionError("View menu did not offer Show Outline Tree from Scene Cards")
+            select_visible_menu_item("Show Outline Tree")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(1, "Outline", timeout=3.0):
+                raise AssertionError("View > Show Outline Tree did not restore the tree presentation")
+            if not wait_for_screen_absence("▸ Show Outline Tree".encode("utf-8"), timeout=3.0):
+                raise AssertionError("View menu remained open after selecting Outline Tree")
+            return
         menu_start = open_global_menu_category("View")
         if wait_for_screen_fragments((b"Show Outline Tree",), menu_start, timeout=2.0):
             select_visible_menu_item("Show Outline Tree")
@@ -996,8 +1007,10 @@ def main():
             # that shared outliner, then choose its tree presentation.
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Scene Cards",), menu_start, timeout=3.0):
+            if not wait_for_pane_title(1, "Outline · Scene Cards", timeout=3.0):
                 raise AssertionError("View > Show Scene Cards did not open the outliner")
+            if not wait_for_screen_absence("▸ Show Scene Cards".encode("utf-8"), timeout=3.0):
+                raise AssertionError("View menu remained open after opening Scene Cards")
             show_outline_tree_presentation()
         else:
             raise AssertionError(
@@ -2219,7 +2232,7 @@ def main():
             status_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
-                    "Scene status · 13 results",
+                    "Scene status · 16 results",
                     "Not Started",
                     "33.3%",
                     "Scene · First",
@@ -5884,7 +5897,21 @@ def main():
             navigation_start = len(output)
             # F4 is the documented terminal-safe alternative to Alt+S for
             # cycling scope. Three steps select the complete manuscript.
-            os.write(master, b"target phrase\x1b[14~\x1b[14~\x1b[14~")
+            os.write(master, b"target phrase")
+            if not wait_for_screen_fragments((b"target phrase",), navigation_start, timeout=3.0):
+                raise AssertionError("Find did not accept the query before scope navigation")
+            for expected_scope in (
+                b"Search in: Open scenes",
+                b"Search in: Chapter: Chapter One",
+                b"Search in: All scenes",
+            ):
+                os.write(master, b"\x1b[14~")
+                if not wait_for_screen_fragments((expected_scope,), navigation_start, timeout=2.0):
+                    raise AssertionError(
+                        "F4 did not advance Find scope to " + expected_scope.decode("utf-8")
+                        + "; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
             if not wait_for_screen_fragments((b"Search in: All scenes",), timeout=2.0):
                 raise AssertionError(
                     "Find scope shortcut did not select the all-manuscript scope: "
@@ -7270,7 +7297,7 @@ def main():
                     raise AssertionError("application did not exit cleanly after offline thesaurus test")
                 print("PTY Review workflow passed: offline thesaurus opened from its menu and showed local results.")
                 return
-            if not wait_for_screen_fragments((b"Spell Check", b"Arrival", b"No spelling candidates found"), menu_start, timeout=5.0):
+            if not wait_for_screen_fragments((b"Spell Check", b"Arrival", b"No spelling errors remaining", b"0 finding(s)"), menu_start, timeout=5.0):
                 raise AssertionError("Review > Spell Check did not show current-document results")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
@@ -7515,7 +7542,7 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 os.write(master, b"d")
-                if not wait_for_screen_fragments((b"Added", b"manuscript unchanged", b"Spell Check", b"Language: en-GB"), timeout=5.0):
+                if not wait_for_screen_fragments((b"Added", b"manuscript unchanged", b"Spell Check", "en-GB · No spelling errors remaining".encode("utf-8")), timeout=5.0):
                     raise AssertionError("Add to Project Dictionary did not confirm the update; screen: " + repr(terminal_snapshot(output, 24, 80)))
                 if "Baad · line" in "\n".join(terminal_snapshot(output, 24, 80)):
                     raise AssertionError("adding a word did not remove its current spelling findings")
@@ -8557,7 +8584,7 @@ def main():
                 )
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments(("Included · 12".encode("utf-8"),), timeout=5.0):
+            if not wait_for_pane_title(1, "Outline · Scene Cards", timeout=5.0) or not wait_for_screen_fragments(("Scene Cards · 12".encode("utf-8"), b"Scene 05"), timeout=3.0):
                 raise AssertionError(
                     "View > Show Scene Cards did not leave the search results; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
@@ -8584,7 +8611,10 @@ def main():
             if "12 scene(s)" not in visible or "Scene 05" not in visible:
                 raise AssertionError(f"outline count or selected search result was lost; screen: {rows!r}")
             if "▸   [ ] Scene 05" not in visible:
-                raise AssertionError("the matching scene was not retained as the outline selection")
+                raise AssertionError(
+                    "the matching scene was not retained as the outline selection; "
+                    f"screen: {rows!r}"
+                )
             for _ in range(7):
                 os.write(master, b"\x1b[B")
                 read_for(0.12)
@@ -9340,7 +9370,7 @@ def main():
                 select_visible_menu_item("Return to Outline")
                 os.write(master, b"\r")
                 if not wait_for_focused_pane(
-                    2, ("Included", "Excluded", "Arrival", "Later"), timeout=3.0
+                    2, ("Scene Cards", "Arrival", "Later"), timeout=3.0
                 ):
                     raise AssertionError("Return to Outline did not restore this pane's normal Cards")
             request_saved_quit()

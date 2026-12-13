@@ -30708,11 +30708,17 @@ impl AppState {
         }
         let previous_workspace = self.workspace;
         let focused_id = self.pane_states.focused_id();
-        let scene = self
-            .pane_states
-            .get(focused_id)
-            .and_then(|pane| pane.scene_id)
-            .or_else(|| selected_scene_for_workspace(self));
+        // The focused view's current selection is authoritative. `scene_id`
+        // is retained as a return/context identity for views that do not
+        // themselves select a manuscript scene, but it may be stale after
+        // navigating Search → Cards → Outline. Prefer the selected item so a
+        // view transition does not silently move the Outliner to an older
+        // document identity.
+        let scene = selected_scene_for_workspace(self).or_else(|| {
+            self.pane_states
+                .get(focused_id)
+                .and_then(|pane| pane.scene_id)
+        });
         if workspace == Workspace::Editor {
             self.switch(Workspace::Editor);
             let focused_id = self.pane_states.focused_id();
