@@ -52232,8 +52232,8 @@ fn analytics_report_rows(
         format!("Heatmap · {} │ {participants}", row.scene_title)
     }));
     rows.push("Character interactions · shared scene count".into());
-    rows.extend(interactions.into_iter().map(|pair| {
-        format!(
+    for pair in interactions {
+        rows.push(format!(
             "Interaction · {} ↔ {} · {} scenes",
             character_names
                 .get(pair.first_character.as_str())
@@ -52244,8 +52244,21 @@ fn analytics_report_rows(
                 .copied()
                 .unwrap_or(&pair.second_character),
             pair.shared_scenes
-        )
-    }));
+        ));
+        rows.extend(
+            data.iter()
+                .filter(|scene| {
+                    let participants = scene
+                        .characters
+                        .iter()
+                        .map(|character| character.id.as_str())
+                        .collect::<BTreeSet<_>>();
+                    participants.contains(pair.first_character.as_str())
+                        && participants.contains(pair.second_character.as_str())
+                })
+                .map(|scene| format!("  Shared scene · {}", scene.title)),
+        );
+    }
     rows.push("Subplot gaps · manuscript order".into());
     for gap in gaps {
         let from_title = scenes_by_id
@@ -52450,7 +52463,8 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             }
             "Characters"
                 if trimmed.starts_with("Character interactions")
-                    || trimmed.starts_with("Interaction ·") =>
+                    || trimmed.starts_with("Interaction ·")
+                    || trimmed.starts_with("Shared scene ·") =>
             {
                 "Interactions"
             }
@@ -52812,7 +52826,10 @@ fn analytics_result_scene_id(
             .split_once('│')
             .map_or(title, |(title, _)| title)
             .trim()
-    } else if let Some(title) = row.strip_prefix("Scene ·") {
+    } else if let Some(title) = row
+        .strip_prefix("Scene ·")
+        .or_else(|| row.strip_prefix("Shared scene ·"))
+    {
         title.trim()
     } else if let Some(title) = row
         .strip_prefix("First:")
@@ -93541,6 +93558,7 @@ mod tests {
             rows.iter()
                 .any(|row| row.contains("Interaction · Mara ↔ Orin · 1 scenes"))
         );
+        assert!(rows.iter().any(|row| row == "  Shared scene · Scene 0"));
         assert!(
             rows.iter()
                 .any(|row| row
@@ -93636,6 +93654,35 @@ mod tests {
         assert_eq!(
             analytics_result_scene_id(&app, &report[finding + 2]).unwrap(),
             Some(second)
+        );
+    }
+
+    #[test]
+    fn analytics_interaction_evidence_resolves_to_the_shared_scene() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let shared = app.create_scene(chapter, "Shared", 0).unwrap();
+        app.create_scene(chapter, "Separate", 1).unwrap();
+        let first = app.create_character("First").unwrap();
+        let second = app.create_character("Second").unwrap();
+        app.set_scene_characters(
+            shared,
+            &[
+                (first, story_core::ParticipationRole::Major),
+                (second, story_core::ParticipationRole::Mentioned),
+            ],
+        )
+        .unwrap();
+        let report = analytics_report_rows(&app.analytics_dataset().unwrap(), None, 0, 0, false);
+        let evidence = report
+            .iter()
+            .find(|row| row.starts_with("  Shared scene ·"))
+            .expect("interaction summary lists its contributing scene");
+        assert_eq!(evidence, "  Shared scene · Shared");
+        assert_eq!(
+            analytics_result_scene_id(&app, evidence).unwrap(),
+            Some(shared)
         );
     }
 

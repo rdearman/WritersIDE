@@ -1030,3 +1030,10 @@ Current source adds navigable boundary-scene rows under each uncertain
 chronology result. Focused identity and production Analysis checks pass. This
 does not complete chronology analytics, issue #102, T4 or human acceptance.
 The latest Alpha package is 116 and predates this correction.
+# 13 December 2026 — character interaction drill-down
+
+Current source lists the scenes contributing to each shared-character-scene
+count, with guarded scene navigation. Focused identity and production Analysis
+PTY checks pass. Narrow panes may visually clip the long interaction count
+label; scene evidence remains displayed. This is partial #102 work only; Beta
+1 analytics, full T4 and human acceptance remain outstanding.

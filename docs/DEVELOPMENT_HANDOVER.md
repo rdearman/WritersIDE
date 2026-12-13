@@ -1,5 +1,19 @@
 # Development handover
 
+## 13 December 2026 — character interaction reports identify shared scenes
+
+Character interaction summaries now list every scene contributing to each
+shared-scene count. The rows belong to the Interactions branch and use the
+same duplicate-title-safe scene resolver as other Analysis results. A focused
+unit test verifies a shared scene's stable identity; the production Analysis
+PTY visits Coverage, participation, Interactions, and Timeline and confirms
+the visible contributing scene. Formatting, warnings-denied terminal Clippy,
+PTY harness syntax and diff checks pass. One initial PTY assertion expected
+the full count string in a narrow split result pane; the visible summary is
+clipped, so the test now asserts its visible label and scene evidence. No
+application behavior was changed to accommodate that terminal-width limit.
+This is not T4 or human acceptance; #102 remains incomplete.
+
 ## 13 December 2026 — #102 chronology findings navigate to both scenes
 
 Each emitted uncertain chronology pair now includes two ordinary `Scene`

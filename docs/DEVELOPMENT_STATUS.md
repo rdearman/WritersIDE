@@ -11612,3 +11612,11 @@ results. The focused interval/identity test (1/1), production Analysis PTY
 (1/1, 11.30 s), formatting, warnings-denied terminal Clippy, harness syntax
 and diff checks pass. T4 and author acceptance remain open. Alpha 116 remains
 the latest immutable exploratory package and does not contain this correction.
+# Current checkpoint — 13 December 2026
+
+Character interaction reports now expose their contributing shared scenes.
+Focused identity and production Analysis PTY checks pass, as do formatting,
+warnings-denied terminal Clippy, PTY syntax and diff checks. The Analysis pane
+clips the full interaction count at its current width; the author-facing
+summary remains visible and no display behavior was altered. #102, T4 and
+human acceptance remain open.

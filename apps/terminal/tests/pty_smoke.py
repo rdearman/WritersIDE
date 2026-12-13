@@ -1397,7 +1397,29 @@ def main():
                 terminal_snapshot(output, screen_rows, screen_columns)
             ):
                 raise AssertionError("Left did not collapse the expanded Characters branch")
-            os.write(master, b"\x1b[C")  # expand again and open the timeline report
+            os.write(master, b"\x1b[C")  # expand and inspect interaction evidence
+            read_for(0.2)
+            for _ in range(3):  # Coverage, participation, interactions.
+                os.write(master, b"j")
+                read_for(0.08)
+            interaction_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Characters / Interactions",
+                    "Interaction · Mara Vale ↔ Orin Vale",
+                    "Shared scene · First",
+                )
+            )
+            if not wait_for_screen_fragments(
+                interaction_markers, menu_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "character interaction report omitted its contributing scene; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[D")  # collapse before opening the Timeline report
+            read_for(0.2)
+            os.write(master, b"\x1b[C")
             read_for(0.2)
             for _ in range(4):  # Coverage, participation, interactions, timeline.
                 os.write(master, b"j")
