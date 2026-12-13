@@ -201,6 +201,7 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Open outline and manuscript in independent panes; test focus, editing and clipboard.
 - [ ] Reorganise manuscript items and verify the outline after reopening.
 - [ ] Confirm the selectable Book root is shown; create a Scene directly under the Book.
+- [ ] Open Tools > Book Metadata; edit Book Title, Author and Genre, define a Book custom field such as cover-artist, compile <\$project-title>, <\$authorname>, <\$genre> and <\$cover-artist>, then save/reopen and confirm values and canonical source are preserved.
 - [ ] Create Sections, Chapters and Scenes under every permitted parent; reject invalid parent-child combinations without changing data.
 - [ ] Mix Sections, Chapters and Book-level Scenes in sibling order; save/reopen and confirm the order is unchanged.
 - [ ] Move a populated Chapter across Sections and a populated Section across Chapters in both directions; confirm descendants, prose, metadata and associations remain attached.

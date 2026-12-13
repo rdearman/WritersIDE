@@ -1,3 +1,15 @@
+## 13 December 2026 — Alpha UAT 120 package
+
+Frozen from pushed `be338649f9f4138557a36f79e52035393a6b9074` at
+`test-builds/alpha-uat-120-be33864`; `current-test` points to it. Isolated
+workspace release build, generated samples, database integrity,
+checksum/relocation, startup/open/clean exit, diagnostics and pane keyboard
+prefix smoke passed. It is exploratory: no T4 or human acceptance. The
+package's supplemental Book metadata retest is in
+[`ALPHA_UAT_120_BOOK_METADATA_ADDENDUM.md`](ALPHA_UAT_120_BOOK_METADATA_ADDENDUM.md).
+Managed packages are Alpha 118–120. Alpha 89's only residual file matched its
+preserved copy and was removed; its preserved settings and diagnostics remain.
+
 ## 13 December 2026 — #115 Book variables include Genre and observed aliases
 
 Compile substitution now supports Genre from the canonical Project field and

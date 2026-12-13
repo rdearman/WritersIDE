@@ -1,3 +1,14 @@
+## 13 December 2026 — Alpha UAT 120 acceptance remains pending
+
+Alpha 120 (`be33864`) passed isolated package build, sample database,
+checksum/relocation, launch/open/clean-exit, diagnostics and pane-prefix
+smoke. This is not a full T4 run or human acceptance. The focused Book metadata
+retest supplements its immutable checklist in
+[`ALPHA_UAT_120_BOOK_METADATA_ADDENDUM.md`](ALPHA_UAT_120_BOOK_METADATA_ADDENDUM.md).
+Retest the Book Title/Author/Genre and compiler aliases in the author's
+Windows Terminal/SSH session; other checklist workflows also remain subject
+to human acceptance.
+
 ## 13 December 2026 — #115 remaining metadata fields use Book custom fields
 
 Title, Author and Genre are editable as existing Project fields and compile

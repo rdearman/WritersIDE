@@ -1,3 +1,21 @@
+## 13 December 2026 — Alpha UAT 120 frozen from pushed source
+
+Alpha 120 is immutable at `be338649f9f4138557a36f79e52035393a6b9074` in
+`test-builds/alpha-uat-120-be33864`; `current-test` points to it. Its isolated
+offline release build, synthetic sample databases, checksums/relocation,
+startup/open/clean-exit, diagnostic sidebar, pane keyboard-prefix and packaged
+regressions passed. Manifest correctly classifies it as exploratory, with no
+full T4 or human acceptance. The package checklist omitted the newly added
+Book publication fields; [the Alpha 120 Book metadata addendum](ALPHA_UAT_120_BOOK_METADATA_ADDENDUM.md)
+provides the exact supplemental human retest. The reusable packaging template
+now includes that workflow in subsequent packages.
+
+Retention leaves managed Alphas 118–120. The residual Alpha 89 directory held
+only one LibreOffice settings file; its SHA-256 matched the preserved copy, so
+the redundant package remnant was removed. Its preserved settings and archived
+diagnostic evidence remain in `test-builds/preserved-uat-data` and
+`test-builds/archive/preserved-uat-data`.
+
 ## 13 December 2026 — #115 standard Book variable aliases
 
 The shared compiler now resolves the project’s existing Genre field and the
