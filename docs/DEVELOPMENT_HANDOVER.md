@@ -14,7 +14,9 @@ the second external reference, invokes Close External Reference, verifies
 Pane 2 remains and returns to scratch, and verifies Pane 1's manuscript is
 unchanged. Focused menu-context test and production PTY pass (1/1, 142.47 s);
 formatting, warnings-denied terminal Clippy, Python syntax, and diff checks
-pass. No T4 or UAT package is claimed. Human acceptance remains open.
+pass. The focused test also verifies that invoking this palette command while
+a manuscript is focused leaves that document open and reports the context
+requirement. No T4 or UAT package is claimed. Human acceptance remains open.
 
 ## 13 December 2026 — remember the external reference directory
 

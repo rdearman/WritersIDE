@@ -103129,6 +103129,20 @@ mod tests {
                 .iter()
                 .any(|command| command.id == "file.close-reference")
         );
+        let manuscript_buffer = state.focused_registered_pane().unwrap().source_key.clone();
+        state
+            .dispatch_registered_command_id("file.close-reference")
+            .unwrap();
+        assert_eq!(
+            state.focused_registered_pane().unwrap().source_key,
+            manuscript_buffer,
+            "invoking the contextual palette command from a manuscript pane must not close it"
+        );
+        assert!(
+            state
+                .message
+                .contains("Focus a read-only external reference")
+        );
         assert!(state.focus_manual_pane(external_pane_id));
         state.menu = None;
         let external_pane = state.focused_registered_pane().unwrap();
