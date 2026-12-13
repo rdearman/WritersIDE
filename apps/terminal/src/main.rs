@@ -24699,7 +24699,7 @@ impl AppState {
                 } else {
                     self.selected = self.selected.min(rows.len().saturating_sub(1));
                 }
-            } else if previous == Workspace::Cards {
+            } else if previous == Workspace::Cards && w != Workspace::Outline {
                 self.selected = current_scene
                     .and_then(|scene| self.scenes.iter().position(|row| row.0 == scene))
                     .unwrap_or(0);
@@ -30640,6 +30640,7 @@ impl AppState {
             self.message = format!("{} is already open in this pane", workspace.title());
             return Ok(());
         }
+        let previous_workspace = self.workspace;
         let focused_id = self.pane_states.focused_id();
         let scene = self
             .pane_states
@@ -30716,24 +30717,29 @@ impl AppState {
             // Direct Book-level Scenes have no structural parent, so select
             // the Scene itself in that case.
             let rows = outline_rows(self);
-            let parent = self
-                .app
-                .get_scene(scene_id)
-                .ok()
-                .and_then(|scene| scene.chapter_id);
-            let contextual_row = parent
-                .and_then(|parent| {
-                    rows.iter().position(|row| {
-                        matches!(row,
-                            OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }
-                                if *id == parent
-                        )
+            let contextual_row = if is_manuscript_outliner(previous_workspace) {
+                rows.iter()
+                    .position(|row| *row == OutlineRow::Scene(scene_id))
+            } else {
+                let parent = self
+                    .app
+                    .get_scene(scene_id)
+                    .ok()
+                    .and_then(|scene| scene.chapter_id);
+                parent
+                    .and_then(|parent| {
+                        rows.iter().position(|row| {
+                            matches!(row,
+                                OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }
+                                    if *id == parent
+                            )
+                        })
                     })
-                })
-                .or_else(|| {
-                    rows.iter()
-                        .position(|row| *row == OutlineRow::Scene(scene_id))
-                });
+                    .or_else(|| {
+                        rows.iter()
+                            .position(|row| *row == OutlineRow::Scene(scene_id))
+                    })
+            };
             if let Some(index) = contextual_row {
                 self.selected = index;
             }
@@ -43511,11 +43517,7 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                     let synopsis = if node.synopsis.trim().is_empty() {
                         "—".to_owned()
                     } else {
-                        node.synopsis
-                            .lines()
-                            .map(str::trim)
-                            .collect::<Vec<_>>()
-                            .join(" ↵ ")
+                        node.synopsis.trim_end().to_owned()
                     };
                     let owner = if node.kind == "section" {
                         story_core::CustomFieldOwner::Section(node.id)
@@ -43524,7 +43526,7 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                     };
                     let custom_metadata = outline_item_custom_metadata_summary(state, owner);
                     format!(
-                        "{}: {}\nPlanned words: {}\nSynopsis: {}\nCustom metadata: {} · Enter to edit",
+                        "{}: {}\nPlanned words: {}\nSynopsis:\n{}\nCustom metadata: {} · Enter to edit",
                         if node.kind == "section" {
                             "Section"
                         } else {
@@ -66124,6 +66126,27 @@ mod tests {
             "{detail}"
         );
         assert!(!detail.contains("headland. The keeper"), "{detail}");
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(120)
+            .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            rendered.contains("A lantern appears at the headland."),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("The keeper recognizes its signal."),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("headland. ↵"), "{rendered}");
     }
 
     #[test]
@@ -71320,7 +71343,9 @@ mod tests {
             outline_rows(&state).get(state.selected),
             Some(OutlineRow::Book(_))
         ));
-        state.switch(Workspace::Cards);
+        state
+            .switch_view_in_focused_window(Workspace::Cards)
+            .unwrap();
         let cards = scene_card_rows_for_pane(&state, &state, true);
         let book_heading = cards
             .iter()
@@ -71331,7 +71356,9 @@ mod tests {
             .position(|row| row.0 == Some(created.scene.id))
             .expect("direct Book scene should appear in Scene Cards");
         assert!(book_heading < book_scene);
-        state.switch(Workspace::Outline);
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
 
         state.selected = outline_rows(&state)
             .iter()
@@ -71518,8 +71545,8 @@ mod tests {
         assert_eq!(state.workspace, Workspace::Outline);
         for (modifiers, expected) in [
             (KeyModifiers::NONE, 'N'),
-            (KeyModifiers::SHIFT, 'H'),
-            (KeyModifiers::CONTROL | KeyModifiers::SHIFT, 'P'),
+            (KeyModifiers::ALT, 'H'),
+            (KeyModifiers::ALT | KeyModifiers::SHIFT, 'P'),
         ] {
             handle(&mut state, KeyEvent::new(KeyCode::Insert, modifiers)).unwrap();
             assert_eq!(
@@ -71777,10 +71804,14 @@ mod tests {
             matches!(outline_rows(&state).get(state.selected), Some(OutlineRow::Chapter { id, .. }) if *id == second)
         );
 
-        state.switch(Workspace::Cards);
+        state
+            .switch_view_in_focused_window(Workspace::Cards)
+            .unwrap();
         assert_eq!(state.selected_card_chapter, Some((second, true)));
         assert_eq!(selected_scene_for_workspace(&state), None);
-        state.switch(Workspace::Outline);
+        state
+            .switch_view_in_focused_window(Workspace::Outline)
+            .unwrap();
         assert!(matches!(
             outline_rows(&state).get(state.selected),
             Some(OutlineRow::Chapter { id, .. }) if *id == second
@@ -71797,10 +71828,26 @@ mod tests {
         state.pane_states.get_mut(focused_pane_id).unwrap().selected = state.selected;
         state.dispatch_registered_command_id("view.cards").unwrap();
         assert_eq!(state.workspace, Workspace::Cards);
-        assert_eq!(selected_scene_for_workspace(&state), Some(turning));
+        assert_eq!(
+            selected_scene_for_workspace(&state),
+            Some(turning),
+            "workspace={:?}, selected={}, row={:?}, pane={:?}",
+            state.workspace,
+            state.selected,
+            outline_rows(&state).get(state.selected),
+            state.focused_registered_pane()
+        );
         state.dispatch_registered_command_id("view.cards").unwrap();
         assert_eq!(state.workspace, Workspace::Outline);
-        assert_eq!(selected_scene_for_workspace(&state), Some(turning));
+        assert_eq!(
+            selected_scene_for_workspace(&state),
+            Some(turning),
+            "workspace={:?}, selected={}, row={:?}, pane={:?}",
+            state.workspace,
+            state.selected,
+            outline_rows(&state).get(state.selected),
+            state.focused_registered_pane()
+        );
 
         state.open_menu_category(OUTLINE_MENU_INDEX);
         assert_eq!(state.workspace, Workspace::Outline);
@@ -84088,10 +84135,14 @@ mod tests {
             state.pane_states.get(pane_id).unwrap().workspace,
             Workspace::Outline
         );
-        assert_eq!(state.focused_scene_id(), Some(scene));
+        assert_eq!(
+            state.focused_registered_pane().unwrap().scene_id,
+            Some(scene)
+        );
+        assert_eq!(selected_scene_for_workspace(&state), Some(scene));
         assert!(matches!(
             outline_rows(&state).get(state.selected),
-            Some(OutlineRow::Chapter { id, .. }) if *id == chapter
+            Some(OutlineRow::Scene(id)) if *id == scene
         ));
         assert!(
             workspace_items(&state)
@@ -84816,8 +84867,7 @@ mod tests {
         assert!(rendered.contains("Opening Scene"), "{rendered}");
         assert!(rendered.contains("Selected Outline Item"), "{rendered}");
         assert!(
-            rendered.contains("Chapter: Chapter One")
-                && rendered.contains("Enter opens this item in the manuscript"),
+            rendered.contains("Chapter: Chapter One") && rendered.contains("Enter to edit"),
             "{rendered}"
         );
     }
@@ -84904,13 +84954,10 @@ mod tests {
             state.prompt = value.to_owned();
             state.command().unwrap();
             let detail = selected_outline_detail(state);
-            let metadata_line = match owner {
-                story_core::CustomFieldOwner::Book(_) => detail.lines().nth(1),
-                story_core::CustomFieldOwner::Section(_)
-                | story_core::CustomFieldOwner::Chapter(_) => detail.lines().nth(3),
-                story_core::CustomFieldOwner::Scene(_) => None,
-            }
-            .expect("the owner custom metadata line is visible in the inspector");
+            let metadata_line = detail
+                .lines()
+                .find(|line| line.starts_with("Custom metadata:"))
+                .expect("the owner custom metadata line is visible in the inspector");
             assert!(
                 metadata_line.contains("planned-words:") && metadata_line.contains(value),
                 "owner inspector did not display the persisted custom value: {detail}"
@@ -85019,11 +85066,8 @@ mod tests {
         );
         let book_detail = selected_outline_detail(&state);
         assert!(
-            book_detail
-                .lines()
-                .nth(1)
-                .unwrap()
-                .contains("planned-words: 52000")
+            book_detail.contains("planned-words: 52000"),
+            "{book_detail}"
         );
         set_owner_value(
             &mut state,
@@ -103857,15 +103901,19 @@ mod tests {
             .iter()
             .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
             .unwrap();
-        state.open_selected().unwrap();
+        state.open_selected_from_outline().unwrap();
         assert!(state.selected_scene().contains("Chapter Four prose"));
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert!(matches!(
+            outline_rows(&state).get(state.selected),
+            Some(OutlineRow::Chapter { id, .. }) if *id == chapter
+        ));
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
-        assert_eq!(state.workspace, Workspace::Editor);
-        assert_eq!(state.focused_content_unit_id(), Some(prose));
+        assert_eq!(state.workspace, Workspace::Outline);
         assert!(
             matches!(outline_rows(&state)[state.selected], OutlineRow::Chapter { id, .. } if id == chapter),
-            "idle Escape must not navigate away from the active buffer"
+            "repeated idle Escape must retain the originating Outline selection"
         );
         state.switch(Workspace::Outline);
         state.open_scene(first).unwrap();

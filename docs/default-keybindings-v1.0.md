@@ -15,7 +15,7 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **428 IDs**, **425 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **430 IDs**, **427 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
@@ -27,7 +27,7 @@ Registry: **428 IDs**, **425 distinct dispatch actions**. Aliases sharing an act
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 104/425 (24.5%)** distinct registry actions have a proposed route, of which **46/425 (10.8%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/427 (24.4%)** distinct registry actions have a proposed route, of which **46/427 (10.8%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -334,7 +334,7 @@ Further baseline conflicts/constraints: F3 names both Cards and Find Next in the
 
 Ctrl+Backslash (raw 0x1C / Crossterm Ctrl+4 alias), then **Tab, Shift+Tab, 1–4, H, V, X, M, P, S, G, R, L, ?, Esc**: next/previous pane, numbered pane, horizontal/vertical split, close pane, maximise/restore, layouts, swap, grow, reduce, context mode, help, cancel. G/R resize the focused pane through the existing prefix; S/L still need implementation and contextual dispatch. These suffixes are not new TOML assignments; the native sequence parser cannot spell bare Tab or Esc as subsequent chords. No F6 or arrow-based pane focus is introduced.
 
-Ordinary cursor/selection keys, Enter/Escape, Tab/Shift+Tab field traversal and mouse interaction remain native controls, not falsely counted registry commands. Insert creates a scene, Alt+Insert creates a chapter, and Alt+Shift+Insert creates a section in Outline/Cards. Shift+Insert is not a structural binding and remains available for terminal paste. The proposed Standard keymap configuration remains inactive pending explicit approval.
+Ordinary cursor/selection keys, Enter/Escape, Tab/Shift+Tab field traversal and mouse interaction remain native controls, not falsely counted registry commands. Shift+Insert remains chapter creation in Outline/Cards, not a global reassignment of terminal paste. Ctrl+Insert/Shift+Insert clipboard alternatives need capability/context resolution rather than overriding accepted structural insertion silently.
 
 ## Terminal / SSH compatibility and UAT checklist
 
@@ -708,7 +708,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
 | Add Character Alias | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `character.alias` — Add a searchable character alias |
-| Add Coverage Rule | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `analysis.coverage-add` — Add a project-local character or plotline appearance requirement |
+| Add Coverage Rule | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `analysis.coverage-add` — Add a project-local character, plotline, POV, location, or event coverage requirement |
 | Add Event Dependency | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `analysis.event-dependency-add` — Record a story-time precedence or prerequisite assertion |
 | Add Location Conflict Rule | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `analysis.location-rule-add` — Record two locations that cannot overlap in time |
 | Change Issue Status | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `issue.status` — Update an issue's workflow status |
@@ -770,6 +770,12 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
 | Writing Progress | `Alt+Y, g` (menu) | `F9` | `writing.stats` — View manuscript, chapter, scene, session, and target progress |
+
+#### unbound
+
+| Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
+|---|---|---|---|
+| Export Report… | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.export` — Choose a tabular format for the current project's analysis report |
 
 ### Publish
 
@@ -850,6 +856,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Bind User Command Shortcut | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `settings.keybinding-user-set` — Assign a command shortcut in the per-user keymap, overridden by project bindings |
 | Bind User Context Key Sequence | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `settings.keybinding-user-context-set` — Bind a user context sequence; commas separate sequential chords and project sequences take precedence |
 | Board List | **UNBOUND — no explicit proposal; author allocation needed** |  | `board.back` — Return to planning board list |
+| Book Metadata… | **UNBOUND — no explicit proposal; author allocation needed** |  | `project.book-metadata` — Open the selectable Book root and focus its publication metadata inspector |
 | Compare Project Snapshots | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `git.diff` — Compare two local project snapshots |
 | Confirm Entity Mention | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `mention.confirm` — Confirm a detected story-bible reference |
 | Connect Planning Cards | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `board.connect` — Add a labeled relationship between cards on one board |
@@ -958,9 +965,9 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Move Scene Between Included and Excluded | `Alt+U, a` (menu) |  | `scene.toggle-inclusion` — Keep a scene safely while excluding it from the planned manuscript and compile |
 | Move Scene to Chapter… | `Alt+U, m` (menu) |  | Arguments/author form required; `scene.move` — Move a scene to a chapter and position |
 | Narrow Outline to Selection | `Alt+U, h` (menu) |  | `outline.hoist` — Show only the selected branch in this pane |
-| New Chapter | `Alt+U, c` (menu); `Alt+Insert` (navigation) | `Alt+Insert (Outline/Cards)` | Arguments/author form required; `structure.chapter` — Create a chapter at the selected outline location |
+| New Chapter | `Alt+U, c` (menu); `Alt+Insert` (navigation) | `Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.chapter` — Create a chapter at the selected outline location |
 | New Scene | `Alt+U, n` (menu) | `Insert (Outline/Cards)` | `scene.create` — Create a scene without choosing a chapter; assign its manuscript position later |
-| New Section | `Alt+U, s` (menu); `Alt+Shift+Insert` (navigation) | `Alt+Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.section` — Create a section at the selected outline location |
+| New Section | `Alt+U, s` (menu); `Alt+Shift+Insert` (navigation) | `Ctrl+Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.section` — Create a section at the selected outline location |
 | Rename | `Alt+U, r` (menu); `Ctrl+R` (navigation) | `Ctrl+R (Outline/Cards)` | `document.rename-heading` — Change the title of the selected section, chapter, scene or prose document |
 | Set Status… | `Alt+U, v` (menu) |  | `scene.status` — Set a project manuscript status for the current or selected scenes |
 | Widen Outline | `Alt+U, w` (menu) |  | `outline.widen` — Show the complete manuscript outline in this pane |

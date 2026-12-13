@@ -8355,6 +8355,33 @@ def main():
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
 
+            def select_outline_item(title):
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    if any("▸" in row and title in row for row in rows):
+                        return
+                    os.write(master, b"\x1b[B")
+                    read_for(0.12)
+                raise AssertionError(
+                    f"Outline item {title!r} was not selectable: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            def wait_for_selected_item(title):
+                deadline = time.monotonic() + 4.0
+                while time.monotonic() < deadline:
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    if any("▸" in row and title in row for row in rows):
+                        return
+                    read_for(0.1)
+                raise AssertionError(
+                    f"{title!r} did not remain selected after switching views: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            select_outline_item("Arrival")
+
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10, then View
             read_for(0.2)
@@ -8363,6 +8390,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Scene Cards", b"Arrival"), menu_start, timeout=4.0):
                 raise AssertionError("View > Show Scene Cards did not open the alternative outline presentation")
+            wait_for_selected_item("Arrival")
 
             menu_start = len(output)
             os.write(master, b"\x1b[21~")
@@ -8380,6 +8408,10 @@ def main():
             os.write(master, b"\r")
             if not wait_for_workspace_title("Outline", timeout=4.0):
                 raise AssertionError("Switch View > Outline did not return to the interactive outline")
+            wait_for_selected_item("Arrival")
+            os.write(master, b" ")  # Apply the scene action to the restored selection.
+            if not wait_for_screen_fragments((b"excluded",), timeout=3.0):
+                raise AssertionError("the restored Outline selection did not receive the inclusion command")
             outline_menu = open_outline_menu()
             if not wait_for_screen_fragments((b"New Chapter",), outline_menu, timeout=2.0):
                 raise AssertionError("Outline menu actions were unavailable after returning from Scene Cards")
@@ -8394,7 +8426,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after switching full-screen views")
-            print("PTY Switch View passed outside the editor: Scene Cards → interactive Outline through named View menu actions.")
+            print("PTY Switch View passed: the selected scene survived Cards → Outline and accepted an item command.")
             return
 
         if search_outline_restore:
@@ -12801,8 +12833,12 @@ def main():
 
         if structural_synopsis_display:
             show_outline_tree_presentation()
+            # The Book root is the initial selection in a new project. Move
+            # to the chapter so the inspector displays that item's synopsis.
+            os.write(master, b"\x1b[B")
             if not wait_for_screen_fragments(
                 (
+                    b"Chapter One",
                     b"Synopsis:",
                     b"A lantern appears at the headland.",
                     b"The keeper recognizes its signal.",

@@ -6993,6 +6993,7 @@ fn switch_view_remains_in_the_named_view_menu_outside_the_editor_in_a_real_pty()
         reopened.load_scene_text(scene).unwrap().0,
         "The harbour was quiet at dawn."
     );
+    assert!(!reopened.scene_is_included(scene).unwrap());
 }
 
 #[cfg(target_os = "linux")]

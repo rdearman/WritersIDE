@@ -1381,3 +1381,16 @@ hierarchy makes that scene publishable; the test now uses `position = None`
 until it is assigned to a Chapter. Focused rerun and strict affected-crate
 Clippy pass. Full T4 must be repeated against the committed correction; no
 production regression has been established from this failure.
+## Current verification notes — 13 December 2026
+
+- The previous serial T4 attempt at `c438220` stopped in terminal unit tests
+  with eight failures. The current working increment addresses the Cards to
+  Outline selection defect, synopsis paragraph display, and stale test/fixture
+  assumptions. Terminal T3 now passes (761 passed, 0 failed, 4 ignored), along
+  with relevant production PTYs, formatting and strict terminal Clippy.
+- Full T4 has not been rerun after these corrections, so integrated workspace
+  regression remains unverified at this checkpoint. Human acceptance also
+  remains open.
+- Continue prioritizing an integrated editor, Outliner, persistence and
+  compiler workflow over isolated analytics expansion. The complete approved
+  analytics scope remains in Beta 1/v1.0 requirements.

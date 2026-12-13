@@ -5206,3 +5206,32 @@ per-document readability PTY now displays Spanish and French documents in
 their respective chapter language groups and confirms French remains
 unsupported. Human linguistic validation, other non-English formulas, T4 and
 human acceptance remain open.
+## 13 December 2026 — authoring workflow priority and latest verification
+
+Development emphasis is now reliable everyday authoring and integration:
+approximately 40% authoring usability/workflows, 25% outstanding functional
+requirements, 25% regression/stability and 10% remaining analytics. These are
+priority weights, not completion estimates. Prefer a dependable manuscript
+editor, Outliner and compiler over adding isolated reports; preserve the
+approved analytics scope.
+
+At `c438220`, the serial full T4 run reached terminal unit tests and found eight
+failures. The Cards-to-Outline selected-scene loss was a production defect; the
+other failures were stale assumptions in fixtures or tests, including
+out-of-date generated keybinding references and outdated insertion bindings.
+The synopsis inspector also flattened paragraph breaks. The current working
+tree fixes the selection restoration and synopsis presentation, updates those
+tests to production workflows, and updates generated keybinding references.
+The terminal T3 suite now passes: 761 passed, 0 failed, 4 ignored. Related
+production PTY checks for Cards-to-Outline selection and inclusion persistence,
+multiline synopsis display, outline insertion, and direct Book-level scenes
+pass. Strict terminal Clippy, formatting and Python harness syntax checks pass.
+The full T4 suite has not been rerun after these changes; no full-workspace
+regression or human acceptance is claimed.
+
+The current implementation changes are not yet committed. Do not stage the
+untracked `.serena/`, `UAT/`, or Python cache directories; preserve them as
+existing local data. Next, commit and push the focused workflow correction,
+then continue production author journeys around editing/revision, Outliner
+state, and compiler reliability. Keep T4 for a coherent integration/release
+checkpoint rather than rerunning it after each bounded correction.

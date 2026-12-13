@@ -12074,3 +12074,27 @@ Focused formula/syllable unit and production per-document/chapter readability
 PTY passed; prior English/Swedish and unsupported French behavior remains
 covered. Human linguistic validation, additional languages, broader #102
 coverage, T4 and acceptance remain open.
+## 13 December 2026 — workflow corrections after T4 failures
+
+The current authoring focus is coherent, dependable workflows: editor,
+Outliner, persistence and compiler first, then remaining v1.0 requirements and
+stability work, with analytics prioritized when it directly supports writing
+decisions. The author's suggested 40/25/25/10 allocation is a priority guide,
+not a measured completion ratio.
+
+**Implemented in the current uncommitted increment:** preserve the selected
+Scene when moving between Scene Cards and Outline; display multiline synopsis
+paragraphs as paragraphs in the Selected Outline Item panel; align affected
+regression journeys with the author-facing dispatcher and currently approved
+keybindings. **Automated verification:** terminal binary tests pass (761
+passed, 0 failed, 4 ignored); related production PTYs, strict terminal Clippy,
+formatting and PTY harness syntax checks pass. **Not verified:** full T4 after
+this increment and human acceptance. The earlier T4 attempt at `c438220`
+failed eight terminal unit cases, now addressed by this increment; its full
+workspace and production PTY stages were not reached. Human acceptance remains
+open.
+
+Implementation completeness, automated verification and human acceptance are
+separate. Do not describe this increment as a release candidate or as complete
+UAT acceptance. Immediate next step is to review and push the focused change,
+then continue integrated editor/outline/compile workflows.
