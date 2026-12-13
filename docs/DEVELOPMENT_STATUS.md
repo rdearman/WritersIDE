@@ -1,5 +1,15 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — pane maximise/restore preserves scrolled views
+
+Corrected a production defect where editor resize handling moved the active
+pane's scroll position to its caret during maximise/restore. A real PTY now
+uses the approved Ctrl+Backslash then M sequence with two independently
+scrolled views and checks the visible manuscript rows are unchanged after
+restore. Targeted PTY passed (1/1, 22.90 s); formatting, strict terminal
+Clippy, harness syntax and diff checks pass. Alpha 110 human acceptance remains
+open; no full T4 or UAT package was produced.
+
 ## 13 December 2026 — expandable Analysis report hierarchy
 
 Analysis categories now expand into pane-local subcategories with Right and

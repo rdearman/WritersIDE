@@ -45435,7 +45435,6 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         ])
         .split(area);
     s.width = area.width as usize;
-    let previous_editor_viewport = (s.editor_viewport_width, s.editor_viewport_height);
     let head = Paragraph::new(menu_bar_line(s, area.width as usize));
     f.render_widget(head, rows[0]);
     let mut active_workspace_area = rows[1];
@@ -45520,11 +45519,9 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         s.editor_screen_area = editor_area;
         s.editor_viewport_width = editor_area.width.saturating_sub(2).max(1) as usize;
         s.editor_viewport_height = editor_area.height.saturating_sub(2).max(1) as usize;
-        if previous_editor_viewport != (s.editor_viewport_width, s.editor_viewport_height)
-            && s.focused_pane_is_editable_manuscript_buffer()
-        {
-            s.ensure_editor_cursor_visible();
-        }
+        // A geometry change (notably pane maximise/restore) must not rewrite
+        // the author's pane-local viewport. Keyboard editing/navigation keeps
+        // the caret visible; resizing only changes the available rectangle.
     }
     if s.workspace == Workspace::Cards {
         draw_scene_cards_workspace(f, s, s, active_workspace_area);

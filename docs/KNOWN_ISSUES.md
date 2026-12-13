@@ -1,5 +1,14 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — pane maximise human retest pending
+
+The Alpha 110 maximize/restore concern is corrected in current source: a
+production PTY verified that the approved Ctrl+Backslash then M operation
+restores two independently scrolled panes at their prior visible rows. This is
+automated evidence, not author acceptance. Retest with distinct documents,
+unsaved content and a non-empty selection as part of the next human pane
+acceptance; do not close #79/#44 based only on this focused run.
+
 ## 12 December 2026 — import resource limits
 
 Pushed commit `046c40a` adds file-count, total-byte, total-entry and nesting

@@ -1,5 +1,24 @@
 # Development handover
 
+## 13 December 2026 — pane maximise/restore retains independent editor viewports
+
+The production split-pane workflow exposed a real Alpha 110 defect: drawing a
+resized focused editor pane called `ensure_editor_cursor_visible()`, which
+overwrote a deliberately scrolled pane-local viewport during maximise/restore.
+Rendering now updates editor dimensions without mutating the saved scroll
+position; normal editor movement continues to keep the caret visible. The
+production PTY sends the approved physical `Ctrl+\\`, release, `M` sequence to
+maximise and restore two independently scrolled views and verifies both
+rendered marker rows return to their exact prior locations.
+
+Focused verification: `cargo test -p writers-ide-terminal --test pty_smoke
+split_panes_keep_independent_scroll_positions_through_the_real_view_menu
+-- --exact --nocapture` passed (1/1, 22.90 s); workspace formatting,
+warnings-denied terminal Clippy, PTY Python syntax and `git diff --check` pass.
+This is automated evidence only; Alpha 110's pane-maximise human acceptance
+remains open. No T4 suite or new UAT package was produced. Continue with the
+remaining Beta 1 analytics and author-workflow requirements.
+
 ## 13 December 2026 — Analytics browser now has expandable report branches
 
 The existing Analysis category/results browser now supports pane-local,

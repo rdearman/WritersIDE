@@ -8225,6 +8225,50 @@ def main():
                     + repr(rows)
                 )
 
+            # Exercise the approved physical key sequence (prefix, release,
+            # then M) against two independently scrolled manuscript views.
+            # Maximising must hide the peer temporarily, then restore the same
+            # pane identities and viewport positions without changing content.
+            before_maximize = terminal_snapshot(output, 24, 80)
+            def marker_row(rows, marker):
+                return next(
+                    (index for index, row in enumerate(rows) if marker in row),
+                    None,
+                )
+
+            pane_one_row = marker_row(before_maximize, "PANE-LINE-10")
+            pane_two_row = marker_row(before_maximize, "PANE-LINE-30")
+            if pane_one_row is None or pane_two_row is None:
+                raise AssertionError("both independently scrolled panes must be visible before maximising")
+            maximize_start = len(output)
+            os.write(master, b"\x1c")
+            if not wait_for_screen_fragments((b"Pane prefix",), maximize_start, timeout=3.0):
+                raise AssertionError("Ctrl+Backslash did not activate the prefix before maximising")
+            os.write(master, b"m")
+            if not wait_for_screen_fragments((b"maximized",), maximize_start, timeout=3.0):
+                raise AssertionError("Ctrl+Backslash then M did not maximise the focused pane")
+            maximized_rows = terminal_snapshot(output, 24, 80)
+            if "PANE-LINE-10" not in "\n".join(maximized_rows):
+                raise AssertionError("maximising hid or replaced the focused manuscript buffer")
+            restore_start = len(output)
+            os.write(master, b"\x1c")
+            if not wait_for_screen_fragments((b"Pane prefix",), restore_start, timeout=3.0):
+                raise AssertionError("Ctrl+Backslash did not reactivate before restoring the layout")
+            os.write(master, b"m")
+            if not wait_for_screen_fragments((b"layout restored",), restore_start, timeout=3.0):
+                raise AssertionError("Ctrl+Backslash then M did not restore the prior pane layout")
+            restored_rows = terminal_snapshot(output, 24, 80)
+            if marker_row(restored_rows, "PANE-LINE-10") != pane_one_row:
+                raise AssertionError(
+                    "restoring maximised layout changed pane 1's rendered scroll position: "
+                    f"before={pane_one_row}, after={marker_row(restored_rows, 'PANE-LINE-10')}; "
+                    f"before_screen={before_maximize!r}; after_screen={restored_rows!r}"
+                )
+            if marker_row(restored_rows, "PANE-LINE-30") != pane_two_row:
+                raise AssertionError("restoring maximised layout changed pane 2's scroll position")
+            if not all(marker in "\n".join(restored_rows) for marker in ("PANE-LINE-10", "PANE-LINE-30")):
+                raise AssertionError("restoring maximised layout lost a manuscript pane's visible content")
+
             focus_start = send_window_prefix()
             os.write(master, b"\t")
             if not wait_for_screen_fragments((b"Focused next window",), focus_start, timeout=3.0):
