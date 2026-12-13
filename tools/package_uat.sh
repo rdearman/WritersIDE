@@ -219,7 +219,7 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Verify hierarchical word-budget analytics reconcile Book, Section, Chapter and Scene actual counts with manual/calculated targets, including direct Book scenes and nested prose.
 - [ ] Verify character coverage: scenes/words per character, POV/major/minor/off-camera/mentioned role counts, absent characters, and scenes without character associations. Words count each associated scene in full, so overlapping totals can exceed the manuscript denominator.
 - [ ] Export Analysis as SVG; confirm the scene-status bars show the configured status labels, integer counts, percentages and all-manuscript-scene denominator, including a zero-scene project.
-- [ ] Review Linguistic Analysis on prose with the correct per-document language, including unsaved edits; confirm unsupported languages are clearly identified and English's estimated-syllable method and short-sample warning are visible.
+- [ ] Review Linguistic Analysis on prose with the correct per-document language, including unsaved edits; confirm English estimated-syllable results and short-sample warnings, Swedish LIX results, and explicit handling of unsupported languages.
 - [ ] The Alpha 108 character and plot coverage rows are compact summaries, not the approved hierarchical analytics browser, drill-down, configurable reports or CSV export.
 EOF
 

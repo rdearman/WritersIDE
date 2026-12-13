@@ -32,6 +32,17 @@ such data was deleted. Continue the approved backlog.
 
 # Writer's IDE Development Status
 
+# Current checkpoint — 13 December 2026
+
+Linguistic Analysis now calculates Swedish LIX from the effective language of
+each prose document and displays sample size and short-sample caveats without
+applying English formulae. The production Analysis PTY renders English,
+Swedish and unsupported-language results together; a stale English fixture
+count was corrected to match the two-word English sample after language
+assignment. Swedish calculation unit and production PTY pass; strict terminal
+Clippy, formatting, harness syntax and diff checks pass. This is partial #102
+work, not T4 or human acceptance. Alpha 117 does not include it.
+
 ## 13 December 2026 — English readability analysis
 
 Analysis now includes a navigable Linguistic Analysis report with English

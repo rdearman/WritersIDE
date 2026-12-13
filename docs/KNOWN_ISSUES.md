@@ -1,3 +1,12 @@
+## 13 December 2026 — #102 Swedish readability coverage
+
+The current source supports Swedish LIX in the Linguistic Analysis report and
+explicitly avoids English readability formulas for Swedish text. A production
+PTY verifies visible English, Swedish and unsupported-language reports. This
+focused automated coverage does not establish human acceptance or complete
+the approved #102 analytics scope; other non-English languages remain
+unsupported unless a language-appropriate method is added and verified.
+
 ## 13 December 2026 — #79 stale-count journey rerun
 
 The production authoring journey covering Edit > Paste, Outline/Cards scene and

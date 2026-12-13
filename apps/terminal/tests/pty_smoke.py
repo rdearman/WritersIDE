@@ -1343,9 +1343,12 @@ def main():
                 for marker in (
                     "Linguistic Analysis",
                     "Linguistic analysis · English (en-GB)",
-                    "Readability sample · 6 words",
+                    "Readability sample · 2 words",
                     "Readability · Flesch Reading Ease",
                     "Readability · SMOG · unavailable",
+                    "Linguistic analysis · Swedish (sv-SE)",
+                    "Swedish LIX",
+                    "Readability · LIX · 4.0",
                     "Linguistic analysis · unsupported language (fr-FR)",
                     "no approved language-appropriate formula is implemented for fr-FR",
                 )

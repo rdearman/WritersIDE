@@ -53921,6 +53921,14 @@ struct EnglishReadabilityMeasures {
     long_words: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ReadabilityTextMeasures {
+    words: usize,
+    sentences: usize,
+    letters: usize,
+    long_words: usize,
+}
+
 fn estimated_english_syllables(word: &str) -> usize {
     let lower = word.to_lowercase();
     let characters = lower.chars().collect::<Vec<_>>();
@@ -53970,7 +53978,7 @@ fn estimated_english_syllables(word: &str) -> usize {
     groups.saturating_sub(usize::from(silent_terminal_e)).max(1)
 }
 
-fn english_readability_measures(text: &str) -> Option<EnglishReadabilityMeasures> {
+fn readability_text_measures(text: &str) -> Option<ReadabilityTextMeasures> {
     let words = text.unicode_words().collect::<Vec<_>>();
     let word_count = words.len();
     if word_count == 0 {
@@ -54000,11 +54008,7 @@ fn english_readability_measures(text: &str) -> Option<EnglishReadabilityMeasures
     if sentences == 0 {
         return None;
     }
-    let syllable_counts = words
-        .iter()
-        .map(|word| estimated_english_syllables(word))
-        .collect::<Vec<_>>();
-    Some(EnglishReadabilityMeasures {
+    Some(ReadabilityTextMeasures {
         words: word_count,
         sentences,
         letters: words
@@ -54015,8 +54019,6 @@ fn english_readability_measures(text: &str) -> Option<EnglishReadabilityMeasures
                     .count()
             })
             .sum(),
-        syllables: syllable_counts.iter().sum(),
-        polysyllabic_words: syllable_counts.iter().filter(|count| **count >= 3).count(),
         long_words: words
             .iter()
             .filter(|word| {
@@ -54029,12 +54031,29 @@ fn english_readability_measures(text: &str) -> Option<EnglishReadabilityMeasures
     })
 }
 
+fn english_readability_measures(text: &str) -> Option<EnglishReadabilityMeasures> {
+    let text_measures = readability_text_measures(text)?;
+    let words = text.unicode_words().collect::<Vec<_>>();
+    let syllable_counts = words
+        .iter()
+        .map(|word| estimated_english_syllables(word))
+        .collect::<Vec<_>>();
+    Some(EnglishReadabilityMeasures {
+        words: text_measures.words,
+        sentences: text_measures.sentences,
+        letters: text_measures.letters,
+        syllables: syllable_counts.iter().sum(),
+        polysyllabic_words: syllable_counts.iter().filter(|count| **count >= 3).count(),
+        long_words: text_measures.long_words,
+    })
+}
+
 fn analytics_readability_rows(language: &str, text: &str) -> Vec<String> {
     let normalized_language = language.trim().to_ascii_lowercase();
-    let language_name = if normalized_language.starts_with("en") {
-        "English"
-    } else {
-        "unsupported language"
+    let language_name = match normalized_language.split(['-', '_']).next().unwrap_or("") {
+        "en" => "English",
+        "sv" => "Swedish",
+        _ => "unsupported language",
     };
     let mut rows = vec![format!(
         "Linguistic analysis · {language_name} ({}) · active prose documents",
@@ -54044,14 +54063,42 @@ fn analytics_readability_rows(language: &str, text: &str) -> Vec<String> {
             language.trim()
         }
     )];
-    rows.push(
-        "Linguistic method · deterministic English formulae with estimated syllables; language comes from each document's effective language; active scenes and structural prose include excluded content; loaded unsaved buffers included".into(),
-    );
-    if language_name != "English" {
+    let method = match language_name {
+        "English" => "deterministic English formulae with estimated syllables",
+        "Swedish" => {
+            "Swedish LIX: average words per sentence plus the percentage of words longer than six letters"
+        }
+        _ => "language-specific formula unavailable",
+    };
+    rows.push(format!(
+        "Linguistic method · {method}; language comes from each document's effective language; active scenes and structural prose include excluded content; loaded unsaved buffers included"
+    ));
+    if language_name == "unsupported language" {
         rows.push(format!(
             "Readability · unavailable · no approved language-appropriate formula is implemented for {}",
             if language.trim().is_empty() { "und" } else { language.trim() }
         ));
+        return rows;
+    }
+    if language_name == "Swedish" {
+        let Some(measures) = readability_text_measures(text) else {
+            rows.push("Readability · unavailable · sample contains no complete sentence".into());
+            return rows;
+        };
+        rows.push(format!(
+            "Readability sample · {} words · {} sentences · {} letters",
+            measures.words, measures.sentences, measures.letters
+        ));
+        if measures.words < 100 || measures.sentences < 3 {
+            rows.push(format!(
+                "Readability sample is short · scores are unstable below 100 words and 3 sentences (current: {} words, {} sentences)",
+                measures.words, measures.sentences
+            ));
+        }
+        let words = measures.words as f64;
+        let lix = measures.words as f64 / measures.sentences as f64
+            + measures.long_words as f64 * 100.0 / words;
+        rows.push(format!("Readability · LIX · {lix:.1}"));
         return rows;
     }
     let Some(measures) = english_readability_measures(text) else {
@@ -94207,6 +94254,22 @@ mod tests {
                 .any(|row| row.contains("no approved language-appropriate formula"))
         );
         assert!(!rows.iter().any(|row| row.contains("Flesch Reading Ease")));
+    }
+
+    #[test]
+    fn swedish_readability_uses_lix_without_english_syllable_estimates() {
+        let rows =
+            analytics_readability_rows("sv-SE", "Vintern kommer snart. Våren känns avlägsen.");
+        assert!(rows.iter().any(|row| row.contains("Swedish (sv-SE)")));
+        assert!(rows.iter().any(|row| row.contains("Swedish LIX")));
+        assert!(
+            rows.iter()
+                .any(|row| row == "Readability sample · 6 words · 2 sentences · 36 letters")
+        );
+        assert!(rows.iter().any(|row| row == "Readability · LIX · 36.3"));
+        assert!(rows.iter().any(|row| row.contains("sample is short")));
+        assert!(!rows.iter().any(|row| row.contains("estimated syllables")));
+        assert!(!rows.iter().any(|row| row.contains("Flesch")));
     }
 
     #[test]
