@@ -3088,6 +3088,7 @@ impl WriterApp {
         Ok(story_document::CompileMetadata {
             title,
             author,
+            genre: Some(project.genre),
             cover_image,
             custom_fields,
         })

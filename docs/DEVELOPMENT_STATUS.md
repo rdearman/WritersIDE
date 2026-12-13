@@ -1,3 +1,14 @@
+## 13 December 2026 — #115 Book variables include Genre and observed aliases
+
+Compile substitution now supports Genre from the canonical Project field and
+the `<$project-title>` and `<$authorname>` spellings, retaining legacy title,
+author and arbitrary Book custom-field tokens. The production Publish PTY
+edits Title, Author and Genre, creates `cover-artist`, compiles and verifies
+the output and persisted values after reopen (1/1, 35.50 s). Focused resolver
+and application tests pass (1 each); workspace check, strict Clippy, format
+and Python syntax checks pass. Additional publication metadata remains
+author-defined through custom fields. No T4 or human acceptance is claimed.
+
 ## 13 December 2026 — Editable standard Book publication details
 
 The Book-root inspector now edits the existing project Title, Author and Genre

@@ -1603,6 +1603,7 @@ fn resolve_variables_in_source(
     source_entity_id: &str,
     title: &str,
     author: Option<&str>,
+    genre: Option<&str>,
     custom_fields: &BTreeMap<String, String>,
     sequence_number: &mut u64,
 ) -> (String, Vec<CompileDiagnostic>) {
@@ -1646,15 +1647,23 @@ fn resolve_variables_in_source(
         };
         output.push_str(&source[cursor..start]);
         let replacement = match name.to_ascii_lowercase().as_str() {
-            "projecttitle" | "title" if !title.trim().is_empty() => Some(title.to_owned()),
-            "fullname" | "author" if author.is_some_and(|value| !value.trim().is_empty()) => {
+            "projecttitle" | "project-title" | "title" if !title.trim().is_empty() => {
+                Some(title.to_owned())
+            }
+            "fullname" | "author" | "authorname" | "author-name"
+                if author.is_some_and(|value| !value.trim().is_empty()) =>
+            {
                 author.map(str::to_owned)
+            }
+            "genre" if genre.is_some_and(|value| !value.trim().is_empty()) => {
+                genre.map(str::to_owned)
             }
             "n" => {
                 *sequence_number = sequence_number.saturating_add(1);
                 Some(sequence_number.to_string())
             }
-            "projecttitle" | "title" | "fullname" | "author" => None,
+            "projecttitle" | "project-title" | "title" | "fullname" | "author" | "authorname"
+            | "author-name" | "genre" => None,
             _ => custom_fields
                 .get(&name.to_ascii_lowercase())
                 .filter(|value| !value.trim().is_empty())
@@ -1667,7 +1676,14 @@ fn resolve_variables_in_source(
             let custom_missing = !custom_fields.contains_key(&name.to_ascii_lowercase());
             let metadata_missing = matches!(
                 name.to_ascii_lowercase().as_str(),
-                "projecttitle" | "title" | "fullname" | "author"
+                "projecttitle"
+                    | "project-title"
+                    | "title"
+                    | "fullname"
+                    | "author"
+                    | "authorname"
+                    | "author-name"
+                    | "genre"
             );
             diagnostics.push(CompileDiagnostic {
                 code: if metadata_missing || !custom_missing { "VAR002" } else { "VAR001" }.into(),
@@ -1705,6 +1721,7 @@ fn resolve_compile_variables(
 ) -> Vec<CompileDiagnostic> {
     let publication_title = metadata.title.as_deref().unwrap_or(&ir.title);
     let author = metadata.author.as_deref().or(ir.author.as_deref());
+    let genre = metadata.genre.as_deref();
     let mut diagnostics = Vec::new();
     let mut sequence_number = 0u64;
     for group in &mut ir.groups {
@@ -1713,6 +1730,7 @@ fn resolve_compile_variables(
             &group.id,
             publication_title,
             author,
+            genre,
             &metadata.custom_fields,
             &mut sequence_number,
         );
@@ -1725,6 +1743,7 @@ fn resolve_compile_variables(
             &unit.id,
             publication_title,
             author,
+            genre,
             &metadata.custom_fields,
             &mut sequence_number,
         );
@@ -1737,6 +1756,7 @@ fn resolve_compile_variables(
                 &segment.source_entity_id,
                 publication_title,
                 author,
+                genre,
                 &metadata.custom_fields,
                 &mut sequence_number,
             );
@@ -2057,6 +2077,7 @@ impl BookDesignProfile {
 pub struct CompileMetadata {
     pub title: Option<String>,
     pub author: Option<String>,
+    pub genre: Option<String>,
     pub cover_image: Option<String>,
     /// Case-insensitive Book custom metadata used by `<$field-name>` tokens.
     pub custom_fields: BTreeMap<String, String>,
@@ -4256,7 +4277,7 @@ output = "exports/old.md"
 
     #[test]
     fn scrivener_compile_variables_resolve_without_changing_canonical_sources() {
-        let source = "Title: <$PROJECTTITLE\\>\n\nBy <$fullname\\>\n\nCover artist: <$cover-artist>\n\n<$n> and <$n>";
+        let source = "Title: <$PROJECTTITLE\\> / <$project-title>\n\nBy <$fullname\\> / <$authorname>\n\nGenre: <$genre>\n\nCover artist: <$cover-artist>\n\n<$n> and <$n>";
         let mut ir = CompileIr::new("Working title");
         ir.author = Some("Ada Lovelace".into());
         ir.push(CompileUnit {
@@ -4277,6 +4298,7 @@ output = "exports/old.md"
                 &CompileMetadata {
                     title: Some("Published title".into()),
                     author: None,
+                    genre: Some("Mystery".into()),
                     cover_image: None,
                     custom_fields: BTreeMap::from([(
                         "cover-artist".into(),
@@ -4287,7 +4309,13 @@ output = "exports/old.md"
             .unwrap();
         let output = String::from_utf8(artifact.bytes).unwrap();
         assert!(output.contains("PUBLISHED TITLE"), "{output}");
+        assert!(
+            output.contains("PUBLISHED TITLE / Published title"),
+            "{output}"
+        );
         assert!(output.contains("Ada Lovelace"), "{output}");
+        assert!(output.contains("Ada Lovelace / Ada Lovelace"), "{output}");
+        assert!(output.contains("Genre: Mystery"), "{output}");
         assert!(output.contains("Alfred Artist"), "{output}");
         assert!(output.contains("1 and 2"), "{output}");
         assert!(!output.contains("<$"), "{output}");
@@ -4454,6 +4482,7 @@ output = "exports/old.md"
                 &CompileMetadata {
                     title: Some("Reader’s Edition".into()),
                     author: Some("Edition Author".into()),
+                    genre: None,
                     cover_image: Some("attachments/cover.png".into()),
                     custom_fields: BTreeMap::new(),
                 },
@@ -4663,6 +4692,7 @@ output = "exports/old.md"
         let metadata = CompileMetadata {
             title: Some("Edition title".into()),
             author: Some("Edition author".into()),
+            genre: None,
             cover_image: Some("attachments/cover.png".into()),
             custom_fields: BTreeMap::new(),
         };
@@ -4686,6 +4716,7 @@ output = "exports/old.md"
         let fallback = CompileMetadata {
             title: None,
             author: None,
+            genre: None,
             cover_image: None,
             custom_fields: BTreeMap::new(),
         };
@@ -4714,6 +4745,7 @@ output = "exports/old.md"
             let external_cover = CompileMetadata {
                 title: None,
                 author: None,
+                genre: None,
                 cover_image: Some("attachments/external.png".into()),
                 custom_fields: BTreeMap::new(),
             };

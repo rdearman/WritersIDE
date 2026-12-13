@@ -1,3 +1,14 @@
+## 13 December 2026 — #115 remaining metadata fields use Book custom fields
+
+Title, Author and Genre are editable as existing Project fields and compile
+through `<$project-title>`, `<$authorname>` and `<$genre>` (legacy title/author
+spellings remain supported). The production Publish PTY verifies those plus
+`<$cover-artist>` author-defined metadata in one save/reopen journey. Subtitle, publication
+date/year, publisher details, ISBN, edition, copyright holder, rights and
+disclaimer do not yet have dedicated Book controls; they can be defined as
+typed Book custom metadata and used by same-name compiler variables. No claim
+that these are dedicated standard fields or human accepted.
+
 ## 13 December 2026 — Book title, author and genre are editable
 
 Tools > Book Metadata… focuses the Book-root inspector, which now exposes

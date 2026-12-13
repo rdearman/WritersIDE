@@ -1,3 +1,18 @@
+## 13 December 2026 — #115 standard Book variable aliases
+
+The shared compiler now resolves the project’s existing Genre field and the
+observed `<$project-title>` / `<$authorname>` aliases in addition to the
+existing `<$projecttitle>`, `<$author>`/`<$fullname>`, and custom Book-field
+syntax. The production Publish PTY now edits Title, Author and Genre through
+the Book inspector, creates `cover-artist`, compiles all four Book variables,
+and verifies saved values and unchanged source after reopening. The exact PTY
+passes (1/1, 35.50 s); focused story-document resolver and story-app Book
+metadata tests pass (1 each); workspace all-target check, strict Clippy,
+formatting and harness syntax pass. Built-in Subtitle, publication date,
+publisher, ISBN and legal text do not yet have dedicated fields; authors can
+use the existing typed Book custom metadata fields and same-name variables.
+Human acceptance remains open; no T4 is claimed.
+
 ## 13 December 2026 — #105/#115 editable Book publication details
 
 Extended the existing Book-root inspector so Title, Author and Genre are
