@@ -180,7 +180,6 @@ def main():
     chapter_creation = modes == ["chapter-creation"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
     structural_synopsis_display = modes == ["structural-synopsis-display"]
-    hierarchy_collapse = modes == ["hierarchy-collapse"]
     revision_snapshot = modes == ["revision-snapshot"]
     revision_document = modes == ["revision-document"]
     revision_unsaved = modes == ["revision-unsaved"]
@@ -3082,6 +3081,8 @@ def main():
                 1, lambda row: "Book Root Journey" in row, "up", attempts=20
             ):
                 raise AssertionError("the Book root could not regain outline selection")
+            if not wait_for_screen_fragments((b"Left collapses Book", b"Right expands it")):
+                raise AssertionError("the Book inspector did not explain collapse and expansion")
             os.write(master, b"\x1b[D")
             read_for(0.3)
             collapsed = terminal_snapshot(output, screen_rows, screen_columns)
@@ -3094,6 +3095,8 @@ def main():
                 1, lambda row: "Part One" in row, "down", attempts=12
             ):
                 raise AssertionError("the Section/Part could not be selected for collapse")
+            if not wait_for_screen_fragments((b"Left collapses", b"Right expands")):
+                raise AssertionError("the Section inspector did not explain collapse and expansion")
             os.write(master, b"\x1b[D")
             read_for(0.3)
             collapsed_section = terminal_snapshot(output, screen_rows, screen_columns)
@@ -12867,68 +12870,6 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after inspecting the synopsis")
             print("PTY structural synopsis display passed: both paragraphs and their separation are visible in the selected-item panel.")
-            return
-
-        if hierarchy_collapse:
-            show_outline_tree_presentation()
-            def wait_for_selected_outline_item(title, timeout=3.0):
-                deadline = time.monotonic() + timeout
-                while time.monotonic() < deadline:
-                    if any(
-                        "▸" in row and title in row
-                        for row in terminal_snapshot(output, screen_rows, screen_columns)
-                    ):
-                        return True
-                    read_for(0.1)
-                return any(
-                    "▸" in row and title in row
-                    for row in terminal_snapshot(output, screen_rows, screen_columns)
-                )
-
-            # Existing projects may restore their prior selection rather than
-            # starting at Book; navigate to the root using ordinary outline keys.
-            for _ in range(8):
-                if wait_for_selected_outline_item("Hierarchy Collapse", timeout=0.1):
-                    break
-                os.write(master, b"\x1b[A")
-            if not wait_for_selected_outline_item("Hierarchy Collapse"):
-                raise AssertionError("could not select the Book root before collapse")
-            if not wait_for_screen_fragments((b"Left collapses Book", b"Right expands it")):
-                raise AssertionError("the Book inspector did not explain collapse and expansion")
-            # The Book root is initially selected. Left/Right must collapse and
-            # expand every container level, not only Chapters.
-            os.write(master, b"\x1b[D")
-            if not wait_for_screen_absence(b"Part One", timeout=3.0):
-                raise AssertionError(
-                    "Left did not collapse the Book root; screen: "
-                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                )
-            os.write(master, b"\x1b[C")
-            if not wait_for_screen_fragments((b"Part One",), timeout=3.0):
-                raise AssertionError("Right did not expand the Book root")
-            os.write(master, b"\x1b[B")  # Select Part One.
-            if not wait_for_selected_outline_item("Part One"):
-                raise AssertionError("Down did not select the expanded Section")
-            if not wait_for_screen_fragments((b"Section: Part One",), timeout=3.0):
-                raise AssertionError("the Section row did not become the selected item")
-            if not wait_for_screen_fragments((b"Left collapses", b"Right expands")):
-                raise AssertionError("the Section inspector did not explain collapse and expansion")
-            os.write(master, b"\x1b[D")
-            if not wait_for_screen_absence(b"Chapter One", timeout=3.0):
-                raise AssertionError("Left did not collapse the selected Section")
-            os.write(master, b"\x1b[C")
-            if not wait_for_screen_fragments((b"Chapter One",), timeout=3.0):
-                raise AssertionError("Right did not expand the selected Section")
-            request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
-            finished_pid = 0
-            status = 0
-            while finished_pid == 0 and time.monotonic() < quit_deadline:
-                read_for(0.1)
-                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
-            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("application did not exit cleanly after hierarchy collapse")
-            print("PTY hierarchy collapse passed: Book and Section collapse/expand through Outline navigation.")
             return
 
         if chapter_creation:
