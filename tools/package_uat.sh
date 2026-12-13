@@ -230,6 +230,9 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Link manuscript Scenes to research records with explicit Cites links; in Analysis > Research Coverage verify cited/uncited denominators, overlapping sources, unused research, that Related is not counted as a citation, and Enter drill-down to a contributing Scene.
 - [ ] In Analysis > Figures and Objects, confirm semantic Markdown image-reference and table counts across scene/prose documents, contributing document names, and the explicit note that equations are not yet classified.
 - [ ] Review Linguistic Analysis on prose with the correct per-document language, including unsaved edits; confirm English estimated-syllable results and short-sample warnings, Swedish LIX results, and explicit handling of unsupported languages.
+- [ ] Compare readability by Scene and prose document, then by containing Chapter and effective language; verify nested-Section descendants are included, different language formulas stay separate, and selected source rows open the exact manuscript document.
+- [ ] Export Scene Purpose as SVG; verify the active-scene denominator, unspecified-scene category, and one-purpose-per-scene disclosure.
+- [ ] In Analysis, verify conflict-profile coverage, missing image alt-text diagnostics, and heading-hierarchy warnings/source drill-down against the synthetic manuscript.
 - [ ] The Alpha 108 character and plot coverage rows are compact summaries, not the approved hierarchical analytics browser, drill-down, configurable reports or CSV export.
 EOF
 

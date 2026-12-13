@@ -1,5 +1,26 @@
 # Current Alpha UAT limitations
 
+## Latest source checkpoint for packages built from this revision
+
+The current source extends Alpha 118 with deterministic English readability
+measures, Swedish LIX, explicit unsupported-language handling, per-Scene and
+prose-document results, per-Chapter results grouped by effective language
+(including documents below nested Sections), and source rows that open the
+contributing document. Analysis also includes Scene Purpose distribution
+export, conflict-profile coverage, semantic image alt-text diagnostics, and
+heading-hierarchy diagnostics with prose-document drill-down. Focused unit and
+production PTY tests, strict terminal Clippy, formatting, harness syntax and
+diff checks passed for the corresponding increments. These results are not a
+full T4 regression or human acceptance.
+
+This remains an exploratory development snapshot. Additional language
+algorithms, selection-level readability, saved/configurable report definitions,
+the remaining approved fiction and non-fiction analyses, broader chart and
+export coverage, full T4, and author acceptance remain outstanding. The exact
+package revision and its verification are recorded in BUILD-MANIFEST.md and
+VERIFICATION.md. Alpha 118 predates these source increments and does not
+contain them.
+
 ## Alpha 114 candidate checkpoint — structural metadata and Analysis
 
 Source commits after Alpha 113 include `8bb7876` (Book/Section/Chapter
