@@ -1396,6 +1396,9 @@ production regression has been established from this failure.
   reopen) passed in production PTY testing (120.57 seconds); the DOCX
   publication journey also passed (3.97 seconds). These are separate journeys,
   not whole-novel acceptance.
+- The production Scrivener import → edit → reopen → compile PTY passed on the
+  same revision (30.01 seconds). This is a workflow regression result, not
+  full source-format fidelity or Beta acceptance.
 - Continue prioritizing an integrated editor, Outliner, persistence and
   compiler workflow over isolated analytics expansion. The complete approved
   analytics scope remains in Beta 1/v1.0 requirements.

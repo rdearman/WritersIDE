@@ -5228,8 +5228,10 @@ multiline synopsis display, outline insertion, and direct Book-level scenes
 pass. Strict terminal Clippy, formatting and Python harness syntax checks pass.
 After the push, the complete three-pane production author journey passed
 (120.57 seconds), and the production DOCX compile journey passed (3.97
-seconds). The full T4 suite has not been rerun after these changes; no
-full-workspace regression or human acceptance is claimed.
+seconds). The production Scrivener import → edit → reopen → compile journey
+also passed (30.01 seconds). This does not establish full import fidelity. The
+full T4 suite has not been rerun after these changes; no full-workspace
+regression or human acceptance is claimed.
 
 Commit `7ade63c` is pushed to `origin/master`. Untracked `.serena/`, `UAT/`,
 and Python cache directories remain untouched. Continue production author

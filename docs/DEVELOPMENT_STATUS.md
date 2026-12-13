@@ -11,9 +11,11 @@ selection and multiline synopsis presentation. Terminal tests passed 761/761
 runnable (4 ignored), and targeted production PTYs, strict terminal Clippy,
 formatting and harness syntax checks passed. Post-push, the three-pane editing,
 clipboard and reopen workflow passed (120.57 s), and the DOCX compile workflow
-passed (3.97 s). Full T4 has not been rerun; no whole-novel acceptance or human
-acceptance is claimed. Continue with integrated editor, outline and compile
-workflows; defer analytics that do not directly support author decisions.
+passed (3.97 s). The production Scrivener import → edit → reopen → compile
+journey also passed (30.01 s). Full T4 has not been rerun; import fidelity,
+whole-novel acceptance and human acceptance remain open. Continue with
+integrated editor, outline and compile workflows; defer analytics that do not
+directly support author decisions.
 
 ## 13 December 2026 — T4 initial failure classification
 
