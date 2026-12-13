@@ -15,6 +15,13 @@ two-reference workflow and inspect the result when the current immutable
 build is available. Do not suppress genuine dirty-scratch warnings. No T4
 rerun or UAT build is claimed for this increment.
 
+Follow-up: the production pane-buffer PTY now reproduces opening a second
+synthetic external file from Pane 2 while Pane 1 contains the manuscript. It
+verifies only Pane 2 changes, the manuscript stays visible and unchanged, no
+third pane appears, and cross-pane copy/save/reopen succeeds. This Linux PTY
+journey passed 1/1 (137.76 s). The Windows Terminal/SSH human retest remains
+open.
+
 ## 13 December 2026 — #105 imported EPUB heading controls extended; human retest open
 
 Alpha 121 human UAT found internal headings in an imported Scrivener EPUB and

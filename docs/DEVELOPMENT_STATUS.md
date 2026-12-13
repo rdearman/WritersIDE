@@ -9,6 +9,12 @@ warnings-denied terminal Clippy, Python PTY syntax, and diff checks passed.
 No full T4 or new package is claimed. Human Windows Terminal/SSH acceptance
 remains open; latest #105 comments were checked.
 
+The same PTY journey now covers the Alpha 121 wrong-target report using two
+synthetic external files: opening the second from Pane 2 replaces Pane 2,
+leaves Pane 1's manuscript unchanged and creates no pane; cross-pane copy,
+save and reopen also pass. Targeted PTY passed 1/1 (137.76 s). This is Linux
+PTY verification; author-side Windows Terminal/SSH acceptance remains open.
+
 ## 13 December 2026 — latest Alpha 121 corrective work
 
 Current source includes an external-text file-browser origin PaneId guard and

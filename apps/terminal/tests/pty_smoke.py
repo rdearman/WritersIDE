@@ -4514,6 +4514,47 @@ def main():
             if "Copied from the external reference" not in right_region:
                 raise AssertionError("the focused pane did not display the selected external file")
 
+            # Reproduce Alpha 121's wrong-pane report: invoke Open Text File
+            # from Pane 2 while Pane 1 contains the manuscript, then select a
+            # different external source. The browser must retain Pane 2 as its
+            # target and must not displace or alter Pane 1.
+            with open(os.path.join(isolated_home, "zz-second-reference.org"), "w", encoding="utf-8") as reference:
+                reference.write(
+                    "#+TITLE: Reference notes\n\n"
+                    "Copied from the external reference.\n"
+                    "Second external source stays in the reference pane.\n"
+                )
+            file_menu = open_global_menu_category("File")
+            select_visible_menu_item("Open Text File…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Open Text File", b"Folder contents"), file_menu, timeout=3.0):
+                raise AssertionError("opening a second reference did not show the external-file browser")
+            os.write(master, b"\t")
+            read_for(0.25)
+            for _ in range(4):  # The four home folders precede zz-second-reference.org.
+                os.write(master, b"\x1b[B")
+                read_for(0.22)
+            browser_screen = terminal_snapshot(output, screen_rows, screen_columns)
+            if not any("zz-second-reference.org" in row and "▸" in row for row in browser_screen):
+                raise AssertionError(
+                    "the second external file was not selected in the browser; screen: "
+                    + repr(browser_screen)
+                )
+            os.write(master, b"\r\r")
+            if not wait_for_pane_title(2, "zz-second-reference.org", timeout=4.0) or not wait_for_pane_fragments(
+                2, ("Second external source stays in the reference pane",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "opening a second source from Pane 2 did not replace that pane; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            second_reference_screen = terminal_snapshot(output, screen_rows, screen_columns)
+            left_region = "\n".join(row[: screen_columns // 2] for row in second_reference_screen)
+            if "Original manuscript passage" not in left_region or any(
+                "Pane 3" in row for row in second_reference_screen
+            ):
+                raise AssertionError("replacing Pane 2 displaced the manuscript or created an extra pane")
+
             # Idle Escape in a read-only pane is not a focus shortcut. Focus
             # changes only through an explicit pane command or mouse click.
             os.write(master, b"\x1b")

@@ -1267,6 +1267,16 @@ Move Item Earlier assertion. Strict affected-target Clippy, formatting and
 `git diff --check` pass. No full T4 run or UAT package was performed. Human
 acceptance remains open.
 
+The same production workflow now also reproduces the exact wrong-target
+scenario with a synthetic manuscript in Pane 1 and two external sources:
+from Pane 2 it opens the second file, verifies Pane 2 now displays that file,
+Pane 1 still displays the original manuscript, and no third pane exists.
+It then copies the external text across panes and verifies persistence after
+reopening. This targeted T2 journey passed (1/1, 137.76 s). The test locates
+the fixture through the browser's displayed selection and does not rely on
+private UAT files. This establishes the route on Linux PTY, not the author's
+Windows Terminal/SSH environment.
+
 GitHub comment reads for #105, #106, #112 and #114 were attempted but
 `api.github.com` was unreachable. This increment was checked against the
 author-provided Alpha 110 requirements and checked-in approved decisions. Do
