@@ -1,3 +1,15 @@
+## 13 December 2026 — #102 plotline progression by Chapter
+
+Plots and subplots now has a navigable Chapter progression subsection. For
+each Chapter containing scenes, it shows that Chapter's scene/word denominator,
+every defined plotline's presence or absence, and contributing Scene rows for
+drill-down. Scenes without a Chapter assignment are kept in a distinct bucket.
+The report uses stored `chapter_id`; it does not infer Acts from names. The
+focused calculation unit test passed, and the production author-menu PTY
+passed (1/1, 108.94 s). Formatting, strict terminal Clippy, PTY Python syntax
+and diff checks pass. This does not complete #102; full T4 and human acceptance
+remain open.
+
 ## 13 December 2026 — #102 selected-passage readability
 
 Opening Analysis > Writing Progress from a selected manuscript passage now

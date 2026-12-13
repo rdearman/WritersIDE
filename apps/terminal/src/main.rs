@@ -52788,6 +52788,18 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             }
             "Locations" => "Location coverage",
             "Plots and subplots"
+                if trimmed.starts_with("Plotline progression")
+                    || trimmed.starts_with("Plotline in Chapter")
+                    || trimmed.starts_with("Plotline absent from") =>
+            {
+                "Chapter progression"
+            }
+            "Plots and subplots"
+                if trimmed.starts_with("Scene ·") && current == "Chapter progression" =>
+            {
+                "Chapter progression"
+            }
+            "Plots and subplots"
                 if trimmed.starts_with("Subplot gaps") || trimmed.starts_with("Gap ·") =>
             {
                 "Progression gaps"
@@ -54117,6 +54129,89 @@ fn analytics_plotline_coverage_rows(
             .map(|scene| format!("  Unassigned scene · {}", scene.title)),
     );
     rows.push("Associated-word totals may exceed 100% because a scene can contribute to multiple plotlines".into());
+    rows
+}
+
+/// Show plotline presence and absence within each chapter represented by the
+/// analysis dataset. Chapter identity comes from scene placement; no title
+/// convention is used to infer acts or other narrative divisions.
+fn analytics_plotline_chapter_progress_rows(
+    data: &[story_analysis::SceneAnalysisInput],
+    plotlines: &[(String, String)],
+    chapter_names: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut chapters = Vec::<(Option<String>, Vec<&story_analysis::SceneAnalysisInput>)>::new();
+    for scene in data {
+        let chapter_id = scene.chapter_id.clone();
+        if let Some((_, scenes)) = chapters
+            .iter_mut()
+            .find(|(existing_id, _)| *existing_id == chapter_id)
+        {
+            scenes.push(scene);
+        } else {
+            chapters.push((chapter_id, vec![scene]));
+        }
+    }
+
+    let mut rows =
+        vec!["Plotline progression · associations overlap · chapter-local denominators".to_owned()];
+    if chapters.is_empty() {
+        rows.push("No manuscript scenes to group by chapter".into());
+        return rows;
+    }
+
+    let mut plotlines = plotlines.to_vec();
+    plotlines.sort_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0)));
+    for (chapter_id, scenes) in chapters {
+        let chapter_label = chapter_id
+            .as_ref()
+            .and_then(|id| chapter_names.get(id))
+            .map_or_else(
+                || "Scenes without Chapter assignment".to_owned(),
+                |title| format!("Chapter {title}"),
+            );
+        let scene_count = scenes.len();
+        let chapter_words = scenes
+            .iter()
+            .map(|scene| u128::from(scene.actual_words))
+            .sum::<u128>();
+        rows.push(format!(
+            "Plotline progression · {chapter_label} · {scene_count} scenes · {chapter_words} scene words"
+        ));
+        for (plotline_id, plotline_name) in &plotlines {
+            let matching = scenes
+                .iter()
+                .filter(|scene| {
+                    scene
+                        .plotlines
+                        .iter()
+                        .any(|plotline| plotline.id == *plotline_id)
+                })
+                .collect::<Vec<_>>();
+            if matching.is_empty() {
+                rows.push(format!(
+                    "Plotline absent from {chapter_label} · {plotline_name} · 0/{scene_count} scenes"
+                ));
+            } else {
+                let associated_words = matching
+                    .iter()
+                    .map(|scene| u128::from(scene.actual_words))
+                    .sum::<u128>();
+                rows.push(format!(
+                "Plotline in {chapter_label} · {plotline_name} · {}/{scene_count} scenes · {associated_words}/{chapter_words} associated scene words",
+                matching.len()
+            ));
+                rows.extend(
+                    matching
+                        .into_iter()
+                        .map(|scene| format!("  Scene · {}", scene.title)),
+                );
+            }
+        }
+    }
+    if plotlines.is_empty() {
+        rows.push("No plotlines are defined in this project".into());
+    }
     rows
 }
 
@@ -58284,6 +58379,9 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 Err(error) => return vec![format!("Analysis unavailable: {error}")],
             };
             rows.extend(analytics_plotline_coverage_rows(&data, &plotlines));
+            rows.extend(analytics_plotline_chapter_progress_rows(
+                &data, &plotlines, &names,
+            ));
             let characters = match s.app.list_characters() {
                 Ok(characters) => characters
                     .into_iter()
@@ -97602,6 +97700,88 @@ mod tests {
                 .iter()
                 .any(|row| row.contains("0/0 scenes (n/a)"))
         );
+    }
+
+    #[test]
+    fn plotline_chapter_progress_reports_presence_absence_and_chapter_denominators() {
+        let scene =
+            |id: &str, title: &str, chapter: Option<&str>, words, plotlines: &[(&str, &str)]| {
+                story_analysis::SceneAnalysisInput {
+                    scene_id: id.into(),
+                    title: title.into(),
+                    chapter_id: chapter.map(str::to_owned),
+                    actual_words: words,
+                    target_words: None,
+                    start_time: story_core::StoryTime::unknown(),
+                    end_time: story_core::StoryTime::unknown(),
+                    start_boundary: story_core::IntervalBoundary::Inclusive,
+                    end_boundary: story_core::IntervalBoundary::Inclusive,
+                    characters: Vec::new(),
+                    plotlines: plotlines
+                        .iter()
+                        .map(|(id, name)| story_analysis::PlotlineOnScene {
+                            id: (*id).into(),
+                            name: (*name).into(),
+                        })
+                        .collect(),
+                    locations: Vec::new(),
+                    events: Vec::new(),
+                }
+            };
+        let data = vec![
+            scene(
+                "one",
+                "Opening",
+                Some("chapter-one"),
+                100,
+                &[("main", "Main")],
+            ),
+            scene(
+                "two",
+                "Turn",
+                Some("chapter-one"),
+                50,
+                &[("main", "Main"), ("subplot", "Subplot")],
+            ),
+            scene(
+                "three",
+                "Finale",
+                Some("chapter-two"),
+                75,
+                &[("main", "Main")],
+            ),
+            scene("four", "Book-level", None, 25, &[]),
+        ];
+        let chapters = BTreeMap::from([
+            ("chapter-one".into(), "Chapter One".into()),
+            ("chapter-two".into(), "Chapter Two".into()),
+        ]);
+        let rows = analytics_plotline_chapter_progress_rows(
+            &data,
+            &[
+                ("main".into(), "Main".into()),
+                ("subplot".into(), "Subplot".into()),
+            ],
+            &chapters,
+        );
+        assert!(
+            rows.iter().any(|row| row
+                == "Plotline progression · Chapter Chapter One · 2 scenes · 150 scene words")
+        );
+        assert!(rows.iter().any(|row| row == "Plotline in Chapter Chapter One · Main · 2/2 scenes · 150/150 associated scene words"));
+        assert!(rows.iter().any(|row| row == "Plotline in Chapter Chapter One · Subplot · 1/2 scenes · 50/150 associated scene words"));
+        assert!(rows.iter().any(|row| row == "Plotline absent from Chapter Chapter Two · Subplot · 0/1 scenes"));
+        assert!(rows.iter().any(|row| row == "Plotline progression · Scenes without Chapter assignment · 1 scenes · 25 scene words"));
+        assert!(rows.iter().any(|row| row == "  Scene · Finale"));
+        let subsections = analytics_subsections("Plots and subplots", &rows);
+        let progression = subsections
+            .iter()
+            .find(|subsection| subsection.title == "Chapter progression")
+            .expect("chapter progression is independently navigable");
+        assert!(progression.rows.iter().any(|row| row == "  Scene · Finale"));
+        assert!(progression.rows.iter().any(|row| {
+            row == "Plotline progression · associations overlap · chapter-local denominators"
+        }));
     }
 
     #[test]

@@ -2007,6 +2007,7 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
     }
     let main = app.create_plotline("Main Plot").unwrap();
     let subplot = app.create_plotline("Subplot").unwrap();
+    app.create_plotline("Unstarted Plot").unwrap();
     let harbor = app.create_location("Harbor").unwrap();
     let archive = app.create_location("Archive").unwrap();
     app.create_location("Unused Location").unwrap();

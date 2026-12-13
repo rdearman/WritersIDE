@@ -1,3 +1,12 @@
+## 13 December 2026 — #102 chapter-level plotline progression
+
+Plots and subplots now include a Chapter progression subsection. It reports
+scene and word denominators per chapter, plotline presence and absence, and
+contributing scenes; scenes without a Chapter assignment are labelled
+separately. It uses stored scene-to-Chapter identity and does not infer Acts
+from titles. Focused calculation and production Analysis PTY checks pass (the
+PTY journey took 108.94 seconds). Full T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 chapter readability remains partial
 
 Chapter-level readability is now grouped by effective language, includes
