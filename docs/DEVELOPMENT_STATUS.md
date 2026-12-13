@@ -2,8 +2,9 @@
 
 Analysis export now visualizes actual versus planned words at Book, structural
 container and Scene levels, retaining manual/calculated labels and showing
-overruns. Focused unit and production-menu PTY checks pass. T4 and human
-acceptance remain open.
+overruns. Export uses loaded unsaved scene/prose buffers without persisting
+them. Focused unit and production-menu PTY checks pass. T4 and human acceptance
+remain open.
 
 ## 13 December 2026 — #102 POV distribution SVG
 

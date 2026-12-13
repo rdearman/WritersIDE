@@ -53329,13 +53329,26 @@ fn write_analytics_pov_svg(state: &AppState) -> Result<PathBuf, Box<dyn std::err
 fn write_analytics_word_budget_svg(
     state: &AppState,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let rows = analytics_hierarchical_word_budget_rows(
-        &state.app,
-        &state.app.analytics_dataset()?,
-        &state.app.list_content_units(false)?,
-    );
+    let rows = analytics_word_budget_export_rows(state)?;
     let report = analytics_word_budget_chart_svg(&rows)?;
     write_analytics_text_with_name(state, "word-budget", "svg", &report)
+}
+
+fn analytics_word_budget_export_rows(
+    state: &AppState,
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let mut scenes = state.app.analytics_dataset()?;
+    for scene in &mut scenes {
+        let id = uuid::Uuid::parse_str(&scene.scene_id)?;
+        scene.actual_words = state.displayed_scene_words(SceneId(id), scene.actual_words);
+    }
+    let mut units = state.app.list_content_units(false)?;
+    for unit in &mut units {
+        unit.actual_words = state.displayed_content_unit_words(unit);
+    }
+    Ok(analytics_hierarchical_word_budget_rows(
+        &state.app, &scenes, &units,
+    ))
 }
 
 fn write_analytics_csv(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
@@ -94499,6 +94512,49 @@ mod tests {
             ])
             .unwrap()
             .contains("No positive word-budget targets")
+        );
+    }
+
+    #[test]
+    fn analytics_word_budget_export_uses_loaded_unsaved_scene_buffer_words() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Live budget");
+        let mut app = WriterApp::create_project(&project_path, "Live budget").unwrap();
+        let project = app.get_project().unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "one two").unwrap();
+        app.set_word_budget_target(story_core::WordBudgetOwner::Book(project.id), Some(20))
+            .unwrap();
+        app.set_word_budget_target(story_core::WordBudgetOwner::Chapter(chapter), Some(10))
+            .unwrap();
+        app.set_word_budget_target(story_core::WordBudgetOwner::Scene(scene), Some(8))
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.editor.seed_loaded_buffer(
+            format!("scene:{scene}"),
+            vec!["one two three four five".to_owned()],
+        );
+
+        let rows = analytics_word_budget_export_rows(&state).unwrap();
+        assert!(
+            rows.iter().any(|row| row.starts_with("Book · 5/20 words")),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter().any(|row| row.contains("Chapter · 5/10 words")),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Scene · Scene · 5/8 words")),
+            "{rows:#?}"
+        );
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "one two",
+            "analysis must not persist the temporary displayed buffer"
         );
     }
 

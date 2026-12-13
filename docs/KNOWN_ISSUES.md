@@ -2,7 +2,8 @@
 
 The export menu now visualizes Book, structural container and Scene actual
 words against positive manual or calculated targets; overruns are labeled.
-Focused unit and production-menu PTY checks pass. The hierarchical analytics
+It uses loaded unsaved prose buffers without saving them. Focused unit and
+production-menu PTY checks pass. The hierarchical analytics
 browser, remaining reports, configurable definitions, full T4 and human
 acceptance remain outstanding.
 

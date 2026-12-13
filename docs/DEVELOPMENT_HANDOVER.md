@@ -4,9 +4,10 @@ Analysis > Export Report now offers an actual-versus-planned words SVG using
 the existing hierarchical word-budget report. It preserves Book/container/
 scene nesting, distinguishes manual and calculated targets, clamps the visual
 bar at the target while labeling overruns, and omits rows without a positive
-target. Focused unit and author-menu production PTY tests verify Book, Chapter
-and Scene counts, hierarchy, and a Book overrun. T4 and human acceptance remain
-open; this does not complete the remaining #102 reports or analytics browser.
+target. Export calculations use loaded unsaved scene and prose buffers without
+writing them. Focused unit tests verify hierarchy, overrun, unallocated targets
+and live-buffer freshness; the production author-menu PTY verifies Book,
+Chapter and Scene output. T4 and human acceptance remain open; #102 is partial.
 
 ## 13 December 2026 — #102 POV distribution SVG export
 

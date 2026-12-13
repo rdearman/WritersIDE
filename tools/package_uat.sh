@@ -223,7 +223,7 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Export the character-coverage SVG; confirm the all-scene denominator, overlap warning, per-character percentages, zero-appearance characters and combined percentages above 100% where applicable.
 - [ ] Export the location-coverage SVG; confirm the all-scene denominator, location overlap disclosure, per-location counts, and the separate count for scenes without a location.
 - [ ] Export the POV-distribution SVG; confirm the all-scene denominator, each POV character, the no-recorded-POV category and overlap disclosure.
-- [ ] Export the word-budget SVG; confirm Book, nested structural items and Scenes show actual/target words, manual/calculated modes, and over-target values.
+- [ ] Export the word-budget SVG with loaded unsaved edits; confirm Book, nested structural items and Scenes reflect live actual/target words without saving those edits, preserve manual/calculated modes, and label over-target values.
 - [ ] Review Linguistic Analysis on prose with the correct per-document language, including unsaved edits; confirm English estimated-syllable results and short-sample warnings, Swedish LIX results, and explicit handling of unsupported languages.
 - [ ] The Alpha 108 character and plot coverage rows are compact summaries, not the approved hierarchical analytics browser, drill-down, configurable reports or CSV export.
 EOF
