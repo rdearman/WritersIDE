@@ -1,5 +1,25 @@
 # Development handover
 
+## 13 December 2026 — Analytics browser now has expandable report branches
+
+The existing Analysis category/results browser now supports pane-local,
+expandable subcategories. Right expands a selected category; Left collapses the
+branch or returns from a subcategory to its parent. Up/Down navigates the
+outline; PageUp/PageDown scrolls the selected result set. Character reports are
+split into Coverage, Scene participation and Interactions; plot reports into
+Plotline coverage and Progression gaps; structural budgets and writing
+activity likewise receive report subcategories. Selecting a subcategory filters
+the right-hand results while parent selection retains the complete category.
+Expansion state belongs to each pane and is included in session restoration.
+
+Focused evidence: hierarchy/result grouping unit test, session-restoration unit
+test, and production Analysis PTY (1/1, 22.93s) that expands Characters,
+selects Scene participation, verifies the filtered heatmap results, collapses
+the branch and continues navigating other reports. Strict terminal Clippy,
+formatting, Python syntax and diff checks pass. No T4 or human acceptance is
+claimed; #102 still needs broader report coverage, drill-down, saved report
+definitions and acceptance.
+
 ## 12 December 2026 — character analytics now gives percentages and denominators
 
 Character coverage previously showed counts but did not state each character's

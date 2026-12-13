@@ -1368,6 +1368,29 @@ def main():
                     "Analysis did not render character coverage in the initial viewport; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            os.write(master, b"\x1b[C")  # expand the Characters report branch
+            if not wait_for_screen_fragments(
+                ("  · Scene participation".encode("utf-8"),), menu_start, timeout=3.0
+            ):
+                raise AssertionError("Characters did not expose its expandable report subcategories")
+            os.write(master, b"j")  # Coverage.
+            read_for(0.22)
+            os.write(master, b"\x1b[B")  # Scene participation.
+            if not wait_for_screen_fragments(
+                (
+                    "Characters / Scene participation".encode("utf-8"),
+                    "Heatmap · First".encode("utf-8"),
+                ),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("selecting Scene participation did not filter the result pane")
+            os.write(master, b"\x1b[D")  # Collapse and return selection to Characters.
+            read_for(0.25)
+            if "  · Scene participation" in "\n".join(
+                terminal_snapshot(output, screen_rows, screen_columns)
+            ):
+                raise AssertionError("Left did not collapse the expanded Characters branch")
             os.write(master, b"j")
             location_markers = tuple(
                 marker.encode("utf-8")

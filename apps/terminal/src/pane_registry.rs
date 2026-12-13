@@ -871,6 +871,8 @@ pub(super) struct PaneState {
     pub(super) outline_root: Option<NodeId>,
     pub(super) scene_search_ids: Option<Vec<SceneId>>,
     pub(super) selected: usize,
+    /// Expanded report branches in this pane's hierarchical Analysis browser.
+    pub(super) analytics_expanded_categories: BTreeSet<String>,
     /// Focus within the Outline pane's Selected Outline Item form. This is
     /// pane-local because Outline panes retain independent selections.
     pub(super) outline_detail_focused: bool,
@@ -1009,6 +1011,7 @@ impl PaneState {
             outline_root: None,
             scene_search_ids: None,
             selected: 0,
+            analytics_expanded_categories: BTreeSet::new(),
             outline_detail_focused: false,
             outline_detail_field: 0,
             outliner_columns: OutlinerColumn::default_columns(),

@@ -1,5 +1,19 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — expandable Analysis report hierarchy
+
+Analysis categories now expand into pane-local subcategories with Right and
+collapse with Left. Up/Down traverses the outline, PageUp/PageDown scrolls
+results, and choosing a subcategory filters the right-hand report pane. The
+Character report separates Coverage, Scene participation and Interactions;
+plot, structure/budget and writing-activity reports also receive subcategories.
+Expansion survives session restore. Focused unit tests cover grouping and
+session persistence; a production PTY expands Characters, checks its filtered
+heatmap, collapses it, and continues navigating the report categories. Targeted
+unit, PTY (1/1, 22.93s), strict Clippy, format, Python syntax and diff checks
+pass. No T4/human acceptance. Comprehensive #102 coverage, result drill-down,
+saved report definitions and author acceptance remain outstanding.
+
 ## 12 December 2026 — explicit character coverage percentages
 
 Analysis now reports each character's scene share and attributed-word share as

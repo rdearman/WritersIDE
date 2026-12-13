@@ -1824,6 +1824,8 @@ struct PaneViewSnapshot {
     scene_id: Option<String>,
     workspace: Workspace,
     selected: usize,
+    #[serde(default)]
+    analytics_expanded_categories: Vec<String>,
     selection_key: Option<String>,
     cursor: (usize, usize),
     scroll: usize,
@@ -11612,6 +11614,11 @@ impl AppState {
                         workspace: challenge_context
                             .map_or(pane.workspace, |challenge| challenge.previous_workspace),
                         selected: pane.selected,
+                        analytics_expanded_categories: pane
+                            .analytics_expanded_categories
+                            .iter()
+                            .cloned()
+                            .collect(),
                         selection_key: if focused && is_manuscript_outliner(self.workspace) {
                             outliner_selection_key(self)
                         } else {
@@ -12576,6 +12583,9 @@ impl AppState {
                         },
                         |pane| pane.selected,
                     ),
+                    analytics_expanded_categories: saved_view
+                        .map(|pane| pane.analytics_expanded_categories.iter().cloned().collect())
+                        .unwrap_or_default(),
                     selection_key,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
@@ -17937,6 +17947,7 @@ impl AppState {
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Outline,
             selected,
+            analytics_expanded_categories: BTreeSet::new(),
             selection_key: selected_key,
             outline_detail_focused: false,
             outline_detail_field: 0,
@@ -18055,6 +18066,7 @@ impl AppState {
             display: EditorDisplay::from(&self.editor_preferences),
             workspace: Workspace::Editor,
             selected: focused_selected,
+            analytics_expanded_categories: BTreeSet::new(),
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
@@ -20520,6 +20532,7 @@ impl AppState {
                 let display = pane.display;
                 let collapsed_outline_nodes = pane.collapsed_outline_nodes.clone();
                 let selected_card_chapter = pane.selected_card_chapter;
+                let analytics_expanded_categories = pane.analytics_expanded_categories.clone();
                 let selected_scenes = std::mem::take(&mut pane.selected_scenes);
                 let removed_scenes_list = pane.removed_scenes_list;
                 let removed_scenes_return = pane.removed_scenes_return;
@@ -20543,6 +20556,7 @@ impl AppState {
                     display,
                     workspace: Workspace::Editor,
                     selected,
+                    analytics_expanded_categories,
                     selection_key: None,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
@@ -20647,6 +20661,7 @@ impl AppState {
             let collapsed_outline_nodes = existing.collapsed_outline_nodes.clone();
             let outline_book_collapsed = existing.outline_book_collapsed;
             let selected_card_chapter = existing.selected_card_chapter;
+            let analytics_expanded_categories = existing.analytics_expanded_categories.clone();
             let selected_scenes = existing.selected_scenes.clone();
             let removed_scenes_list = existing.removed_scenes_list;
             let removed_scenes_return = existing.removed_scenes_return;
@@ -20675,6 +20690,7 @@ impl AppState {
                     display,
                     workspace: Workspace::Editor,
                     selected,
+                    analytics_expanded_categories,
                     selection_key: None,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
@@ -20762,6 +20778,7 @@ impl AppState {
                 display: EditorDisplay::from(&self.editor_preferences),
                 workspace: Workspace::Editor,
                 selected: self.selected,
+                analytics_expanded_categories: BTreeSet::new(),
                 selection_key: None,
                 outline_detail_focused: false,
                 outline_detail_field: 0,
@@ -45935,7 +45952,11 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             Borders::ALL
         };
         if s.workspace == Workspace::Analytics {
-            draw_analytics_browser(f, body[0], &workspace_rows, s.selected, s.scroll);
+            let expanded = s
+                .focused_registered_pane()
+                .map(|pane| pane.analytics_expanded_categories.clone())
+                .unwrap_or_default();
+            draw_analytics_browser(f, body[0], &workspace_rows, s.selected, s.scroll, &expanded);
         } else {
             let items = workspace_rows
                 .into_iter()
@@ -52282,6 +52303,19 @@ fn analytics_report_rows(
 /// Group the deterministic report rows into the author-facing analysis
 /// browser. The report calculations remain the source of truth; this is only
 /// a navigable projection over their output.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct AnalyticsSubsection {
+    title: String,
+    rows: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct AnalyticsNavigationEntry {
+    category_index: usize,
+    subsection_index: Option<usize>,
+    label: String,
+}
+
 fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
     let mut grouped = BTreeMap::<&'static str, Vec<String>>::new();
     let mut current = "Overview";
@@ -52370,6 +52404,168 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
     .collect()
 }
 
+fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsection> {
+    let mut groups = Vec::<AnalyticsSubsection>::new();
+    let mut current = match category {
+        "Scene status" => "Status counts",
+        "Point of view" => "POV distribution",
+        "Characters" | "Locations" => "Coverage",
+        "Plots and subplots" => "Plotline coverage",
+        "Structure & budgets" => "Structural distribution",
+        "Custom metadata" => "Field coverage",
+        "Chronology" => "Chronology findings",
+        "Writing activity" => "Writing progress",
+        _ => "Manuscript overview",
+    };
+    for row in rows {
+        let trimmed = row.trim_start();
+        let next = match category {
+            "Characters"
+                if trimmed.starts_with("Character appearance heatmap")
+                    || trimmed.starts_with("Heatmap ·") =>
+            {
+                "Scene participation"
+            }
+            "Characters"
+                if trimmed.starts_with("Character interactions")
+                    || trimmed.starts_with("Interaction ·") =>
+            {
+                "Interactions"
+            }
+            "Characters" => "Coverage",
+            "Locations" => "Location coverage",
+            "Plots and subplots"
+                if trimmed.starts_with("Subplot gaps") || trimmed.starts_with("Gap ·") =>
+            {
+                "Progression gaps"
+            }
+            "Plots and subplots" => "Plotline coverage",
+            "Structure & budgets"
+                if trimmed.starts_with("Hierarchical word budget")
+                    || trimmed.starts_with("Book ·")
+                    || trimmed.starts_with("Budget") =>
+            {
+                "Word budgets"
+            }
+            "Structure & budgets" => "Structural distribution",
+            "Writing activity"
+                if trimmed.starts_with("Session")
+                    || trimmed.starts_with("Daily ")
+                    || trimmed.starts_with("Challenge") =>
+            {
+                "Writing sessions"
+            }
+            "Writing activity" => "Writing progress",
+            _ => current,
+        };
+        current = next;
+        if groups.last().is_none_or(|group| group.title != next) {
+            groups.push(AnalyticsSubsection {
+                title: next.to_owned(),
+                rows: Vec::new(),
+            });
+        }
+        groups.last_mut().unwrap().rows.push(row.clone());
+    }
+    groups
+}
+
+fn analytics_navigation_entries(
+    sections: &[(String, Vec<String>)],
+    expanded: &BTreeSet<String>,
+) -> Vec<AnalyticsNavigationEntry> {
+    let mut entries = Vec::new();
+    for (category_index, (category, rows)) in sections.iter().enumerate() {
+        let subsections = analytics_subsections(category, rows);
+        let is_expanded = expanded.contains(category);
+        entries.push(AnalyticsNavigationEntry {
+            category_index,
+            subsection_index: None,
+            label: format!("{} {category}", if is_expanded { "▾" } else { "▸" }),
+        });
+        if is_expanded {
+            entries.extend(subsections.into_iter().enumerate().map(
+                |(subsection_index, subsection)| AnalyticsNavigationEntry {
+                    category_index,
+                    subsection_index: Some(subsection_index),
+                    label: format!("  · {}", subsection.title),
+                },
+            ));
+        }
+    }
+    entries
+}
+
+fn analytics_selected_rows(
+    sections: &[(String, Vec<String>)],
+    entry: Option<&AnalyticsNavigationEntry>,
+) -> (String, Vec<String>) {
+    let Some(entry) = entry else {
+        return ("Analysis".into(), Vec::new());
+    };
+    let (category, rows) = &sections[entry.category_index];
+    if let Some(subsection_index) = entry.subsection_index {
+        let subsection = analytics_subsections(category, rows);
+        if let Some(subsection) = subsection.get(subsection_index) {
+            return (
+                format!("{category} / {}", subsection.title),
+                subsection.rows.clone(),
+            );
+        }
+    }
+    (category.clone(), rows.clone())
+}
+
+fn change_analytics_expansion(state: &mut AppState, expand: bool) -> bool {
+    if state.workspace != Workspace::Analytics {
+        return false;
+    }
+    let sections = analytics_sections(&workspace_items(state));
+    let expanded = state
+        .focused_registered_pane()
+        .map(|pane| pane.analytics_expanded_categories.clone())
+        .unwrap_or_default();
+    let navigation = analytics_navigation_entries(&sections, &expanded);
+    let Some(entry) = navigation.get(state.selected) else {
+        return true;
+    };
+    let category = sections[entry.category_index].0.clone();
+    let mut next_selection = state.selected;
+    let mut changed = false;
+    let pane_id = state.focused_pane_id();
+    if let Some(pane) = state.pane_states.get_mut(pane_id) {
+        if expand && entry.subsection_index.is_none() {
+            let has_children = !analytics_subsections(
+                &sections[entry.category_index].0,
+                &sections[entry.category_index].1,
+            )
+            .is_empty();
+            changed = has_children && pane.analytics_expanded_categories.insert(category.clone());
+        } else if !expand {
+            changed = pane.analytics_expanded_categories.remove(&category);
+            if entry.subsection_index.is_some() {
+                next_selection = navigation
+                    .iter()
+                    .position(|candidate| {
+                        candidate.category_index == entry.category_index
+                            && candidate.subsection_index.is_none()
+                    })
+                    .unwrap_or(state.selected);
+            }
+        }
+    }
+    if changed {
+        state.selected = next_selection;
+        state.scroll = 0;
+        state.message = if expand {
+            format!("Expanded {category} analysis reports")
+        } else {
+            format!("Collapsed {category} analysis reports")
+        };
+    }
+    true
+}
+
 fn csv_escape_field(value: &str) -> String {
     if value
         .chars()
@@ -52421,17 +52617,21 @@ fn draw_analytics_browser(
     report_rows: &[String],
     selected_category: usize,
     scroll: usize,
+    expanded_categories: &BTreeSet<String>,
 ) {
     let sections = analytics_sections(report_rows);
-    let selected_category = selected_category.min(sections.len().saturating_sub(1));
+    let navigation = analytics_navigation_entries(&sections, expanded_categories);
+    let selected_category = selected_category.min(navigation.len().saturating_sub(1));
+    let (result_title, rows) =
+        analytics_selected_rows(&sections, navigation.get(selected_category));
     if area.width < 64 {
         let panes = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Length(5), Constraint::Min(1)])
             .split(area);
-        let categories = sections
+        let categories = navigation
             .iter()
-            .map(|(name, _)| ListItem::new(name.as_str()))
+            .map(|entry| ListItem::new(entry.label.as_str()))
             .collect::<Vec<_>>();
         let mut state = ListState::default().with_selected(
             (!categories.is_empty())
@@ -52439,7 +52639,7 @@ fn draw_analytics_browser(
         );
         frame.render_stateful_widget(
             List::new(categories)
-                .highlight_symbol("▸ ")
+                .highlight_symbol("")
                 .highlight_style(
                     Style::default()
                         .fg(Color::Yellow)
@@ -52447,21 +52647,12 @@ fn draw_analytics_browser(
                 )
                 .block(
                     Block::default()
-                        .title("Analysis categories · ↑/↓")
+                        .title("Analysis · ↑/↓ move · → expand · ← collapse")
                         .borders(Borders::ALL),
                 ),
             panes[0],
             &mut state,
         );
-        let rows = sections
-            .get(selected_category)
-            .map(|(_, rows)| rows.as_slice())
-            .unwrap_or_default();
-        let title = sections
-            .get(selected_category)
-            .map_or("Analysis results".to_owned(), |(name, rows)| {
-                format!("{name} · {} results · PgUp/PgDn · Enter", rows.len())
-            });
         let items = rows
             .iter()
             .map(|row| ListItem::new(row.as_str()))
@@ -52477,7 +52668,14 @@ fn draw_analytics_browser(
                         .fg(Color::Yellow)
                         .add_modifier(Modifier::BOLD),
                 )
-                .block(Block::default().title(title).borders(Borders::ALL)),
+                .block(
+                    Block::default()
+                        .title(format!(
+                            "{result_title} · {} results · PgUp/PgDn · Enter",
+                            rows.len()
+                        ))
+                        .borders(Borders::ALL),
+                ),
             panes[1],
             &mut result_state,
         );
@@ -52488,9 +52686,9 @@ fn draw_analytics_browser(
         .direction(Direction::Horizontal)
         .constraints([Constraint::Length(27), Constraint::Min(1)])
         .split(area);
-    let categories = sections
+    let categories = navigation
         .iter()
-        .map(|(name, _)| ListItem::new(name.as_str()))
+        .map(|entry| ListItem::new(entry.label.as_str()))
         .collect::<Vec<_>>();
     let mut state = ListState::default().with_selected(
         (!categories.is_empty())
@@ -52498,7 +52696,7 @@ fn draw_analytics_browser(
     );
     frame.render_stateful_widget(
         List::new(categories)
-            .highlight_symbol("▸ ")
+            .highlight_symbol("")
             .highlight_style(
                 Style::default()
                     .fg(Color::Yellow)
@@ -52506,21 +52704,12 @@ fn draw_analytics_browser(
             )
             .block(
                 Block::default()
-                    .title("Analysis · reports")
+                    .title("Analysis · ↑/↓ · → expand · ← collapse")
                     .borders(Borders::ALL),
             ),
         panes[0],
         &mut state,
     );
-    let rows = sections
-        .get(selected_category)
-        .map(|(_, rows)| rows.as_slice())
-        .unwrap_or_default();
-    let title = sections
-        .get(selected_category)
-        .map_or("Analysis results".to_owned(), |(name, rows)| {
-            format!("{name} · {} results · PgUp/PgDn · Enter", rows.len())
-        });
     let items = rows
         .iter()
         .map(|row| ListItem::new(row.as_str()))
@@ -52535,7 +52724,14 @@ fn draw_analytics_browser(
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD),
             )
-            .block(Block::default().title(title).borders(Borders::ALL)),
+            .block(
+                Block::default()
+                    .title(format!(
+                        "{result_title} · {} results · PgUp/PgDn · Enter",
+                        rows.len()
+                    ))
+                    .borders(Borders::ALL),
+            ),
         panes[1],
         &mut result_state,
     );
@@ -61535,12 +61731,23 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.proposal_review_index =
                 next_list_selection(s.proposal_review_index, workspace_items(s).len());
         }
+        KeyCode::Right if s.workspace == Workspace::Analytics => {
+            change_analytics_expansion(s, true);
+        }
+        KeyCode::Left if s.workspace == Workspace::Analytics => {
+            change_analytics_expansion(s, false);
+        }
         KeyCode::Up | KeyCode::Char('k') if s.workspace == Workspace::Analytics => {
             s.selected = s.selected.saturating_sub(1);
             s.scroll = 0;
         }
         KeyCode::Down | KeyCode::Char('j') if s.workspace == Workspace::Analytics => {
-            let count = analytics_sections(&workspace_items(s)).len();
+            let sections = analytics_sections(&workspace_items(s));
+            let expanded = s
+                .focused_registered_pane()
+                .map(|pane| pane.analytics_expanded_categories.clone())
+                .unwrap_or_default();
+            let count = analytics_navigation_entries(&sections, &expanded).len();
             s.selected = next_list_selection(s.selected, count);
             s.scroll = 0;
         }
@@ -61548,9 +61755,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.scroll = s.scroll.saturating_sub(1);
         }
         KeyCode::PageDown if s.workspace == Workspace::Analytics => {
-            let count = analytics_sections(&workspace_items(s))
-                .get(s.selected)
-                .map_or(0, |(_, rows)| rows.len());
+            let sections = analytics_sections(&workspace_items(s));
+            let expanded = s
+                .focused_registered_pane()
+                .map(|pane| pane.analytics_expanded_categories.clone())
+                .unwrap_or_default();
+            let navigation = analytics_navigation_entries(&sections, &expanded);
+            let (_, rows) = analytics_selected_rows(&sections, navigation.get(s.selected));
+            let count = rows.len();
             s.scroll = (s.scroll + 1).min(count.saturating_sub(1));
         }
         KeyCode::Enter if s.workspace == Workspace::Dashboard && s.scenes.is_empty() => {
@@ -61591,10 +61803,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         KeyCode::Enter if s.workspace == Workspace::Research && s.proposal_review_active => {}
         KeyCode::Enter if s.workspace == Workspace::Analytics => {
-            let section = analytics_sections(&workspace_items(s))
-                .get(s.selected)
-                .map(|(_, rows)| rows.clone());
-            let Some(row) = section.and_then(|rows| rows.get(s.scroll).cloned()) else {
+            let sections = analytics_sections(&workspace_items(s));
+            let expanded = s
+                .focused_registered_pane()
+                .map(|pane| pane.analytics_expanded_categories.clone())
+                .unwrap_or_default();
+            let navigation = analytics_navigation_entries(&sections, &expanded);
+            let (_, rows) = analytics_selected_rows(&sections, navigation.get(s.selected));
+            let Some(row) = rows.get(s.scroll).cloned() else {
                 s.message = "No analysis result is selected".into();
                 return Ok(false);
             };
@@ -92487,6 +92703,90 @@ mod tests {
     }
 
     #[test]
+    fn analytics_outline_exposes_expandable_subcategories_and_filtered_results() {
+        let rows = vec![
+            "Character coverage · 2 scenes · 20 scene words · associations overlap".into(),
+            "Mara · 2/2 scenes".into(),
+            "No-character scenes · 0/2".into(),
+            "Character appearance heatmap · P=POV".into(),
+            "Heatmap · First │ Mara:P".into(),
+            "Character interactions · shared scene count".into(),
+            "Interaction · Mara ↔ Orin · 1 scenes".into(),
+        ];
+        let sections = analytics_sections(&rows);
+        let characters = sections
+            .iter()
+            .position(|(name, _)| name == "Characters")
+            .unwrap();
+        let subsections = analytics_subsections(&sections[characters].0, &sections[characters].1);
+        assert_eq!(
+            subsections
+                .iter()
+                .map(|subsection| subsection.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Coverage", "Scene participation", "Interactions"]
+        );
+        let collapsed = analytics_navigation_entries(&sections, &BTreeSet::new());
+        assert_eq!(collapsed.len(), sections.len());
+        let expanded =
+            analytics_navigation_entries(&sections, &BTreeSet::from(["Characters".to_owned()]));
+        let labels = expanded
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect::<Vec<_>>();
+        assert!(labels.contains(&"  · Coverage"));
+        assert!(labels.contains(&"  · Scene participation"));
+        assert!(labels.contains(&"  · Interactions"));
+        let participation = expanded
+            .iter()
+            .find(|entry| entry.category_index == characters && entry.subsection_index == Some(1))
+            .unwrap();
+        let (title, results) = analytics_selected_rows(&sections, Some(participation));
+        assert_eq!(title, "Characters / Scene participation");
+        assert_eq!(
+            results,
+            [
+                "Character appearance heatmap · P=POV",
+                "Heatmap · First │ Mara:P"
+            ]
+        );
+        assert!(
+            !results
+                .iter()
+                .any(|result| result.starts_with("Interaction ·"))
+        );
+    }
+
+    #[test]
+    fn analytics_outline_expansion_survives_session_restore() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Analytics Workspace");
+        let app = WriterApp::create_project(&project, "Analytics Workspace").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Analytics);
+        state
+            .pane_states
+            .get_mut(state.focused_pane_id())
+            .unwrap()
+            .analytics_expanded_categories
+            .insert("Characters".into());
+        state.save_session().unwrap();
+        drop(state);
+
+        let app = WriterApp::open_project(project).unwrap();
+        let mut reopened = AppState::new(app, default_bindings());
+        reopened.restore_session().unwrap();
+        assert_eq!(reopened.workspace, Workspace::Analytics);
+        assert!(
+            reopened
+                .focused_registered_pane()
+                .unwrap()
+                .analytics_expanded_categories
+                .contains("Characters")
+        );
+    }
+
+    #[test]
     fn analytics_scene_drilldown_requires_one_matching_stable_scene_identity() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
@@ -99268,6 +99568,7 @@ mod tests {
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
             selected: 0,
+            analytics_expanded_categories: BTreeSet::new(),
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
@@ -99441,6 +99742,7 @@ mod tests {
             display: EditorDisplay::default(),
             workspace: Workspace::Outline,
             selected: 2,
+            analytics_expanded_categories: BTreeSet::new(),
             selection_key: Some(format!("scene:{later}")),
             outline_detail_focused: false,
             outline_detail_field: 0,
@@ -99585,6 +99887,7 @@ mod tests {
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
             selected: 0,
+            analytics_expanded_categories: BTreeSet::new(),
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
@@ -99728,6 +100031,7 @@ mod tests {
             display: EditorDisplay::default(),
             workspace: Workspace::Editor,
             selected: 0,
+            analytics_expanded_categories: BTreeSet::new(),
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
