@@ -52658,8 +52658,10 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         let category = if row_start.starts_with("Scene status")
             || row_start.starts_with("Status ·")
             || row_start.starts_with("Publication inclusion")
+            || row_start.starts_with("Prose-document inclusion")
             || row_start.starts_with("Included scenes ·")
             || row_start.starts_with("Excluded scenes ·")
+            || row_start.starts_with("Document source · Prose document ·")
         {
             "Scene status"
         } else if row_start.starts_with("POV distribution")
@@ -52862,9 +52864,12 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
         let next = match category {
             "Scene status"
                 if trimmed.starts_with("Publication inclusion")
+                    || trimmed.starts_with("Prose-document inclusion")
                     || trimmed.starts_with("Included scenes ·")
                     || trimmed.starts_with("Excluded scenes ·")
-                    || (trimmed.starts_with("Scene ·") && current == "Publication inclusion") =>
+                    || (trimmed.starts_with("Scene ·") && current == "Publication inclusion")
+                    || (trimmed.starts_with("Document source · Prose document ·")
+                        && current == "Publication inclusion") =>
             {
                 "Publication inclusion"
             }
@@ -55049,6 +55054,66 @@ fn analytics_publication_inclusion_rows(
         excluded
             .into_iter()
             .map(|scene| format!("  Scene · {}", scene.title)),
+    );
+    rows
+}
+
+/// Report publication flags for structural prose documents as well as Scenes.
+/// Word counts are supplied from the current pane buffer-aware projection.
+fn analytics_prose_inclusion_rows(
+    app: &WriterApp,
+    documents: &[(story_core::ContentUnitId, String, u32)],
+) -> Vec<String> {
+    let denominator = documents.len() as u128;
+    let total_words = documents
+        .iter()
+        .map(|(_, _, words)| u128::from(*words))
+        .sum::<u128>();
+    let mut included = Vec::new();
+    let mut excluded = Vec::new();
+    for document in documents {
+        match app.content_unit_is_included(document.0) {
+            Ok(true) => included.push(document),
+            Ok(false) => excluded.push(document),
+            Err(error) => {
+                return vec![format!("Prose-document inclusion unavailable: {error}")];
+            }
+        }
+    }
+    let included_words = included
+        .iter()
+        .map(|(_, _, words)| u128::from(*words))
+        .sum::<u128>();
+    let excluded_words = excluded
+        .iter()
+        .map(|(_, _, words)| u128::from(*words))
+        .sum::<u128>();
+    let mut rows = vec![format!(
+        "Prose-document inclusion · current flags · denominator {denominator} active prose documents · {total_words} document words · not a profile preview"
+    )];
+    rows.push(format!(
+        "Included prose documents · {}/{} documents ({}) · {included_words}/{total_words} words ({})",
+        included.len(),
+        denominator,
+        analytics_percentage(included.len() as u128, denominator),
+        analytics_percentage(included_words, total_words)
+    ));
+    rows.extend(
+        included
+            .into_iter()
+            .map(|(_, title, _)| format!("  Document source · Prose document · {title}")),
+    );
+    rows.push(format!(
+        "Excluded prose documents · {}/{} documents ({}) · {excluded_words}/{total_words} words ({})",
+        excluded.len(),
+        denominator,
+        analytics_percentage(excluded.len() as u128, denominator),
+        analytics_percentage(excluded_words, total_words)
+    ));
+    rows.extend(
+        excluded
+            .into_iter()
+            .map(|(_, title, _)| format!("  Document source · Prose document · {title}")),
     );
     rows
 }
@@ -58697,6 +58762,19 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             let mut rows = analytics_report_rows(&data, target, total, draft, chronology_enabled);
             let mut status_rows = analytics_scene_status_rows(&s.app);
             status_rows.extend(analytics_publication_inclusion_rows(&s.app, &data));
+            status_rows.extend(analytics_prose_inclusion_rows(
+                &s.app,
+                &units
+                    .iter()
+                    .map(|unit| {
+                        (
+                            unit.id,
+                            unit.title.clone(),
+                            s.displayed_content_unit_words(unit),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            ));
             status_rows.extend(analytics_pov_distribution_rows(&data));
             if let Some(index) = rows
                 .iter()
@@ -96267,6 +96345,76 @@ mod tests {
         let subsections = analytics_subsections("Scene status", scene_status);
         assert!(
             subsections
+                .iter()
+                .any(|subsection| subsection.title == "Publication inclusion")
+        );
+    }
+
+    #[test]
+    fn analytics_prose_inclusion_uses_active_word_counts_and_drilldown_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let included = app
+            .create_content_unit(
+                story_core::ContentUnitKind::FrontMatter,
+                "Included Preface",
+                None,
+                0,
+                None,
+            )
+            .unwrap();
+        let excluded = app
+            .create_content_unit(
+                story_core::ContentUnitKind::BackMatter,
+                "Excluded Notes",
+                None,
+                0,
+                None,
+            )
+            .unwrap();
+        for (id, source) in [(included, "one two three"), (excluded, "four")] {
+            let (_, hash) = app.load_content_unit_text(id).unwrap();
+            app.save_content_unit_text(id, Some(&hash), source).unwrap();
+        }
+        app.set_content_unit_included(excluded, false).unwrap();
+        let rows = analytics_prose_inclusion_rows(
+            &app,
+            &[
+                (included, "Included Preface".into(), 3),
+                (excluded, "Excluded Notes".into(), 1),
+            ],
+        );
+        assert_eq!(
+            rows[0],
+            "Prose-document inclusion · current flags · denominator 2 active prose documents · 4 document words · not a profile preview"
+        );
+        assert_eq!(
+            rows[1],
+            "Included prose documents · 1/2 documents (50.0%) · 3/4 words (75.0%)"
+        );
+        assert_eq!(
+            rows[2],
+            "  Document source · Prose document · Included Preface"
+        );
+        assert_eq!(
+            rows[3],
+            "Excluded prose documents · 1/2 documents (50.0%) · 1/4 words (25.0%)"
+        );
+        assert_eq!(
+            rows[4],
+            "  Document source · Prose document · Excluded Notes"
+        );
+        assert_eq!(
+            analytics_result_content_unit_id(&app, &rows[4]).unwrap(),
+            Some(excluded)
+        );
+        let sections = analytics_sections(&rows);
+        let (_, scene_status) = sections
+            .iter()
+            .find(|(category, _)| category == "Scene status")
+            .unwrap();
+        assert!(
+            analytics_subsections("Scene status", scene_status)
                 .iter()
                 .any(|subsection| subsection.title == "Publication inclusion")
         );

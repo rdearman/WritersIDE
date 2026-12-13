@@ -1,3 +1,21 @@
+## 13 December 2026 — prose publication-inclusion drill-down
+
+Scene Status analysis now keeps prose-document inclusion rows with publication
+inclusion rather than misclassifying prose source rows as language analysis.
+The production PTY selects the excluded Endnotes result and verifies that it
+opens the exact Endnotes buffer; reopened storage retains its inclusion flag
+and content. Focused unit and PTY tests pass. This is a small author-navigation
+correction, not completion of analytics or Beta 1; no T4 or human acceptance
+is claimed.
+
+The same increment also corrected a stale three-pane PTY expectation: the
+production Outline move was succeeding and displaying the destination, but
+the harness expected obsolete status-message wording. The full journey now
+continues past the move and passes pane identity, clipboard, save and reopen
+checks (122.31 s). The existing Book metadata/publication compile journey also
+passes (39.91 s). Terminal strict Clippy, workspace formatting, Python syntax
+and diff checks pass. This remains targeted verification, not T4.
+
 ## 13 December 2026 — Alpha UAT 120 package
 
 Frozen from pushed `be338649f9f4138557a36f79e52035393a6b9074` at

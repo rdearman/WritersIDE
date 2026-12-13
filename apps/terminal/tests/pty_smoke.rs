@@ -2195,6 +2195,80 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_drills_from_prose_inclusion_to_the_exact_document() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Prose Inclusion Analysis");
+    let mut app = WriterApp::create_project(&project, "Prose Inclusion Analysis").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let included_scene = app.create_scene(chapter, "Included Scene", 0).unwrap();
+    let excluded_scene = app.create_scene(chapter, "Excluded Scene", 1).unwrap();
+    app.set_scene_included(excluded_scene, false).unwrap();
+    for (id, text) in [
+        (included_scene, "Included scene words."),
+        (excluded_scene, "Excluded scene words."),
+    ] {
+        let (_, hash) = app.load_scene_text(id).unwrap();
+        app.save_scene_text(id, Some(&hash), text).unwrap();
+    }
+    let preface = app
+        .create_content_unit(
+            story_core::ContentUnitKind::FrontMatter,
+            "Author Preface",
+            None,
+            0,
+            None,
+        )
+        .unwrap();
+    let endnotes = app
+        .create_content_unit(
+            story_core::ContentUnitKind::BackMatter,
+            "Endnotes",
+            None,
+            0,
+            None,
+        )
+        .unwrap();
+    for (id, text) in [
+        (preface, "PREFACE-COPY-SOURCE has several words."),
+        (endnotes, "ENDNOTES-COPY-SOURCE has different words."),
+    ] {
+        let (_, hash) = app.load_content_unit_text(id).unwrap();
+        app.save_content_unit_text(id, Some(&hash), text).unwrap();
+    }
+    app.set_content_unit_included(endnotes, false).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-publication-inclusion")
+        .output()
+        .expect("open and drill into publication inclusion from the production Analysis menu");
+    assert!(
+        result.status.success(),
+        "publication inclusion author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert!(!reopened.scene_is_included(excluded_scene).unwrap());
+    assert!(!reopened.content_unit_is_included(endnotes).unwrap());
+    assert_eq!(
+        reopened.load_content_unit_text(endnotes).unwrap().0,
+        "ENDNOTES-COPY-SOURCE has different words."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_analysis_reports_semantic_images_and_tables() {
     let _guard = lock_pty_test();
     use std::process::Command;

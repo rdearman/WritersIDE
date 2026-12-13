@@ -1,3 +1,26 @@
+## 13 December 2026 — latest increment
+
+**Current work:** prioritize complete author workflows over additional
+standalone analytics. The latest verified source before this increment was
+`1b5da5f`. The current uncommitted increment fixes Scene Status routing for
+prose-document inclusion drill-down. Focused unit and production PTY tests now
+pass; the PTY follows an excluded Endnotes result into its exact document and
+reopens the project to verify content and inclusion persistence. No T4 or
+human acceptance is claimed.
+
+The production three-pane Outline/editor/clipboard/reopen journey also passes
+(122.31 s). Its previously failing check expected stale status-message wording;
+the real destination move and rendered success message were correct, so the PTY
+now checks the observed message and still proceeds through pane-identity and
+persistence assertions. The Book-metadata/publication compile PTY passes
+(39.91 s), including variable substitution, headings/TOC, unchanged source and
+reopened metadata. Formatting, strict terminal Clippy and harness syntax pass.
+
+**Next:** continue with direct novel-planning, manuscript editing/revision and
+proofreading journeys; fix shared workflow defects discovered there. The
+authoring/compile tests are targeted evidence, not a complete T4 run or human
+acceptance. Run T4 at an integrated release checkpoint.
+
 ## 13 December 2026 — Alpha UAT 120 frozen from pushed source
 
 Alpha 120 is immutable at `be338649f9f4138557a36f79e52035393a6b9074` in

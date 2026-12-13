@@ -312,6 +312,7 @@ def main():
     analytics_scene_purpose = bool(modes and modes[0] == "analysis-scene-purpose")
     analytics_scene_purpose_svg = modes == ["analysis-scene-purpose-svg"]
     analytics_heading_hierarchy = modes == ["analysis-heading-hierarchy"]
+    analytics_publication_inclusion = modes == ["analysis-publication-inclusion"]
     analytics_document_readability = modes == ["analysis-document-readability"]
     analytics_selection_readability = modes == ["analysis-selection-readability"]
     analytics_purpose_target_index = int(modes[1]) if analytics_scene_purpose and len(modes) > 1 else 0
@@ -1316,6 +1317,7 @@ def main():
             or analytics_scene_purpose_svg
             or analytics_conflict_profile
             or analytics_heading_hierarchy
+            or analytics_publication_inclusion
             or analytics_document_readability
             or analytics_selection_readability
         ):
@@ -1495,6 +1497,24 @@ def main():
                         "Figures and Objects",
                     )
                 )
+            if analytics_publication_inclusion:
+                categories = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Overview",
+                        "Scene status",
+                        "Point of view",
+                        "Characters",
+                        "Locations",
+                        "Plots and subplots",
+                        "Structure & budgets",
+                        "Custom metadata",
+                        "Chronology",
+                        "Writing activity",
+                        "Linguistic Analysis",
+                        "Figures and Objects",
+                    )
+                )
             if analytics_document_readability or analytics_selection_readability:
                 categories = tuple(
                     marker.encode("utf-8")
@@ -1513,7 +1533,13 @@ def main():
                         "Figures and Objects",
                     )
                 )
-            expected_scene_total = b"4 scenes" if analytics_document_readability else b"3 scenes"
+            expected_scene_total = (
+                b"4 scenes"
+                if analytics_document_readability
+                else b"2 scenes"
+                if analytics_publication_inclusion
+                else b"3 scenes"
+            )
             if not wait_for_screen_fragments((b"Overview", b"Analysis", expected_scene_total), menu_start, timeout=4.0):
                 raise AssertionError(
                     "Analysis did not open its category/results browser; screen: "
@@ -1524,6 +1550,64 @@ def main():
                     "Analysis category browser omitted an expected report category; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            if analytics_publication_inclusion:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                os.write(master, b"\x1cM")  # Maximise Analytics with the approved pane prefix.
+                read_for(0.2)
+                os.write(master, b"j")  # Scene status.
+                inclusion_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Prose-document inclusion",
+                        "Included prose documents",
+                        "Excluded prose documents",
+                    )
+                )
+                if not wait_for_screen_fragments(inclusion_markers, menu_start, timeout=4.0):
+                    raise AssertionError(
+                        "Scene status omitted prose-document inclusion and drill-down rows; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                target_selected = False
+                for _ in range(40):
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    if any(
+                        row.rsplit("▸", 1)[-1].strip().startswith(
+                            "Document source · Prose document · Endnotes"
+                        )
+                        for row in rows
+                        if "▸" in row
+                    ):
+                        target_selected = True
+                        break
+                    os.write(master, b"\x1b[6~")
+                    read_for(0.1)
+                if not target_selected:
+                    raise AssertionError(
+                        "excluded prose result was not selectable; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"ENDNOTES-COPY-SOURCE",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "prose inclusion result did not open the exact Endnotes buffer; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("publication inclusion drill-down workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after publication inclusion workflow")
+                print("PTY Analysis passed: scene and prose inclusion results drill down to the exact prose buffer.")
+                return
             if analytics_media_inventory:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
@@ -4950,7 +5034,9 @@ def main():
                 if not wait_for_screen_fragments((b"Move", b"Chapter One", b"Chapter Six"), move_start, timeout=3.0):
                     raise AssertionError(f"Move To did not offer chapter destinations for {scene_title}")
                 os.write(master, b"\x1b[B\r")  # Chapter One → Chapter Six.
-                if not wait_for_screen_fragments((b"Moved scene to Chapter Six",), move_start, timeout=3.0):
+                if not wait_for_screen_fragments(
+                    (b"Moved scene to chapter:", b"Chapter Six"), move_start, timeout=3.0
+                ):
                     raise AssertionError(
                         f"Outline did not confirm moving {scene_title} to Chapter Six; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
