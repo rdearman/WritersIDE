@@ -7437,6 +7437,53 @@ fn outline_detail_initial_field(state: &AppState, pane: &PaneState) -> usize {
     }
 }
 
+fn outline_detail_rendered_field(state: &AppState, pane: &PaneState, detail: &str) -> usize {
+    let labels: &[&str] = match outline_rows_for_pane(state, pane).get(pane.selected) {
+        Some(OutlineRow::Scene(_)) => &[
+            "Scene:",
+            "Status:",
+            "Words:",
+            "POV:",
+            "Locations:",
+            "Synopsis:",
+            "Purpose:",
+            "Goal:",
+            "Outcome:",
+            "Characters:",
+            "Plots:",
+            "Chronology:",
+            "Custom metadata:",
+        ],
+        Some(OutlineRow::Section { .. }) => &[
+            "Section:",
+            "Planned words:",
+            "Synopsis:",
+            "Custom metadata:",
+        ],
+        Some(OutlineRow::Chapter { .. }) => &[
+            "Chapter:",
+            "Planned words:",
+            "Synopsis:",
+            "Custom metadata:",
+        ],
+        Some(OutlineRow::Book(_)) => &[
+            "Title:",
+            "Author:",
+            "Genre:",
+            "Planned words:",
+            "Custom metadata:",
+        ],
+        _ => return pane.outline_detail_field,
+    };
+    let Some(label) = labels.get(pane.outline_detail_field) else {
+        return pane.outline_detail_field;
+    };
+    detail
+        .lines()
+        .position(|line| line.starts_with(label))
+        .unwrap_or(pane.outline_detail_field)
+}
+
 fn editor_position_from_byte(text: &str, byte: usize) -> Option<(usize, usize)> {
     let prefix = text.get(..byte)?;
     Some((
@@ -43629,6 +43676,27 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
             text.split_whitespace().collect::<Vec<_>>().join(" ")
         }
     };
+    let synopsis = if scene.synopsis.trim().is_empty() {
+        "—".to_owned()
+    } else {
+        let mut lines = scene.synopsis.trim_end().split('\n');
+        let first = lines.next().unwrap_or_default();
+        let continuation = lines
+            .map(|line| {
+                if line.is_empty() {
+                    String::new()
+                } else {
+                    format!("          {line}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        if continuation.is_empty() {
+            first.to_owned()
+        } else {
+            format!("{first}\n{continuation}")
+        }
+    };
     format!(
         "Scene: {}\nStatus: {} · {}\nWords: {} / {} planned\nPOV: {}\nLocations: {} → {}\nSynopsis: {}\nPurpose: {}\nGoal: {}\nOutcome: {}\nCharacters: {}\nPlots: {}\nChronology: {} → {}\nCustom metadata: {}\nEnter opens prose · Tab focuses fields · Enter edits the selected field",
         scene.title,
@@ -43639,7 +43707,7 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
         pov,
         start_location,
         end_location,
-        value(&scene.synopsis),
+        synopsis,
         value(&scene.purpose),
         value(&scene.goal),
         value(&scene.outcome),
@@ -44981,11 +45049,12 @@ fn draw_selected_outline_item_panel(
     area: Rect,
 ) {
     let detail = selected_outline_detail_for_pane(state, pane);
+    let rendered_field = outline_detail_rendered_field(state, pane, &detail);
     let detail_lines = detail
         .lines()
         .enumerate()
         .map(|(index, line)| {
-            if pane.outline_detail_focused && index == pane.outline_detail_field {
+            if pane.outline_detail_focused && index == rendered_field {
                 Line::styled(
                     format!("› {line}"),
                     Style::default()
@@ -45000,7 +45069,7 @@ fn draw_selected_outline_item_panel(
         .collect::<Vec<_>>();
     let detail_visible_lines = area.height.saturating_sub(2) as usize;
     let detail_scroll = if pane.outline_detail_focused && detail_visible_lines > 0 {
-        pane.outline_detail_field
+        rendered_field
             .saturating_add(1)
             .saturating_sub(detail_visible_lines)
     } else {
@@ -66118,7 +66187,13 @@ mod tests {
             .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
             .unwrap();
 
+        let mut pane = state.pane_states.panes[0].clone();
+        pane.workspace = Workspace::Outline;
+        pane.selected = state.selected;
+        pane.outline_detail_field = 3; // Custom metadata follows all synopsis paragraphs.
+
         let detail = selected_outline_detail(&state);
+        assert_eq!(outline_detail_rendered_field(&state, &pane, &detail), 6);
         assert!(
             detail.contains(
                 "Synopsis:\nA lantern appears at the headland.\n\nThe keeper recognizes its signal."
@@ -66147,6 +66222,64 @@ mod tests {
             "{rendered}"
         );
         assert!(!rendered.contains("headland. ↵"), "{rendered}");
+    }
+
+    #[test]
+    fn scene_synopsis_preserves_paragraphs_and_keeps_later_fields_aligned() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let mut metadata = app.get_scene_metadata(scene).unwrap();
+        metadata.synopsis =
+            "A lantern appears at the headland.\n\nThe keeper recognizes its signal.".into();
+        app.update_scene_metadata(&metadata).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        let selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Scene(id) if *id == scene))
+            .unwrap();
+        state.selected = selected;
+
+        let mut pane = state.pane_states.panes[0].clone();
+        pane.workspace = Workspace::Outline;
+        pane.selected = selected;
+        pane.outline_detail_focused = true;
+        pane.outline_detail_field = 6; // Purpose follows the multi-line synopsis.
+
+        let detail = selected_outline_detail_for_pane(&state, &pane);
+        assert_eq!(outline_detail_rendered_field(&state, &pane, &detail), 8);
+        assert!(
+            detail.contains(
+                "Synopsis: A lantern appears at the headland.\n\n          The keeper recognizes its signal."
+            ),
+            "{detail}"
+        );
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        terminal
+            .draw(|frame| draw_selected_outline_item_panel(frame, &state, &pane, frame.area()))
+            .unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(120)
+            .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            rendered.contains("Synopsis: A lantern appears at the headland."),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("The keeper recognizes its signal."),
+            "{rendered}"
+        );
+        assert!(rendered.contains("› Purpose:"), "{rendered}");
     }
 
     #[test]
