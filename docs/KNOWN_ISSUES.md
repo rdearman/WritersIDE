@@ -1,3 +1,12 @@
+## 13 December 2026 — external reference directory
+
+Open Text File remembers the last successfully opened source directory for
+the current application session and falls back safely if it no longer exists.
+Focused unit checks and the two-reference PTY pass. The PTY attempt to assert
+a nested-folder path through simulated F3 entry was inconclusive and is not
+counted as passing; complete a visible nested-folder check if revisiting this
+workflow. Human Windows Terminal/SSH acceptance remains open.
+
 ## 13 December 2026 — Alpha 121 external-pane routing and save/quit UAT
 
 Latest #105 UAT reports opening a selected external file from Pane 2 can

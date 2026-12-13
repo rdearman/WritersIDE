@@ -1,3 +1,14 @@
+## 13 December 2026 — external reference directory behavior
+
+Open Text File now remembers the parent directory after a successful read-only
+open and reuses it on subsequent opens. If the directory has disappeared,
+the browser safely falls back to home. This session-level preference survives
+project switches but is not persisted across application restarts. Focused
+unit assertions pass; the two-reference production PTY passes 1/1 (138.20 s).
+Formatting, strict terminal Clippy, PTY syntax and diff checks pass. A nested
+path-entry PTY attempt was inconclusive because the harness did not complete
+the F3 dialog; do not count that as product evidence. Human UAT is open.
+
 ## 13 December 2026 — dirty scratch and save/quit correction
 
 The production pane-buffer PTY now covers the Alpha 121 Save Project → Quit

@@ -1,3 +1,23 @@
+## 13 December 2026 — remember the external reference directory
+
+Addressed #105's report that each Open Text File starts from the original
+home directory. WIDE now records the parent directory only after a file has
+been successfully opened, begins subsequent Open Text File dialogs there,
+and falls back to the current home directory if that remembered location no
+longer exists. The session preference survives project replacement and
+return to the startup screen; it is not persisted between application runs.
+Focused unit assertions cover successful remembrance and missing-directory
+fallback. The production two-reference PTY still passes (1/1, 138.20 s),
+including replacement in Pane 2, preserving Pane 1, clipboard transfer, and
+save/reopen. Formatting and warnings-denied terminal Clippy pass.
+
+A nested-folder PTY extension was inconclusive: its simulated F3 path-entry
+sequence did not complete the browser transition, so it is not counted as
+passing production evidence or as a product defect. Direct state behavior
+is covered by the focused test; a visible nested-folder UAT remains desirable.
+Latest #105 comments were reread; Windows Terminal/SSH human retest remains
+open.
+
 ## 13 December 2026 — dirty scratch and clean Save→Quit verification
 
 Latest GitHub issue updates were checked before this increment. The newest

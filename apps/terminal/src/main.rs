@@ -657,6 +657,7 @@ struct AppState {
     book_type_dialog: Option<story_core::BookType>,
     recent_project_picker: Option<RecentProjectPicker>,
     recent_projects_path: Option<PathBuf>,
+    last_external_text_directory: Option<PathBuf>,
     file_browser: Option<FileBrowserState>,
     grammar_worker: Option<GrammarBackgroundWorker>,
 }
@@ -10841,6 +10842,7 @@ impl AppState {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings,
@@ -14150,8 +14152,18 @@ impl AppState {
                 .map(PathBuf::from)
                 .filter(|path| path.is_dir())
                 .unwrap_or(fallback),
+            FileBrowserPurpose::OpenTextFile => self
+                .last_external_text_directory
+                .as_ref()
+                .filter(|path| path.is_dir())
+                .cloned()
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .map(PathBuf::from)
+                        .filter(|path| path.is_dir())
+                })
+                .unwrap_or(fallback),
             FileBrowserPurpose::OpenProject
-            | FileBrowserPurpose::OpenTextFile
             | FileBrowserPurpose::InsertFile
             | FileBrowserPurpose::ImportDocument
             | FileBrowserPurpose::ImportScrivenerSource
@@ -16064,6 +16076,7 @@ impl AppState {
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let recent_projects_path = self.recent_projects_path.clone();
+        let last_external_text_directory = self.last_external_text_directory.clone();
         let same_project = self.app.get_project()?.id == app.get_project()?.id;
         let manuscript_return_view = same_project
             .then(|| self.history.get(self.history_index).copied())
@@ -16075,6 +16088,7 @@ impl AppState {
         ));
         next.temporary_project = is_staged_project(&path);
         next.recent_projects_path = recent_projects_path.clone();
+        next.last_external_text_directory = last_external_text_directory;
         next.command_bindings = command_bindings;
         next.context_command_bindings = context_command_bindings;
         next.message = binding_warning;
@@ -21140,6 +21154,10 @@ impl AppState {
             PaneOwnership::Author,
             true,
         );
+        self.last_external_text_directory = canonical_path
+            .parent()
+            .filter(|directory| directory.is_dir())
+            .map(Path::to_path_buf);
         self.message = r"Read-only reference · arrows move · Shift+arrows select · Ctrl+A selects all · Ctrl+C copies · Ctrl+\ then Tab changes pane".into();
         Ok(())
     }
@@ -31549,6 +31567,7 @@ impl AppState {
         let path = scratch.path().join("Temporary Start Project");
         let app = WriterApp::create_project(&path, "Temporary Start Project")?;
         let tutorial_preferences_path = self.tutorial_preferences_path.clone();
+        let last_external_text_directory = self.last_external_text_directory.clone();
         let tutorial_active = onboarding::load(&tutorial_preferences_path)
             .ok()
             .is_some_and(|preferences| preferences.active_tutorial.is_some());
@@ -31556,6 +31575,7 @@ impl AppState {
         next.temporary_project = true;
         next.scratch_guard = Some(scratch);
         next.recent_projects_path = self.recent_projects_path.clone();
+        next.last_external_text_directory = last_external_text_directory;
         next.tutorial_preferences_path = tutorial_preferences_path;
         next.command_bindings = self.command_bindings.clone();
         next.context_command_bindings = self.context_command_bindings.clone();
@@ -79653,6 +79673,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -91563,6 +91584,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -91715,6 +91737,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -91987,6 +92010,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -92143,6 +92167,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -92453,6 +92478,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -92609,6 +92635,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -94832,6 +94859,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -95205,6 +95233,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -99456,6 +99485,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -99622,6 +99652,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -99840,6 +99871,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
+            last_external_text_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -103060,6 +103092,34 @@ mod tests {
                 .join("\n"),
             external_text
         );
+        assert_eq!(
+            state.last_external_text_directory.as_deref(),
+            Some(directory.path()),
+            "the successful open should remember the containing directory"
+        );
+        state
+            .start_file_browser(FileBrowserPurpose::OpenTextFile)
+            .unwrap();
+        assert_eq!(
+            state.file_browser.as_ref().unwrap().current_dir,
+            directory.path(),
+            "the next Open Text File browser should start in the last external directory"
+        );
+        state.file_browser = None;
+        state.last_external_text_directory = Some(directory.path().join("removed-folder"));
+        state
+            .start_file_browser(FileBrowserPurpose::OpenTextFile)
+            .unwrap();
+        let expected_fallback = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir())
+            .unwrap_or(std::env::current_dir().unwrap());
+        assert_eq!(
+            state.file_browser.as_ref().unwrap().current_dir,
+            expected_fallback,
+            "a missing remembered directory should fall back to the home directory safely"
+        );
+        state.file_browser = None;
         assert_eq!(state.app.list_reading_documents().unwrap().len(), 0);
         assert!(!state.editor.dirty);
         handle(
