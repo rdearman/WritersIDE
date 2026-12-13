@@ -1,3 +1,14 @@
+## 13 December 2026 — #115 Tools entry to Book metadata
+
+Added Tools > Book Metadata… to focus the selectable Book root's existing
+Outline metadata inspector in the current pane. It reuses the shared Outline
+and Book custom-field owner rather than creating a second metadata editor. The
+production Compile Configuration PTY now enters through this Tools route,
+creates and edits `cover-artist`, configures heading/contents visibility,
+compiles the Markdown profile and checks source/metadata persistence after
+reopen (1/1, 32.65 s). Strict terminal Clippy and formatting checks remain
+pending. Linux PTY only; Windows Terminal/SSH and human acceptance remain open.
+
 ## 13 December 2026 — #105 hierarchical budget rounding author journey
 
 Expanded the production Outliner word-budget PTY from three to thirteen

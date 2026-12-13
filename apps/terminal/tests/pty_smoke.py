@@ -13022,13 +13022,12 @@ def main():
         if compile_configuration:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
                 os.write(master, b"\x1b")
-            show_outline_tree_presentation()
-            if not move_outline_selection_to_title("Publish Project"):
-                raise AssertionError("the compile workflow could not select the Book root")
-            os.write(master, b"\t")  # Focus the Book inspector.
+            open_global_menu_category("Tools")
+            select_visible_menu_item("Book Metadata…")
+            os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Book: Publish Project", b"Custom metadata"), timeout=3.0):
-                raise AssertionError("the Book inspector did not expose custom metadata")
-            os.write(master, b"\x1b[B\r")  # Planned words -> Book custom metadata.
+                raise AssertionError("Tools > Book Metadata did not focus the Book inspector")
+            os.write(master, b"\r")  # Open custom metadata from the focused Book inspector.
             if not wait_for_screen_fragments((b"Outline Item Custom Metadata",), timeout=3.0):
                 raise AssertionError("the Book custom-metadata editor did not open")
             os.write(master, b"\r")  # Add Custom Field.

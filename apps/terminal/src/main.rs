@@ -1689,6 +1689,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "analysis.unicode-policy",
         "settings.keybinding-manager",
         "project.manuscript-statuses",
+        "project.book-metadata",
         "edit.preferences",
         "edit.text-expansion",
         "edit.text-expansion-user",
@@ -2752,6 +2753,7 @@ enum CommandAction {
     OpenRecentProjects,
     NewProject,
     OpenProject,
+    OpenBookMetadata,
     ChangeProjectType,
     CloseProject,
     OpenTextFile,
@@ -3719,6 +3721,21 @@ fn command_registry() -> Vec<CommandSpec> {
             task_group: "Project Settings",
             menu_priority: 28,
             advanced: false,
+        },
+        CommandSpec {
+            id: "project.book-metadata",
+            label: "Book Metadata…",
+            description: "Open the selectable Book root and focus its publication metadata inspector",
+            category: "Tools",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["book metadata", "publication metadata", "book details"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Project Settings",
+            menu_priority: 2,
+            advanced: false,
+            action: CommandAction::OpenBookMetadata,
         },
         legacy_command(
             "scene.field",
@@ -30717,6 +30734,33 @@ impl AppState {
         self.save_session()?;
         Ok(())
     }
+    fn open_book_metadata(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.switch_view_in_focused_window(Workspace::Outline)?;
+        let book = self.app.get_project()?.id;
+        let focused = self.pane_states.focused_id();
+        let selected = self
+            .pane_states
+            .get(focused)
+            .and_then(|pane| {
+                outline_rows_for_pane(self, pane)
+                    .iter()
+                    .position(|row| *row == OutlineRow::Book(book))
+            })
+            .ok_or("the Book root is not available in the focused Outline pane")?;
+        let pane = self
+            .pane_states
+            .get_mut(focused)
+            .ok_or("the focused pane is no longer available")?;
+        pane.selected = selected;
+        pane.outline_detail_focused = true;
+        pane.outline_detail_field = 1;
+        self.selected = selected;
+        self.message =
+            "Book metadata · Enter opens custom publication fields · Esc returns to the Outline"
+                .into();
+        self.save_session()?;
+        Ok(())
+    }
     fn dispatch_registered_with_args(
         &mut self,
         action: CommandAction,
@@ -30749,6 +30793,11 @@ impl AppState {
             CommandAction::OpenProject => {
                 if let Err(error) = self.start_file_browser(FileBrowserPurpose::OpenProject) {
                     self.message = format!("Could not open the project browser: {error}");
+                }
+            }
+            CommandAction::OpenBookMetadata => {
+                if let Err(error) = self.open_book_metadata() {
+                    self.message = format!("Book metadata could not be opened: {error}");
                 }
             }
             CommandAction::ChangeProjectType => match self.app.get_project() {

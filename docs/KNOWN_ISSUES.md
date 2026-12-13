@@ -1,3 +1,11 @@
+## 13 December 2026 — #115 Book metadata is reachable from Tools
+
+Tools > Book Metadata… opens the existing Book-root inspector in the focused
+pane and focuses its custom metadata row. The production Publish-menu PTY now
+uses this entry to create/edit `cover-artist` and verify compilation and
+reopen. Focused PTY passes (1/1, 32.65 s). Author-side terminal acceptance and
+Windows Terminal/SSH remain open.
+
 ## 13 December 2026 — #105 hierarchical budget 13-Chapter journey
 
 The production Outliner PTY now exercises the approved 13-Chapter/manual

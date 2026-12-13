@@ -1,3 +1,12 @@
+## 13 December 2026 — Book metadata Tools access
+
+Tools > Book Metadata… now takes the focused pane to the Book-root Outline
+inspector and focuses its existing custom-publication-metadata control. The
+production compile PTY now creates/edits a Book custom field through that route,
+then verifies compile substitution and save/reopen behavior (1/1, 32.65 s).
+Strict terminal Clippy and formatting checks are pending; human acceptance
+remains outstanding.
+
 ## 13 December 2026 — hierarchical budget acceptance coverage
 
 The production Outliner journey now checks the approved 13-Chapter example:
