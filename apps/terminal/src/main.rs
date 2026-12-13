@@ -52492,7 +52492,11 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             || row_start.starts_with("Composition category")
         {
             "Content Composition"
-        } else if row_start.starts_with("Custom metadata") {
+        } else if row_start.starts_with("Custom metadata")
+            || row_start.starts_with("Required metadata completeness")
+            || row_start.starts_with("Required field ·")
+            || row_start.starts_with("Missing required metadata ·")
+        {
             "Custom metadata"
         } else if row_start.starts_with("Issue tracking")
             || row_start.starts_with("Issue status")
@@ -52683,6 +52687,13 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                 "Method and scope"
             }
             "Linguistic Analysis" => "Readability measures",
+            "Custom metadata"
+                if trimmed.starts_with("Required metadata completeness")
+                    || trimmed.starts_with("Required field ·")
+                    || trimmed.starts_with("Missing required metadata ·") =>
+            {
+                "Required fields"
+            }
             "Issues" if trimmed.starts_with("Issue ·") || trimmed.starts_with("Unlinked issue") => {
                 "Issue records"
             }
@@ -53718,6 +53729,11 @@ fn analytics_result_scene_id(
         .or_else(|| row.strip_prefix("Shared scene ·"))
     {
         title.trim()
+    } else if let Some(missing) = row.strip_prefix("Missing required metadata · Scene ·") {
+        missing
+            .rsplit_once(" · ")
+            .map_or(missing, |(title, _field)| title)
+            .trim()
     } else if let Some(title) = row
         .strip_prefix("First:")
         .or_else(|| row.strip_prefix("Last:"))
@@ -54273,6 +54289,103 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
                     .map(|title| format!("    Scene · {title}")),
             )
         }));
+    }
+    rows
+}
+
+fn analytics_required_metadata_completeness_rows(state: &AppState) -> Vec<String> {
+    use story_core::{CustomFieldOwner, CustomFieldOwnerKind, FieldValue};
+
+    let mut owners = Vec::new();
+    match state.app.get_project() {
+        Ok(project) => owners.push((
+            CustomFieldOwnerKind::Book,
+            CustomFieldOwner::Book(project.id),
+            project.title,
+        )),
+        Err(error) => return vec![format!("Required metadata analysis unavailable: {error}")],
+    }
+    match state.app.list_structural_nodes() {
+        Ok(nodes) => owners.extend(nodes.into_iter().filter_map(|node| {
+            let (kind, owner) = match node.kind.as_str() {
+                "section" => (
+                    CustomFieldOwnerKind::Section,
+                    CustomFieldOwner::Section(node.id),
+                ),
+                "chapter" => (
+                    CustomFieldOwnerKind::Chapter,
+                    CustomFieldOwner::Chapter(node.id),
+                ),
+                _ => return None,
+            };
+            Some((kind, owner, node.title))
+        })),
+        Err(error) => return vec![format!("Required metadata analysis unavailable: {error}")],
+    }
+    match state.app.list_scenes(false) {
+        Ok(scenes) => owners.extend(scenes.into_iter().map(|record| {
+            (
+                CustomFieldOwnerKind::Scene,
+                CustomFieldOwner::Scene(record.scene.id),
+                record.scene.title,
+            )
+        })),
+        Err(error) => return vec![format!("Required metadata analysis unavailable: {error}")],
+    }
+
+    let has_value = |value: Option<&FieldValue>| match value {
+        Some(
+            FieldValue::Text(value)
+            | FieldValue::Decimal(value)
+            | FieldValue::DateTime(value)
+            | FieldValue::Enum(value)
+            | FieldValue::EntityRef(value),
+        ) => !value.trim().is_empty(),
+        Some(FieldValue::EntityRefs(values)) => !values.is_empty(),
+        Some(FieldValue::Integer(_) | FieldValue::Boolean(_)) => true,
+        None => false,
+    };
+    let mut groups = BTreeMap::<(String, &'static str), (String, usize, usize, Vec<String>)>::new();
+    for (kind, owner, title) in owners {
+        let values = match state.app.custom_field_values_for_owner(owner) {
+            Ok(values) => values,
+            Err(error) => {
+                return vec![format!("Required metadata analysis unavailable: {error}")];
+            }
+        };
+        for (definition, value) in values
+            .into_iter()
+            .filter(|(definition, _)| definition.required)
+        {
+            let group = groups
+                .entry((definition.id.to_string(), custom_field_owner_label(kind)))
+                .or_insert_with(|| (definition.name.clone(), 0, 0, Vec::new()));
+            group.1 += 1;
+            if has_value(value.as_ref()) {
+                group.2 += 1;
+            } else {
+                group.3.push(title.clone());
+            }
+        }
+    }
+    if groups.is_empty() {
+        return Vec::new();
+    }
+    let mut rows = vec![
+        "Required metadata completeness · required custom fields only · each denominator is the applicable owner count"
+            .into(),
+    ];
+    for ((_, owner), (name, total, set, missing)) in groups {
+        rows.push(format!(
+            "Required field · {owner} · {name} · {set}/{total} set ({}) · {} missing",
+            analytics_percentage(set as u128, total as u128),
+            missing.len()
+        ));
+        rows.extend(
+            missing
+                .into_iter()
+                .map(|title| format!("Missing required metadata · {owner} · {title} · {name}")),
+        );
     }
     rows
 }
@@ -57467,6 +57580,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 &budget_units,
             ));
             rows.extend(analytics_structural_custom_metadata_rows(s));
+            rows.extend(analytics_required_metadata_completeness_rows(s));
             rows.extend(analytics_content_composition_rows(s, &data));
             rows.extend(analytics_issue_rows(&s.app));
             rows.extend(analytics_research_coverage_rows(&s.app));
@@ -95160,6 +95274,14 @@ mod tests {
             Some(first)
         );
         assert_eq!(
+            analytics_result_scene_id(
+                &app,
+                "Missing required metadata · Scene · Arrival · Source reviewed"
+            )
+            .unwrap(),
+            Some(first)
+        );
+        assert_eq!(
             analytics_result_scene_id(&app, "Plotline · Main Plot · 1/1 scenes").unwrap(),
             None
         );
@@ -95585,6 +95707,81 @@ mod tests {
             rows.iter().any(|row| {
                 row == "  Narrative Function · Section · Inciting incident · 1/1"
             })
+        );
+    }
+
+    #[test]
+    fn analytics_required_metadata_reports_only_missing_applicable_owner_values() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let first = app.create_scene(chapter, "First scene", 0).unwrap();
+        app.create_scene(chapter, "Missing scene", 1).unwrap();
+        let required = story_core::FieldId::new();
+        app.define_custom_field_for_owners(
+            &story_core::CustomFieldDefinition {
+                id: required,
+                name: "Source reviewed".into(),
+                field_type: story_core::FieldType::Text,
+                required: true,
+                default_value: Some(story_core::FieldValue::Text(String::new())),
+                enum_values: Vec::new(),
+                reference_kind: None,
+            },
+            &[
+                story_core::CustomFieldOwnerKind::Section,
+                story_core::CustomFieldOwnerKind::Scene,
+            ],
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Section(section),
+            required,
+            &story_core::FieldValue::Text("Reviewed".into()),
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Scene(first),
+            required,
+            &story_core::FieldValue::Text("Yes".into()),
+        )
+        .unwrap();
+        let optional = story_core::FieldId::new();
+        app.define_custom_field_for_owners(
+            &story_core::CustomFieldDefinition {
+                id: optional,
+                name: "Optional note".into(),
+                field_type: story_core::FieldType::Text,
+                required: false,
+                default_value: None,
+                enum_values: Vec::new(),
+                reference_kind: None,
+            },
+            &[story_core::CustomFieldOwnerKind::Scene],
+        )
+        .unwrap();
+        let state = AppState::new(app, default_bindings());
+        let rows = analytics_required_metadata_completeness_rows(&state);
+        assert!(rows.iter().any(|row| {
+            row == "Required field · Section · Source reviewed · 1/1 set (100.0%) · 0 missing"
+        }));
+        assert!(rows.iter().any(|row| {
+            row == "Required field · Scene · Source reviewed · 1/2 set (50.0%) · 1 missing"
+        }));
+        assert!(rows.iter().any(|row| {
+            row == "Missing required metadata · Scene · Missing scene · Source reviewed"
+        }));
+        assert!(rows.iter().all(|row| !row.contains("Optional note")));
+        let sections = analytics_sections(&rows);
+        let (category, category_rows) = sections
+            .iter()
+            .find(|(name, _)| name == "Custom metadata")
+            .unwrap();
+        assert!(
+            analytics_subsections(category, category_rows)
+                .iter()
+                .any(|subsection| subsection.title == "Required fields")
         );
     }
 

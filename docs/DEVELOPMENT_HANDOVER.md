@@ -4867,3 +4867,15 @@ membership normalization and inline create/associate, verifying close/reopen and
 an unchanged third scene. Strict affected-crate Clippy, compilation, formatting,
 Python harness syntax and diff checks passed. No T4 run; human acceptance and
 remaining outlining requirements remain open.
+
+## 13 December 2026 — #102 required metadata completeness
+
+The Analysis browser now reports required custom-field completeness by
+applicable Book, Section, Chapter and Scene owner. It states each field's
+applicable-owner denominator and missing count, and lists the owners missing
+values for drill-down. Empty text is missing; non-empty values and explicit
+integer/boolean values are present. Optional fields are excluded. Focused unit
+and production Analysis-menu PTY tests pass; warnings-denied terminal Clippy,
+formatting, Python syntax and diff checks pass. No T4 or human acceptance is
+claimed. Saved report definitions and the remaining approved #102 analytics
+scope remain outstanding.

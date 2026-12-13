@@ -307,6 +307,7 @@ def main():
     analytics_media_inventory = modes == ["analysis-media-inventory"]
     analytics_issue_coverage = modes == ["analysis-issue-coverage"]
     analytics_research_coverage = modes == ["analysis-research-coverage"]
+    analytics_metadata_completeness = modes == ["analysis-metadata-completeness"]
     word_budget_workflow = modes == ["word-budget-workflow"]
     structural_custom_metadata = modes == ["structural-custom-metadata"]
     structural_metadata_filter = modes == ["structural-metadata-filter"]
@@ -1301,6 +1302,7 @@ def main():
             or analytics_media_inventory
             or analytics_issue_coverage
             or analytics_research_coverage
+            or analytics_metadata_completeness
         ):
             set_size(master, 70, 180)
             screen_rows, screen_columns = 70, 180
@@ -1360,6 +1362,24 @@ def main():
                         "Structure & budgets",
                         "Custom metadata",
                         "Research Coverage",
+                        "Chronology",
+                        "Writing activity",
+                        "Linguistic Analysis",
+                        "Figures and Objects",
+                    )
+                )
+            if analytics_metadata_completeness:
+                categories = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Overview",
+                        "Scene status",
+                        "Point of view",
+                        "Characters",
+                        "Locations",
+                        "Plots and subplots",
+                        "Structure & budgets",
+                        "Custom metadata",
                         "Chronology",
                         "Writing activity",
                         "Linguistic Analysis",
@@ -1498,6 +1518,50 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit after Research Coverage workflow")
                 print("PTY Analysis passed: citation coverage, unused/uncited results, and scene drill-down.")
+                return
+            if analytics_metadata_completeness:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                for _ in range(7):
+                    os.write(master, b"j")
+                    read_for(0.04)
+                metadata_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Custom metadata",
+                        "Required metadata completeness",
+                        "Required field · Scene · Source reviewed · 1/3 set (33.3%) · 2 missing",
+                        "Missing required metadata · Scene · Second scene · Source reviewed",
+                        "Missing required metadata · Scene · Third scene · Source reviewed",
+                    )
+                )
+                if not wait_for_screen_fragments(metadata_markers, menu_start, timeout=3.0):
+                    raise AssertionError(
+                        "Custom metadata did not show required-field completeness and missing scenes; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                for _ in range(3):
+                    os.write(master, b"\x1b[6~")
+                    read_for(0.04)
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"Opened Second scene from its Analysis result",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "selecting a missing metadata result did not open the correct scene; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("metadata completeness Analysis workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after metadata completeness workflow")
+                print("PTY Analysis passed: required metadata completeness and missing-scene drill-down work.")
                 return
             # Give the report pane enough width to expose full methodology and
             # unsupported-language diagnostics rather than asserting clipped

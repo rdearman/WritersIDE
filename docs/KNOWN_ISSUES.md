@@ -1190,3 +1190,12 @@ Scene-owned custom metadata distributions list their contributing Scenes and
 use guarded Analysis navigation. Focused unit and production PTY tests pass.
 Structural-owner values remain grouped by their applicable Book/Section/
 Chapter owners. Complete analytics, T4 and human acceptance remain open.
+
+## 13 December 2026 — #102 remaining scope
+
+Required custom-field completeness is now visible in Analysis for applicable
+Book, Section, Chapter and Scene owners. Missing values are listed with an
+owner denominator; optional fields are omitted. Focused unit/production PTY
+and strict terminal Clippy pass. This is partial #102 work only: saved report
+definitions, the remaining approved analytics scope, T4 and human acceptance
+remain outstanding.

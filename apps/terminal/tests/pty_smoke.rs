@@ -2341,6 +2341,60 @@ fn production_pty_analysis_shows_research_evidence_coverage_and_drilldown() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_shows_required_metadata_completeness() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Metadata Completeness");
+    let mut app = WriterApp::create_project(&project, "Metadata Completeness").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    app.create_scene(chapter, "First scene", 0).unwrap();
+    app.create_scene(chapter, "Second scene", 1).unwrap();
+    app.create_scene(chapter, "Third scene", 2).unwrap();
+    let field = story_core::FieldId::new();
+    app.define_custom_field_for_owners(
+        &story_core::CustomFieldDefinition {
+            id: field,
+            name: "Source reviewed".into(),
+            field_type: story_core::FieldType::Text,
+            required: true,
+            default_value: Some(story_core::FieldValue::Text(String::new())),
+            enum_values: Vec::new(),
+            reference_kind: None,
+        },
+        &[story_core::CustomFieldOwnerKind::Scene],
+    )
+    .unwrap();
+    let first = app.list_scenes(false).unwrap()[0].scene.id;
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Scene(first),
+        field,
+        &story_core::FieldValue::Text("Verified".into()),
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-metadata-completeness")
+        .output()
+        .expect("open required metadata analysis through the production Analysis menu");
+    assert!(
+        result.status.success(),
+        "metadata completeness author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_hierarchical_word_budget_editing_persists_author_allocations() {
     let _guard = lock_pty_test();
     use std::process::Command;
