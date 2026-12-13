@@ -1349,3 +1349,24 @@ warning. Automated unit and production language-group PTY checks pass. The
 syllable estimator has not received independent linguistic corpus validation;
 other unsupported languages still have no approved formula. Human acceptance,
 remaining #102 analytics and T4 remain open.
+## 13 December 2026 — author-workflow checkpoint before T4
+
+Focused production journeys now cover new-fiction creation/write/reopen;
+empty-project hierarchy and inline plot/character/location association;
+outline insertion shortcuts; three-pane Outline/editor/clipboard and
+save/reopen; revision snapshot compare/restore; spell suggestion correction;
+Research note creation; long-document scrolling/resizing; Find/Replace;
+rendered tab indentation; Book metadata/variable substitution and heading/TOC
+publication controls; DOCX compile; and scene/prose inclusion drill-down.
+All targeted checks passed after correcting stale PTY assumptions about
+rendered menu/status wording. The prose-inclusion route also had an actual
+classification defect, fixed in `cd16d99`.
+
+These separate journeys do not yet prove one whole-novel author journey or
+human acceptance. Remaining: complete spell-review usability acceptance,
+multilingual proofing breadth, revision/comment/tracked-change scope, external
+editing round-trip, broad import/publication fidelity, actionable navigation
+for the remaining analytical reports, final data-safety and portability gates,
+and unverified or partial v1.0 items in the register below. Serial T4 is to be
+run at this integration checkpoint; previous full-suite evidence is historical
+and does not validate current `HEAD`.

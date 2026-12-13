@@ -2,7 +2,7 @@
 
 **Current work:** prioritize complete author workflows over additional
 standalone analytics. The latest verified source before this increment was
-`1b5da5f`. The current uncommitted increment fixes Scene Status routing for
+`2677770`. The pushed `cd16d99` increment fixes Scene Status routing for
 prose-document inclusion drill-down. Focused unit and production PTY tests now
 pass; the PTY follows an excluded Endnotes result into its exact document and
 reopens the project to verify content and inclusion persistence. No T4 or
@@ -23,7 +23,12 @@ long-document scrolling/resizing; Find/Replace; and DOCX compilation. These
 tests had stale expectations for the default Scene Cards workspace and current
 scene-insertion prompt; after confirming current UI behavior, they now exercise
 the named File action and contextual insertion wording. No operation checks
-were weakened.
+were weakened. These additional test/harness corrections are committed in
+`2677770` and pushed. Snapshot capture/compare/restore, outline insertion
+shortcuts, rendered tab indentation, spelling suggestion choice, research note
+creation, editor resize/scroll, Find/Replace and DOCX compilation pass as
+targeted production PTYs. Run the prescribed serial full T4 gate against
+`2677770` after the follow-up PTY expectation updates are committed.
 
 **Next:** continue with direct novel-planning, manuscript editing/revision and
 proofreading journeys; fix shared workflow defects discovered there. The

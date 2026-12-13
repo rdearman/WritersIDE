@@ -23,6 +23,14 @@ Stale harness assumptions were corrected only after inspecting current
 rendered state; no operation or persistence assertions were weakened. No
 complete T4 or human acceptance is claimed.
 
+Additional snapshot capture/compare/selective-restore, outline insertion
+shortcut and rendered indentation journeys pass. A research-note test now
+starts from the actual saved Scene Cards workspace before opening View, rather
+than assuming the old Included/Excluded projection. These are harness
+expectation updates based on observed behavior, not application fixes. The
+next requested release verification is serial full-workspace T4 on the exact
+committed source after these harness changes.
+
 ## 13 December 2026 — Alpha UAT 120 package
 
 Frozen from pushed `be338649f9f4138557a36f79e52035393a6b9074` at
