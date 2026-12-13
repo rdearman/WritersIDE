@@ -1354,6 +1354,7 @@ mod tests {
         let mut unplaced = manuscript.scenes[0].clone();
         unplaced.id = "scene-unplaced".into();
         unplaced.chapter_id = None;
+        unplaced.position = None;
         unplaced.title = "Planning note".into();
         unplaced.text = "This is not in manuscript order yet.".into();
         manuscript.scenes.push(unplaced);
@@ -1363,6 +1364,7 @@ mod tests {
         assert_eq!(ir.units[0].id, "scene-1");
 
         manuscript.scenes[1].chapter_id = Some("chapter-1".into());
+        manuscript.scenes[1].position = Some(1);
         let ir = compile_ir(&manuscript);
         assert_eq!(ir.units.len(), 2);
         assert_eq!(ir.units[1].id, "scene-unplaced");

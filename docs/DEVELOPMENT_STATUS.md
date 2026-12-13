@@ -1,3 +1,16 @@
+## 13 December 2026 — T4 initial failure classification
+
+Formatting and warnings-denied workspace Clippy pass. The first T4 test run
+failed at a localhost-only `story-ollama` test because sandbox socket creation
+was denied; that test passes with local socket access. The elevated exact-source
+rerun then exposed a stale `story-pipeline` fixture: its allegedly unplaced
+scene had a manuscript position, which correctly makes it a direct Book-level
+scene under the approved hierarchy. Setting its position to `None` and
+assigning a position when it joins a Chapter makes the targeted test pass.
+Crate Clippy/format and the targeted test pass; full T4 is pending rerun after
+the fix is committed. This was a test-fixture correction, not an application
+hierarchy change.
+
 ## 13 December 2026 — prose publication-inclusion drill-down
 
 Scene Status analysis now keeps prose-document inclusion rows with publication

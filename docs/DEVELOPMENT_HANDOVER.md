@@ -1,5 +1,20 @@
 ## 13 December 2026 — latest increment
 
+The first serial full T4 attempt on `e4a8236` passed formatting and strict
+workspace Clippy, then exposed two test-environment/fixture issues before
+reaching PTYs. `story-ollama` needs loopback socket permission: its focused test
+failed in the sandbox and passed when rerun with local socket access. The
+`story-pipeline` test `compile_ir_omits_unplaced_scenes_until_they_join_a_chapter`
+left `position = Some(0)` while calling the scene unplaced, contradicting the
+approved direct Book-level scene rule; the fixture now uses `None`, then sets a
+position when moved into a Chapter. Its focused rerun passes. The affected
+crate's strict Clippy and formatting pass. Exact initial test log:
+`/tmp/wide-t4-e4a8236-rerun.log` (historical failure retained). Latest source
+changes are not yet committed; run full serial T4 after pushing the fixture
+correction and updated handover.
+
+## 13 December 2026 — latest increment
+
 **Current work:** prioritize complete author workflows over additional
 standalone analytics. The latest verified source before this increment was
 `2677770`. The pushed `cd16d99` increment fixes Scene Status routing for

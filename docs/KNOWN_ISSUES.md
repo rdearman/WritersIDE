@@ -1370,3 +1370,14 @@ for the remaining analytical reports, final data-safety and portability gates,
 and unverified or partial v1.0 items in the register below. Serial T4 is to be
 run at this integration checkpoint; previous full-suite evidence is historical
 and does not validate current `HEAD`.
+## 13 December 2026 — T4 findings before release-gate rerun
+
+The first T4 run on `e4a8236` did not complete. Formatting and strict workspace
+Clippy passed. The Ollama localhost test was blocked by sandbox socket
+permissions but passed when run with local socket access. The subsequent
+authorized workspace rerun reached `story-pipeline` and failed because a test
+called a positioned, chapterless Book-level scene "unplaced". The approved
+hierarchy makes that scene publishable; the test now uses `position = None`
+until it is assigned to a Chapter. Focused rerun and strict affected-crate
+Clippy pass. Full T4 must be repeated against the committed correction; no
+production regression has been established from this failure.
