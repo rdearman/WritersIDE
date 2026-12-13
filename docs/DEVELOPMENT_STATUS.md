@@ -1,3 +1,20 @@
+## 13 December 2026 — authoring priority and latest workflow evidence
+
+Development emphasis is now dependable author workflows: approximately 40%
+authoring usability/integration, 25% outstanding requirements, 25%
+regression/stability and 10% remaining analytics. These are priority weights,
+not completion estimates. Prioritize the manuscript editor, Outliner,
+persistence and compiler while preserving the approved analytics scope.
+
+Commit `7ade63c` is pushed to `origin/master`; it fixes Cards-to-Outline scene
+selection and multiline synopsis presentation. Terminal tests passed 761/761
+runnable (4 ignored), and targeted production PTYs, strict terminal Clippy,
+formatting and harness syntax checks passed. Post-push, the three-pane editing,
+clipboard and reopen workflow passed (120.57 s), and the DOCX compile workflow
+passed (3.97 s). Full T4 has not been rerun; no whole-novel acceptance or human
+acceptance is claimed. Continue with integrated editor, outline and compile
+workflows; defer analytics that do not directly support author decisions.
+
 ## 13 December 2026 — T4 initial failure classification
 
 Formatting and warnings-denied workspace Clippy pass. The first T4 test run

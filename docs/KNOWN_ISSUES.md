@@ -1391,6 +1391,11 @@ production regression has been established from this failure.
 - Full T4 has not been rerun after these corrections, so integrated workspace
   regression remains unverified at this checkpoint. Human acceptance also
   remains open.
+- On pushed revision `7ade63c`, the three-pane author journey (outline,
+  distinct editor buffers, shared clipboard, structural movement, save and
+  reopen) passed in production PTY testing (120.57 seconds); the DOCX
+  publication journey also passed (3.97 seconds). These are separate journeys,
+  not whole-novel acceptance.
 - Continue prioritizing an integrated editor, Outliner, persistence and
   compiler workflow over isolated analytics expansion. The complete approved
   analytics scope remains in Beta 1/v1.0 requirements.

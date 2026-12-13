@@ -5226,12 +5226,13 @@ The terminal T3 suite now passes: 761 passed, 0 failed, 4 ignored. Related
 production PTY checks for Cards-to-Outline selection and inclusion persistence,
 multiline synopsis display, outline insertion, and direct Book-level scenes
 pass. Strict terminal Clippy, formatting and Python harness syntax checks pass.
-The full T4 suite has not been rerun after these changes; no full-workspace
-regression or human acceptance is claimed.
+After the push, the complete three-pane production author journey passed
+(120.57 seconds), and the production DOCX compile journey passed (3.97
+seconds). The full T4 suite has not been rerun after these changes; no
+full-workspace regression or human acceptance is claimed.
 
-The current implementation changes are not yet committed. Do not stage the
-untracked `.serena/`, `UAT/`, or Python cache directories; preserve them as
-existing local data. Next, commit and push the focused workflow correction,
-then continue production author journeys around editing/revision, Outliner
-state, and compiler reliability. Keep T4 for a coherent integration/release
-checkpoint rather than rerunning it after each bounded correction.
+Commit `7ade63c` is pushed to `origin/master`. Untracked `.serena/`, `UAT/`,
+and Python cache directories remain untouched. Continue production author
+journeys around editing/revision, Outliner state and compiler reliability.
+Keep T4 for a coherent integration/release checkpoint rather than rerunning it
+after each bounded correction.
