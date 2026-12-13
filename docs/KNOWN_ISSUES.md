@@ -1,3 +1,14 @@
+## 13 December 2026 — Book title, author and genre are editable
+
+Tools > Book Metadata… focuses the Book-root inspector, which now exposes
+editable Title, Author and Genre fields in addition to planned words and
+custom metadata. The production Publish PTY edits all three through the
+standard line editor, creates a Book custom field, compiles it, and verifies
+all values and source after reopening. Storage persistence test passes (1/1)
+and the end-to-end PTY passes (1/1, 35.40 s); strict Clippy and format checks
+pass. This is automated evidence only. Author acceptance on the target
+terminal remains open; no full T4 is claimed.
+
 ## 13 December 2026 — #115 Book metadata is reachable from Tools
 
 Tools > Book Metadata… opens the existing Book-root inspector in the focused

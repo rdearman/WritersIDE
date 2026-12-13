@@ -2024,6 +2024,16 @@ impl WriterApp {
     pub fn get_project(&self) -> Result<Project> {
         Ok(self.store.get_project()?)
     }
+    pub fn update_project_publication_details(
+        &mut self,
+        title: &str,
+        author: &str,
+        genre: &str,
+    ) -> Result<()> {
+        Ok(self
+            .store
+            .update_project_publication_details(title, author, genre)?)
+    }
     pub fn set_project_book_type(&mut self, book_type: BookType) -> Result<()> {
         Ok(self.store.set_project_book_type(book_type)?)
     }

@@ -2369,6 +2369,34 @@ impl ProjectStore {
             })?,
         })
     }
+    pub fn update_project_publication_details(
+        &mut self,
+        title: &str,
+        author: &str,
+        genre: &str,
+    ) -> Result<()> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(StorageError::Invalid("Book title cannot be empty".into()));
+        }
+        let path = self.root.join("project.toml");
+        let mut config: ProjectConfig = toml::from_str(&fs::read_to_string(&path)?)
+            .map_err(|error| StorageError::Config(error.to_string()))?;
+        config.title = title.to_owned();
+        config.author = author.to_owned();
+        config.genre = genre.to_owned();
+        let serialized = toml::to_string_pretty(&config)
+            .map_err(|error| StorageError::Config(error.to_string()))?;
+
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        tx.execute(
+            "UPDATE project SET title=?1,author=?2,genre=?3,updated_at=?4 WHERE singleton=1",
+            params![title, author, genre, now()],
+        )?;
+        tx.commit()?;
+        atomic_write(&path, serialized.as_bytes())?;
+        Ok(())
+    }
     pub fn set_project_word_count_policy(&mut self, policy: WordCountPolicy) -> Result<()> {
         let mut counts = Vec::new();
         for unit in self.list_content_units(true)? {
@@ -17864,6 +17892,38 @@ mod tests {
             "A chapter with prose and no scenes."
         );
         st.validate().unwrap();
+    }
+
+    #[test]
+    fn project_publication_details_persist_in_database_and_portable_config() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Draft title").unwrap();
+        let identity = store.get_project().unwrap().id;
+        store
+            .update_project_publication_details("The Finished Book", "A. Author", "Thriller")
+            .unwrap();
+        let details = store.get_project().unwrap();
+        assert_eq!(details.id, identity);
+        assert_eq!(details.title, "The Finished Book");
+        assert_eq!(details.author, "A. Author");
+        assert_eq!(details.genre, "Thriller");
+        let config: ProjectConfig =
+            toml::from_str(&fs::read_to_string(project.join("project.toml")).unwrap()).unwrap();
+        assert_eq!(config.title, "The Finished Book");
+        assert_eq!(config.author, "A. Author");
+        assert_eq!(config.genre, "Thriller");
+        assert!(
+            store
+                .update_project_publication_details("  ", "A. Author", "Thriller")
+                .is_err()
+        );
+        drop(store);
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(reopened.get_project().unwrap().id, identity);
+        assert_eq!(reopened.get_project().unwrap().title, "The Finished Book");
+        assert_eq!(reopened.get_project().unwrap().author, "A. Author");
+        assert_eq!(reopened.get_project().unwrap().genre, "Thriller");
     }
 
     #[test]

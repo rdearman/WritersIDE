@@ -538,6 +538,13 @@ struct OutlineReturnContext {
     selected_card_chapter: Option<(NodeId, bool)>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum BookPublicationField {
+    Title,
+    Author,
+    Genre,
+}
+
 struct AppState {
     app: WriterApp,
     temporary_project: bool,
@@ -563,6 +570,7 @@ struct AppState {
     pending_owner_custom_field: Option<(story_core::CustomFieldOwner, story_core::FieldId)>,
     pending_owner_custom_field_management:
         Option<(story_core::CustomFieldOwner, story_core::FieldId)>,
+    pending_book_publication_field: Option<BookPublicationField>,
     pending_scene_plotline_edit: Option<PendingScenePlotlineEdit>,
     pending_scene_character_edit: Option<PendingSceneCharacterEdit>,
     pending_scene_association_creation: Option<SceneAssociationCreation>,
@@ -7415,7 +7423,7 @@ fn outline_detail_field_count(state: &AppState, pane: &PaneState) -> usize {
     match outline_rows_for_pane(state, pane).get(pane.selected) {
         Some(OutlineRow::Scene(_)) => 13,
         Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => 4,
-        Some(OutlineRow::Book(_)) => 2,
+        Some(OutlineRow::Book(_)) => 5,
         _ => 0,
     }
 }
@@ -10609,6 +10617,7 @@ impl AppState {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -28859,7 +28868,15 @@ impl AppState {
                 self.message = "Prose documents do not have a planning synopsis".into();
             }
             Some(OutlineRow::Book(_)) => {
-                if field == 0 {
+                if field <= 2 {
+                    let project = self.app.get_project()?;
+                    let (field, value) = match field {
+                        0 => (BookPublicationField::Title, project.title),
+                        1 => (BookPublicationField::Author, project.author),
+                        _ => (BookPublicationField::Genre, project.genre),
+                    };
+                    self.start_book_publication_field_edit(field, value);
+                } else if field == 3 {
                     let project = self.app.get_project()?;
                     self.mode = Some('Q');
                     self.prompt = project
@@ -28868,15 +28885,29 @@ impl AppState {
                     self.prompt_cursor = grapheme_count(&self.prompt);
                     self.prompt_selection_anchor = None;
                     self.message = "Book word target · enter a whole number or leave blank to clear · Enter saves · Esc cancels".into();
-                } else if field == 1 {
+                } else if field == 4 {
                     self.open_outline_item_custom_metadata_picker();
                 } else {
-                    self.message = "Select Planned words or Custom metadata".into();
+                    self.message = "Select a Book metadata field".into();
                 }
             }
             None => self.message = "Select an outline item first".into(),
         }
         Ok(())
+    }
+
+    fn start_book_publication_field_edit(&mut self, field: BookPublicationField, value: String) {
+        let label = match field {
+            BookPublicationField::Title => "Book title",
+            BookPublicationField::Author => "Book author",
+            BookPublicationField::Genre => "Book genre",
+        };
+        self.pending_book_publication_field = Some(field);
+        self.mode = Some('E');
+        self.prompt = value;
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
+        self.message = format!("Edit {label} · Enter saves · Esc cancels");
     }
 
     fn start_selected_outline_target_words_edit(
@@ -30753,11 +30784,9 @@ impl AppState {
             .ok_or("the focused pane is no longer available")?;
         pane.selected = selected;
         pane.outline_detail_focused = true;
-        pane.outline_detail_field = 1;
+        pane.outline_detail_field = 0;
         self.selected = selected;
-        self.message =
-            "Book metadata · Enter opens custom publication fields · Esc returns to the Outline"
-                .into();
+        self.message = "Book metadata · edit publication details, planned words and custom fields · Esc returns to the Outline".into();
         self.save_session()?;
         Ok(())
     }
@@ -31942,6 +31971,48 @@ impl AppState {
         if mode == Some('E') {
             if self.pending_scene_association_creation.is_some() {
                 return self.finish_scene_association_creation(&cmd);
+            }
+            if let Some(field) = self.pending_book_publication_field.take() {
+                let mut project = self.app.get_project()?;
+                match field {
+                    BookPublicationField::Title if cmd.trim().is_empty() => {
+                        self.pending_book_publication_field = Some(field);
+                        self.mode = Some('E');
+                        self.prompt = cmd;
+                        self.message =
+                            "Book title cannot be empty · enter a title or Esc to cancel".into();
+                        return Ok(());
+                    }
+                    BookPublicationField::Title => project.title = cmd.trim().to_owned(),
+                    BookPublicationField::Author => project.author = cmd.trim().to_owned(),
+                    BookPublicationField::Genre => project.genre = cmd.trim().to_owned(),
+                }
+                if let Err(error) = self.app.update_project_publication_details(
+                    &project.title,
+                    &project.author,
+                    &project.genre,
+                ) {
+                    self.pending_book_publication_field = Some(field);
+                    self.mode = Some('E');
+                    self.prompt = cmd;
+                    self.message =
+                        format!("Book details were not saved: {error} · correct and retry");
+                    return Ok(());
+                }
+                let (detail_field, label) = match field {
+                    BookPublicationField::Title => (0, "title"),
+                    BookPublicationField::Author => (1, "author"),
+                    BookPublicationField::Genre => (2, "genre"),
+                };
+                let focused_id = self.pane_states.focused_id();
+                if let Some(pane) = self.pane_states.get_mut(focused_id) {
+                    pane.outline_detail_focused = true;
+                    pane.outline_detail_field = detail_field;
+                }
+                self.refresh()?;
+                self.message = format!("Book {label} saved");
+                self.save_session()?;
+                return Ok(());
             }
             if let Some((owner, field_id)) = self.pending_owner_custom_field {
                 let definition = self
@@ -43463,11 +43534,10 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                     )
                 }),
             OutlineRow::Book(id) => {
-                let title = state
-                    .app
-                    .get_project()
-                    .map(|project| project.title)
-                    .unwrap_or_else(|_| "Book".into());
+                let project = state.app.get_project().ok();
+                let title = project.as_ref().map_or("Book", |project| project.title.as_str());
+                let author = project.as_ref().map_or("", |project| project.author.as_str());
+                let genre = project.as_ref().map_or("", |project| project.genre.as_str());
                 let has_children = rows
                     .iter()
                     .any(|candidate| !matches!(candidate, OutlineRow::Book(_)));
@@ -43483,7 +43553,9 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                     story_core::CustomFieldOwner::Book(*id),
                 );
                 Some(format!(
-                    "Book: {title} · Planned words: {planned_words}\nCustom metadata: {custom_metadata} · Enter to edit\n{guidance}"
+                    "Title: {title} · Enter edits\nAuthor: {} · Enter edits\nGenre: {} · Enter edits\nPlanned words: {planned_words} · Enter to edit\nCustom metadata: {custom_metadata} · Enter to edit\n{guidance}",
+                    if author.is_empty() { "Not set" } else { author },
+                    if genre.is_empty() { "Not set" } else { genre }
                 ))
             }
             _ => None,
@@ -62898,6 +62970,34 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         handle_find_panel_key(s, k)?;
         return Ok(false);
     }
+    if s.pending_book_publication_field.is_some() && s.mode == Some('E') {
+        match k.code {
+            KeyCode::Esc => {
+                s.pending_book_publication_field = None;
+                s.mode = None;
+                s.prompt.clear();
+                s.prompt_selection_anchor = None;
+                s.message = "Book publication detail edit cancelled · unchanged".into();
+            }
+            KeyCode::Enter => s.command()?,
+            _ => match edit_single_line(
+                &mut s.prompt,
+                &mut s.prompt_cursor,
+                &mut s.prompt_selection_anchor,
+                k,
+                &mut s.clipboard,
+            ) {
+                SingleLineEditResult::Copied => {
+                    s.message = "Selected Book metadata text copied to WIDE's clipboard".into()
+                }
+                SingleLineEditResult::Cut => {
+                    s.message = "Selected Book metadata text cut to WIDE's clipboard".into()
+                }
+                SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
+            },
+        }
+        return Ok(false);
+    }
     if s.mode.is_some() {
         if s.mode == Some('Y') {
             match k.code {
@@ -63054,6 +63154,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if s.mode == Some('E') && k.code == KeyCode::Esc {
             s.mode = None;
             s.prompt.clear();
+            if s.pending_book_publication_field.take().is_some() {
+                s.message = "Book publication detail edit cancelled · unchanged".into();
+                return Ok(false);
+            }
             if let Some(creation) = s.pending_scene_association_creation.take() {
                 if matches!(creation, SceneAssociationCreation::Participant(_))
                     && s.pending_scene_character_edit.is_some()
@@ -78794,6 +78898,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -90706,6 +90811,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -90857,6 +90963,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -91128,6 +91235,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -91283,6 +91391,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -91592,6 +91701,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -91747,6 +91857,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -93969,6 +94080,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -94341,6 +94453,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -98430,6 +98543,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -98595,6 +98709,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,
@@ -98812,6 +98927,7 @@ mod tests {
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
+            pending_book_publication_field: None,
             pending_scene_plotline_edit: None,
             pending_scene_character_edit: None,
             pending_scene_association_creation: None,

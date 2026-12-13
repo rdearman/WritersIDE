@@ -7523,6 +7523,10 @@ fn publish_menu_creates_and_runs_compile_configuration_in_a_real_pty() {
         "Section heading should be suppressed: {compiled:?}"
     );
     let reopened = WriterApp::open_project(project).unwrap();
+    let reopened_project = reopened.get_project().unwrap();
+    assert_eq!(reopened_project.title, "The Finished Book");
+    assert_eq!(reopened_project.author, "A. Author");
+    assert_eq!(reopened_project.genre, "Thriller");
     assert_eq!(reopened.load_scene_text(scene).unwrap().0, source);
     assert_eq!(
         reopened

@@ -1,3 +1,12 @@
+## 13 December 2026 — Editable standard Book publication details
+
+The Book-root inspector now edits the existing project Title, Author and Genre
+fields via the shared modal text editor. Save/reopen and compile are exercised
+through the production PTY workflow alongside Book custom-variable creation.
+Targeted PTY passes (1/1, 35.40 s), storage persistence test passes (1/1),
+terminal compilation, strict Clippy, formatting, PTY Python syntax and diff
+checks pass. Human UAT remains required; no full T4 is claimed.
+
 ## 13 December 2026 — Book metadata Tools access
 
 Tools > Book Metadata… now takes the focused pane to the Book-root Outline

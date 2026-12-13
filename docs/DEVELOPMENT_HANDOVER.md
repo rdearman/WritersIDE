@@ -1,3 +1,17 @@
+## 13 December 2026 — #105/#115 editable Book publication details
+
+Extended the existing Book-root inspector so Title, Author and Genre are
+editable alongside the Book word target and custom metadata. The storage
+operation updates the existing project record and portable `project.toml`;
+no parallel metadata store was introduced. The production Publish-menu PTY
+edits all three fields, creates Book custom metadata, compiles the variable,
+and verifies all fields and manuscript content after reopening. Its first run
+found that the generic modal path ignored text edits; Book-field input now uses
+the shared single-line editor, including selection/cut/paste and Esc cancel.
+The rerun passes (1/1, 35.40 s); storage persistence test passes (1/1), terminal
+check and strict Clippy pass, as do formatting/Python syntax/diff checks.
+Human acceptance and Windows terminal input remain open; no T4 is claimed.
+
 ## 13 December 2026 — #115 Tools entry to Book metadata
 
 Added Tools > Book Metadata… to focus the selectable Book root's existing

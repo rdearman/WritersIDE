@@ -13025,9 +13025,27 @@ def main():
             open_global_menu_category("Tools")
             select_visible_menu_item("Book Metadata…")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Book: Publish Project", b"Custom metadata"), timeout=3.0):
+            if not wait_for_screen_fragments((b"Title: Publish Project", b"Author:", b"Genre:", b"Custom metadata"), timeout=3.0):
                 raise AssertionError("Tools > Book Metadata did not focus the Book inspector")
-            os.write(master, b"\r")  # Open custom metadata from the focused Book inspector.
+            os.write(master, b"\r")  # Edit the standard Book title through the inspector.
+            if not wait_for_screen_fragments((b"Edit Book title",), timeout=3.0):
+                raise AssertionError("the Book title editor did not open")
+            os.write(master, b"\x01The Finished Book\r")
+            if not wait_for_screen_fragments((b"Book title saved",), timeout=3.0):
+                raise AssertionError("the Book title was not saved through the inspector")
+            os.write(master, b"\x1b[B\r")  # Move to Author and edit it.
+            if not wait_for_screen_fragments((b"Edit Book author",), timeout=3.0):
+                raise AssertionError("the Book author editor did not open")
+            os.write(master, b"\x01A. Author\r")
+            if not wait_for_screen_fragments((b"Book author saved",), timeout=3.0):
+                raise AssertionError("the Book author was not saved through the inspector")
+            os.write(master, b"\x1b[B\r")  # Move to Genre and edit it.
+            if not wait_for_screen_fragments((b"Edit Book genre",), timeout=3.0):
+                raise AssertionError("the Book genre editor did not open")
+            os.write(master, b"\x01Thriller\r")
+            if not wait_for_screen_fragments((b"Book genre saved",), timeout=3.0):
+                raise AssertionError("the Book genre was not saved through the inspector")
+            os.write(master, b"\x1b[B\x1b[B\r")  # Planned words, then custom metadata.
             if not wait_for_screen_fragments((b"Outline Item Custom Metadata",), timeout=3.0):
                 raise AssertionError("the Book custom-metadata editor did not open")
             os.write(master, b"\r")  # Add Custom Field.
