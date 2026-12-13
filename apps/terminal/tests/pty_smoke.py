@@ -7904,10 +7904,13 @@ def main():
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
             if not wait_for_focused_pane(
-                2, ("Scene Cards", "Included", "Excluded", "Harbour", "Morning", "Daybreak synopsis"),
+                2, ("Scene Cards", "Harbour", "Morning", "Daybreak synopsis"),
                 timeout=3.0,
             ) or not wait_for_screen_absence("View · actions".encode("utf-8"), timeout=3.0):
-                raise AssertionError("scene-card view did not appear in the focused pane")
+                raise AssertionError(
+                    "scene-card view did not appear in the focused pane; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             def assert_card_pane(number, chapter):
                 deadline = time.monotonic() + 3.0
@@ -7915,7 +7918,7 @@ def main():
                     region = current_pane_text(number) or ""
                     if all(
                         marker in region
-                        for marker in ("Included", "Excluded", "Harbour", "Morning", "Daybreak synopsis")
+                        for marker in ("Included", "Harbour", "Morning", "Daybreak synopsis")
                     ) and any(
                         "▸" in row and chapter in row
                         for row in region.splitlines()
@@ -9844,12 +9847,12 @@ def main():
             start = open_outline_menu()
             select_visible_menu_item("Move To…")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Move", b"Top level"), start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Move", b"Book root"), start, timeout=3.0):
                 raise AssertionError(
                     "Move To did not show valid structural destinations; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x1b[B" * 3)  # Top level → Part One → Part One A → Part Two.
+            os.write(master, b"\x1b[B" * 3)  # Book root → Part One → Part One A → Part Two.
             read_for(0.3)
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Moved", b"Chapter One"), start, timeout=3.0):
@@ -13908,11 +13911,13 @@ def main():
                     "View > Show Outline Tree did not show the populated chapter; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            # The initial selection may be the scene, so move toward the
-            # chapter boundary. Up saturates at the first row if it is already
-            # selected and reaches the chapter from its first scene.
-            os.write(master, b"\x1b[A" * 3)
-            read_for(0.2)
+            # Select by rendered identity because the selectable Book root is
+            # now part of the hierarchy and numeric row offsets are unstable.
+            if not move_outline_selection_until(
+                lambda row: "Opening" in row and "scene(s)" in row,
+                "up",
+            ):
+                raise AssertionError("the populated chapter was not selectable in the Outline")
             dialog_start = len(output)
             os.write(master, b"\x1b[3~")  # Delete selected chapter heading
             dialog_markers = (

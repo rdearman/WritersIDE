@@ -3742,12 +3742,12 @@ fn outliner_planning_columns_are_selectable_rendered_and_restored_in_production_
     let scene = app.create_scene(chapter, "At the Harbour", 0).unwrap();
     let mut metadata = app.get_scene(scene).unwrap().scene;
     metadata.synopsis = "Mara discovers the missing chart.".into();
-    metadata.target_words = Some(850);
     metadata.status = story_core::SceneStatus::Drafting;
     app.update_scene_metadata(&metadata).unwrap();
     let pov = app.create_character("Mara Vale").unwrap();
     metadata.pov_character = Some(pov);
     app.update_scene_metadata(&metadata).unwrap();
+    app.update_scene_target_words(&[scene], Some(850)).unwrap();
     let other_scene = app.create_scene(chapter, "The Empty Quay", 1).unwrap();
     let mut other_metadata = app.get_scene(other_scene).unwrap().scene;
     other_metadata.status = story_core::SceneStatus::Complete;

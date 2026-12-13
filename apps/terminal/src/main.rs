@@ -9806,7 +9806,10 @@ fn effective_command_shortcuts(state: &AppState, command: CommandSpec) -> Vec<St
     if !configured.is_empty() {
         return configured;
     }
-    if matches!(state.workspace, Workspace::Outline | Workspace::Cards) {
+    if matches!(
+        focused_workspace(state),
+        Workspace::Outline | Workspace::Cards
+    ) {
         let outline_default = match command.id {
             "scene.create" => Some("Insert"),
             "structure.chapter" => Some("Alt+Insert"),
@@ -9815,6 +9818,7 @@ fn effective_command_shortcuts(state: &AppState, command: CommandSpec) -> Vec<St
             "outline.move-down" => Some("Shift+Down"),
             "outline.promote" => Some("Shift+Left"),
             "outline.demote" => Some("Shift+Right"),
+            "document.delete-selected" => Some("Delete"),
             "document.rename-heading" => Some("Ctrl+R"),
             _ => None,
         };
@@ -9911,11 +9915,17 @@ fn active_keybinding_context(state: &AppState) -> &'static str {
         || state.keybinding_manager.is_some()
     {
         "dialog"
-    } else if state.workspace == Workspace::Editor {
+    } else if focused_workspace(state) == Workspace::Editor {
         "editor"
     } else {
         "navigation"
     }
+}
+
+fn focused_workspace(state: &AppState) -> Workspace {
+    state
+        .focused_registered_pane()
+        .map_or(state.workspace, |pane| pane.workspace)
 }
 
 fn load_command_bindings(project: &Path) -> Result<CommandBindings, Box<dyn std::error::Error>> {
@@ -21632,7 +21642,7 @@ impl AppState {
         &mut self,
         restoring: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.workspace != Workspace::Outline {
+        if focused_workspace(self) != Workspace::Outline {
             self.message = "Open Outline and select a section or chapter first".into();
             return Ok(());
         }
@@ -21646,7 +21656,7 @@ impl AppState {
             return Ok(());
         }
         let Some(row @ (OutlineRow::Section { .. } | OutlineRow::Chapter { .. })) =
-            outline_rows(self).get(self.selected).cloned()
+            focused_outline_row(self)
         else {
             self.message = "Select a section or chapter first".into();
             return Ok(());
@@ -23674,7 +23684,7 @@ impl AppState {
         Ok(())
     }
     fn outline_entry_can_move(&self, move_down: bool) -> bool {
-        match outline_rows(self).get(self.selected) {
+        match focused_outline_row(self).as_ref() {
             Some(OutlineRow::Scene(_)) => true,
             Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => {
                 self.outline_move_destination(move_down).is_some()
@@ -27577,7 +27587,8 @@ impl AppState {
     }
 
     fn delete_selected_outline_item(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if !is_manuscript_outliner(self.workspace) {
+        let workspace = focused_workspace(self);
+        if !is_manuscript_outliner(workspace) {
             self.message = "Open Outline and select a manuscript item first".into();
             return Ok(());
         }
@@ -27588,7 +27599,7 @@ impl AppState {
             self.message = "Return to the active Outline before deleting an item".into();
             return Ok(());
         }
-        if self.workspace == Workspace::Cards {
+        if workspace == Workspace::Cards {
             if selected_scene_for_workspace(self).is_some() {
                 return self.begin_scene_removal(false);
             }
@@ -27596,11 +27607,19 @@ impl AppState {
                 // Scene Cards selects chapter headers as well as scenes. Route
                 // generic Delete to the same recoverable structural removal
                 // flow used by tree Outline.
-                self.workspace = Workspace::Outline;
-                if let Some(index) = outline_rows(self).iter().position(|row| {
+                self.switch_view_in_focused_window(Workspace::Outline)?;
+                if let Some(index) = self
+                    .focused_registered_pane()
+                    .map(|pane| outline_rows_for_pane(self, pane))
+                    .unwrap_or_default()
+                    .iter()
+                    .position(|row| {
                     matches!(row, OutlineRow::Section { id: row_id, .. } | OutlineRow::Chapter { id: row_id, .. } if *row_id == id)
                 }) {
                     self.selected = index;
+                    if let Some(pane) = self.focused_registered_pane_mut() {
+                        pane.selected = index;
+                    }
                     return self.begin_structural_node_removal(false);
                 }
                 self.message = "The selected outline item is no longer available".into();
@@ -27609,7 +27628,7 @@ impl AppState {
             self.message = "Select a scene or chapter heading to delete".into();
             return Ok(());
         }
-        match outline_rows(self).get(self.selected) {
+        match focused_outline_row(self).as_ref() {
             Some(OutlineRow::Scene(_)) => self.begin_scene_removal(false),
             Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => {
                 self.begin_structural_node_removal(false)
@@ -30860,12 +30879,13 @@ impl AppState {
     ) -> Result<(), Box<dyn std::error::Error>> {
         match action {
             CommandAction::Workspace(workspace) => {
-                let workspace =
-                    if workspace == Workspace::Cards && self.workspace == Workspace::Cards {
-                        Workspace::Outline
-                    } else {
-                        workspace
-                    };
+                let workspace = if workspace == Workspace::Cards
+                    && focused_workspace(self) == Workspace::Cards
+                {
+                    Workspace::Outline
+                } else {
+                    workspace
+                };
                 self.switch_view_in_focused_window(workspace)?;
             }
             CommandAction::OpenMainMenu => self.toggle_menu(),
@@ -57234,6 +57254,11 @@ fn outline_rows(s: &AppState) -> Vec<OutlineRow> {
     outline_rows_for_pane(s, s)
 }
 
+fn focused_outline_row(s: &AppState) -> Option<OutlineRow> {
+    let pane = s.focused_registered_pane()?;
+    outline_rows_for_pane(s, pane).get(pane.selected).cloned()
+}
+
 fn outline_rows_for_pane(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     outline_cache::rows(s, pane, || outline_rows_uncached(s, pane))
 }
@@ -64197,7 +64222,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if k.code == KeyCode::Delete && k.modifiers.is_empty() {
-        match s.workspace {
+        match focused_workspace(s) {
             Workspace::Cards if !s.removed_scenes_list => {
                 s.begin_scene_removal(false)?;
                 return Ok(false);
@@ -64208,7 +64233,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 return Ok(false);
             }
             Workspace::Outline => {
-                match outline_rows(s).get(s.selected) {
+                match focused_outline_row(s).as_ref() {
                     Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => {
                         s.begin_structural_node_removal(false)?;
                     }
@@ -66118,6 +66143,7 @@ mod tests {
             ("outline.move-down", "Shift+Down"),
             ("outline.promote", "Shift+Left"),
             ("outline.demote", "Shift+Right"),
+            ("document.delete-selected", "Delete"),
             ("document.rename-heading", "Ctrl+R"),
         ] {
             let command = command_by_id(id).unwrap();
@@ -71980,6 +72006,24 @@ mod tests {
             state.selected,
             outline_rows(&state).get(state.selected),
             state.focused_registered_pane()
+        );
+
+        state
+            .switch_view_in_focused_window(Workspace::Cards)
+            .unwrap();
+        // The focused pane is authoritative if the legacy workspace mirror
+        // is stale; the menu label and its command must still agree.
+        state.workspace = Workspace::Editor;
+        state.dispatch_registered_command_id("view.cards").unwrap();
+        assert_eq!(state.workspace, Workspace::Outline);
+        assert_eq!(
+            state.focused_registered_pane().unwrap().workspace,
+            Workspace::Outline
+        );
+        assert_eq!(
+            selected_scene_for_workspace(&state),
+            Some(turning),
+            "returning from Scene Cards must retain the selected manuscript item"
         );
 
         state.open_menu_category(OUTLINE_MENU_INDEX);
@@ -95452,6 +95496,31 @@ mod tests {
             state.app.load_scene_text(scene).unwrap().0,
             "Retained manuscript text."
         );
+    }
+
+    #[test]
+    fn delete_from_cards_routes_selected_chapter_through_outline_removal_safeguards() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        app.create_scene(chapter, "Opening", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state
+            .switch_view_in_focused_window(Workspace::Cards)
+            .unwrap();
+        state.selected_card_chapter = Some((chapter, true));
+
+        state.delete_selected_outline_item().unwrap();
+
+        assert_eq!(
+            state.focused_registered_pane().unwrap().workspace,
+            Workspace::Outline
+        );
+        let dialog = state.pending_structural_node_removal.as_ref().unwrap();
+        assert_eq!(dialog.id, chapter);
+        assert_eq!(dialog.scene_count, 1);
+        assert!(dialog.can_rehome_scenes);
     }
 
     #[test]

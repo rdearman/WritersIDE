@@ -1405,3 +1405,6 @@ production regression has been established from this failure.
 - Continue prioritizing an integrated editor, Outliner, persistence and
   compiler workflow over isolated analytics expansion. The complete approved
   analytics scope remains in Beta 1/v1.0 requirements.
+## T4 regression status — 13 December 2026
+
+Exact revision `5db75b43d5890e7aadeaabe97755276e979af0d5`: formatting and strict workspace Clippy passed; production PTY suite had 151 passed, 29 failed, 1 ignored. Do not represent this as a passing full regression. The exact failure list, targeted rerun evidence, and current fixes are in `DEVELOPMENT_HANDOVER.md` under “T4 failure triage and focused-pane correction”; full log: `/tmp/wide-t4-5db75b4-unsandboxed.log`. Some failures were verified stale expectations/fixtures and now pass targeted reruns; the remaining failures still require investigation.

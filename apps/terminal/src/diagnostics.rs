@@ -242,6 +242,7 @@ fn snapshot(state: &AppState) -> serde_json::Value {
                 "number": state.pane_layout.as_ref().and_then(|layout| layout.number(pane.pane_id)),
                 "buffer": identity(&pane.source_key),
                 "workspace": format!("{:?}", pane.workspace),
+                "outline_selection": pane.selected,
             })
         })
         .collect::<Vec<_>>();
@@ -259,6 +260,7 @@ fn snapshot(state: &AppState) -> serde_json::Value {
     serde_json::json!({
         "focus": pane_navigation_focus_identity(state),
         "workspace": format!("{:?}", state.workspace),
+        "legacy_outline_selection": state.selected,
         "buffer_id": id.map(identity),
         "document": {
             "scene": state.focused_scene_id().map(|id| id.to_string()),
