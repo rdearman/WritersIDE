@@ -16,6 +16,15 @@ persistence assertions. The Book-metadata/publication compile PTY passes
 (39.91 s), including variable substitution, headings/TOC, unchanged source and
 reopened metadata. Formatting, strict terminal Clippy and harness syntax pass.
 
+Additional targeted production PTYs pass for new fiction project creation,
+writing and reopen; empty-project outlining and inline entity association
+(72.76 s); interactive spelling correction; Research note creation;
+long-document scrolling/resizing; Find/Replace; and DOCX compilation. These
+tests had stale expectations for the default Scene Cards workspace and current
+scene-insertion prompt; after confirming current UI behavior, they now exercise
+the named File action and contextual insertion wording. No operation checks
+were weakened.
+
 **Next:** continue with direct novel-planning, manuscript editing/revision and
 proofreading journeys; fix shared workflow defects discovered there. The
 authoring/compile tests are targeted evidence, not a complete T4 run or human

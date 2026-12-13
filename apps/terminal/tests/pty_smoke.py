@@ -5568,9 +5568,9 @@ def main():
             return
 
         if research_context_menu:
-            if not wait_for_screen_fragments((b"Included", b"Excluded"), timeout=5.0):
+            if not wait_for_screen_fragments((b"Scene Cards", b"Research Context Menu"), timeout=5.0):
                 raise AssertionError(
-                    "the project did not open into its normal outline; screen: "
+                    "the project did not open into its saved authoring workspace; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             view_start = open_global_menu_category("View")
@@ -11718,7 +11718,11 @@ def main():
             if not wait_for_screen_fragments((b"Chapter One", b"0 scene(s)"), chapter_start, timeout=3.0):
                 raise AssertionError("the first chapter was not rendered in the empty outline")
             os.write(master, b"\x1b[2~")  # Insert creates a scene in the selected chapter.
-            if not wait_for_screen_fragments((b"New scene in selected chapter", b"enter a title"), chapter_start, timeout=3.0):
+            if not wait_for_screen_fragments(
+                (b"New scene in selected section or chapter", b"enter a title"),
+                chapter_start,
+                timeout=3.0,
+            ):
                 raise AssertionError(
                     "Insert did not open the first scene prompt in the new chapter; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
@@ -13327,12 +13331,12 @@ def main():
             elif wait_for_screen_fragments((b"No scenes yet",), timeout=0.5):
                 os.write(master, b"\x0e")  # Ctrl+N, independent of function-key support.
             else:
-                raise AssertionError(
-                    "blank project did not expose New Project on its start screen or File menu; screen: "
-                    + repr(terminal_snapshot(output, 24, 80))
-                    + "; output tail: "
-                    + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
-                )
+                # A supplied empty project opens directly into its normal
+                # workspace. Exercise the named File action instead of
+                # assuming a special No scenes yet screen exists.
+                open_global_menu_category("File")
+                select_visible_menu_item("New Project")
+                os.write(master, b"\r")
             if not wait_for_screen_fragments((b"New Project", b"Fiction"), menu_start, timeout=3.0):
                 raise AssertionError("New Project did not open its title/type dialogue")
             browser_deadline = time.monotonic() + 5.0

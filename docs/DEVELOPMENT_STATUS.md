@@ -16,6 +16,13 @@ checks (122.31 s). The existing Book metadata/publication compile journey also
 passes (39.91 s). Terminal strict Clippy, workspace formatting, Python syntax
 and diff checks pass. This remains targeted verification, not T4.
 
+Further targeted production PTYs pass for new-fiction create/write/reopen,
+empty-outline planning entity creation, spell correction, Research note
+creation, long-editor scrolling/resizing, Find/Replace and DOCX compilation.
+Stale harness assumptions were corrected only after inspecting current
+rendered state; no operation or persistence assertions were weakened. No
+complete T4 or human acceptance is claimed.
+
 ## 13 December 2026 — Alpha UAT 120 package
 
 Frozen from pushed `be338649f9f4138557a36f79e52035393a6b9074` at
