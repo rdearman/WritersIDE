@@ -1,3 +1,12 @@
+## 13 December 2026 — #102 character coverage SVG
+
+The Analysis export menu now offers character scene coverage as a standalone
+SVG. It shows the all-scene denominator, overlapping-association caveat and
+characters with zero appearances. A focused unit test and author-menu
+production PTY verify the chart. The hierarchical analytical browser,
+drill-down, configurable reports, broader non-fiction coverage, full T4 and
+human acceptance remain outstanding.
+
 ## 13 December 2026 — #102 SVG plotline coverage
 
 The current source can export plotline scene coverage as an accessible SVG

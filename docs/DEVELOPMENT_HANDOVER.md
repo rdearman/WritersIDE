@@ -1,3 +1,16 @@
+## 13 December 2026 — #102 character coverage SVG export
+
+Analysis > Export Report now also offers an accessible character-coverage SVG.
+It uses the all-manuscript-scene denominator, retains defined characters with
+zero appearances, and discloses that associations overlap. A shared SVG chart
+renderer handles labels and accessible descriptions with XML escaping. A
+focused unit test and the production author-menu PTY verify overlapping
+characters, an absent character, the visible format choice and the generated
+file. The menu PTY journey also retains scene-status and plotline exports.
+Focused tests pass; no T4 or human acceptance is claimed. The hierarchical
+analytics browser, drill-down and remaining #102 report requirements remain
+open.
+
 ## 13 December 2026 — #102 plotline coverage SVG export
 
 Analysis > Export Report now offers a second SVG visualization for plotline

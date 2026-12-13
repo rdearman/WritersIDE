@@ -1733,6 +1733,42 @@ def main():
                 )
             ):
                 raise AssertionError("plotline SVG omitted overlap-aware coverage data")
+            open_global_menu_category("Analysis")
+            select_visible_menu_item("Export Report…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Export Analysis Report", b"SVG", b"character coverage chart"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Export Report did not expose the character SVG chart")
+            for _ in range(7):
+                os.write(master, b"\x1b[B")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Analysis SVG character coverage exported",), menu_start, timeout=4.0
+            ):
+                raise AssertionError("Analysis menu did not export the character chart")
+            character_charts = list(exports.glob("analysis-character-coverage-*.svg"))
+            if len(character_charts) != 1:
+                raise AssertionError(
+                    f"expected one character SVG chart, got {character_charts!r}"
+                )
+            character_chart = character_charts[0].read_bytes()
+            if not all(
+                marker in character_chart
+                for marker in (
+                    b"Character scene coverage",
+                    b"Denominator: 3 manuscript scenes",
+                    b"Associations overlap",
+                    b"Mara Vale",
+                    b"Orin Vale",
+                    b"2/3, 66.7%",
+                    b"Absent Character",
+                    b"0/3, 0.0%",
+                )
+            ):
+                raise AssertionError("character SVG omitted overlapping or absent-character coverage")
             for _ in range(7):  # Writing progress → Characters with activity expanded.
                 os.write(master, b"k")
                 read_for(0.05)

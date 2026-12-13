@@ -1,13 +1,20 @@
+## 13 December 2026 — #102 character coverage SVG
+
+Analysis > Export Report now includes a character-coverage SVG with all-scene
+denominator, overlap disclosure and zero-appearance characters. Focused unit
+and production menu PTY tests pass. Strict terminal Clippy, formatting, PTY
+harness syntax and diff checks pass. This is partial #102 implementation; no
+T4 or human acceptance is claimed.
+
 ## Current checkpoint — 13 December 2026
 
-Analysis export now includes a distinct plotline-coverage SVG in addition to
-the existing scene-status SVG. The chart lists unused plotlines, states the
-manuscript-scene denominator, warns that assignments overlap, XML-escapes
-plotline names and saves under a separate non-overwriting name. Unit and
-production Analysis PTY tests use two plotlines each present in two of three
-scenes, confirming combined coverage is 133.3%. Strict terminal Clippy,
-formatting, harness syntax and diff checks. No T4 or human acceptance is
-claimed; #102 remains incomplete.
+Analysis export now includes scene-status, plotline-coverage and
+character-coverage SVGs. Association charts state the manuscript-scene
+denominator, disclose overlap, retain unused entities and use separate
+non-overwriting filenames. Production Analysis PTY tests use overlapping
+plotline and character assignments and include an absent character. Focused
+tests, strict terminal Clippy, formatting, harness syntax and diff checks pass.
+No T4 or human acceptance is claimed; #102 remains incomplete.
 
 ## 13 December 2026 — #79 stale-count journey rerun
 
