@@ -13,10 +13,20 @@ The current outstanding work should be selected from current code and the
 latest accepted requirements rather than copied from older UAT snapshots;
 several issues in the investigation plan have since been implemented (for
 example, New Folder now has a cancellable name dialogue, and typed custom
-metadata supports structural owners). GitHub access was unavailable at this
-checkpoint (`gh issue list` could not connect to api.github.com). Retry issue
-review when network access is available. Do not modify or prune Alpha 89 until
-the next UAT packaging operation; the author authorized its removal then.
+metadata supports structural owners). The initial sandboxed GitHub request
+failed, but issue-list/comment retrieval succeeded with authorized access.
+Do not modify or prune Alpha 89 until the next UAT packaging operation; the
+author authorized its removal then.
+
+Follow-up: latest #105 comment (Alpha 121) raised a hypothesis that a pristine
+scratch pane may falsely mark a project unsaved. The production PTY journey
+`production_pty_independent_pane_buffers_external_reference_and_focus_workflow`
+now asserts that splitting in an empty scratch buffer does not render
+`buffers UNSAVED`, and that Save clears the manuscript dirty indicator while
+the scratch/external view remains clean. It passes on this source (1/1,
+91.93 s). Current code creates scratch buffers with `dirty = false`; no product
+failure reproduced. This is automated Linux PTY evidence only; human terminal
+acceptance remains distinct.
 
 ## 13 December 2026 — prior T4 triage (historical)
 

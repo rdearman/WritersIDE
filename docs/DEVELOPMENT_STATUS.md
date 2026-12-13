@@ -9,6 +9,12 @@ The Search → Scene Cards → Outline author workflow now preserves the matched
 item selection. Continue the approved Beta 1 backlog; do not treat this test
 checkpoint as goal completion.
 
+The Alpha 121 pristine-scratch concern was checked through the production
+pane-buffer PTY: an empty split scratch buffer did not display `buffers
+UNSAVED`, and saving the edited manuscript cleared its dirty indicator. The
+focused journey passed (1/1, 91.93 s); no Linux PTY product defect reproduced.
+Human terminal acceptance remains distinct.
+
 ## 13 December 2026 — T4 terminal unit failure classified (historical)
 
 The full regression on `4236336e0f9f9868e91fa6eb4022c4249887e0b8` reached

@@ -4436,6 +4436,11 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             pane_rows = terminal_snapshot(output, screen_rows, screen_columns)
+            pane_screen_text = "\n".join(pane_rows)
+            if "buffers UNSAVED" in pane_screen_text:
+                raise AssertionError(
+                    "creating an untouched empty scratch pane must not mark the project unsaved"
+                )
             # Inspect pane regions separately: a terminal row contains both
             # panes, so global row text cannot establish which pane owns focus
             # or content.
@@ -4523,6 +4528,11 @@ def main():
                 raise AssertionError(
                     "cross-pane paste did not edit and save the manuscript buffer; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            saved_screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "buffers UNSAVED" in saved_screen:
+                raise AssertionError(
+                    "Save must clear the project-owned dirty buffer while retaining a clean scratch/external view"
                 )
 
             # Focus cycling must return to the unchanged read-only source.
