@@ -595,6 +595,13 @@ impl DocumentBuffers {
             .count()
     }
 
+    pub(super) fn dirty_scratch_buffer_count(&self) -> usize {
+        self.documents
+            .iter()
+            .filter(|(id, buffer)| buffer.dirty && id.starts_with("scratch-buffer:"))
+            .count()
+    }
+
     pub(super) fn has_dirty_manuscript_buffers(&self) -> bool {
         self.documents.iter().any(|(id, buffer)| {
             buffer.dirty && (id.starts_with("scene:") || id.starts_with("content-unit:"))

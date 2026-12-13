@@ -1,3 +1,14 @@
+## 13 December 2026 — dirty scratch and save/quit correction
+
+The production pane-buffer PTY now covers the Alpha 121 Save Project → Quit
+case with pristine scratch and read-only external panes, and separately covers
+dirty scratch text: Save Project does not absorb it, Quit names it as separate
+unsaved work, Cancel preserves it, and explicit discard is required. PTY
+passed 1/1 (129.77 s); the focused quit-state unit passed 1/1. Formatting,
+warnings-denied terminal Clippy, Python PTY syntax, and diff checks passed.
+No full T4 or new package is claimed. Human Windows Terminal/SSH acceptance
+remains open; latest #105 comments were checked.
+
 ## 13 December 2026 — latest Alpha 121 corrective work
 
 Current source includes an external-text file-browser origin PaneId guard and

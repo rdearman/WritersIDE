@@ -31445,13 +31445,33 @@ impl AppState {
         } {
             self.quit_requested = false;
             self.mode = Some('q');
+            let dirty_scratch_buffers = self.editor.dirty_scratch_buffer_count();
             self.prompt = if self.temporary_project {
                 "Save Project and Quit (s) · Keep Work (k) · Quit Without Saving (d) · Cancel (Esc)"
                     .into()
             } else {
                 "Save and Quit (s) · Keep Work (k) · Quit Without Saving (d) · Cancel (Esc)".into()
             };
-            self.message = if self.temporary_project {
+            self.message = if dirty_scratch_buffers > 0 {
+                let scratch = format!(
+                    "{dirty_scratch_buffers} unsaved scratch buffer{} {} text outside the manuscript.",
+                    if dirty_scratch_buffers == 1 { "" } else { "s" },
+                    if dirty_scratch_buffers == 1 {
+                        "contains"
+                    } else {
+                        "contain"
+                    }
+                );
+                if self.temporary_project {
+                    format!(
+                        "{scratch} Save Project does not insert scratch text into the manuscript. Keep Work retains its recovery copy; the temporary project has no permanent location."
+                    )
+                } else {
+                    format!(
+                        "{scratch} Save Project writes manuscript documents; scratch remains a separate session recovery buffer. Keep Work retains recoverable working state."
+                    )
+                }
+            } else if self.temporary_project {
                 "This temporary project has no permanent location. Keep Work retains it and recovery copies without an explicit Save."
                     .into()
             } else {
@@ -79438,6 +79458,69 @@ mod tests {
             state.editor.get_buffer(&scene_buffer_id).unwrap().lines(),
             ["unsaved prose"]
         );
+    }
+
+    #[test]
+    fn quit_confirmation_identifies_dirty_scratch_separately_from_project_edits() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.save_project().unwrap();
+
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 48,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let scratch_id = *state
+            .pane_layout
+            .as_ref()
+            .unwrap()
+            .panes()
+            .iter()
+            .find(|id| **id != 1)
+            .unwrap();
+        assert!(state.focus_manual_pane(scratch_id));
+        let scratch_key = state.focused_registered_pane().unwrap().source_key.clone();
+        let scratch = state.editor.get_buffer_mut(&scratch_key).unwrap();
+        scratch.replace_lines(vec!["UNSAVED-SCRATCH-COPY".into()]);
+        scratch.dirty = true;
+
+        assert!(!state.project_has_unsaved_changes());
+        assert_eq!(state.editor.dirty_scratch_buffer_count(), 1);
+        assert!(
+            !handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+            )
+            .unwrap()
+        );
+        assert_eq!(state.mode, Some('q'));
+        assert!(
+            state
+                .message
+                .contains("1 unsaved scratch buffer contains text outside the manuscript")
+        );
+        assert!(
+            !state
+                .message
+                .contains("project changes are not explicitly saved")
+        );
+
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.mode, None);
+        assert_eq!(
+            state.editor.get_buffer(&scratch_key).unwrap().lines(),
+            ["UNSAVED-SCRATCH-COPY"]
+        );
+        assert!(state.editor.get_buffer(&scratch_key).unwrap().dirty);
     }
 
     #[test]

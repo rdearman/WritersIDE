@@ -1,3 +1,30 @@
+## 13 December 2026 — dirty scratch and clean Save→Quit verification
+
+Latest GitHub issue updates were checked before this increment. The newest
+#105 findings remain the Alpha 121 external-file origin-pane failure and the
+Save Project→Quit prompt report; #105 also retains unresolved author UAT for
+publication heading discoverability, container-owned prose presentation,
+external-file closing/navigation, and imported paragraph styling. No new
+author finding superseded the current work.
+
+Extended the production pane-buffer journey to distinguish unsaved scratch
+text from project edits. Quit now states how many dirty scratch buffers are
+outside the manuscript, explains that Save Project does not insert them into
+the manuscript, and describes Keep Work recovery. A focused test verifies
+Cancel preserves exact scratch text and dirty state. The production PTY now
+creates dirty scratch through View > Split side-by-side, accounts for stable
+pane IDs that are not reused, confirms Save Project leaves that scratch
+separate, cancels Quit, explicitly discards the scratch buffer, then saves
+and quits a clean project without a redundant prompt.
+
+Verification: focused unit test passed (1/1); production pane-buffer PTY
+passed (1/1, 129.77 s); `cargo fmt --all -- --check`, warnings-denied terminal
+Clippy, Python PTY syntax compilation, and `git diff --check` passed. Two
+earlier PTY attempts exposed only a test assumption: pane IDs were not
+reusable, and a row-wise matcher considered only the first pane in a row.
+The corrected workflow passed. No T4 or UAT package is claimed. Windows
+Terminal/SSH acceptance remains open.
+
 ## 13 December 2026 — Alpha 121 pane-target and Save→Quit follow-up
 
 Reviewed the latest #105 updates across the current issue backlog. Alpha 121

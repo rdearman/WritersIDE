@@ -762,6 +762,24 @@ def main():
             read_for(0.1)
         return False
 
+    def wait_for_focused_title(title, timeout=5.0):
+        """Return the stable pane number whose rendered title currently has focus."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            for row in rows:
+                matches = list(re.finditer(r"Pane\s+(\d+)\s+·\s+", row))
+                for index, match in enumerate(matches):
+                    end = matches[index + 1].start() if index + 1 < len(matches) else len(row)
+                    pane_title = row[match.end() : end].strip(" ─═│║┐╗")
+                    number = int(match.group(1))
+                    if title not in pane_title:
+                        continue
+                    if pane_is_focused(number, rows):
+                        return number
+            read_for(0.1)
+        return None
+
     def wait_for_authoring_pane(number, markers, timeout=5.0):
         deadline = time.monotonic() + timeout
         welcome_dismissed = False
@@ -4819,6 +4837,64 @@ def main():
                 for row in terminal_snapshot(output, screen_rows, screen_columns)
             ):
                 raise AssertionError("Close Buffer and Pane left its pane visible")
+
+            # A dirty scratch document is separate from a project save. The
+            # quit warning must name that content, and cancelling must leave
+            # its exact text and dirty state available to the author.
+            split_menu = open_global_menu_category("View")
+            select_visible_menu_item("Split side-by-side")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Split side-by-side", b"Scratch buffer"), split_menu, timeout=3.0):
+                raise AssertionError(
+                    "a new split did not create the scratch pane for quit coverage; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            # The persistent pane ID may be greater than four after panes
+            # have been created and closed. Keep the split's resulting focus
+            # when it is already on the new scratch pane; otherwise exercise
+            # the approved cycling binding instead of assuming IDs are reused.
+            scratch_pane_number = wait_for_focused_title("Scratch buffer", timeout=0.15)
+            if scratch_pane_number is None:
+                os.write(master, b"\x1c\t")
+                scratch_pane_number = wait_for_focused_title("Scratch buffer", timeout=3.0)
+            if scratch_pane_number is None:
+                raise AssertionError(
+                    "Ctrl+Backslash, Tab did not focus the new scratch pane; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"UNSAVED-SCRATCH-ONLY")
+            if not wait_for_pane_fragments(scratch_pane_number, ("UNSAVED-SCRATCH-ONLY",), timeout=3.0):
+                raise AssertionError("scratch text was not visibly edited")
+            save_menu = open_global_menu_category("File")
+            select_visible_menu_item("Save Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"[SAVED]", b"buffers UNSAVED"), save_menu, timeout=5.0):
+                raise AssertionError("Save Project did not distinguish saved manuscript from dirty scratch")
+            os.write(master, b"\x11")
+            if not wait_for_screen_fragments(
+                (b"UNSAVED-SCRATCH-ONLY", b"unsaved scratch buffer", b"Cancel (Esc)"),
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Quit did not identify the unsaved scratch text separately; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_pane_fragments(scratch_pane_number, ("UNSAVED-SCRATCH-ONLY",), timeout=3.0):
+                raise AssertionError("cancelling Quit did not preserve the dirty scratch text")
+            close_scratch_menu = open_global_menu_category("Buffer")
+            select_visible_menu_item("Close Buffer")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Discard Buffer and Close", b"Cancel (Esc)"), close_scratch_menu, timeout=3.0
+            ):
+                raise AssertionError("dirty scratch close did not retain its explicit discard safeguard")
+            os.write(master, b"d")
+            if not wait_for_pane_title(scratch_pane_number, "Scratch buffer", timeout=3.0):
+                raise AssertionError("explicit scratch discard did not leave a clean buffer")
+            os.write(master, b"\x1cX")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("closing the scratch pane did not restore the Outline")
 
             # Save explicitly through File > Save Project, then quit without
             # typing or changing panes. A clean project with a pristine

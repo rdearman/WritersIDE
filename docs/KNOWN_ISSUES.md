@@ -1458,3 +1458,12 @@ boundaries. A production PTY exercises the Format menu action, verifies the
 unwrapped text and rendered indentation, saves, and checks persisted text after
 reopen. Targeted tests, strict terminal Clippy and formatting pass. Human
 acceptance remains open; no full T4 was run for this increment.
+## 13 December 2026 — dirty scratch and Save→Quit verification
+
+The latest production pane-buffer PTY now verifies both cases from Alpha 121:
+after File > Save Project, immediate Quit from an otherwise clean multi-pane
+project exits without a redundant save prompt; dirty scratch is identified as
+separate from manuscript data, survives Cancel, and requires explicit discard
+to close. Focused unit and production PTY pass. Human Windows Terminal/SSH
+retest remains open, especially the report that opening a second external file
+from Pane 2 replaced Pane 1. No full T4 or UAT package is claimed.
