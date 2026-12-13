@@ -4820,18 +4820,34 @@ def main():
             ):
                 raise AssertionError("Close Buffer and Pane left its pane visible")
 
-            request_saved_quit()
+            # Save explicitly through File > Save Project, then quit without
+            # typing or changing panes. A clean project with a pristine
+            # scratch buffer and read-only references must not prompt again.
+            save_menu = open_global_menu_category("File")
+            select_visible_menu_item("Save Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"[SAVED]",), save_menu, timeout=5.0):
+                raise AssertionError("File > Save Project did not establish the saved project baseline")
+            saved_state = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "[UNSAVED]" in saved_state or "buffers UNSAVED" in saved_state:
+                raise AssertionError("Save Project left clean manuscript, scratch or reference state marked dirty")
+            os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
                 read_for(0.1)
+                current = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+                if "Save and Quit" in current or "Save Project and Quit" in current:
+                    raise AssertionError("immediate Quit incorrectly requested another save after explicit Save Project")
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
-            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("application did not exit after the pane-buffer workflow")
+            if finished_pid != child_pid:
+                raise AssertionError("clean Save Project → Quit did not exit without confirmation")
+            if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after explicit Save Project")
             if open(os.path.join(isolated_home, "reference.org"), encoding="utf-8").read() != "#+TITLE: Reference notes\n\nCopied from the external reference.\n":
                 raise AssertionError("opening/copying external reference text modified the source file")
-            print("PTY pane-buffer workflow passed: scratch split retains focus, external text stays read-only, pane focus/copy/save/close and duplicate Outline state work.")
+            print("PTY pane-buffer workflow passed: independent panes, read-only external source, clipboard, Save Project and immediate clean Quit.")
             return
         if three_pane_reopen:
             set_size(master, 60, 180)

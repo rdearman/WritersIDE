@@ -1,3 +1,27 @@
+## 13 December 2026 — Alpha 121 pane-target and Save→Quit follow-up
+
+Reviewed the latest #105 updates across the current issue backlog. Alpha 121
+reports: opening a second external text file from Pane 2 replaced Pane 1's
+view; and File > Save Project followed immediately by Quit prompted again.
+The external-file browser now records the invoking PaneId, restores only that
+still-registered and laid-out pane when confirming the selection, and refuses
+to redirect to another pane if the origin disappeared. A focused unit journey
+simulates focus changing while the modal browser is open and verifies the
+external file returns to the pane that launched it. Existing Linux PTY
+coverage verifies Open Text File from a focused pane, independent sibling
+content, read-only behavior and clipboard use; exact Alpha 121 Windows
+Terminal/SSH behavior still needs human retest.
+
+Extended the production multi-pane author workflow to explicitly choose File
+> Save Project, confirm saved/clean indicators, then send Quit without any
+intervening author changes. It exits without another prompt, after exercising
+separate manuscript, Outline, pristine scratch and read-only external views.
+The workflow passed (1/1, 100.47 s). Dirty scratch remains protected: its
+existing close path requires an explicit discard, and this change does not
+suppress a legitimate unsaved-data warning. Focused external-text unit test,
+terminal strict Clippy, formatting, PTY Python syntax and diff checks pass.
+No T4 rerun; human acceptance remains open.
+
 ## 13 December 2026 — imported publication heading controls and EPUB verification
 
 Latest #105 Alpha 121 human UAT still reports internal headings in an imported

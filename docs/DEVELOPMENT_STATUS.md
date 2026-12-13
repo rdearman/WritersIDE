@@ -1,3 +1,15 @@
+## 13 December 2026 — latest Alpha 121 corrective work
+
+Current source includes an external-text file-browser origin PaneId guard and
+production PTY coverage for explicit File > Save Project followed immediately
+by a clean Quit. The PTY preserves independent manuscript/Outline panes,
+pristine scratch and read-only external references, and asserts no second save
+prompt or dirty indicator. Targeted workflow passed (1/1, 100.47 s); focused
+external routing unit (1/1), terminal strict Clippy, formatting, PTY syntax
+and diff checks pass. No full T4 or package is claimed. The latest
+human-reported wrong-pane file-selection behavior has not been reproduced in
+the Windows Terminal/SSH environment and remains an acceptance gate.
+
 ## 13 December 2026 — current verified checkpoint
 
 Latest pushed source: `cc41f114fb3415d7f536cf291dade0c8397a09c2`.

@@ -1091,6 +1091,10 @@ enum FileBrowserPurpose {
 struct FileBrowserState {
     save_buffer_id: Option<String>,
     close_buffer_after_save: Option<bool>,
+    /// Pane that initiated Open Text File. Modal navigation must not retarget
+    /// the eventual reference open to whichever pane happens to be focused
+    /// when the browser closes.
+    target_pane_id: Option<u64>,
     purpose: FileBrowserPurpose,
     current_dir: PathBuf,
     entries: Vec<(String, bool)>,
@@ -14214,6 +14218,8 @@ impl AppState {
             save_buffer_id: (purpose == FileBrowserPurpose::SaveBufferAs)
                 .then(|| self.focused_registered_buffer_identity().map(str::to_owned))
                 .flatten(),
+            target_pane_id: (purpose == FileBrowserPurpose::OpenTextFile)
+                .then_some(self.pane_states.focused_id()),
             purpose,
             current_dir,
             entries,
@@ -15224,7 +15230,10 @@ impl AppState {
                             self.file_browser = Some(browser);
                             return Ok(());
                         };
-                        match self.open_external_text_file(&source) {
+                        let target_pane_id = browser.target_pane_id.ok_or_else(|| {
+                            io::Error::other("Open Text File has no originating pane identity")
+                        })?;
+                        match self.open_external_text_file(&source, target_pane_id) {
                             Ok(()) => close = true,
                             Err(error) => {
                                 self.message = format!("Could not open text file: {error}");
@@ -21095,10 +21104,28 @@ impl AppState {
             pane_id,
         )
     }
-    fn open_external_text_file(&mut self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    fn open_external_text_file(
+        &mut self,
+        path: &Path,
+        target_pane_id: u64,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let canonical_path = path.canonicalize()?;
         let text = fs::read_to_string(&canonical_path)
             .map_err(|error| format!("{} is not readable UTF-8 text: {error}", path.display()))?;
+        if self.pane_states.get(target_pane_id).is_none()
+            || !self
+                .pane_layout
+                .as_ref()
+                .is_some_and(|layout| layout.contains(target_pane_id))
+            || !self
+                .pane_states
+                .layouts_reference_registered_panes(&self.pane_layout, &self.restore_pane_layout)
+        {
+            return Err("the pane that opened the file browser is no longer available".into());
+        }
+        if self.focused_pane_id() != target_pane_id && !self.focus_manual_pane(target_pane_id) {
+            return Err("the pane that opened the file browser could not be restored".into());
+        }
         let title = canonical_path
             .file_name()
             .and_then(|name| name.to_str())
@@ -102922,6 +102949,16 @@ mod tests {
             .position(|(name, is_dir)| name == "outside.org" && !is_dir)
             .unwrap();
 
+        assert_eq!(
+            state.file_browser.as_ref().unwrap().target_pane_id,
+            Some(external_pane_id),
+            "Open Text File must retain the pane identity from command invocation"
+        );
+        // Simulate a focus change while the modal browser is active. Even if
+        // a terminal event or future UI path changes workspace focus, the
+        // selected file must return to the pane that invoked the browser.
+        assert!(state.focus_manual_pane(1));
+
         state
             .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
             .unwrap();
@@ -102995,7 +103032,9 @@ mod tests {
         let pane_count = state.pane_states.panes.len();
         let primary_reference = directory.path().join("primary-reference.org");
         fs::write(&primary_reference, external_text).unwrap();
-        state.open_external_text_file(&primary_reference).unwrap();
+        state
+            .open_external_text_file(&primary_reference, state.pane_states.focused_id())
+            .unwrap();
         assert_eq!(state.pane_states.focused_id(), 1);
         assert_eq!(state.pane_states.panes.len(), pane_count);
         let external_pane = state.focused_external_text_pane().unwrap();
@@ -103065,7 +103104,9 @@ mod tests {
         };
 
         let (mut empty_state, scratch_id) = make_state("EmptyScratch");
-        empty_state.open_external_text_file(&source).unwrap();
+        empty_state
+            .open_external_text_file(&source, empty_state.pane_states.focused_id())
+            .unwrap();
         assert_eq!(empty_state.pane_states.additional().len(), 1);
         let pane = empty_state.pane_states.get(scratch_id).unwrap();
         assert_eq!(pane.pane_id, scratch_id);
@@ -103116,7 +103157,9 @@ mod tests {
             .editor
             .replace_active(vec!["Keep this scratch text".into()]);
         populated_state.editor.dirty = true;
-        populated_state.open_external_text_file(&source).unwrap();
+        populated_state
+            .open_external_text_file(&source, populated_state.pane_states.focused_id())
+            .unwrap();
         assert_eq!(populated_state.pane_states.additional().len(), 1);
         assert_eq!(
             populated_state
@@ -103187,7 +103230,9 @@ mod tests {
                 .scene_id
                 .unwrap()
         ));
-        empty_dirty_state.open_external_text_file(&source).unwrap();
+        empty_dirty_state
+            .open_external_text_file(&source, empty_dirty_state.pane_states.focused_id())
+            .unwrap();
         assert_eq!(
             empty_dirty_state
                 .pane_states
@@ -103220,7 +103265,9 @@ mod tests {
             .unwrap();
         scene_buffer.replace_lines(vec!["Unsaved scene text".into()]);
         scene_buffer.dirty = true;
-        dirty_scene_state.open_external_text_file(&source).unwrap();
+        dirty_scene_state
+            .open_external_text_file(&source, dirty_scene_state.pane_states.focused_id())
+            .unwrap();
         assert_eq!(dirty_scene_state.app.load_scene_text(scene).unwrap().0, "");
         assert_eq!(
             dirty_scene_state

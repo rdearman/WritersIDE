@@ -1,3 +1,20 @@
+## 13 December 2026 — Alpha 121 external-pane routing and save/quit UAT
+
+Latest #105 UAT reports opening a selected external file from Pane 2 can
+replace Pane 1, and that Quit may request another save after explicit Save
+Project. The browser now captures the invoking pane identity and will not
+redirect if it is removed. Unit coverage changes focus while the browser is
+active and verifies the selected external buffer returns to its captured
+pane. The production pane-buffer PTY now exercises explicit File > Save
+Project followed by immediate Quit in a clean multi-pane session; it passes
+without a redundant prompt (1/1, 100.47 s). Existing scratch-close coverage
+still requires confirmation before discarding dirty scratch. These Linux
+automated checks do not establish Windows Terminal/SSH human acceptance or
+reproduce the exact second-source selection report. Retest that exact
+two-reference workflow and inspect the result when the current immutable
+build is available. Do not suppress genuine dirty-scratch warnings. No T4
+rerun or UAT build is claimed for this increment.
+
 ## 13 December 2026 — #105 imported EPUB heading controls extended; human retest open
 
 Alpha 121 human UAT found internal headings in an imported Scrivener EPUB and
