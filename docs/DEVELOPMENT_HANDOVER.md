@@ -1,5 +1,16 @@
 # Development handover
 
+## 13 December 2026 — status reports drill down to scenes
+
+Scene-status summaries now list the scenes counted under each configured
+status. Enter uses the shared scene-result resolver, so the report can open the
+contributing manuscript item and duplicate scene titles remain an explicit
+ambiguity. The production Analysis PTY checks the rendered status counts and
+all three scene rows; the status calculation unit test passes. Together with
+the plotline and location route drill-downs, this increment makes those
+summary families navigable to their scene evidence. Human acceptance and
+complete #102/Beta 1 coverage remain open.
+
 ## 13 December 2026 — location-transition results drill down to scenes
 
 Location transition routes now list their contributing manuscript scene or

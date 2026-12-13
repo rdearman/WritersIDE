@@ -1,5 +1,12 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 status results identify contributing scenes
+
+Status counts now list contributing scene items and use the shared scene-result
+resolver. Focused unit and production PTY evidence passes. Other report
+drill-down, configurable reports, complete export/filter coverage, full T4 and
+human acceptance remain outstanding.
+
 ## 13 December 2026 — #102 location route drill-down implemented
 
 Location transition rows now identify their contributing scenes and remain

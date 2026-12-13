@@ -1,5 +1,12 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — scene-status drill-down
+
+Scene-status results now include the scenes contributing to each status, and
+Enter opens a uniquely titled contributing scene. Focused unit and production
+Analysis PTY tests pass. No T4 or human acceptance is claimed; #102 remains
+incomplete.
+
 ## 13 December 2026 — location transition scene drill-down
 
 Location route results list their contributing scene(s), and Enter opens the

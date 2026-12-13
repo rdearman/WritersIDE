@@ -1330,9 +1330,12 @@ def main():
             status_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
-                    "Scene status · 4 results",
+                    "Scene status · 7 results",
                     "Not Started",
                     "33.3%",
+                    "Scene · First",
+                    "Scene · Second",
+                    "Scene · Unassigned",
                 )
             )
             if not wait_for_screen_fragments(status_markers, menu_start, timeout=3.0):

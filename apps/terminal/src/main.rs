@@ -53184,7 +53184,7 @@ fn analytics_scene_status_rows(app: &WriterApp) -> Vec<String> {
     };
     let denominator = scenes.len();
     let mut counts = BTreeMap::<String, usize>::new();
-    for scene in scenes {
+    for scene in &scenes {
         *counts.entry(scene.scene.status.as_str()).or_default() += 1;
     }
     let labels = app
@@ -53214,6 +53214,12 @@ fn analytics_scene_status_rows(app: &WriterApp) -> Vec<String> {
                 "Status · {label} · {count}/{denominator} scenes ({})",
                 percent(count)
             ));
+            rows.extend(
+                scenes
+                    .iter()
+                    .filter(|scene| scene.scene.status.as_str() == code)
+                    .map(|scene| format!("  Scene · {}", scene.scene.title)),
+            );
             reported.insert(code);
         }
     }
@@ -53223,6 +53229,12 @@ fn analytics_scene_status_rows(app: &WriterApp) -> Vec<String> {
                 "Status · {code} · {count}/{denominator} scenes ({})",
                 percent(count)
             ));
+            rows.extend(
+                scenes
+                    .iter()
+                    .filter(|scene| scene.scene.status.as_str() == code)
+                    .map(|scene| format!("  Scene · {}", scene.scene.title)),
+            );
         }
     }
     if denominator == 0 {
@@ -92943,6 +92955,9 @@ mod tests {
             rows.iter()
                 .any(|row| row == "Status · First Draft · 1/3 scenes (33.3%)")
         );
+        assert!(rows.iter().any(|row| row == "  Scene · First"));
+        assert!(rows.iter().any(|row| row == "  Scene · Second"));
+        assert!(rows.iter().any(|row| row == "  Scene · Third"));
         assert!(
             rows.iter()
                 .any(|row| row == "Status · Final Draft · 1/3 scenes (33.3%)")
