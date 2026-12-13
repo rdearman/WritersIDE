@@ -5741,6 +5741,12 @@ impl WriterApp {
     pub fn list_issues(&self) -> Result<Vec<story_storage::IssueSummary>> {
         Ok(self.store.list_issues()?)
     }
+    pub fn list_issue_scenes(
+        &self,
+        issue: IssueId,
+    ) -> Result<Vec<story_storage::IssueSceneSummary>> {
+        Ok(self.store.list_issue_scenes(issue)?)
+    }
     pub fn start_writing_challenge(
         &mut self,
         target_words: u32,

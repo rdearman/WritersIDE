@@ -1,3 +1,12 @@
+## 13 December 2026 — #102 analytics remains partial
+
+The Analysis browser now contains a tracked-issues report with status
+denominators, linked-scene counts, unlinked issues and scene-result drill-down.
+It reuses the existing issue-to-scene relation. Remaining #102 scope includes
+metadata completeness, configurable saved report definitions and broader
+approved non-fiction/fiction reports and exports. T4 and human acceptance
+remain open.
+
 ## 13 December 2026 — Alpha UAT retention could not clean to three
 
 Alpha 118 packaged successfully. The retention helper identified older

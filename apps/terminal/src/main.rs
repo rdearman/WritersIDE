@@ -52494,6 +52494,12 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             "Content Composition"
         } else if row_start.starts_with("Custom metadata") {
             "Custom metadata"
+        } else if row_start.starts_with("Issue tracking")
+            || row_start.starts_with("Issue status")
+            || row_start.starts_with("Issue ·")
+            || row_start.starts_with("Unlinked issue")
+        {
+            "Issues"
         } else if row_start.starts_with("Linguistic analysis")
             || row_start.starts_with("Readability ·")
             || row_start.starts_with("Linguistic method ·")
@@ -52547,6 +52553,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         "Plots and subplots",
         "Structure & budgets",
         "Custom metadata",
+        "Issues",
         "Chronology",
         "Writing activity",
         "Linguistic Analysis",
@@ -52572,6 +52579,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
         "Plots and subplots" => "Plotline coverage",
         "Structure & budgets" => "Structural distribution",
         "Custom metadata" => "Field coverage",
+        "Issues" => "Status distribution",
         "Content Composition" => "Category coverage",
         "Topics and Themes" => "Topic and theme coverage",
         "Figures and Objects" => "Figure and table inventory",
@@ -52666,6 +52674,10 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                 "Method and scope"
             }
             "Linguistic Analysis" => "Readability measures",
+            "Issues" if trimmed.starts_with("Issue ·") || trimmed.starts_with("Unlinked issue") => {
+                "Issue records"
+            }
+            "Issues" => "Status distribution",
             _ => current,
         };
         current = next;
@@ -54518,6 +54530,51 @@ fn analytics_semantic_media_counts(source: &str) -> (usize, usize) {
         .filter(|node| matches!(node.kind, story_document::SemanticKind::Table))
         .count();
     (images, tables)
+}
+
+fn analytics_issue_rows(app: &WriterApp) -> Vec<String> {
+    let issues = match app.list_issues() {
+        Ok(issues) => issues,
+        Err(error) => return vec![format!("Issue analysis unavailable: {error}")],
+    };
+    let denominator = issues.len();
+    if denominator == 0 {
+        return Vec::new();
+    }
+    let mut by_status = BTreeMap::<String, usize>::new();
+    for issue in &issues {
+        *by_status.entry(issue.status.clone()).or_default() += 1;
+    }
+    let mut rows = vec![format!(
+        "Issue tracking · denominator {denominator} recorded issues"
+    )];
+    for status in ["open", "in_progress", "deferred", "resolved", "closed"] {
+        let count = by_status.get(status).copied().unwrap_or_default();
+        if count > 0 {
+            rows.push(format!(
+                "Issue status · {status} · {count}/{denominator} issues ({})",
+                analytics_percentage(count as u128, denominator as u128)
+            ));
+        }
+    }
+    for issue in issues {
+        rows.push(format!(
+            "Issue · {} · {} · {} linked scenes",
+            issue.title, issue.status, issue.scene_count
+        ));
+        match app.list_issue_scenes(issue.id) {
+            Ok(scenes) if scenes.is_empty() => {
+                rows.push(format!("Unlinked issue · {}", issue.title));
+            }
+            Ok(scenes) => rows.extend(
+                scenes
+                    .into_iter()
+                    .map(|scene| format!("  Scene · {}", scene.title)),
+            ),
+            Err(error) => rows.push(format!("Issue scene links unavailable: {error}")),
+        }
+    }
+    rows
 }
 
 fn analytics_chapter_progress_rows(
@@ -57315,6 +57372,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             ));
             rows.extend(analytics_structural_custom_metadata_rows(s));
             rows.extend(analytics_content_composition_rows(s, &data));
+            rows.extend(analytics_issue_rows(&s.app));
             rows.extend(analytics_figures_and_tables_rows(s));
             rows.extend(writing_goal_graph_rows(&s.app));
             rows.extend(challenge_progress_rows(
@@ -95256,6 +95314,50 @@ mod tests {
         assert_eq!(subsections.len(), 1);
         assert_eq!(subsections[0].title, "Figure and table inventory");
         assert_eq!(subsections[0].rows, rows);
+    }
+
+    #[test]
+    fn analytics_issue_report_counts_statuses_and_identifies_linked_scenes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Issues"), "Issues").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let first = app.create_scene(chapter, "Evidence missing", 0).unwrap();
+        app.create_scene(chapter, "Unlinked passage", 1).unwrap();
+        assert!(analytics_issue_rows(&app).is_empty());
+        let issue = app.create_issue("Verify source").unwrap();
+        app.create_issue("Unlinked concern").unwrap();
+        app.link_issue(first, issue).unwrap();
+        app.set_issue_status(issue, "in_progress").unwrap();
+
+        let rows = analytics_issue_rows(&app);
+        assert!(
+            rows.iter()
+                .any(|row| row == "Issue tracking · denominator 2 recorded issues")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| { row == "Issue status · open · 1/2 issues (50.0%)" })
+        );
+        assert!(
+            rows.iter()
+                .any(|row| { row == "Issue status · in_progress · 1/2 issues (50.0%)" })
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Issue · Verify source · in_progress · 1 linked scenes")
+        );
+        assert!(rows.iter().any(|row| row == "  Scene · Evidence missing"));
+        assert!(
+            rows.iter()
+                .any(|row| row == "Unlinked issue · Unlinked concern")
+        );
+        let sections = analytics_sections(&rows);
+        let (_, issue_rows) = sections.iter().find(|(name, _)| name == "Issues").unwrap();
+        assert!(
+            issue_rows
+                .iter()
+                .any(|row| row.contains("Evidence missing"))
+        );
     }
 
     #[test]

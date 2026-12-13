@@ -1037,6 +1037,11 @@ pub struct IssueSummary {
     pub status: String,
     pub scene_count: u32,
 }
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IssueSceneSummary {
+    pub scene_id: SceneId,
+    pub title: String,
+}
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WritingChallengeRecord {
     pub id: String,
@@ -11551,6 +11556,29 @@ impl ProjectStore {
                 title,
                 status,
                 scene_count,
+            })
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(StorageError::from)
+    }
+    pub fn list_issue_scenes(&self, issue: IssueId) -> Result<Vec<IssueSceneSummary>> {
+        let mut query = self.conn.prepare(
+            "SELECT s.id,s.title FROM scene_issue si JOIN scene s ON s.id=si.scene_id WHERE si.issue_id=?1 ORDER BY s.title COLLATE NOCASE,s.id",
+        )?;
+        let rows = query.query_map([issue.to_string()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (id, title) = row?;
+            Ok::<IssueSceneSummary, rusqlite::Error>(IssueSceneSummary {
+                scene_id: SceneId(Uuid::parse_str(&id).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        0,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })?),
+                title,
             })
         })
         .collect::<std::result::Result<Vec<_>, _>>()

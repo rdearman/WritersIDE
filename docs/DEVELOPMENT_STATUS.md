@@ -1,3 +1,11 @@
+## 13 December 2026 — #102 tracked issues report
+
+The Analysis browser now summarizes tracked issue status counts, linked-scene
+counts, unlinked issues and contributing scenes. Enter on a canonical scene
+result opens that manuscript document. The report is omitted when a project
+has no issues. Focused unit and production PTY tests verify these behaviors;
+T4 and human acceptance remain open.
+
 ## 13 December 2026 — Alpha UAT 118
 
 Packaged from exact pushed revision `c4e8dec470706340d147a946fe178bcd0e153ae6`

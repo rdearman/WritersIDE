@@ -1,3 +1,14 @@
+## 13 December 2026 — #102 issue status and scene drill-down
+
+Analysis now adds an Issues category only when the project contains tracked
+issues. It reports status counts with issue denominators, identifies each
+issue's linked-scene count, calls out unlinked issues, and emits canonical
+scene-result rows for linked records. Storage and application services now
+expose linked scene identities/titles, reusing the existing `scene_issue`
+relation. A focused calculation test and production Analysis-menu PTY verify
+status, linked scene, and Enter drill-down to the correct document. This does
+not complete metadata completeness, saved reports, or full #102 scope.
+
 ## 13 December 2026 — Alpha UAT 118 packaged
 
 Alpha UAT 118 is frozen from pushed commit

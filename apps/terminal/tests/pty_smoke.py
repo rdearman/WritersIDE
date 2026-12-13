@@ -305,6 +305,7 @@ def main():
     review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
     analytics_media_inventory = modes == ["analysis-media-inventory"]
+    analytics_issue_coverage = modes == ["analysis-issue-coverage"]
     word_budget_workflow = modes == ["word-budget-workflow"]
     structural_custom_metadata = modes == ["structural-custom-metadata"]
     structural_metadata_filter = modes == ["structural-metadata-filter"]
@@ -1294,7 +1295,7 @@ def main():
             print("PTY Keybinding Manager passed: direct shortcuts and named menu routes are distinct and visible.")
             return
 
-        if analytics_plot_coverage or analytics_media_inventory:
+        if analytics_plot_coverage or analytics_media_inventory or analytics_issue_coverage:
             set_size(master, 70, 180)
             screen_rows, screen_columns = 70, 180
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
@@ -1321,7 +1322,8 @@ def main():
                     "Figures and Objects",
                 )
             )
-            if analytics_media_inventory:
+            if analytics_media_inventory or analytics_issue_coverage:
+                optional_category = "Figures and Objects" if analytics_media_inventory else "Issues"
                 categories = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -1336,7 +1338,7 @@ def main():
                         "Chronology",
                         "Writing activity",
                         "Linguistic Analysis",
-                        "Figures and Objects",
+                        optional_category,
                     )
                 )
             if not wait_for_screen_fragments((b"Overview", b"Analysis", b"3 scenes"), menu_start, timeout=4.0):
@@ -1382,6 +1384,49 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit after media inventory workflow")
                 print("PTY Analysis passed: Figure and table inventory is visible and navigable.")
+                return
+            if analytics_issue_coverage:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                for _ in range(8):
+                    os.write(master, b"j")
+                    read_for(0.04)
+                issue_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Issues",
+                        "Issue status · open · 1/1 issues (100.0%)",
+                        "Issue · Verify source · open · 1 linked scenes",
+                        "Scene · Evidence missing",
+                    )
+                )
+                if not wait_for_screen_fragments(issue_markers, menu_start, timeout=3.0):
+                    raise AssertionError(
+                        "Analysis Issues did not show issue status and linked scene; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                for _ in range(3):
+                    os.write(master, b"\x1b[6~")
+                    read_for(0.04)
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"This passage needs source verification.",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "selecting an issue's contributing scene did not open the correct manuscript document; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("issue Analysis workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after issue Analysis workflow")
+                print("PTY Analysis passed: issue status and linked-scene results are visible.")
                 return
             # Give the report pane enough width to expose full methodology and
             # unsupported-language diagnostics rather than asserting clipped
