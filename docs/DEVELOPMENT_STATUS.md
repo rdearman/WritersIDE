@@ -11815,3 +11815,11 @@ unit and production Analysis-menu PTY tests pass, along with terminal strict
 Clippy, formatting, Python harness syntax and diff checks. No T4 or human
 acceptance is claimed. Saved reports and remaining #102 requirements remain
 open.
+
+## 13 December 2026 — metadata completeness consistency
+
+Custom metadata distribution now agrees with required-field completeness for
+empty defaults by using one shared value-presence rule. The production PTY also
+verifies Enter from a missing Scene result opens the corresponding scene.
+Focused unit/PTY, strict terminal Clippy, formatting, harness syntax and diff
+checks pass; no T4 or human acceptance is claimed.

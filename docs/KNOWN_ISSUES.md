@@ -1199,3 +1199,8 @@ owner denominator; optional fields are omitted. Focused unit/production PTY
 and strict terminal Clippy pass. This is partial #102 work only: saved report
 definitions, the remaining approved analytics scope, T4 and human acceptance
 remain outstanding.
+
+Metadata distribution and required completeness now share the same rule for
+empty defaults; a focused regression covers that agreement and PTY verifies
+missing-scene navigation. Saved report definitions and remaining #102 analytics
+work remain open.

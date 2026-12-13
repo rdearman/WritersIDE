@@ -4879,3 +4879,13 @@ and production Analysis-menu PTY tests pass; warnings-denied terminal Clippy,
 formatting, Python syntax and diff checks pass. No T4 or human acceptance is
 claimed. Saved report definitions and the remaining approved #102 analytics
 scope remain outstanding.
+
+## 13 December 2026 — metadata completeness consistency correction
+
+Custom metadata distribution and required-field completeness now share one
+presence rule: blank/whitespace text and empty references are unset, while
+explicit numeric and boolean values are set. A focused assertion confirms an
+empty required-field default is not simultaneously counted as set in the
+metadata distribution. The production Analysis PTY selects a listed missing
+Scene value and verifies that Enter opens that scene. Focused unit and PTY pass;
+T4 and human acceptance remain open.

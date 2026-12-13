@@ -54258,7 +54258,7 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
                 .entry(key)
                 .or_insert_with(|| (definition.name.clone(), 0, 0, BTreeMap::new()));
             group.1 += 1;
-            if value.is_some() {
+            if analytics_custom_field_value_is_set(value.as_ref()) {
                 group.2 += 1;
             }
             let display = custom_field_display_value(state, &definition, value);
@@ -54293,8 +54293,25 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
     rows
 }
 
+fn analytics_custom_field_value_is_set(value: Option<&story_core::FieldValue>) -> bool {
+    use story_core::FieldValue;
+
+    match value {
+        Some(
+            FieldValue::Text(value)
+            | FieldValue::Decimal(value)
+            | FieldValue::DateTime(value)
+            | FieldValue::Enum(value)
+            | FieldValue::EntityRef(value),
+        ) => !value.trim().is_empty(),
+        Some(FieldValue::EntityRefs(values)) => !values.is_empty(),
+        Some(FieldValue::Integer(_) | FieldValue::Boolean(_)) => true,
+        None => false,
+    }
+}
+
 fn analytics_required_metadata_completeness_rows(state: &AppState) -> Vec<String> {
-    use story_core::{CustomFieldOwner, CustomFieldOwnerKind, FieldValue};
+    use story_core::{CustomFieldOwner, CustomFieldOwnerKind};
 
     let mut owners = Vec::new();
     match state.app.get_project() {
@@ -54333,18 +54350,6 @@ fn analytics_required_metadata_completeness_rows(state: &AppState) -> Vec<String
         Err(error) => return vec![format!("Required metadata analysis unavailable: {error}")],
     }
 
-    let has_value = |value: Option<&FieldValue>| match value {
-        Some(
-            FieldValue::Text(value)
-            | FieldValue::Decimal(value)
-            | FieldValue::DateTime(value)
-            | FieldValue::Enum(value)
-            | FieldValue::EntityRef(value),
-        ) => !value.trim().is_empty(),
-        Some(FieldValue::EntityRefs(values)) => !values.is_empty(),
-        Some(FieldValue::Integer(_) | FieldValue::Boolean(_)) => true,
-        None => false,
-    };
     let mut groups = BTreeMap::<(String, &'static str), (String, usize, usize, Vec<String>)>::new();
     for (kind, owner, title) in owners {
         let values = match state.app.custom_field_values_for_owner(owner) {
@@ -54361,7 +54366,7 @@ fn analytics_required_metadata_completeness_rows(state: &AppState) -> Vec<String
                 .entry((definition.id.to_string(), custom_field_owner_label(kind)))
                 .or_insert_with(|| (definition.name.clone(), 0, 0, Vec::new()));
             group.1 += 1;
-            if has_value(value.as_ref()) {
+            if analytics_custom_field_value_is_set(value.as_ref()) {
                 group.2 += 1;
             } else {
                 group.3.push(title.clone());
@@ -95773,6 +95778,12 @@ mod tests {
             row == "Missing required metadata · Scene · Missing scene · Source reviewed"
         }));
         assert!(rows.iter().all(|row| !row.contains("Optional note")));
+        let structural_rows = analytics_structural_custom_metadata_rows(&state);
+        assert!(
+            structural_rows
+                .iter()
+                .any(|row| { row == "Source reviewed · Scene · set 1/2 · unset 1/2" })
+        );
         let sections = analytics_sections(&rows);
         let (category, category_rows) = sections
             .iter()
