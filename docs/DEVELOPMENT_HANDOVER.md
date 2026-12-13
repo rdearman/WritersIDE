@@ -1,3 +1,21 @@
+## 13 December 2026 — Alpha UAT 121 packaged
+
+Alpha 121 is immutable at `test-builds/alpha-uat-121-15ef061`, built from
+pushed source `15ef061c475a775b5457b21bf79bac8267a23872`. The independent
+packager completed its isolated offline workspace release build, generated
+and integrity-checked two synthetic samples, verified bundle checksums and
+relocation, and passed launch/sample-open/clean-exit, pane create/restore and
+diagnostic-sidebar PTY smokes. `current-test` points to Alpha 121. Full T4 was
+not run; the candidate is exploratory and human acceptance is pending. The
+immutable packaged checklist is supplemented by
+[`ALPHA_UAT_121_ADDENDUM.md`](ALPHA_UAT_121_ADDENDUM.md) for the recent
+Outliner corrections.
+
+Retention left managed Alpha 119–121. Cleanup removed Alpha 118 only after
+verified author-data preservation. The incomplete Alpha 89 directory and
+registered-but-missing historic paths were not touched; packaging reported
+cleanup deferred. No manuscript fixture was included or modified.
+
 ## 13 December 2026 — structural metadata with multiline synopses
 
 The production Section/Chapter custom-metadata journey now seeds multiline

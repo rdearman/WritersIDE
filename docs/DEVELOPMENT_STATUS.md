@@ -1,3 +1,14 @@
+## 13 December 2026 — Alpha UAT 121 packaged
+
+Alpha UAT 121 is frozen at `test-builds/alpha-uat-121-15ef061`, exact pushed
+source `15ef061c475a775b5457b21bf79bac8267a23872`. The isolated offline
+release build, two synthetic sample integrity checks, checksum/relocation,
+startup/open/clean-exit, pane create/restore and diagnostics PTY smoke checks
+passed. Full T4 was not run; this is exploratory and human acceptance is
+pending. Retest addendum: [ALPHA_UAT_121_ADDENDUM.md](ALPHA_UAT_121_ADDENDUM.md).
+The package remains immutable. Managed retention is Alpha 119–121; cleanup
+deferred unsafe/incomplete Alpha 89 and missing historic paths.
+
 ## 13 December 2026 — structural metadata with multiline synopses
 
 The production Section/Chapter metadata PTY now includes multiline synopsis
