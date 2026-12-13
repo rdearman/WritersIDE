@@ -1,5 +1,13 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 exports remain partial
+
+The approved Analysis **Export Report…** menu action currently offers CSV and
+TSV; both are exercised through the production menu and their files are read
+back in the PTY workflow. HTML, SVG where suitable, Markdown and plain-text
+exports, plus configurable reusable report definitions, remain outstanding.
+No full T4 or human acceptance is claimed.
+
 ## 13 December 2026 — #102 character gap findings identify boundary scenes
 
 Longest-gap rows now list each boundary scene and keep it in the Timeline

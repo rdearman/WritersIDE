@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — Analysis export format selection
+
+The approved Analysis **Export Report…** menu action now offers CSV and TSV
+through a keyboard-operated selector. A production PTY exports both from the
+menu and reads the generated files to verify report content; TSV escaping,
+strict Clippy, formatting and harness syntax pass. HTML/SVG/Markdown/plain-text
+exports, the configurable report builder and human acceptance remain open.
+
 ## 13 December 2026 — saved coverage report author workflow
 
 Coverage definitions now support character, plotline, POV, location and event

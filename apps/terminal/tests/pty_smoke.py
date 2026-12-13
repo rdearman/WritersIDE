@@ -1601,9 +1601,12 @@ def main():
                 raise AssertionError(
                     "saved coverage analysis omitted its matched scenes; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                )
+            )
             open_global_menu_category("Analysis")
-            select_visible_menu_item("Export Analysis Report as CSV…")
+            select_visible_menu_item("Export Report…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Export Analysis Report", b"CSV"), menu_start, timeout=3.0):
+                raise AssertionError("Export Report did not open its format selector")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Analysis CSV exported",), menu_start, timeout=4.0):
                 raise AssertionError("Analysis menu did not export the report as CSV")
@@ -1619,6 +1622,26 @@ def main():
                 for row in report_rows
             ):
                 raise AssertionError("exported Analysis CSV omitted the plotline coverage result")
+            open_global_menu_category("Analysis")
+            select_visible_menu_item("Export Report…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Export Analysis Report", b"TSV"), menu_start, timeout=3.0):
+                raise AssertionError("Export Report did not expose the TSV format")
+            os.write(master, b"\x1b[B")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Analysis TSV exported",), menu_start, timeout=4.0):
+                raise AssertionError("Analysis menu did not export the report as TSV")
+            tsv_reports = list(exports.glob("analysis-report-*.tsv"))
+            if len(tsv_reports) != 1:
+                raise AssertionError(f"expected one exported Analysis TSV, found {tsv_reports!r}")
+            with tsv_reports[0].open(encoding="utf-8", newline="") as report_file:
+                tsv_rows = list(csv.DictReader(report_file, delimiter="\t"))
+            if not any(
+                row["Category"] == "Writing activity"
+                and "Coverage PASS · Mara coverage" in row["Result"]
+                for row in tsv_rows
+            ):
+                raise AssertionError("exported Analysis TSV omitted the saved coverage result")
             for _ in range(7):  # Writing progress → Characters with activity expanded.
                 os.write(master, b"k")
                 read_for(0.05)

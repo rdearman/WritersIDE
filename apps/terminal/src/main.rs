@@ -362,6 +362,11 @@ struct SceneStatusPicker {
     purpose: SceneStatusPickerPurpose,
 }
 
+#[derive(Clone, Debug, Default)]
+struct AnalyticsExportPicker {
+    selected: usize,
+}
+
 #[derive(Clone, Debug)]
 enum SceneStatusPickerPurpose {
     EditScenes,
@@ -587,6 +592,7 @@ struct AppState {
     bulk_node_insert: Option<BulkNodeInsertDialog>,
     scene_open_picker: Option<SceneOpenPicker>,
     scene_status_picker: Option<SceneStatusPicker>,
+    analytics_export_picker: Option<AnalyticsExportPicker>,
     unicode_scope_picker: Option<UnicodeScopePicker>,
     unicode_policy_dialog: Option<UnicodePolicyDialog>,
     editor_preferences_dialog: Option<EditorPreferencesDialog>,
@@ -1761,7 +1767,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "window.close-buffer",
         "window.close-buffer-and-pane",
     ],
-    &["writing.stats", "analysis.export-csv"],
+    &["writing.stats", "analysis.export"],
 ];
 
 const FORMAT_MENU_INDEX: usize = 3;
@@ -6149,14 +6155,14 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::Workspace(Workspace::Analytics),
         },
         CommandSpec {
-            id: "analysis.export-csv",
-            label: "Export Analysis Report as CSV…",
-            description: "Export the current project's analysis categories and results to a timestamped CSV file",
+            id: "analysis.export",
+            label: "Export Report…",
+            description: "Choose a tabular format for the current project's analysis report",
             category: "Analysis",
             default_shortcuts: &[],
-            mnemonic: None,
-            palette_aliases: &["export analysis csv", "analysis csv"],
-            palette_prefix: Some("analytics-export-csv"),
+            mnemonic: Some('e'),
+            palette_aliases: &["export analysis", "analysis export", "export report"],
+            palette_prefix: Some("analytics-export"),
             takes_arguments: false,
             task_group: "Analysis & Reporting",
             menu_priority: 2,
@@ -6687,6 +6693,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.special_character_picker.is_some();
     let modal_is_open = modal_is_open || state.scene_open_picker.is_some();
     let modal_is_open = modal_is_open
+        || state.analytics_export_picker.is_some()
         || state.structural_conversion.is_some()
         || state.bulk_node_insert.is_some()
         || state.scene_status_picker.is_some()
@@ -10664,6 +10671,7 @@ impl AppState {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -32284,12 +32292,12 @@ impl AppState {
         &mut self,
         cmd: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if cmd == "analytics-export-csv" {
+        if cmd == "analytics-export" {
             if self.workspace != Workspace::Analytics {
                 self.switch(Workspace::Analytics);
             }
-            let path = write_analytics_csv(self)?;
-            self.message = format!("Analysis CSV exported · {}", path.display());
+            self.analytics_export_picker = Some(AnalyticsExportPicker::default());
+            self.message = "Choose an Analysis report format".into();
             return Ok(());
         }
         if matches!(
@@ -38490,6 +38498,19 @@ impl AppState {
             self.message =
                 "Command not recognised. Open Help or Command Search to find an action.".into();
         }
+        Ok(())
+    }
+
+    fn finish_analytics_export_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(picker) = self.analytics_export_picker.take() else {
+            return Ok(());
+        };
+        let (format, path) = if picker.selected == 0 {
+            ("CSV", write_analytics_csv(self)?)
+        } else {
+            ("TSV", write_analytics_tsv(self)?)
+        };
+        self.message = format!("Analysis {format} exported · {}", path.display());
         Ok(())
     }
     fn finish_active_challenge(
@@ -46754,6 +46775,9 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.scene_status_picker.is_some() {
         draw_scene_status_picker_overlay(f, s);
     }
+    if s.analytics_export_picker.is_some() {
+        draw_analytics_export_picker_overlay(f, s);
+    }
     if s.unicode_scope_picker.is_some() {
         draw_unicode_scope_picker_overlay(f, s);
     }
@@ -47105,6 +47129,50 @@ fn draw_scene_open_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         picker.selected.min(picker.scenes.len().saturating_sub(1)),
     ));
     f.render_stateful_widget(list, area, &mut selection);
+}
+
+fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(picker) = &s.analytics_export_picker else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.saturating_sub(4).min(54);
+    let height = 7.min(area.height.saturating_sub(2));
+    if width < 28 || height < 7 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Export Analysis Report ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let options = ["CSV · comma-separated values", "TSV · tab-separated values"];
+    let mut lines = options
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
+            let selected = index == picker.selected;
+            let style = if selected {
+                Style::default().fg(Color::White).bg(Color::Blue)
+            } else {
+                Style::default()
+            };
+            Line::from(Span::styled(
+                format!("{} {label}", if selected { "▸" } else { " " }),
+                style,
+            ))
+        })
+        .collect::<Vec<_>>();
+    lines.push(Line::from("↑/↓ choose · Enter export · Esc cancel"));
+    f.render_widget(Paragraph::new(lines), inner);
 }
 
 fn draw_scene_status_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
@@ -52661,6 +52729,17 @@ fn csv_escape_field(value: &str) -> String {
     }
 }
 
+fn tsv_escape_field(value: &str) -> String {
+    if value
+        .chars()
+        .any(|character| matches!(character, '\t' | '"' | '\n' | '\r'))
+    {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_owned()
+    }
+}
+
 fn write_analytics_csv(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let sections = analytics_sections(&workspace_items(state));
     let exports = state.app.project_root().join("exports");
@@ -52686,6 +52765,40 @@ fn write_analytics_csv(state: &AppState) -> Result<PathBuf, Box<dyn std::error::
                 "{},{}",
                 csv_escape_field(&category),
                 csv_escape_field(&row)
+            )?;
+        }
+    }
+    temporary.as_file().sync_all()?;
+    temporary.persist_noclobber(&destination)?;
+    fs::File::open(&exports)?.sync_all()?;
+    Ok(relative)
+}
+
+fn write_analytics_tsv(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let sections = analytics_sections(&workspace_items(state));
+    let exports = state.app.project_root().join("exports");
+    fs::create_dir_all(&exports)?;
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let relative = PathBuf::from("exports").join(format!("analysis-report-{timestamp}.tsv"));
+    let destination = state.app.project_root().join(&relative);
+    if destination.exists() {
+        return Err(format!(
+            "refusing to overwrite existing report {}",
+            destination.display()
+        )
+        .into());
+    }
+
+    let mut temporary = tempfile::NamedTempFile::new_in(&exports)?;
+    use std::io::Write;
+    writeln!(temporary, "Category\tResult")?;
+    for (category, rows) in sections {
+        for row in rows {
+            writeln!(
+                temporary,
+                "{}\t{}",
+                tsv_escape_field(&category),
+                tsv_escape_field(&row)
             )?;
         }
     }
@@ -57926,6 +58039,22 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if s.editor_preferences_dialog.is_some() {
         diagnostics::handler("modal", "handle_editor_preferences_dialog_key");
         s.handle_editor_preferences_dialog_key(k)?;
+        return Ok(false);
+    }
+    if s.analytics_export_picker.is_some() {
+        match k.code {
+            KeyCode::Esc => {
+                s.analytics_export_picker = None;
+                s.message = "Analysis export cancelled · no file written".into();
+            }
+            KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
+                if let Some(picker) = s.analytics_export_picker.as_mut() {
+                    picker.selected = 1usize.saturating_sub(picker.selected);
+                }
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => s.finish_analytics_export_picker()?,
+            _ => {}
+        }
         return Ok(false);
     }
     if let Some(settings) = s.manuscript_status_settings.as_mut() {
@@ -76087,6 +76216,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -87998,6 +88128,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -88148,6 +88279,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -88418,6 +88550,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -88572,6 +88705,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -88880,6 +89014,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -89034,6 +89169,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -91255,6 +91391,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -91626,6 +91763,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -93497,6 +93635,14 @@ mod tests {
     }
 
     #[test]
+    fn analytics_tsv_escaping_quotes_tabs_quotes_and_multiline_values() {
+        assert_eq!(tsv_escape_field("plain value"), "plain value");
+        assert_eq!(tsv_escape_field("series\ttitle"), "\"series\ttitle\"");
+        assert_eq!(tsv_escape_field("the \"first\""), "\"the \"\"first\"\"\"");
+        assert_eq!(tsv_escape_field("two\nlines"), "\"two\nlines\"");
+    }
+
+    #[test]
     fn analytics_custom_metadata_reports_applicable_owner_denominators() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
@@ -94454,6 +94600,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -94618,6 +94765,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -94834,6 +94982,7 @@ mod tests {
             bulk_node_insert: None,
             scene_open_picker: None,
             scene_status_picker: None,
+            analytics_export_picker: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,

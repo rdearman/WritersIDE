@@ -442,6 +442,12 @@ the production menu or reports exist.
 | U | Research Coverage… | |
 | / | Search All Commands… | Ctrl+P |
 
+The current production Analysis menu implements Writing Progress and
+**Export Report…**. Export Report opens a format selector for CSV and TSV.
+These implemented routes are partial evidence only; report-family selectors,
+configurable saved reports, the remaining approved formats and author
+acceptance are incomplete.
+
 Use selection dialogues for report families, metadata-driven applicability
 rather than rigid book-type restrictions, explicit denominators and unknowns,
 and revision-aware shared-buffer data. Reports are read-only pane-compatible
