@@ -38513,10 +38513,11 @@ impl AppState {
             4 => ("HTML", write_analytics_html(self)?),
             5 => ("SVG", write_analytics_svg(self)?),
             6 => ("SVG plotline coverage", write_analytics_plotline_svg(self)?),
-            _ => (
+            7 => (
                 "SVG character coverage",
                 write_analytics_character_svg(self)?,
             ),
+            _ => ("SVG location coverage", write_analytics_location_svg(self)?),
         };
         self.message = format!("Analysis {format} exported · {}", path.display());
         Ok(())
@@ -47145,7 +47146,7 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     };
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(54);
-    let height = 11.min(area.height.saturating_sub(2));
+    let height = 12.min(area.height.saturating_sub(2));
     if width < 28 || height < 9 {
         return;
     }
@@ -47171,6 +47172,7 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         "SVG · scene status chart",
         "SVG · plotline coverage chart",
         "SVG · character coverage chart",
+        "SVG · location coverage chart",
     ];
     let mut lines = options
         .iter()
@@ -52894,6 +52896,63 @@ fn analytics_character_chart_data(rows: &[String]) -> Result<Vec<AnalyticsChartB
     Ok(bars)
 }
 
+fn analytics_location_chart_data(rows: &[String]) -> Result<Vec<AnalyticsChartBar>, String> {
+    let denominator = rows
+        .iter()
+        .find_map(|row| {
+            row.strip_prefix("Location coverage · denominator ")
+                .and_then(|tail| tail.split_whitespace().next())
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+        .ok_or_else(|| "location coverage report has no denominator".to_owned())?;
+    let mut bars = Vec::new();
+    for row in rows {
+        let Some(value) = row.strip_prefix("Location · ") else {
+            continue;
+        };
+        let Some((label_and_count, _)) = value.split_once(" scenes (") else {
+            continue;
+        };
+        let Some((label, count)) = label_and_count.rsplit_once(" · ") else {
+            continue;
+        };
+        let Some((count, row_denominator)) = count.split_once('/') else {
+            continue;
+        };
+        let (Ok(value), Ok(row_denominator)) =
+            (count.parse::<usize>(), row_denominator.parse::<usize>())
+        else {
+            continue;
+        };
+        if label.is_empty() || row_denominator != denominator {
+            continue;
+        }
+        bars.push(AnalyticsChartBar {
+            label: label.to_owned(),
+            value,
+            denominator,
+        });
+    }
+    if let Some((count, row_denominator)) = rows
+        .iter()
+        .find_map(|row| row.strip_prefix("No-location scenes · ")?.split_once('/'))
+    {
+        let (Ok(value), Ok(row_denominator)) =
+            (count.parse::<usize>(), row_denominator.parse::<usize>())
+        else {
+            return Ok(bars);
+        };
+        if row_denominator == denominator {
+            bars.push(AnalyticsChartBar {
+                label: "No location assigned".into(),
+                value,
+                denominator,
+            });
+        }
+    }
+    Ok(bars)
+}
+
 fn escape_analytics_xml(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
@@ -53037,6 +53096,27 @@ fn analytics_character_chart_svg(rows: &[String]) -> Result<String, String> {
     ))
 }
 
+fn analytics_location_chart_svg(rows: &[String]) -> Result<String, String> {
+    let bars = analytics_location_chart_data(rows)?;
+    let denominator = rows
+        .iter()
+        .find_map(|row| {
+            row.strip_prefix("Location coverage · denominator ")
+                .and_then(|tail| tail.split_whitespace().next())
+                .and_then(|value| value.parse::<usize>().ok())
+        })
+        .ok_or_else(|| "location coverage report has no denominator".to_owned())?;
+    Ok(analytics_association_chart_svg(
+        "Location scene coverage",
+        &format!(
+            "Scene counts associated with each location. A scene can use multiple locations, so location percentages can overlap. No location assigned is shown separately. Each percentage uses all {denominator} manuscript scenes as its denominator."
+        ),
+        &format!("Denominator: {denominator} manuscript scenes · Location assignments can overlap"),
+        "No locations or locationless scenes are defined.",
+        &bars,
+    ))
+}
+
 fn write_analytics_svg(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let rows = analytics_scene_status_rows(&state.app);
     let report = analytics_status_chart_svg(&rows)?;
@@ -53067,6 +53147,19 @@ fn write_analytics_character_svg(state: &AppState) -> Result<PathBuf, Box<dyn st
     let report =
         analytics_character_chart_svg(&analytics_character_coverage_rows(&data, &characters))?;
     write_analytics_text_with_name(state, "character-coverage", "svg", &report)
+}
+
+fn write_analytics_location_svg(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let data = state.app.analytics_dataset()?;
+    let locations = state
+        .app
+        .list_locations()?
+        .into_iter()
+        .map(|location| (location.id.to_string(), location.name))
+        .collect::<Vec<_>>();
+    let report =
+        analytics_location_chart_svg(&analytics_location_coverage_rows(&data, &locations))?;
+    write_analytics_text_with_name(state, "location-coverage", "svg", &report)
 }
 
 fn write_analytics_csv(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
@@ -58808,9 +58901,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
                 if let Some(picker) = s.analytics_export_picker.as_mut() {
                     picker.selected = if k.code == KeyCode::Up || k.code == KeyCode::BackTab {
-                        (picker.selected + 7) % 8
+                        (picker.selected + 8) % 9
                     } else {
-                        (picker.selected + 1) % 8
+                        (picker.selected + 1) % 9
                     };
                 }
             }
@@ -94143,6 +94236,40 @@ mod tests {
         .unwrap();
         assert!(empty.contains("No characters are defined."));
         assert!(analytics_character_chart_svg(&[]).is_err());
+    }
+
+    #[test]
+    fn analytics_location_svg_includes_unassigned_scenes_and_overlap() {
+        let rows = vec![
+            "Location coverage · denominator 3 scenes".into(),
+            "Word denominator · 12 scene words".into(),
+            "Location · Harbor · 2/3 scenes (66.7%) · 8 associated words (66.7% of scene words)".into(),
+            "Location · Harbor · Archive · 1/3 scenes (33.3%) · 4 associated words (33.3% of scene words)".into(),
+            "No-location scenes · 1/3".into(),
+        ];
+        let bars = analytics_location_chart_data(&rows).unwrap();
+        assert_eq!(bars.len(), 3);
+        assert_eq!(bars[0].label, "Harbor");
+        assert_eq!(bars[1].label, "Harbor · Archive");
+        assert_eq!((bars[0].value, bars[0].denominator), (2, 3));
+        assert_eq!(bars[2].label, "No location assigned");
+        assert_eq!((bars[2].value, bars[2].denominator), (1, 3));
+
+        let overlapping = vec![
+            "Location coverage · denominator 3 scenes".into(),
+            "Location · Harbor · 2/3 scenes (66.7%) · 8 associated words (66.7% of scene words)"
+                .into(),
+            "Location · Archive · 2/3 scenes (66.7%) · 4 associated words (33.3% of scene words)"
+                .into(),
+            "No-location scenes · 1/3".into(),
+        ];
+        let bars = analytics_location_chart_data(&overlapping).unwrap();
+        assert!(bars.iter().map(|bar| bar.value).sum::<usize>() > 3);
+        let svg = analytics_location_chart_svg(&overlapping).unwrap();
+        assert!(svg.contains("Location scene coverage"));
+        assert!(svg.contains("Location assignments can overlap"));
+        assert!(svg.contains("No location assigned"));
+        assert!(analytics_location_chart_svg(&[]).is_err());
     }
 
     #[test]

@@ -1,3 +1,11 @@
+## 13 December 2026 — #102 location coverage SVG
+
+Analysis > Export Report now includes per-location scene coverage and a
+separate “No location assigned” bar. The chart states the denominator and
+explains that multi-location assignments overlap. Focused unit and production
+menu PTY checks pass; strict terminal Clippy, formatting, harness syntax and
+diff checks pass. T4 and human acceptance remain open.
+
 ## 13 December 2026 — #102 character coverage SVG
 
 Analysis > Export Report now includes a character-coverage SVG with all-scene
@@ -8,8 +16,8 @@ T4 or human acceptance is claimed.
 
 ## Current checkpoint — 13 December 2026
 
-Analysis export now includes scene-status, plotline-coverage and
-character-coverage SVGs. Association charts state the manuscript-scene
+Analysis export now includes scene-status, plotline-coverage,
+character-coverage and location-coverage SVGs. Association charts state the manuscript-scene
 denominator, disclose overlap, retain unused entities and use separate
 non-overwriting filenames. Production Analysis PTY tests use overlapping
 plotline and character assignments and include an absent character. Focused

@@ -1769,6 +1769,42 @@ def main():
                 )
             ):
                 raise AssertionError("character SVG omitted overlapping or absent-character coverage")
+            open_global_menu_category("Analysis")
+            select_visible_menu_item("Export Report…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Export Analysis Report", b"SVG", b"location coverage chart"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Export Report did not expose the location SVG chart")
+            for _ in range(8):
+                os.write(master, b"\x1b[B")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Analysis SVG location coverage exported",), menu_start, timeout=4.0
+            ):
+                raise AssertionError("Analysis menu did not export the location chart")
+            location_charts = list(exports.glob("analysis-location-coverage-*.svg"))
+            if len(location_charts) != 1:
+                raise AssertionError(
+                    f"expected one location SVG chart, got {location_charts!r}"
+                )
+            location_chart = location_charts[0].read_bytes()
+            if not all(
+                marker in location_chart
+                for marker in (
+                    b"Location scene coverage",
+                    b"Denominator: 3 manuscript scenes",
+                    b"Location assignments can overlap",
+                    b"Harbor",
+                    b"2/3, 66.7%",
+                    b"Archive",
+                    b"No location assigned",
+                    b"1/3, 33.3%",
+                )
+            ):
+                raise AssertionError("location SVG omitted assigned or unassigned scene coverage")
             for _ in range(7):  # Writing progress → Characters with activity expanded.
                 os.write(master, b"k")
                 read_for(0.05)

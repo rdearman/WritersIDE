@@ -1,3 +1,14 @@
+## 13 December 2026 — #102 location coverage SVG export
+
+Analysis > Export Report now includes a location-coverage SVG. It reports
+per-location scene coverage and explicitly includes scenes with no location;
+the description warns that locations overlap when scenes use more than one.
+The chart shares the accessible escaped SVG renderer. A focused calculation
+test and the production Analysis menu PTY verify assigned and unassigned
+scenes, denominators and the generated file. No T4 or human acceptance is
+claimed; the broader hierarchical analytics, drill-down and configurable
+reports remain incomplete.
+
 ## 13 December 2026 — #102 character coverage SVG export
 
 Analysis > Export Report now also offers an accessible character-coverage SVG.

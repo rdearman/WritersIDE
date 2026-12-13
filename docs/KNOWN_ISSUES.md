@@ -1,3 +1,11 @@
+## 13 December 2026 — #102 location coverage SVG
+
+Analysis export now includes per-location scene coverage and an explicit bar
+for scenes without a location. It warns about overlapping location
+assignments. Focused unit and production-menu PTY checks pass. Broader
+hierarchical analytics, drill-down, configurable reports, non-fiction
+coverage, full T4 and human acceptance remain outstanding.
+
 ## 13 December 2026 — #102 character coverage SVG
 
 The Analysis export menu now offers character scene coverage as a standalone

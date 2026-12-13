@@ -221,6 +221,7 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Export Analysis as SVG; confirm the scene-status bars show the configured status labels, integer counts, percentages and all-manuscript-scene denominator, including a zero-scene project.
 - [ ] Export the plotline-coverage SVG; confirm the all-scene denominator, overlap warning, unused plotlines and per-plot percentages (combined percentages may exceed 100%).
 - [ ] Export the character-coverage SVG; confirm the all-scene denominator, overlap warning, per-character percentages, zero-appearance characters and combined percentages above 100% where applicable.
+- [ ] Export the location-coverage SVG; confirm the all-scene denominator, location overlap disclosure, per-location counts, and the separate count for scenes without a location.
 - [ ] Review Linguistic Analysis on prose with the correct per-document language, including unsaved edits; confirm English estimated-syllable results and short-sample warnings, Swedish LIX results, and explicit handling of unsupported languages.
 - [ ] The Alpha 108 character and plot coverage rows are compact summaries, not the approved hierarchical analytics browser, drill-down, configurable reports or CSV export.
 EOF
