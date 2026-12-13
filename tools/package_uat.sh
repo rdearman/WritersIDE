@@ -226,6 +226,7 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Export the word-budget SVG with loaded unsaved edits; confirm Book, nested structural items and Scenes reflect live actual/target words without saving those edits, preserve manual/calculated modes, and label over-target values.
 - [ ] Define a Scene-applicable Enum field such as Content type; in Analysis > Content Composition verify allowed categories including unused values, unclassified scenes, scene/word denominators and scene drill-down.
 - [ ] Define a Scene-applicable Enum field named with Topic or Theme; verify Analysis exposes Topics and Themes independently of Book type and shows values, unclassified scenes, denominators and scene results.
+- [ ] In Analysis > Figures and Objects, confirm semantic Markdown image-reference and table counts across scene/prose documents, contributing document names, and the explicit note that equations are not yet classified.
 - [ ] Review Linguistic Analysis on prose with the correct per-document language, including unsaved edits; confirm English estimated-syllable results and short-sample warnings, Swedish LIX results, and explicit handling of unsupported languages.
 - [ ] The Alpha 108 character and plot coverage rows are compact summaries, not the approved hierarchical analytics browser, drill-down, configurable reports or CSV export.
 EOF
