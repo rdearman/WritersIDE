@@ -52489,6 +52489,8 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             "Chronology"
         } else if row_start.starts_with("Figures and objects")
             || row_start.starts_with("Embedded images")
+            || row_start.starts_with("Image alt text")
+            || row_start.starts_with("Missing image alt text")
             || row_start.starts_with("Markdown tables")
             || row_start.starts_with("Equation analysis")
         {
@@ -54900,12 +54902,23 @@ fn analytics_figures_and_tables_rows(state: &AppState) -> Vec<String> {
     }
 
     let mut images = 0usize;
+    let mut images_with_alt_text = 0usize;
     let mut tables = 0usize;
     let mut rows = vec!["Figures and objects · semantic manuscript inventory".to_owned()];
     for (label, source) in &documents {
         let (image_count, table_count) = analytics_semantic_media_counts(source);
         images += image_count;
         tables += table_count;
+        let image_alt_text = analytics_semantic_image_alt_text(source);
+        images_with_alt_text += image_alt_text.iter().filter(|has_text| **has_text).count();
+        for (index, has_text) in image_alt_text.iter().enumerate() {
+            if !has_text {
+                rows.push(format!(
+                    "Missing image alt text · {label} · image {}",
+                    index + 1
+                ));
+            }
+        }
         if image_count > 0 {
             rows.push(format!(
                 "{label} · {image_count} embedded image reference(s)"
@@ -54929,6 +54942,12 @@ fn analytics_figures_and_tables_rows(state: &AppState) -> Vec<String> {
             documents.len()
         ),
     );
+    rows.insert(
+        3,
+        format!(
+            "Image alt text · {images_with_alt_text}/{images} images have non-empty alternative text"
+        ),
+    );
     rows.push(
         "Equation analysis unavailable · the semantic Markdown model does not classify equations"
             .into(),
@@ -54949,6 +54968,52 @@ fn analytics_semantic_media_counts(source: &str) -> (usize, usize) {
         .filter(|node| matches!(node.kind, story_document::SemanticKind::Table))
         .count();
     (images, tables)
+}
+
+fn analytics_semantic_image_alt_text(source: &str) -> Vec<bool> {
+    let semantic = story_document::SemanticDocument::parse(source);
+    semantic
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(image_index, image)| {
+            if !matches!(image.kind, story_document::SemanticKind::Image { .. }) {
+                return None;
+            }
+            let alt_text = semantic
+                .nodes
+                .iter()
+                .skip(image_index + 1)
+                .filter(|node| {
+                    node.source.start >= image.source.start
+                        && node.source.end <= image.source.end
+                        && semantic_node_has_ancestor(&semantic.nodes, node, image_index)
+                })
+                .filter_map(|node| match &node.kind {
+                    story_document::SemanticKind::Text { value }
+                    | story_document::SemanticKind::InlineCode { value } => Some(value.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("");
+            Some(!alt_text.trim().is_empty())
+        })
+        .collect()
+}
+
+fn semantic_node_has_ancestor(
+    nodes: &[story_document::SemanticNode],
+    node: &story_document::SemanticNode,
+    ancestor: usize,
+) -> bool {
+    let mut parent = node.parent;
+    while let Some(index) = parent {
+        if index == ancestor {
+            return true;
+        }
+        parent = nodes.get(index).and_then(|node| node.parent);
+    }
+    false
 }
 
 fn analytics_issue_rows(app: &WriterApp) -> Vec<String> {
@@ -95864,6 +95929,11 @@ mod tests {
     fn analytics_semantic_media_counts_images_and_markdown_tables_without_inference() {
         let source = "![map](map.svg)\n\n| Heading | Value |\n| --- | --- |\n| A | 1 |\n\n$e=mc^2$";
         assert_eq!(analytics_semantic_media_counts(source), (1, 1));
+        assert_eq!(analytics_semantic_image_alt_text(source), vec![true]);
+        assert_eq!(
+            analytics_semantic_image_alt_text("![**Harbor** at dawn](harbor.svg)\n\n![](map.svg)"),
+            vec![true, false]
+        );
         assert_eq!(analytics_semantic_media_counts("plain prose only"), (0, 0));
     }
 

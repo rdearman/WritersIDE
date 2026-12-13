@@ -1468,9 +1468,11 @@ def main():
                     marker.encode("utf-8")
                     for marker in (
                         "Figures and Objects",
-                        "Embedded images · 1",
+                        "Embedded images · 2",
+                        "Image alt text · 1/2 images have non-empty alternative text",
+                        "Missing image alt text · Scene · Illustrated scene · image 2",
                         "Markdown tables · 1",
-                        "Illustrated scene · 1 embedded image",
+                        "Illustrated scene · 2 embedded image",
                         "Illustrated scene · 1 Markdown table",
                         "Equation analysis unavailable",
                     )

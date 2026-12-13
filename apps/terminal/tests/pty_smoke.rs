@@ -2208,7 +2208,7 @@ fn production_pty_analysis_reports_semantic_images_and_tables() {
     app.save_scene_text(
         scene,
         Some(&hash),
-        "Text.\n\n![](diagram.svg)\n\n| Name | Value |\n| --- | --- |\n| A | 1 |",
+        "Text.\n\n![Harbor map](harbor.svg)\n\n![](diagram.svg)\n\n| Name | Value |\n| --- | --- |\n| A | 1 |",
     )
     .unwrap();
     drop(app);

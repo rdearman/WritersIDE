@@ -44,7 +44,10 @@ counts. This does not provide caption/asset metadata analysis, equations,
 cross-reference analysis, configurable reports, full T4 or human acceptance.
 The focused figure/table PTY (1/1, 3.03 s), existing comprehensive Analysis
 menu PTY (1/1, 96.83 s), two unit tests, formatting, Python syntax and strict
-terminal Clippy passed. No full T4 was run.
+terminal Clippy passed. No full T4 was run. Image alt-text coverage and
+missing-alt diagnostics have since been added; captions, managed asset
+metadata, equations, cross-reference analysis, configurable reports, full T4
+and human acceptance remain outstanding.
 
 ## 13 December 2026 — #102 Topics and Themes from author metadata
 

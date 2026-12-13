@@ -33,6 +33,9 @@ Markdown model has no equation nodes. Captions, managed asset metadata,
 cross-references, and the remainder of the approved figures/objects analysis
 are still incomplete. Focused unit and author-menu production PTY tests pass;
 T4 and human acceptance remain open.
+The report now also counts non-empty semantic image alt text and lists image
+references with missing descriptions by source document. Caption and managed
+asset metadata analysis remain unimplemented.
 
 ## 13 December 2026 — #102 Topics and Themes
 

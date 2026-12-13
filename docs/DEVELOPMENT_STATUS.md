@@ -38,6 +38,18 @@ Verification: two focused unit tests, the new production figure/table PTY,
 the existing comprehensive Analysis-menu PTY, formatting, PTY Python syntax
 and strict terminal Clippy all pass. No full T4 was run.
 
+## 13 December 2026 — #102 image alt-text diagnostics
+
+The Figures and Objects report now counts non-empty alternative text on
+semantic Markdown images and lists each image reference with missing alt text
+by manuscript document. It reads the existing semantic image nodes and does
+not alter manuscript source. A focused parser-backed unit test distinguishes
+formatted non-empty alt text from an empty description; the production
+Analysis-menu PTY verifies the rendered count and missing-image diagnostic.
+Strict terminal Clippy, formatting, PTY harness syntax and diff checks pass.
+This does not add captions, managed asset metadata, equation semantics,
+cross-reference analysis, saved report definitions, T4 or human acceptance.
+
 ## 13 December 2026 — #102 Topics and Themes
 
 Scene Enum fields whose names identify a topic or theme now appear in their
