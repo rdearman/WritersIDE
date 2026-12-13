@@ -1982,9 +1982,10 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
     let mut app = WriterApp::create_project(&project, "Plot Coverage Analysis").unwrap();
     let project_id = app.get_project().unwrap().id;
     let chapter = app.create_chapter(None, "Part One", 0).unwrap();
+    let section = app.create_section("Part Two", 1).unwrap();
     let first = app.create_scene(chapter, "First", 0).unwrap();
     let second = app.create_scene(chapter, "Second", 1).unwrap();
-    let unassigned = app.create_scene(chapter, "Unassigned", 2).unwrap();
+    let unassigned = app.create_scene(section, "Unassigned", 0).unwrap();
     app.set_scene_language(second, Some("sv-SE")).unwrap();
     app.set_scene_language(unassigned, Some("fr-FR")).unwrap();
     app.update_scene_statuses(&[first], story_core::SceneStatus::Drafting)

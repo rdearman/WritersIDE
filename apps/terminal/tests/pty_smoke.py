@@ -2321,22 +2321,24 @@ def main():
             )
             if not wait_for_screen_fragments(plot_markers, menu_start, timeout=3.0):
                 raise AssertionError("plot coverage category did not show overlapping associations")
-            os.write(master, b"\x1b[C")  # Expand chapter-progression results.
+            os.write(master, b"\x1b[C")  # Expand outline-container progression results.
             if not wait_for_screen_fragments(
-                ("Chapter progression".encode("utf-8"),), menu_start, timeout=3.0
+                ("Outline progression".encode("utf-8"),), menu_start, timeout=3.0
             ):
-                raise AssertionError("plot analysis did not expose chapter progression")
+                raise AssertionError("plot analysis did not expose outline progression")
             os.write(master, b"j")  # Plotline coverage subsection.
             read_for(0.12)
-            os.write(master, b"\x1b[B\x1b[B")  # Chapter progression subsection.
+            os.write(master, b"\x1b[B\x1b[B")  # Outline progression subsection.
             progression_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
-                    "Plots and subplots / Chapter progression",
-                    "Plotline progression · Chapter Part One · 3 scenes · 7 scene words",
+                    "Plots and subplots / Outline progression",
+                    "Plotline progression · Chapter Part One · 2 scenes · 6 words",
                     "Plotline progression · associations overlap",
-                    "Plotline in Chapter Part One · Main Plot · 2/3 scenes",
-                    "Plotline absent from Chapter Part One · Unstarted Plot · 0/3 scenes",
+                    "Plotline in Chapter Part One · Main Plot · 2/2 scenes",
+                    "Plotline absent from Chapter Part One · Unstarted Plot · 0/2 scenes",
+                    "Plotline progression · Section Part Two · 1 scene · 1 word",
+                    "Plotline absent from Section Part Two · Main Plot · 0/1 scenes",
                 )
             )
             if not wait_for_screen_fragments(progression_markers, menu_start, timeout=3.0):
@@ -2347,7 +2349,7 @@ def main():
                     if marker.decode("utf-8").replace(" ", "") not in visible
                 ]
                 raise AssertionError(
-                    f"chapter progression omitted markers {missing!r}; screen: "
+                    f"outline progression omitted markers {missing!r}; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x1b[D")  # Collapse before moving to Structure & budgets.
@@ -2359,7 +2361,7 @@ def main():
                     "Structure & budgets",
                     "Hierarchical word budget",
                     "Book · 7/100 words",
-                    "Part One · 7/50 words",
+                    "Part One · 6/50 words",
                     "Scene · First · 2/10 words",
                 )
             )
@@ -2657,7 +2659,7 @@ def main():
                     b"Actual versus planned manuscript words",
                     b"7 / 100",
                     b"Part One",
-                    b"7 / 50",
+                    b"6 / 50",
                     b"Scene",
                     b"2 / 10",
                     b"manual",

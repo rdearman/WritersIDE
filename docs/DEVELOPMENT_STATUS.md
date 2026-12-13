@@ -1,13 +1,13 @@
-## 13 December 2026 — #102 chapter plotline progression
+## 13 December 2026 — #102 outline plotline progression
 
-Analysis > Plots and subplots now exposes a Chapter progression report using
-the stored scene-to-Chapter identity. Each populated Chapter reports its own
-scene and word denominators, every defined plotline's presence/absence, and
-contributing Scene rows. Scenes without a Chapter assignment are shown
-separately; plotline associations are explicitly allowed to overlap. The
-focused unit test passed, and the production author-menu PTY passed (1/1,
-108.94 s). Strict terminal Clippy, formatting, PTY Python syntax and diff
-checks pass. No full T4 or human acceptance is claimed.
+Analysis > Plots and subplots now exposes Outline progression grouped by the
+actual scene-placement parent, distinguishing Sections, Chapters, Book-level
+Scenes and unplaced Scenes. Each group reports scene/word denominators,
+plotline presence/absence and contributing Scene rows; associations overlap.
+The focused calculation test passes. The production author-menu PTY verifies
+both Chapter and Section results, existing report/export interactions, and
+passes (1/1, 111.13 s). Formatting, strict terminal Clippy, PTY Python syntax
+and diff checks pass. No full T4 or human acceptance is claimed.
 
 ## 13 December 2026 — #102 selected-passage readability
 

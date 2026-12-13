@@ -1,14 +1,14 @@
-## 13 December 2026 — #102 plotline progression by Chapter
+## 13 December 2026 — #102 plotline progression by outline container
 
-Plots and subplots now has a navigable Chapter progression subsection. For
-each Chapter containing scenes, it shows that Chapter's scene/word denominator,
-every defined plotline's presence or absence, and contributing Scene rows for
-drill-down. Scenes without a Chapter assignment are kept in a distinct bucket.
-The report uses stored `chapter_id`; it does not infer Acts from names. The
-focused calculation unit test passed, and the production author-menu PTY
-passed (1/1, 108.94 s). Formatting, strict terminal Clippy, PTY Python syntax
-and diff checks pass. This does not complete #102; full T4 and human acceptance
-remain open.
+Plots and subplots now has a navigable Outline progression subsection. It
+groups scenes by their actual placement parent and distinguishes Section,
+Chapter, direct Book-level and unplaced scenes. Per-container denominators,
+plotline presence/absence and contributing Scene rows use current scene
+placement and text counts; no act titles are inferred. Focused calculation
+tests cover all four placement cases. The production Analysis PTY fixture
+includes both a Chapter and Section and passes (1/1, 111.13 s). Formatting,
+strict terminal Clippy, PTY Python syntax and diff checks pass. No T4 or human
+acceptance is claimed.
 
 ## 13 December 2026 — #102 selected-passage readability
 

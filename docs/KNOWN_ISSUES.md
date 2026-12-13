@@ -1,11 +1,13 @@
-## 13 December 2026 — #102 chapter-level plotline progression
+## 13 December 2026 — #102 outline-level plotline progression
 
-Plots and subplots now include a Chapter progression subsection. It reports
-scene and word denominators per chapter, plotline presence and absence, and
-contributing scenes; scenes without a Chapter assignment are labelled
-separately. It uses stored scene-to-Chapter identity and does not infer Acts
-from titles. Focused calculation and production Analysis PTY checks pass (the
-PTY journey took 108.94 seconds). Full T4 and human acceptance remain open.
+Plots and subplots now include an Outline progression subsection. It groups
+by the actual placement parent and distinguishes Sections, Chapters,
+Book-level Scenes and unplaced Scenes. Each group reports scene/word
+denominators, plotline presence/absence and contributing scenes. It does not
+infer Acts from titles. Focused calculation and production Analysis PTY pass
+(1/1, 111.13 seconds) with both Chapter and Section placement. Full T4 and
+human acceptance remain open. Formatting, strict terminal Clippy, PTY Python
+syntax and diff checks also pass.
 
 ## 13 December 2026 — #102 chapter readability remains partial
 
