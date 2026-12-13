@@ -1,3 +1,11 @@
+## 13 December 2026 — #102 hierarchical word-budget SVG
+
+The export menu now visualizes Book, structural container and Scene actual
+words against positive manual or calculated targets; overruns are labeled.
+Focused unit and production-menu PTY checks pass. The hierarchical analytics
+browser, remaining reports, configurable definitions, full T4 and human
+acceptance remain outstanding.
+
 ## 13 December 2026 — #102 POV distribution SVG
 
 Analysis export now includes per-character POV assignment and no-recorded-POV

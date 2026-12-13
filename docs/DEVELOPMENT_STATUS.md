@@ -1,3 +1,10 @@
+## 13 December 2026 — #102 hierarchical word-budget SVG
+
+Analysis export now visualizes actual versus planned words at Book, structural
+container and Scene levels, retaining manual/calculated labels and showing
+overruns. Focused unit and production-menu PTY checks pass. T4 and human
+acceptance remain open.
+
 ## 13 December 2026 — #102 POV distribution SVG
 
 Analysis export now includes a POV distribution chart with a distinct
@@ -23,9 +30,9 @@ T4 or human acceptance is claimed.
 ## Current checkpoint — 13 December 2026
 
 Analysis export now includes scene-status, plotline-coverage,
-character-coverage, location-coverage and POV-distribution SVGs. Association
-charts state the manuscript-scene denominator, disclose overlap, retain unused
-entities and use separate non-overwriting filenames. Production Analysis PTY
+character-coverage, location-coverage and POV-distribution SVGs, plus a
+hierarchical actual-versus-target word chart. Association charts state the
+manuscript-scene denominator, disclose overlap, retain unused entities and use separate non-overwriting filenames. Production Analysis PTY
 tests verify overlapping plotline/character assignments, absent characters,
 unassigned locations and no-recorded-POV scenes. Focused tests, strict terminal
 Clippy, formatting, harness syntax and diff checks pass. No T4 or human

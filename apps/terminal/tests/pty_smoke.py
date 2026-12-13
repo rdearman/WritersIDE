@@ -1838,6 +1838,43 @@ def main():
                 )
             ):
                 raise AssertionError("POV SVG omitted assigned or unassigned scene coverage")
+            open_global_menu_category("Analysis")
+            select_visible_menu_item("Export Report…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Export Analysis Report", b"actual vs planned words chart"),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Export Report did not expose the word-budget SVG chart")
+            for _ in range(10):
+                os.write(master, b"\x1b[B")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Analysis SVG word budget exported",), menu_start, timeout=4.0
+            ):
+                raise AssertionError("Analysis menu did not export the word-budget chart")
+            budget_charts = list(exports.glob("analysis-word-budget-*.svg"))
+            if len(budget_charts) != 1:
+                raise AssertionError(
+                    f"expected one word-budget SVG chart, got {budget_charts!r}"
+                )
+            budget_chart = budget_charts[0].read_bytes()
+            if not all(
+                marker in budget_chart
+                for marker in (
+                    b"Actual versus planned manuscript words",
+                    b"7 / 100",
+                    b"Part One",
+                    b"7 / 50",
+                    b"Scene",
+                    b"2 / 10",
+                    b"manual",
+                )
+            ):
+                raise AssertionError(
+                    "word-budget SVG omitted the Book, container or scene actual/target values"
+                )
             for _ in range(7):  # Writing progress → Characters with activity expanded.
                 os.write(master, b"k")
                 read_for(0.05)

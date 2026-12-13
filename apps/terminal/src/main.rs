@@ -38518,7 +38518,8 @@ impl AppState {
                 write_analytics_character_svg(self)?,
             ),
             8 => ("SVG location coverage", write_analytics_location_svg(self)?),
-            _ => ("SVG POV distribution", write_analytics_pov_svg(self)?),
+            9 => ("SVG POV distribution", write_analytics_pov_svg(self)?),
+            _ => ("SVG word budget", write_analytics_word_budget_svg(self)?),
         };
         self.message = format!("Analysis {format} exported · {}", path.display());
         Ok(())
@@ -47147,7 +47148,7 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     };
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(54);
-    let height = 13.min(area.height.saturating_sub(2));
+    let height = 14.min(area.height.saturating_sub(2));
     if width < 28 || height < 9 {
         return;
     }
@@ -47175,10 +47176,20 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         "SVG · character coverage chart",
         "SVG · location coverage chart",
         "SVG · POV distribution chart",
+        "SVG · actual vs planned words chart",
     ];
+    let visible_options = inner.height.saturating_sub(1).max(1) as usize;
+    let first_option = picker
+        .selected
+        .saturating_sub(visible_options.saturating_sub(1));
+    let last_option = first_option
+        .saturating_add(visible_options)
+        .min(options.len());
     let mut lines = options
         .iter()
         .enumerate()
+        .skip(first_option)
+        .take(last_option.saturating_sub(first_option))
         .map(|(index, label)| {
             let selected = index == picker.selected;
             let style = if selected {
@@ -52778,6 +52789,15 @@ struct AnalyticsChartBar {
     denominator: usize,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct AnalyticsBudgetChartBar {
+    label: String,
+    depth: usize,
+    actual: u64,
+    target: u64,
+    mode: String,
+}
+
 fn analytics_status_chart_data(rows: &[String]) -> Result<Vec<AnalyticsChartBar>, String> {
     let denominator = rows
         .iter()
@@ -53001,6 +53021,36 @@ fn analytics_pov_chart_data(rows: &[String]) -> Result<Vec<AnalyticsChartBar>, S
     Ok(bars)
 }
 
+fn analytics_word_budget_chart_data(rows: &[String]) -> Vec<AnalyticsBudgetChartBar> {
+    rows.iter()
+        .filter_map(|row| {
+            let indent = row.len().saturating_sub(row.trim_start().len());
+            let trimmed = row.trim_start();
+            let (before_words, _) = trimmed.split_once(" words")?;
+            let (label, allocation) = before_words.rsplit_once(" · ")?;
+            let (actual, target) = allocation.split_once('/')?;
+            let mode = if row.ends_with(" · manual") {
+                "manual"
+            } else if row.ends_with(" · calculated") {
+                "calculated"
+            } else {
+                return None;
+            };
+            let (actual, target) = (actual.parse::<u64>().ok()?, target.parse::<u64>().ok()?);
+            if target == 0 {
+                return None;
+            }
+            Some(AnalyticsBudgetChartBar {
+                label: label.to_owned(),
+                depth: indent / 2,
+                actual,
+                target,
+                mode: mode.to_owned(),
+            })
+        })
+        .collect()
+}
+
 fn escape_analytics_xml(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
@@ -53186,6 +53236,44 @@ fn analytics_pov_chart_svg(rows: &[String]) -> Result<String, String> {
     ))
 }
 
+fn analytics_word_budget_chart_svg(rows: &[String]) -> Result<String, String> {
+    let bars = analytics_word_budget_chart_data(rows);
+    let height = 138usize.saturating_add(bars.len().saturating_mul(48));
+    let mut svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1050 {height}\" role=\"img\" aria-labelledby=\"title description\">\n<title id=\"title\">Actual versus planned manuscript words</title>\n<desc id=\"description\">Hierarchical rows compare actual words with positive manual or calculated targets. Each progress bar uses that row's own target; unallocated rows are omitted.</desc>\n<style>text{{font-family:system-ui,sans-serif;fill:#20242a}}.muted{{fill:#555}}.actual{{fill:#3978b8}}.track{{fill:#e5eaf0}}.over{{fill:#c35435}}</style>\n<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n<text x=\"28\" y=\"38\" font-size=\"24\" font-weight=\"700\">Actual versus planned manuscript words</text>\n<text x=\"28\" y=\"66\" class=\"muted\" font-size=\"14\">Actual / target words · blue is within target · red is over target · manual and calculated allocations shown</text>\n"
+    );
+    if bars.is_empty() {
+        svg.push_str(
+            "<text x=\"28\" y=\"105\" font-size=\"16\">No positive word-budget targets are available.</text>\n",
+        );
+    }
+    for (index, bar) in bars.iter().enumerate() {
+        let y = 100 + index * 48;
+        let x = 28 + bar.depth.min(8) * 16;
+        let width = bar
+            .actual
+            .min(bar.target)
+            .saturating_mul(430)
+            .checked_div(bar.target)
+            .unwrap_or_default();
+        let percent = analytics_percentage(u128::from(bar.actual), u128::from(bar.target));
+        let over = bar.actual > bar.target;
+        let label = escape_analytics_xml(&bar.label);
+        let class = if over { "over" } else { "actual" };
+        let over_label = if over {
+            format!(" · {} words over", bar.actual - bar.target)
+        } else {
+            String::new()
+        };
+        svg.push_str(&format!(
+            "<g><title>{label}: {} / {} words, {percent}, {}{over_label}</title><text x=\"{x}\" y=\"{}\" font-size=\"13\">{label}</text><rect class=\"track\" x=\"430\" y=\"{}\" width=\"430\" height=\"20\" rx=\"3\"/><rect class=\"{class}\" x=\"430\" y=\"{}\" width=\"{width}\" height=\"20\" rx=\"3\"/><text x=\"875\" y=\"{}\" font-size=\"13\">{} / {} · {percent} · {}</text></g>\n",
+            bar.actual, bar.target, bar.mode, y + 15, y, y, y + 15, bar.actual, bar.target, bar.mode
+        ));
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
 fn write_analytics_svg(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let rows = analytics_scene_status_rows(&state.app);
     let report = analytics_status_chart_svg(&rows)?;
@@ -53236,6 +53324,18 @@ fn write_analytics_pov_svg(state: &AppState) -> Result<PathBuf, Box<dyn std::err
         &state.app.analytics_dataset()?,
     ))?;
     write_analytics_text_with_name(state, "pov-distribution", "svg", &report)
+}
+
+fn write_analytics_word_budget_svg(
+    state: &AppState,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let rows = analytics_hierarchical_word_budget_rows(
+        &state.app,
+        &state.app.analytics_dataset()?,
+        &state.app.list_content_units(false)?,
+    );
+    let report = analytics_word_budget_chart_svg(&rows)?;
+    write_analytics_text_with_name(state, "word-budget", "svg", &report)
 }
 
 fn write_analytics_csv(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
@@ -58977,9 +59077,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             KeyCode::Up | KeyCode::Down | KeyCode::Tab | KeyCode::BackTab => {
                 if let Some(picker) = s.analytics_export_picker.as_mut() {
                     picker.selected = if k.code == KeyCode::Up || k.code == KeyCode::BackTab {
-                        (picker.selected + 9) % 10
+                        (picker.selected + 10) % 11
                     } else {
-                        (picker.selected + 1) % 10
+                        (picker.selected + 1) % 11
                     };
                 }
             }
@@ -94366,6 +94466,40 @@ mod tests {
         assert!(svg.contains("A · B"));
         assert!(svg.contains("No recorded POV"));
         assert!(analytics_pov_chart_svg(&[]).is_err());
+    }
+
+    #[test]
+    fn analytics_word_budget_svg_compares_hierarchy_targets_and_overages() {
+        let rows = vec![
+            "Hierarchical word budget · actual words include descendant prose".into(),
+            "Book · 130/100 words (130.0%) · manual".into(),
+            "  Part & One · 40/50 words (80.0%) · calculated".into(),
+            "    Scene · Ending · 2/10 words (20.0%) · manual".into(),
+            "  Unallocated · 8 words · target not set".into(),
+            "  Zero · 1 words · target is zero; percentage unavailable · manual".into(),
+        ];
+        let bars = analytics_word_budget_chart_data(&rows);
+        assert_eq!(bars.len(), 3);
+        assert_eq!(bars[0].label, "Book");
+        assert_eq!(
+            (bars[0].actual, bars[0].target, bars[0].mode.as_str()),
+            (130, 100, "manual")
+        );
+        assert_eq!((bars[1].depth, bars[1].actual, bars[1].target), (1, 40, 50));
+        assert_eq!((bars[2].depth, bars[2].actual, bars[2].target), (2, 2, 10));
+        let svg = analytics_word_budget_chart_svg(&rows).unwrap();
+        assert!(svg.contains("Actual versus planned manuscript words"));
+        assert!(svg.contains("Part &amp; One"));
+        assert!(svg.contains("130 / 100 · 130.0% · manual"));
+        assert!(svg.contains("30 words over"));
+        assert!(
+            analytics_word_budget_chart_svg(&[
+                "Hierarchical word budget · actual words include descendant prose".into(),
+                "Book · 7 words · target not set".into(),
+            ])
+            .unwrap()
+            .contains("No positive word-budget targets")
+        );
     }
 
     #[test]
