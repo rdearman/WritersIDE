@@ -1,5 +1,13 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 location transitions partially implemented
+
+The Locations > Transitions report now distinguishes within-scene and
+between-scene changes, with explicit denominators and separately reported
+unassigned endpoints. A focused calculation test and production Analysis PTY
+pass. Broader location analysis, configurable report definitions, linguistic
+statistics and author acceptance remain outstanding under #102.
+
 ## 13 December 2026 — #102 remains partial after character timeline report
 
 Current source now reports first/last character appearance and longest

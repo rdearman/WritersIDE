@@ -1,5 +1,22 @@
 # Development handover
 
+## 13 December 2026 — Analysis reports location transitions
+
+Issue #102's Locations branch now separates changes within each scene from
+changes between adjacent manuscript scenes. Reports use the existing start/end
+location fields and canonical scene order, identify denominators, and count
+unassigned endpoints separately rather than treating them as named locations.
+The split-pane labels are compact enough to remain readable in the production
+terminal.
+
+Focused evidence: a calculation test covers two within-scene routes, a
+between-scene route, unchanged locations and unassigned boundaries. The
+production Analysis PTY expands Locations > Transitions and verifies actual
+zero-change and unassigned counts in its three-scene fixture. Both tests pass;
+strict terminal Clippy, workspace format, PTY harness syntax and diff checks
+pass. No T4 or human acceptance claimed. Remaining #102 analysis/report scope
+is still open.
+
 ## 13 December 2026 — Analysis reports character appearance timelines
 
 Issue #102's Character branch now includes first/last manuscript appearance

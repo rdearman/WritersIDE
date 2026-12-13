@@ -1432,6 +1432,27 @@ def main():
                     "location distribution category did not show coverage and denominators; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            os.write(master, b"\x1b[C")  # Expand locations for transition analysis.
+            read_for(0.2)
+            os.write(master, b"j")  # Coverage subcategory.
+            read_for(0.08)
+            os.write(master, b"j")  # Transitions subcategory.
+            transition_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Locations / Transitions",
+                    "Within-scene · 0/3 changes",
+                    "Between scenes · 0/2 changes",
+                    "Unassigned endpoints · 3 boundaries",
+                )
+            )
+            if not wait_for_screen_fragments(transition_markers, menu_start, timeout=3.0):
+                raise AssertionError(
+                    "location transition report omitted changes or unknown endpoints; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[D")  # Collapse and restore category selection.
+            read_for(0.2)
             os.write(master, b"j")
             plot_markers = tuple(
                 marker.encode("utf-8")

@@ -52343,6 +52343,11 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         } else if row_start.starts_with("Location coverage")
             || row_start.starts_with("Location ·")
             || row_start.starts_with("No-location scenes")
+            || row_start.starts_with("Within-scene ·")
+            || row_start.starts_with("Between scenes ·")
+            || row_start.starts_with("Unassigned endpoints ·")
+            || row_start.starts_with("Within ·")
+            || row_start.starts_with("Between ·")
         {
             "Locations"
         } else if row_start.starts_with("Plotline")
@@ -52455,6 +52460,16 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                 "Timeline"
             }
             "Characters" => "Coverage",
+            "Locations"
+                if trimmed.starts_with("Location transitions")
+                    || trimmed.starts_with("Within-scene ·")
+                    || trimmed.starts_with("Between scenes ·")
+                    || trimmed.starts_with("Unassigned endpoints ·")
+                    || trimmed.starts_with("Within ·")
+                    || trimmed.starts_with("Between ·") =>
+            {
+                "Transitions"
+            }
             "Locations" => "Location coverage",
             "Plots and subplots"
                 if trimmed.starts_with("Subplot gaps") || trimmed.starts_with("Gap ·") =>
@@ -53048,6 +53063,75 @@ fn analytics_location_coverage_rows(
         "No-location scenes · {}/{scene_count}",
         scene_count.saturating_sub(assigned_scenes as u128)
     ));
+    rows
+}
+
+/// Count actual location changes within a scene and between adjacent scenes
+/// in canonical manuscript order. Missing endpoints are reported separately
+/// so they cannot be mistaken for a real transition to a named location.
+fn analytics_location_transition_rows(app: &WriterApp) -> Vec<String> {
+    let scenes = match app.list_scenes(false) {
+        Ok(scenes) => scenes,
+        Err(error) => return vec![format!("Location transitions unavailable: {error}")],
+    };
+    let names = match app.list_locations() {
+        Ok(locations) => locations
+            .into_iter()
+            .map(|location| (location.id, location.name))
+            .collect::<BTreeMap<_, _>>(),
+        Err(error) => return vec![format!("Location transitions unavailable: {error}")],
+    };
+    let display = |id: Option<story_core::LocationId>| {
+        id.and_then(|id| names.get(&id).cloned())
+            .unwrap_or_else(|| "Unassigned".into())
+    };
+    let mut transitions = BTreeMap::<(&'static str, String, String), usize>::new();
+    let mut within_changes = 0usize;
+    let mut unassigned_boundaries = 0usize;
+    for record in &scenes {
+        match (record.scene.start_location, record.scene.end_location) {
+            (Some(start), Some(end)) => {
+                if start != end {
+                    within_changes += 1;
+                    *transitions
+                        .entry(("Within", display(Some(start)), display(Some(end))))
+                        .or_default() += 1;
+                }
+            }
+            _ => unassigned_boundaries += 1,
+        }
+    }
+    let mut between_changes = 0usize;
+    for pair in scenes.windows(2) {
+        match (pair[0].scene.end_location, pair[1].scene.start_location) {
+            (Some(from), Some(to)) => {
+                if from != to {
+                    between_changes += 1;
+                    *transitions
+                        .entry(("Between", display(Some(from)), display(Some(to))))
+                        .or_default() += 1;
+                }
+            }
+            _ => unassigned_boundaries += 1,
+        }
+    }
+    let mut rows = vec!["Location transitions · manuscript order".into()];
+    rows.push(format!(
+        "Within-scene · {within_changes}/{} changes",
+        scenes.len()
+    ));
+    rows.push(format!(
+        "Between scenes · {between_changes}/{} changes",
+        scenes.len().saturating_sub(1)
+    ));
+    rows.push(format!(
+        "Unassigned endpoints · {unassigned_boundaries} boundaries"
+    ));
+    rows.extend(
+        transitions
+            .into_iter()
+            .map(|((scope, from, to), count)| format!("{scope} · {from} → {to} · {count}")),
+    );
     rows
 }
 
@@ -55612,6 +55696,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 Err(error) => return vec![format!("Analysis unavailable: {error}")],
             };
             rows.extend(analytics_location_coverage_rows(&data, &locations));
+            rows.extend(analytics_location_transition_rows(&s.app));
             let chapter_prose = units
                 .iter()
                 .filter(|unit| unit.kind == story_core::ContentUnitKind::ChapterBody)
@@ -92954,6 +93039,52 @@ mod tests {
         assert!(
             rows.iter().any(|row| row == "No-location scenes · 1/3"),
             "{rows:?}"
+        );
+    }
+
+    #[test]
+    fn analytics_location_transitions_separate_scene_changes_and_unknown_boundaries() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let third = app.create_scene(chapter, "Third", 2).unwrap();
+        app.create_scene(chapter, "Unassigned", 3).unwrap();
+        let harbor = app.create_location("Harbor").unwrap();
+        let archive = app.create_location("Archive").unwrap();
+        app.update_scene_start_locations(&[first], Some(harbor))
+            .unwrap();
+        app.update_scene_end_locations(&[first], Some(archive))
+            .unwrap();
+        app.update_scene_start_locations(&[second], Some(archive))
+            .unwrap();
+        app.update_scene_end_locations(&[second], Some(harbor))
+            .unwrap();
+        app.update_scene_start_locations(&[third], Some(archive))
+            .unwrap();
+        app.update_scene_end_locations(&[third], Some(archive))
+            .unwrap();
+
+        let rows = analytics_location_transition_rows(&app);
+        assert_eq!(rows[0], "Location transitions · manuscript order");
+        assert!(rows.iter().any(|row| row == "Within-scene · 2/4 changes"));
+        assert!(rows.iter().any(|row| row == "Between scenes · 1/3 changes"));
+        assert!(
+            rows.iter()
+                .any(|row| row == "Unassigned endpoints · 2 boundaries")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Within · Harbor → Archive · 1")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Within · Archive → Harbor · 1")
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Between · Harbor → Archive · 1")
         );
     }
 
