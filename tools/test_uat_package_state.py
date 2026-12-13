@@ -107,6 +107,15 @@ class UatPackageStateTests(unittest.TestCase):
     def test_retention_preserves_mutable_data_and_ignores_unrelated_paths(self):
         packages = [make_package(self.root, number, f"author data {number}")
                     for number in range(1, 5)]
+        project = packages[0] / "data/projects/sample"
+        (project / "story.db-wal").write_bytes(b"committed wal data")
+        (project / "story.db-shm").write_bytes(b"disposable shared memory")
+        disposable_project_cache = packages[0] / "data/projects/.cache"
+        disposable_project_cache.mkdir(parents=True)
+        (disposable_project_cache / "cache.bin").write_bytes(b"reproducible cache")
+        disposable_office_cache = packages[0] / "preferences/config/libreoffice/cache"
+        disposable_office_cache.mkdir(parents=True)
+        (disposable_office_cache / "cache.bin").write_bytes(b"reproducible cache")
         unrelated = self.root / "current-test"
         unrelated.mkdir()
         (unrelated / "valuable.txt").write_text("keep", encoding="utf-8")
@@ -119,10 +128,20 @@ class UatPackageStateTests(unittest.TestCase):
              / "data/projects/sample/manuscript.md").read_text(encoding="utf-8"),
             "author data 1",
         )
+        preserved_data = self.root / "preserved-uat-data" / packages[0].name / "data"
+        self.assertEqual(
+            (preserved_data / "projects/sample/story.db-wal").read_bytes(),
+            b"committed wal data",
+        )
+        self.assertFalse((preserved_data / "projects/sample/story.db-shm").exists())
+        self.assertFalse((preserved_data / "projects/.cache").exists())
+        self.assertFalse(
+            (self.root / "preserved-uat-data" / packages[0].name / "preferences/config/libreoffice").exists()
+        )
         self.assertTrue(all(package.is_dir() for package in packages[1:]))
         self.assertEqual((unrelated / "valuable.txt").read_text(encoding="utf-8"), "keep")
 
-    def test_retention_defers_when_existing_author_data_copy_does_not_match(self):
+    def test_retention_keeps_mismatched_preserved_copy_and_snapshots_current_package_data(self):
         packages = [make_package(self.root, number, f"author data {number}")
                     for number in range(1, 5)]
         for package in packages:
@@ -136,13 +155,23 @@ class UatPackageStateTests(unittest.TestCase):
 
         result = self.run_tool("retain", "--root", str(self.root), "--keep", "3")
 
-        self.assertIn("Deferred UAT cleanup", result.stderr)
-        self.assertIn("author data preservation could not be verified", result.stderr)
-        self.assertTrue(packages[0].is_dir(), "the source package remains intact when preservation is uncertain")
+        self.assertFalse(result.stderr)
+        self.assertFalse(packages[0].exists(), "source may be removed only after its current data is preserved")
         self.assertEqual(
             (preserved / "data" / "unique.txt").read_text(encoding="utf-8"),
             "existing author copy",
         )
+        snapshots = list((self.root / "preserved-uat-data").glob(f"{packages[0].name}-snapshot-*"))
+        self.assertEqual(len(snapshots), 1)
+        snapshot = snapshots[0]
+        self.assertEqual(
+            (snapshot / "data/projects/sample/manuscript.md").read_text(encoding="utf-8"),
+            "author data 1",
+        )
+        record = json.loads((snapshot / "PRESERVED-SHA256.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["data"], [[
+            "projects/sample/manuscript.md", hashlib.sha256(b"author data 1").hexdigest()
+        ]])
         self.assertTrue(all(package.is_dir() for package in packages[1:]))
 
     def test_retention_defers_package_currently_used_by_another_process(self):

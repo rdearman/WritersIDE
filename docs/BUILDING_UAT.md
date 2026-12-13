@@ -72,8 +72,12 @@ committed fixture contents and omitted because they are reproducible. Any
 sample project whose manuscript, synopsis, status, metadata or associations
 have changed is preserved. Author project data and preferences are copied to
 `test-builds/preserved-uat-data/<package-name>/`, verified, and recorded in
-`PRESERVED-SHA256.json`. Known disposable font and LibreOffice caches and
-SQLite shared-memory files are excluded; SQLite WAL files are retained.
+`PRESERVED-SHA256.json`. If a previous preservation copy for that package
+contains a different valid snapshot, it is left intact and the current state
+is stored in a separate `-snapshot-<content-hash>` directory before package
+removal. Known disposable font and LibreOffice caches and SQLite shared-memory
+files are excluded consistently from both copy and checksum; SQLite WAL files
+are retained.
 Diagnostic evidence is preserved. Symlinks, malformed paths, incomplete
 packages, checksum failures and packages with a running process are never
 deleted; cleanup is reported as deferred.

@@ -9,6 +9,12 @@ prose document. Focused hierarchy/language unit tests, resolver identity
 tests and the production Analysis PTY pass. T4 and human acceptance remain
 open; selection-level comparisons and additional language algorithms remain.
 
+## 13 December 2026 — Alpha UAT 119 and retention repair
+
+Alpha UAT 119 is packaged from exact pushed source `6000061b1e5c96cf4a4b785362145a7309ac48b5` at `test-builds/alpha-uat-119-6000061`; `current-test` points to it. The clean offline release build, fresh synthetic sample database checks, checksums and relocation, launch/open/clean-exit smoke, pane-prefix regressions and diagnostic sidebar production PTY passed. No T4 or human acceptance was run. The package includes #102 per-document and per-Chapter language-grouped readability, Scene Purpose SVG, conflict profiles, alt-text diagnostics and heading analysis; its manifest/checklist contains evidence and known limits.
+
+Automatic retention initially deferred old bundles because preservation compared a filtered copy with an unfiltered digest, so transient SQLite shared-memory/cache files caused false checksum mismatches. A bounded fix now uses the same filtered inventory for both sides and keeps earlier verified author-data snapshots while storing changed data in a hash-named second snapshot. The focused packaging-state suite passes (13 passed, 1 skipped because Alpha 107 was already retired). Retest retention on real bundles after this change; do not claim the three-package target until verified. Incomplete Alpha 89 remains unmanaged and untouched pending data inspection.
+
 ## 13 December 2026 — #102 Scene Purpose chart export
 
 Analysis > Export Report now offers an SVG Scene Purpose distribution chart.

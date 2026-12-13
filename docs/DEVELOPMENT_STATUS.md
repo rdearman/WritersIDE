@@ -7,6 +7,10 @@ document. Focused hierarchy/language unit, identity and production PTY tests
 pass. Selection-level comparison, additional language algorithms, T4 and
 human acceptance remain open.
 
+## 13 December 2026 — Alpha UAT 119
+
+Exploratory Alpha 119 is frozen at `6000061b1e5c96cf4a4b785362145a7309ac48b5` and `test-builds/current-test` points to it. Package release build, sample DB integrity, checksum/relocation, launch/sample-open/clean-exit, pane and diagnostics smoke passed. Full T4 and human acceptance were not performed. Retention preserved older packages because a filter mismatch prevented author-data checksums from matching. A focused helper correction and 13 packaging-state tests now pass; one test skips because its old package fixture has already been retired. The corrected retention still needs a real-bundle run. Alpha 89 is incomplete and remains untouched.
+
 ## 13 December 2026 — #102 Scene Purpose chart export
 
 Scene Purpose can now be exported as SVG from Analysis > Export Report. The

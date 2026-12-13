@@ -5,6 +5,10 @@ descendant documents through nested Sections, and provides exact source
 drill-down. Selection-level comparison, additional language algorithms,
 saved report definitions, T4 and human acceptance remain outstanding.
 
+## 13 December 2026 — UAT retention verification pending
+
+Alpha UAT 119 packaged successfully from `6000061b1e5c96cf4a4b785362145a7309ac48b5`; the build manifest records smoke and checksum evidence and that full T4/human acceptance were not performed. Older bundles were retained because cache/shared-memory exclusions differed between preservation copy and verification hashes. The helper correction and focused packaging-state tests now pass; real-bundle cleanup still needs verification. Alpha 89 is incomplete and unmanaged; it has not been removed or inspected for unique author data.
+
 ## 13 December 2026 — #102 Scene Purpose SVG remains a partial export
 
 Analysis can export one-purpose-per-scene coverage, including unspecified

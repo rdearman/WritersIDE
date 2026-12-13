@@ -96,15 +96,10 @@ def regular_tree(path: pathlib.Path) -> None:
 
 
 def sha_tree(path: pathlib.Path) -> list[tuple[str, str]]:
-    values = []
-    if not path.exists():
-        return values
-    regular_tree(path)
-    for item in sorted(path.rglob("*")):
-        if item.is_file():
-            digest = hashlib.sha256(item.read_bytes()).hexdigest()
-            values.append((item.relative_to(path).as_posix(), digest))
-    return values
+    # The staged preservation copy intentionally omits disposable caches and
+    # SQLite shared-memory files. Verify it with the exact same inventory used
+    # to classify the source instead of hashing files filtered_copy omits.
+    return filtered_sha_tree(path)
 
 
 def filtered_copy(source: pathlib.Path, destination: pathlib.Path) -> None:
@@ -194,9 +189,28 @@ def preserve_mutable_data(preserved_root: pathlib.Path, package: pathlib.Path) -
             saved = json.loads(record.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
             raise ValueError(f"Existing preserved data has no valid verification record: {destination}") from error
-        if saved != current:
-            raise ValueError(f"Preserved data differs from package data; refusing deletion: {package}")
-        return
+        if saved == current:
+            return
+        # Preserve a changed package state as a second immutable snapshot. Do
+        # not overwrite the earlier author copy and do not block cleanup when
+        # both versions can be independently verified.
+        fingerprint = hashlib.sha256(
+            json.dumps(current, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()[:12]
+        destination = preserved_root / f"{package.name}-snapshot-{fingerprint}"
+        if destination.exists():
+            regular_tree(destination)
+            try:
+                saved = json.loads(
+                    (destination / "PRESERVED-SHA256.json").read_text(encoding="utf-8")
+                )
+            except (OSError, json.JSONDecodeError) as error:
+                raise ValueError(
+                    f"Existing preservation snapshot has no valid verification record: {destination}"
+                ) from error
+            if saved != current:
+                raise ValueError(f"Preservation snapshot fingerprint collision: {destination}")
+            return
     preserved_root.mkdir(parents=True, exist_ok=True)
     staging = pathlib.Path(tempfile.mkdtemp(prefix=f".{package.name}.", dir=preserved_root))
     try:
