@@ -876,16 +876,19 @@ def main():
     def move_outline_selection_until_in_pane(number, predicate, direction, attempts=180):
         """Navigate the selected row in one pane when multiple Outlines are visible."""
         key = b"\x1b[A" if direction == "up" else b"\x1b[B"
+        selection_trace = []
         for _ in range(attempts):
             region = current_pane_text(number)
             selected = next(
                 (row.strip() for row in (region or "").splitlines() if row.strip().startswith("▸")),
                 "",
             )
+            selection_trace.append(selected)
             if predicate(selected):
                 return True
             os.write(master, key)
             read_for(0.22)
+        print(f"Pane {number} selection trace ({direction}): {selection_trace!r}", file=sys.stderr)
         return False
 
     def move_outline_selection_to_title(title, attempts=40):
@@ -5416,11 +5419,23 @@ def main():
                 (b"Arrival",), primary_outline_start, timeout=3.0
             ):
                 raise AssertionError("pane 1 did not restore Arrival in the interactive outline")
+            if not wait_for_screen_absence(b"Switch View >", timeout=3.0) or not wait_for_pane_fragments(
+                1, ("Arrival",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "pane 1 did not finish rendering the interactive Outline after Switch View; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             if not move_outline_selection_until_in_pane(
-                1, lambda row: "Chapter One" in row, "up", attempts=8
+                1, lambda row: "Chapter One" in row, "down", attempts=8
             ):
-                raise AssertionError("pane 1 could not select its chapter before collapsing it")
+                raise AssertionError(
+                    "pane 1 could not select its chapter before collapsing it; pane: "
+                    + repr(current_pane_text(1))
+                    + "; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x1b[D")
             if not wait_for_pane_fragments(1, ("\u25b8 Chapter One",), timeout=3.0):
                 raise AssertionError("Left did not collapse the chapter in pane 1")
@@ -5496,12 +5511,16 @@ def main():
                     "New Scene should insert after the selected Arrival and before Later; "
                     f"pane text: {inserted_outline!r}"
                 )
-            if not wait_for_pane_fragments(
-                2, ("[ ] Later", "Scene: Later"), timeout=3.0
-            ):
+            # The inactive pane keeps its independent viewport anchored while
+            # the row moves below that viewport; its selected identity remains
+            # visible in the pane's details and is revealed again on focus.
+            if not wait_for_pane_fragments(2, ("Scene: Later",), timeout=3.0):
                 raise AssertionError(
                     "inserting a row in the focused Outline changed the unfocused Outline's "
-                    "selected item before focus returned"
+                    "selected item before focus returned; pane: "
+                    + repr(current_pane_text(2))
+                    + "; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             reorder_start = len(output)
             menu_start = open_outline_menu()
