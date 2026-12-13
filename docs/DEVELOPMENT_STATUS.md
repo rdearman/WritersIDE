@@ -11620,3 +11620,8 @@ warnings-denied terminal Clippy, PTY syntax and diff checks. The Analysis pane
 clips the full interaction count at its current width; the author-facing
 summary remains visible and no display behavior was altered. #102, T4 and
 human acceptance remain open.
+# Current checkpoint — 13 December 2026
+
+Custom metadata Analysis now lists Scene contributors under each scene-level
+value distribution. The focused denominator/identity unit test and production
+Analysis PTY pass. #102 remains partial; this is not T4 or human acceptance.

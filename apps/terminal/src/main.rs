@@ -53329,9 +53329,20 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
         Err(error) => return vec![format!("Custom metadata analysis unavailable: {error}")],
     }
 
-    let mut groups =
-        BTreeMap::<(String, &'static str), (String, usize, usize, BTreeMap<String, usize>)>::new();
+    let mut groups = BTreeMap::<
+        (String, &'static str),
+        (String, usize, usize, BTreeMap<String, (usize, Vec<String>)>),
+    >::new();
     for (kind, owner) in owners {
+        let scene_title = match owner {
+            CustomFieldOwner::Scene(scene) => match state.app.get_scene(scene) {
+                Ok(record) => Some(record.scene.title),
+                Err(error) => {
+                    return vec![format!("Custom metadata analysis unavailable: {error}")];
+                }
+            },
+            _ => None,
+        };
         let values = match state.app.custom_field_values_for_owner(owner) {
             Ok(values) => values,
             Err(error) => {
@@ -53348,7 +53359,11 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
                 group.2 += 1;
             }
             let display = custom_field_display_value(state, &definition, value);
-            *group.3.entry(display).or_default() += 1;
+            let distribution = group.3.entry(display).or_default();
+            distribution.0 += 1;
+            if let Some(title) = &scene_title {
+                distribution.1.push(title.clone());
+            }
         }
     }
     if groups.is_empty() {
@@ -53364,11 +53379,13 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
             total - set,
             total
         ));
-        rows.extend(
-            values
-                .into_iter()
-                .map(|(value, count)| format!("  {name} · {owner} · {value} · {count}/{total}")),
-        );
+        rows.extend(values.into_iter().flat_map(|(value, (count, scenes))| {
+            std::iter::once(format!("  {name} · {owner} · {value} · {count}/{total}")).chain(
+                scenes
+                    .into_iter()
+                    .map(|title| format!("    Scene · {title}")),
+            )
+        }));
     }
     rows
 }
@@ -93367,7 +93384,7 @@ mod tests {
         let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
         let section = app.create_section("Part One", 0).unwrap();
         let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
-        app.create_scene(chapter, "Scene One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
         let field = story_core::FieldId::new();
         app.define_custom_field_for_owners(
             &story_core::CustomFieldDefinition {
@@ -93382,6 +93399,7 @@ mod tests {
             &[
                 story_core::CustomFieldOwnerKind::Section,
                 story_core::CustomFieldOwnerKind::Chapter,
+                story_core::CustomFieldOwnerKind::Scene,
             ],
         )
         .unwrap();
@@ -93389,6 +93407,12 @@ mod tests {
             story_core::CustomFieldOwner::Section(section),
             field,
             &story_core::FieldValue::Text("Inciting incident".into()),
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Scene(scene),
+            field,
+            &story_core::FieldValue::Text("Turning point".into()),
         )
         .unwrap();
         let mut state = AppState::new(app, default_bindings());
@@ -93403,6 +93427,15 @@ mod tests {
             rows.iter()
                 .any(|row| row == "Narrative Function · Chapter · set 0/1 · unset 1/1"),
             "unset Chapter values should remain visible in the applicable denominator: {rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| { row == "  Narrative Function · Scene · Turning point · 1/1" })
+        );
+        assert!(rows.iter().any(|row| row == "    Scene · Scene One"));
+        assert_eq!(
+            analytics_result_scene_id(&state.app, "    Scene · Scene One").unwrap(),
+            Some(scene)
         );
         assert!(
             rows.iter().any(|row| {

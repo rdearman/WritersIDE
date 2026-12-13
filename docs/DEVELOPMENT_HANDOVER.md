@@ -1,5 +1,18 @@
 # Development handover
 
+## 13 December 2026 — custom metadata Analysis lists contributing Scenes
+
+Scene-owned custom metadata value distributions now include the contributing
+Scene rows, which enter the existing identity-guarded manuscript navigation.
+Book, Section and Chapter value denominators and distributions retain their
+existing grouping and are not flattened into scene values. The focused test
+verifies the applicable owner denominator, a populated scene value, its
+contributor row and exact SceneId resolution. The production Analysis PTY
+creates a scene field and verifies its value and scene name in the visible
+report. Both focused tests pass; strict Clippy, format, PTY syntax and diff
+checks are being recorded at this checkpoint. #102 remains partial; no T4 or
+human acceptance is claimed.
+
 ## 13 December 2026 — character interaction reports identify shared scenes
 
 Character interaction summaries now list every scene contributing to each

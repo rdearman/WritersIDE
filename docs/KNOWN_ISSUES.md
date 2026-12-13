@@ -1037,3 +1037,9 @@ count, with guarded scene navigation. Focused identity and production Analysis
 PTY checks pass. Narrow panes may visually clip the long interaction count
 label; scene evidence remains displayed. This is partial #102 work only; Beta
 1 analytics, full T4 and human acceptance remain outstanding.
+# 13 December 2026 — custom metadata scene drill-down
+
+Scene-owned custom metadata distributions list their contributing Scenes and
+use guarded Analysis navigation. Focused unit and production PTY tests pass.
+Structural-owner values remain grouped by their applicable Book/Section/
+Chapter owners. Complete analytics, T4 and human acceptance remain open.

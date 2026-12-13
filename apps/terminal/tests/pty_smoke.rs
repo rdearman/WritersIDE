@@ -2081,6 +2081,26 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
         &story_core::FieldValue::Text("Opening".into()),
     )
     .unwrap();
+    let evidence_status = story_core::FieldId::new();
+    app.define_custom_field_for_owners(
+        &story_core::CustomFieldDefinition {
+            id: evidence_status,
+            name: "Evidence status".into(),
+            field_type: story_core::FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        },
+        &[story_core::CustomFieldOwnerKind::Scene],
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Scene(first),
+        evidence_status,
+        &story_core::FieldValue::Text("Verified".into()),
+    )
+    .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");

@@ -1560,6 +1560,9 @@ def main():
                     "Custom metadata",
                     "Narrative Function",
                     "Opening",
+                    "Evidence status",
+                    "Verified",
+                    "Scene · First",
                 )
             )
             if not wait_for_screen_fragments(custom_markers, menu_start, timeout=3.0):
