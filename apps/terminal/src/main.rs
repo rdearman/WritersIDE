@@ -52461,7 +52461,8 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                     || trimmed.starts_with("mentioned only ·")
                     || trimmed.starts_with("First:")
                     || trimmed.starts_with("Last:")
-                    || trimmed.starts_with("Between:") =>
+                    || trimmed.starts_with("Between:")
+                    || trimmed.starts_with("Scene ·") =>
             {
                 "Timeline"
             }
@@ -53053,6 +53054,16 @@ fn analytics_character_timeline_rows(
                 "Between: {} → {}",
                 data.get(from)
                     .map_or("Unknown scene", |scene| scene.title.as_str()),
+                data.get(to)
+                    .map_or("Unknown scene", |scene| scene.title.as_str())
+            ));
+            rows.push(format!(
+                "  Scene · {}",
+                data.get(from)
+                    .map_or("Unknown scene", |scene| scene.title.as_str())
+            ));
+            rows.push(format!(
+                "  Scene · {}",
                 data.get(to)
                     .map_or("Unknown scene", |scene| scene.title.as_str())
             ));
@@ -93741,6 +93752,8 @@ mod tests {
         assert!(rows.iter().any(|row| row == "No presence · Absent · 0/3"));
         assert!(rows.iter().any(|row| row == "Longest gap · Mara · 1 scene"));
         assert!(rows.iter().any(|row| row == "Between: Opening → Return"));
+        assert!(rows.iter().any(|row| row == "  Scene · Opening"));
+        assert!(rows.iter().any(|row| row == "  Scene · Return"));
         assert!(
             analytics_character_timeline_rows(&[], &[("empty".into(), "Empty".into())])
                 .iter()

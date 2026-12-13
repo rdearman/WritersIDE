@@ -1,5 +1,15 @@
 # Development handover
 
+## 13 December 2026 — character absence boundaries are navigable
+
+Character Timeline longest-gap results now include separate scene rows for
+both boundaries of the reported absence. They remain grouped under Timeline,
+are visible by scrolling the results pane, and use the duplicate-title-safe
+scene resolver. The timeline unit test and production Analysis PTY verify the
+calculation, grouping, and visible endpoint scenes; resolver identity tests,
+strict terminal Clippy, formatting, PTY syntax and diff checks pass. Human
+acceptance and the remaining #102 requirements are open.
+
 ## 13 December 2026 — character timeline first/last rows resolve to scenes
 
 Analysis character-timeline `First:` and `Last:` result rows now resolve to

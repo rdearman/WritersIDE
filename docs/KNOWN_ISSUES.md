@@ -1,5 +1,12 @@
 # Outstanding v1.0 requirements and known defects
 
+## 13 December 2026 — #102 character gap findings identify boundary scenes
+
+Longest-gap rows now list each boundary scene and keep it in the Timeline
+branch; the rows use guarded scene navigation. Focused unit, resolver and
+production PTY evidence passes. Remaining configurable/report coverage, T4
+and human acceptance remain outstanding.
+
 ## 13 December 2026 — #102 character timeline endpoints are navigable
 
 First/Last appearance rows now resolve to unique manuscript scenes; ambiguous

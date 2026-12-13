@@ -1,5 +1,12 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — character timeline gap endpoints
+
+Timeline absence findings expose both boundary scenes as individually
+navigable results under the Timeline subcategory. Focused calculation,
+identity and production PTY checks pass; strict Clippy, formatting, PTY syntax
+and diff checks pass. Human acceptance remains open.
+
 ## 13 December 2026 — character timeline endpoint navigation
 
 First/Last appearance rows now resolve through the duplicate-title-safe scene

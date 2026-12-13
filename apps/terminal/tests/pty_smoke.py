@@ -1419,6 +1419,18 @@ def main():
                     "character Timeline did not show first/last appearances and internal absence; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            for _ in range(10):
+                os.write(master, b"\x1b[6~")  # Scroll through timeline evidence rows.
+                read_for(0.06)
+            if not wait_for_screen_fragments(
+                ("Scene · First".encode("utf-8"), "Scene · Unassigned".encode("utf-8")),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "character absence boundaries did not expose their manuscript scenes; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x1b[D")  # Return to the Characters parent before Locations.
             read_for(0.2)
             os.write(master, b"j")
