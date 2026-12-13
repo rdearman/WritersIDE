@@ -231,8 +231,8 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Help | `D` | Diagnostics… |  | **Unmapped** |
 | Help | `A` | About WIDE… |  | **Unmapped** |
 | Help | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
-| Outline | `S` | New Section | Ctrl+Shift+Insert | `structure.section` |
-| Outline | `C` | New Chapter | Shift+Insert | `structure.chapter` |
+| Outline | `S` | New Section | Alt+Shift+Insert | `structure.section` |
+| Outline | `C` | New Chapter | Alt+Insert | `structure.chapter` |
 | Outline | `N` | New Scene | Insert | `scene.create` |
 | Outline | `I` | Insert Other Item… |  | **Unmapped** |
 | Outline | `B` | Insert Multiple Items… |  | `document.insert-multiple` |
@@ -334,7 +334,7 @@ Further baseline conflicts/constraints: F3 names both Cards and Find Next in the
 
 Ctrl+Backslash (raw 0x1C / Crossterm Ctrl+4 alias), then **Tab, Shift+Tab, 1–4, H, V, X, M, P, S, G, R, L, ?, Esc**: next/previous pane, numbered pane, horizontal/vertical split, close pane, maximise/restore, layouts, swap, grow, reduce, context mode, help, cancel. G/R resize the focused pane through the existing prefix; S/L still need implementation and contextual dispatch. These suffixes are not new TOML assignments; the native sequence parser cannot spell bare Tab or Esc as subsequent chords. No F6 or arrow-based pane focus is introduced.
 
-Ordinary cursor/selection keys, Enter/Escape, Tab/Shift+Tab field traversal and mouse interaction remain native controls, not falsely counted registry commands. Shift+Insert remains chapter creation in Outline/Cards, not a global reassignment of terminal paste. Ctrl+Insert/Shift+Insert clipboard alternatives need capability/context resolution rather than overriding accepted structural insertion silently.
+Ordinary cursor/selection keys, Enter/Escape, Tab/Shift+Tab field traversal and mouse interaction remain native controls, not falsely counted registry commands. Insert creates a scene, Alt+Insert creates a chapter, and Alt+Shift+Insert creates a section in Outline/Cards. Shift+Insert is not a structural binding and remains available for terminal paste. The proposed Standard keymap configuration remains inactive pending explicit approval.
 
 ## Terminal / SSH compatibility and UAT checklist
 
@@ -958,9 +958,9 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Move Scene Between Included and Excluded | `Alt+U, a` (menu) |  | `scene.toggle-inclusion` — Keep a scene safely while excluding it from the planned manuscript and compile |
 | Move Scene to Chapter… | `Alt+U, m` (menu) |  | Arguments/author form required; `scene.move` — Move a scene to a chapter and position |
 | Narrow Outline to Selection | `Alt+U, h` (menu) |  | `outline.hoist` — Show only the selected branch in this pane |
-| New Chapter | `Alt+U, c` (menu); `Shift+Insert` (navigation) | `Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.chapter` — Create a chapter at the selected outline location |
+| New Chapter | `Alt+U, c` (menu); `Alt+Insert` (navigation) | `Alt+Insert (Outline/Cards)` | Arguments/author form required; `structure.chapter` — Create a chapter at the selected outline location |
 | New Scene | `Alt+U, n` (menu) | `Insert (Outline/Cards)` | `scene.create` — Create a scene without choosing a chapter; assign its manuscript position later |
-| New Section | `Alt+U, s` (menu); `Ctrl+Shift+Insert` (navigation) | `Ctrl+Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.section` — Create a section at the selected outline location |
+| New Section | `Alt+U, s` (menu); `Alt+Shift+Insert` (navigation) | `Alt+Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.section` — Create a section at the selected outline location |
 | Rename | `Alt+U, r` (menu); `Ctrl+R` (navigation) | `Ctrl+R (Outline/Cards)` | `document.rename-heading` — Change the title of the selected section, chapter, scene or prose document |
 | Set Status… | `Alt+U, v` (menu) |  | `scene.status` — Set a project manuscript status for the current or selected scenes |
 | Widen Outline | `Alt+U, w` (menu) |  | `outline.widen` — Show the complete manuscript outline in this pane |

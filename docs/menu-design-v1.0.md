@@ -600,8 +600,8 @@ Source: [Outline approval](https://github.com/rdearman/WritersIDE/issues/31#issu
 
 | Key | Visible action | Direct shortcut |
 |---|---|---|
-| S | New Section | Ctrl+Shift+Insert |
-| C | New Chapter | Shift+Insert |
+| S | New Section | Alt+Shift+Insert |
+| C | New Chapter | Alt+Insert |
 | N | New Scene | Insert |
 | I | Insert Other Item… | |
 | B | Insert Multiple Items… | |
@@ -643,7 +643,7 @@ to the original or valid alternative location.
 In both Outline and Scene Cards use Up/Down previous/next, Left collapse or
 parent, Right expand or first child, Home/End first/last visible, PgUp/PgDn
 screen navigation; Shift+Up/Down reorder, Shift+Left/Right promote/demote;
-Enter open; Insert/Shift+Insert/Ctrl+Shift+Insert create scene/chapter/section;
+Enter open; Insert/Alt+Insert/Alt+Shift+Insert create scene/chapter/section;
 Delete recoverable deletion, Ctrl+R rename, Space inclusion, Ctrl+Space toggle
 selection membership, Ctrl+A select all visible and Esc clear selection or
 return. Ctrl+Left/Right recursively collapse/expand; Ctrl+Shift+Left/Right

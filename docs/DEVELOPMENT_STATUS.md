@@ -1,5 +1,13 @@
 # Writer's IDE Development Status
 
+## 13 December 2026 — Alpha 115 chapter/section shortcuts
+
+Outline and Scene Cards now default New Chapter to Alt+Insert and New Section
+to Alt+Shift+Insert; Insert remains New Scene and Shift+Insert is unbound for
+terminal paste. Production PTY workflows send the actual xterm modified-Insert
+sequences and verify visible creation and persistence. Linux PTY evidence
+passes; Windows Terminal/SSH delivery and human acceptance remain open.
+
 ## 13 December 2026 — Analysis export format selection
 
 The approved Analysis **Export Report…** menu action now offers CSV, TSV,

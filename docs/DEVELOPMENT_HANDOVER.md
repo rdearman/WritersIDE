@@ -1,5 +1,17 @@
 # Development handover
 
+## 13 December 2026 — Alpha 115 structural insertion shortcut correction
+
+The repeated Alpha115 failure is addressed in the application's active
+contextual Outline/Cards bindings: Alt+Insert creates a Chapter and
+Alt+Shift+Insert creates a Section; Insert continues to create a Scene.
+Shift+Insert is no longer a structural binding, preserving its terminal paste
+role. Both xterm modified-Insert sequences are sent as actual bytes through
+the production terminal PTY, and the workflow verifies creation in both
+Outline and Scene Cards, rendered selection and persisted hierarchy. The
+Windows Terminal/SSH transport and human acceptance remain open; the Linux
+PTY is not represented as host-terminal evidence. Menu creation is unchanged.
+
 ## 13 December 2026 — Analysis Export Report format selector
 
 The Analysis menu follows the approved single **Export Report…** action and
@@ -1423,10 +1435,13 @@ exact reproduction and human acceptance. A separate full three-pane PTY run
 failed after 105.61 seconds at Edit > Copy Selection: the menu did not open,
 and execution stopped before its row-shift assertion. Its cause and relation
 to the mnemonic correction are unestablished; retain the failure diagnostic.
-Windows Terminal/SSH delivery for Shift+Insert and Alt+E remains unverified.
-The 104 shortcut proposal to use Alt+Insert is not author-approved; do not
-activate it. Next work: continue P1 keybinding visibility, inline-entity,
-formatting and proofreading findings before #102 analytics. Preserve the
+Historical Alpha 105 note (superseded by the Alpha 115 amendment): the author
+had not approved the then-proposed Alt+Insert replacement. Alpha 115 now uses
+Alt+Insert for Chapter and Alt+Shift+Insert for Section; Linux PTY verifies
+actual modified-Insert event dispatch. Windows Terminal/SSH delivery and
+human acceptance remain unverified. Do not treat the Linux PTY as that host
+acceptance. Continue P1 keybinding visibility, inline-entity, formatting and
+proofreading findings before #102 analytics. Preserve the
 untracked author-owned `UAT/` directory; do not stage or inspect its contents
 without need. No private fixture is part of Alpha 105.
 Preserve the untracked author-owned `UAT/` directory; do not stage or inspect
@@ -1589,7 +1604,7 @@ finish verification, commit/push, update #68 and continue typed metadata
 applicability and remaining outlining requirements. Do not run T4 during
 routine Alpha work; reserve full regression for Beta preparation.
 
-## Current task — capture Shift+Insert transport safely
+## Historical checkpoint — Alpha 102 input diagnostic relay (superseded)
 
 Human UAT reported Shift+Insert failure, while Linux PTY currently passes the
 common xterm sequence; host/SSH bytes remain unknown. The diagnostic relay was
@@ -1600,8 +1615,9 @@ passes 3/3 (allowlist, privacy, retained Ctrl+Backslash). The Alpha package
 checklist will provide the command; CI and the next UAT packager run this
 focused test. Its first version attempted an AF_UNIX datagram send; the
 restricted test environment returned `EPERM`, so it now uses an injected
-capture socket and does not depend on network/socket permissions. No binding
-was changed and Alpha 102 remains frozen. Pushed as `97ecdc5`; Python tests
+capture socket and does not depend on network/socket permissions. At that
+checkpoint no binding had changed; the subsequent Alpha 115 correction above
+supersedes that decision. Pushed as `97ecdc5`; Python tests
 pass 3/3, as do Python syntax, shell syntax and diff checks. The new CI step
 and full package procedure were not run locally; the package job will exercise
 the test on the next UAT. Next: continue #68/#55 metadata and outliner work.

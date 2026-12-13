@@ -63,10 +63,11 @@ non-author commands, and verify actual dispatch and effects.
   and editor delete-word paths. These require explicit context/precedence
   corrections, not silent reassignment.
 - Current F1 opens Dashboard while approved F1 is Context Help; F3 can mean
-  Cards or Find Next. F-keys must not be the only route. Contextual
-  Shift+Insert creates a chapter in Outline/Cards, so it cannot globally be
-  treated as paste. WordStar Ctrl+K sequences conflict with a proposed
-  Standard cut-line or hyperlink chord; profile and context must decide.
+  Cards or Find Next. F-keys must not be the only route. Shift+Insert remains
+  available for terminal paste behavior and is no longer bound to chapter
+  creation; Outline/Cards create chapters with Alt+Insert and sections with
+  Alt+Shift+Insert. WordStar Ctrl+K sequences conflict with a proposed Standard
+  cut-line or hyperlink chord; profile and context must decide.
 - Native contexts are currently editor, navigation, dialog and menu, not
   distinct Outline/Cards/reference/table capabilities. Bare first-stroke keys
   and explicit unbinding are not expressible in the current schema. A
@@ -571,10 +572,10 @@ Regenerate this section with `cargo test --offline -p writers-ide-terminal --bin
 | `scene.move` | Move Scene to Chapter… | Outline | None declared; implicit handlers unreviewed | Alt+U, m (menu) | Menu mnemonic candidate | Production menu availability and equivalent dialogue/effects require verification |
 | `scene.remove` | Move Scene to Removed | Outline | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `outline.hoist` | Narrow Outline to Selection | Outline | None declared; implicit handlers unreviewed | Alt+U, h (menu) | Menu mnemonic candidate | Production menu availability and equivalent dialogue/effects require verification |
-| `structure.chapter` | New Chapter | Outline | Shift+Insert (Outline/Cards) (declared/inherited; reachability unverified) | Alt+U, c (menu); Shift+Insert (navigation) | Direct default candidate | Production menu availability and equivalent dialogue/effects require verification |
+| `structure.chapter` | New Chapter | Outline | Alt+Insert (Outline/Cards) (Linux production PTY verified; host UAT open) | Alt+U, c (menu); Alt+Insert (navigation) | Direct default candidate | Production menu availability and equivalent dialogue/effects require verification |
 | `scene.subchapter` | New Chapter in Section | Outline | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `scene.create` | New Scene | Outline | Insert (Outline/Cards) (declared/inherited; reachability unverified) | Alt+U, n (menu) | Menu mnemonic candidate | Production menu availability and equivalent dialogue/effects require verification |
-| `structure.section` | New Section | Outline | Ctrl+Shift+Insert (Outline/Cards) (declared/inherited; reachability unverified) | Alt+U, s (menu); Ctrl+Shift+Insert (navigation) | Direct default candidate | Production menu availability and equivalent dialogue/effects require verification |
+| `structure.section` | New Section | Outline | Alt+Shift+Insert (Outline/Cards) (Linux production PTY verified; host UAT open) | Alt+U, s (menu); Alt+Shift+Insert (navigation) | Direct default candidate | Production menu availability and equivalent dialogue/effects require verification |
 | `menu.scene` | Open Outline Menu | Outline | None declared; implicit handlers unreviewed | Alt+U (global) | Internal menu/search infrastructure or alias | Infrastructure; not counted as coverage for other actions |
 | `document.remove-empty-node` | Remove Selected Section or Chapter… | Outline | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `document.rename-heading` | Rename | Outline | Ctrl+R (Outline/Cards) (declared/inherited; reachability unverified) | Alt+U, r (menu); Ctrl+R (navigation) | Direct default candidate | Production menu availability and equivalent dialogue/effects require verification |

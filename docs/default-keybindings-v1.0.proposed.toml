@@ -80,8 +80,8 @@ profile = "standard"
 "Alt+C, t" = "edit.title-case"
 
 [contexts.navigation]
-"Shift+Insert" = "structure.chapter"
-"Ctrl+Shift+Insert" = "structure.section"
+"Alt+Insert" = "structure.chapter"
+"Alt+Shift+Insert" = "structure.section"
 "Shift+Up" = "outline.move-up"
 "Shift+Down" = "outline.move-down"
 "Shift+Left" = "outline.promote"

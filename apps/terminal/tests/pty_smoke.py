@@ -9011,7 +9011,7 @@ def main():
                 read_for(0.3)
             show_scene_cards_presentation()
 
-            os.write(master, b"\x1b[2;2~")
+            os.write(master, b"\x1b[2;3~")
             if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
                 raise AssertionError("Scene Cards did not expose its registered New Chapter shortcut")
             os.write(master, b"Chapter Alpha\r")
@@ -9091,7 +9091,7 @@ def main():
                 os.write(master, b"\x1b")
                 read_for(0.3)
             show_scene_cards_presentation()
-            os.write(master, b"\x1b[2;2~")
+            os.write(master, b"\x1b[2;3~")
             if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
                 raise AssertionError("Scene Cards did not expose New Chapter for structural keyboard workflow")
             os.write(master, b"Opening\r")
@@ -11633,24 +11633,24 @@ def main():
             show_scene_cards_presentation()
 
             read_for(0.22)
-            os.write(master, b"\x1b[2;2~")  # Shift+Insert: New Chapter
+            os.write(master, b"\x1b[2;3~")  # Alt+Insert: New Chapter
             if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=5.0):
                 raise AssertionError(
-                    "Shift+Insert was not dispatched from Scene Cards; screen: "
+                    "Alt+Insert was not dispatched from Scene Cards; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"Chapter Alpha\r")
             if not wait_for_screen_fragments((b"Chapter Alpha",), timeout=3.0):
-                raise AssertionError("Shift+Insert did not create Chapter Alpha")
+                raise AssertionError("Alt+Insert did not create Chapter Alpha")
 
-            # xterm modifier 6 is Ctrl+Shift; plus notation means modifiers
+            # xterm modifier 4 is Alt+Shift; plus notation means modifiers
             # are held together, with no literal plus byte in the sequence.
-            os.write(master, b"\x1b[2;6~")
+            os.write(master, b"\x1b[2;4~")
             if not wait_for_screen_fragments((b"New section", b"Enter creates"), timeout=3.0):
-                raise AssertionError("Ctrl+Shift+Insert was not dispatched from Scene Cards")
+                raise AssertionError("Alt+Shift+Insert was not dispatched from Scene Cards")
             os.write(master, b"Part One\r")
             if not wait_for_screen_fragments((b"Part One", b"Outline"), timeout=3.0):
-                raise AssertionError("Ctrl+Shift+Insert did not create Part One")
+                raise AssertionError("Alt+Shift+Insert did not create Part One")
 
             # Exercise the same bindings in the hierarchical Outline of this
             # initially empty fiction project. Menus are used only to choose
@@ -11662,18 +11662,18 @@ def main():
             os.write(master, b"Opening Scene\r")
             if not wait_for_screen_fragments((b"Opening Scene",), timeout=3.0):
                 raise AssertionError("Insert did not create a scene from Outline")
-            os.write(master, b"\x1b[2;2~")  # Shift+Insert: chapter.
+            os.write(master, b"\x1b[2;3~")  # Alt+Insert: chapter.
             if not wait_for_screen_fragments((b"New chapter",), timeout=3.0):
-                raise AssertionError("Shift+Insert did not open chapter creation in Outline")
+                raise AssertionError("Alt+Insert did not open chapter creation in Outline")
             os.write(master, b"Outline Chapter\r")
             if not wait_for_screen_fragments((b"Outline Chapter",), timeout=3.0):
-                raise AssertionError("Shift+Insert did not create a chapter in Outline")
-            os.write(master, b"\x1b[2;6~")  # Ctrl+Shift+Insert: section.
+                raise AssertionError("Alt+Insert did not create a chapter in Outline")
+            os.write(master, b"\x1b[2;4~")  # Alt+Shift+Insert: section.
             if not wait_for_screen_fragments((b"New section",), timeout=3.0):
-                raise AssertionError("Ctrl+Shift+Insert did not open section creation in Outline")
+                raise AssertionError("Alt+Shift+Insert did not open section creation in Outline")
             os.write(master, b"Outline Section\r")
             if not wait_for_screen_fragments((b"Outline Section",), timeout=3.0):
-                raise AssertionError("Ctrl+Shift+Insert did not create a section in Outline")
+                raise AssertionError("Alt+Shift+Insert did not create a section in Outline")
 
             # A Scene inserted while a Section is selected belongs to that
             # Section. This drives the author's actual keyboard path, not a
@@ -11759,17 +11759,17 @@ def main():
                     )
 
             create_chapter("Alpha")
-            # Shift+Insert is the approved outline-context New Chapter key.
+            # Alt+Insert is the approved outline-context New Chapter key.
             shortcut_start = len(output)
-            os.write(master, b"\x1b[2;2~")
+            os.write(master, b"\x1b[2;3~")
             if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), shortcut_start, timeout=3.0):
-                raise AssertionError("Shift+Insert did not open the New Chapter prompt")
+                raise AssertionError("Alt+Insert did not open the New Chapter prompt")
             os.write(master, b"Beta\r")
             if not wait_for_screen_fragments((b"Alpha", b"Beta"), shortcut_start, timeout=3.0):
-                raise AssertionError("Shift+Insert did not create a selected chapter")
-            os.write(master, b"\x1b[2;2~")
+                raise AssertionError("Alt+Insert did not create a selected chapter")
+            os.write(master, b"\x1b[2;3~")
             if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
-                raise AssertionError("the second Shift+Insert did not open the New Chapter prompt")
+                raise AssertionError("the second Alt+Insert did not open the New Chapter prompt")
             os.write(master, b"Gamma\r")
             if not wait_for_screen_fragments((b"Alpha", b"Beta", b"Gamma"), timeout=3.0):
                 raise AssertionError("a second chapter was not inserted after the selected sibling")
@@ -11794,15 +11794,15 @@ def main():
             }
             if not (chapter_rows["Alpha"] < chapter_rows["Gamma"] < chapter_rows["Beta"]):
                 raise AssertionError(f"Shift+Down did not reorder the selected chapter: {chapter_rows!r}; {rows!r}")
-            # xterm's modified Insert event: Ctrl+Shift+Insert (modifier 6).
+            # xterm's modified Insert event: Alt+Shift+Insert (modifier 4).
             section_start = len(output)
-            os.write(master, b"\x1b[2;6~")
+            os.write(master, b"\x1b[2;4~")
             if not wait_for_screen_fragments((b"New section", b"Enter creates"), section_start, timeout=3.0):
-                raise AssertionError("Ctrl+Shift+Insert did not open the New Section title field")
+                raise AssertionError("Alt+Shift+Insert did not open the New Section title field")
             os.write(master, b"Part One\r")
             if not wait_for_screen_fragments((b"Part One",), section_start, timeout=3.0):
                 raise AssertionError(
-                    "Ctrl+Shift+Insert did not create a section; screen: "
+                    "Alt+Shift+Insert did not create a section; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             open_outline_menu()

@@ -9737,8 +9737,8 @@ fn effective_command_shortcuts(state: &AppState, command: CommandSpec) -> Vec<St
     if matches!(state.workspace, Workspace::Outline | Workspace::Cards) {
         let outline_default = match command.id {
             "scene.create" => Some("Insert"),
-            "structure.chapter" => Some("Shift+Insert"),
-            "structure.section" => Some("Ctrl+Shift+Insert"),
+            "structure.chapter" => Some("Alt+Insert"),
+            "structure.section" => Some("Alt+Shift+Insert"),
             "outline.move-up" => Some("Shift+Up"),
             "outline.move-down" => Some("Shift+Down"),
             "outline.promote" => Some("Shift+Left"),
@@ -44713,8 +44713,8 @@ fn draw_outline_preview(
         vec![
             Line::from("No outline items yet."),
             Line::from("Insert · create a scene"),
-            Line::from("Shift+Insert · create a chapter"),
-            Line::from("Ctrl+Shift+Insert · create a section"),
+            Line::from("Alt+Insert · create a chapter"),
+            Line::from("Alt+Shift+Insert · create a section"),
             Line::from("Outline menu · more structure and planning options"),
         ]
     } else {
@@ -45961,8 +45961,8 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             workspace_rows = vec![
                 "No outline items yet.".into(),
                 "Insert · create a scene".into(),
-                "Shift+Insert · create a chapter".into(),
-                "Ctrl+Shift+Insert · create a section".into(),
+                "Alt+Insert · create a chapter".into(),
+                "Alt+Shift+Insert · create a section".into(),
                 "Outline menu · more structure and planning options".into(),
             ];
         }
@@ -49546,7 +49546,7 @@ fn outline_reference_text(app: &WriterApp) -> Result<String, Box<dyn std::error:
     if output.is_empty() {
         output.push_str(
             "No structural outline entries yet.\n\
-             Insert: new scene · Shift+Insert: new chapter · Ctrl+Shift+Insert: new section.\n\
+             Insert: new scene · Alt+Insert: new chapter · Alt+Shift+Insert: new section.\n\
              Use the Outline menu for more structure and planning options.\n",
         );
     }
@@ -63151,8 +63151,8 @@ mod tests {
         state.workspace = Workspace::Outline;
         for (id, expected) in [
             ("scene.create", "Insert"),
-            ("structure.chapter", "Shift+Insert"),
-            ("structure.section", "Ctrl+Shift+Insert"),
+            ("structure.chapter", "Alt+Insert"),
+            ("structure.section", "Alt+Shift+Insert"),
             ("outline.move-up", "Shift+Up"),
             ("outline.move-down", "Shift+Down"),
             ("outline.promote", "Shift+Left"),
@@ -63161,6 +63161,17 @@ mod tests {
         ] {
             let command = command_by_id(id).unwrap();
             assert!(effective_command_shortcuts(&state, command).contains(&expected.to_owned()));
+        }
+        for superseded in ["Shift+Insert", "Ctrl+Shift+Insert"] {
+            let event = parse_shortcut(superseded).unwrap();
+            assert_ne!(
+                command_for_effective_shortcut(&state, event).map(|command| command.id),
+                Some("structure.chapter")
+            );
+            assert_ne!(
+                command_for_effective_shortcut(&state, event).map(|command| command.id),
+                Some("structure.section")
+            );
         }
         assert_eq!(
             menu_category(&command_by_id("structure.chapter").unwrap()),
@@ -63184,8 +63195,8 @@ mod tests {
         state.menu = None;
         state.workspace = Workspace::Cards;
         for (id, expected) in [
-            ("structure.chapter", "Shift+Insert"),
-            ("structure.section", "Ctrl+Shift+Insert"),
+            ("structure.chapter", "Alt+Insert"),
+            ("structure.section", "Alt+Shift+Insert"),
         ] {
             let command = command_by_id(id).unwrap();
             assert!(effective_command_shortcuts(&state, command).contains(&expected.to_owned()));
@@ -86155,7 +86166,7 @@ mod tests {
                 .any(|(_, chapter, text)| *chapter == Some(alpha) && text.contains("Alpha"))
         );
 
-        // Shift+Insert's title dialogue must create a second empty chapter and
+        // The chapter-insertion title dialogue must create a second empty chapter and
         // leave it selected, without silently assigning the prior selection.
         state.start_chapter_at_selected_card();
         state.prompt = "Beta".into();
@@ -100088,8 +100099,8 @@ mod tests {
         let rendered = outline_reference_text(&app).unwrap();
         assert!(rendered.contains("No structural outline entries yet."));
         assert!(rendered.contains("Insert: new scene"));
-        assert!(rendered.contains("Shift+Insert: new chapter"));
-        assert!(rendered.contains("Ctrl+Shift+Insert: new section"));
+        assert!(rendered.contains("Alt+Insert: new chapter"));
+        assert!(rendered.contains("Alt+Shift+Insert: new section"));
         assert!(rendered.contains("Outline menu"));
     }
 
