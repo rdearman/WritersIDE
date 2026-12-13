@@ -7704,7 +7704,9 @@ def main():
             open_global_menu_category("View")
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Included", b"Excluded"), timeout=3.0):
+            if not wait_for_screen_fragments(
+                (b"Scene Cards", b"The First Page"), timeout=3.0
+            ):
                 raise AssertionError("View > Show Scene Cards did not open the unified outliner")
             show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline"):
@@ -10354,7 +10356,7 @@ def main():
             show_outline_tree_presentation()
             os.write(master, b"\x1b")  # leave the startup/menu focus and target the outline
             read_for(0.2)
-            if not move_outline_selection_until(lambda row: "Part One" in row, "up"):
+            if not move_outline_selection_until(lambda row: "Part One" in row, "down"):
                 raise AssertionError("the section to convert was not selectable")
             start = open_outline_menu()
             select_visible_menu_item("Change Outline Type…")
@@ -10653,14 +10655,22 @@ def main():
                 os.write(master, b"\x1b")
             if not wait_for_workspace_title("Outline", timeout=5.0):
                 raise AssertionError("project did not open its manuscript outline: " + repr(terminal_snapshot(output, 24, 80)) + "\nraw tail: " + repr(output[-3000:]))
+            if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
+                raise AssertionError(
+                    "the externally modified Scene was not selectable for Unicode review; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             menu_start = len(output)
             open_global_menu_category("Tools")
             select_visible_menu_item("Inspect Unicode")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Inspect Unicode", b"Selected branch"), timeout=3.0):
-                raise AssertionError("Unicode scope chooser did not open from the manuscript outline")
-            os.write(master, b"\x1b[B")
-            read_for(0.22)
+            if not wait_for_screen_fragments(
+                (b"Inspect Unicode", b"Selected branch"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Unicode scope chooser did not open from the manuscript outline; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Pane 2", b"Opening", b"U+200B"),

@@ -12188,3 +12188,6 @@ Production PTY `a_split_pane_keeps_the_full_interactive_outline_and_independent_
 ## 13 December 2026 — stale hierarchy and startup assumptions in PTY tests
 
 The continuous-outline PTY and delayed/missing cursor-report PTY now pass on current source. Root cause was stale test setup: an extra selectable Book root changed the hierarchy navigation offset, and the cursor test expected obsolete Included/Excluded cards and dismissed the startup chooser only if it appeared within one second. The corrected complete workflow and both cursor-timeout cases pass. These corrections preserve rendered-content, resize-survival, no-cursor-query, editing, save and reopen checks. Full T4 has not been rerun after these updates.
+## 13 December 2026 — tutorial, Unicode review, and structural undo retests
+
+The tutorial, external Unicode-review and structural removal undo/redo production PTYs now pass focused reruns. Tutorial expectations now match unified Scene Cards; Unicode review selects the affected Scene before choosing Selected branch, and confirms read-only inspection without adoption; structural removal undo/redo passes unchanged. Full T4 remains outstanding after the `5db75b4` baseline and is not represented as passed.
