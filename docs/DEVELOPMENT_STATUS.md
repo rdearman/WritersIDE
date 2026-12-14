@@ -1,6 +1,6 @@
 ## Current checkpoint — 14 December 2026
 
-Current uncommitted correction: structural Duplicate now preserves a
+Pushed as `47f0ef5`: structural Duplicate now preserves a
 Section's Scene parent and inserts it after the source in the shared mixed
 sibling order. The regression first reproduced parent loss, then passed after
 the correction. Storage T3 passes 179/179 (122.73 s); Scene-parent structural
@@ -9,7 +9,7 @@ Clippy, formatting, PTY harness syntax and diff checks pass. Full T4 and human
 acceptance remain open. Structural subtree copying still omits some descendants
 whose parent is a Scene; selected Scene descendant copying also remains open.
 
-Latest pushed revision before this correction is `031ae36`, recording
+Latest prior checkpoint was `031ae36`, recording
 verification for `8b8d101`, which corrects placement when duplicating nested
 and Book-level Scenes. `884ac55` extends transactional bulk insertion to
 arbitrary outline parents; `dcd22a8` fixes recursive Scene-parent plot

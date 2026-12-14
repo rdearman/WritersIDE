@@ -1,6 +1,6 @@
 ## Current checkpoint — 14 December 2026
 
-The current uncommitted increment corrects structural duplication placement
+Commit `47f0ef5` corrects structural duplication placement
 when the source Section is beneath a Scene. The prior implementation copied
 only `parent_id`, so the duplicate lost its `parent_scene_id`; its ordering
 also considered structural siblings only. The correction preserves the root
@@ -14,7 +14,7 @@ PTY and existing structural-branch duplication PTY pass; warnings-denied
 Clippy for storage/app/terminal, formatting, PTY Python syntax, and diff checks
 pass. No full T4 or human acceptance is claimed.
 
-Latest pushed revision before this increment is `031ae36`, documenting
+Latest pushed revision is `47f0ef5`. Earlier commits include `031ae36`, documenting
 `8b8d101`, which corrects duplicate placement for nested and Book-level
 Scenes. `884ac55` extends transactional bulk insertion to any
 `OutlineParent`; `dcd22a8` adds Scene-parent plot-progression grouping to
