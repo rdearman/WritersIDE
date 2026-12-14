@@ -963,7 +963,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Move Outline Item Down | `Alt+U, l` (menu); `Shift+Down` (navigation) | `Shift+Down (Outline/Cards)` | `outline.move-down` — Move the selected chapter or section after its sibling |
 | Move Outline Item Up | `Alt+U, u` (menu); `Shift+Up` (navigation) | `Shift+Up (Outline/Cards)` | `outline.move-up` — Move the selected chapter or section before its sibling |
 | Move Scene Between Included and Excluded | `Alt+U, a` (menu) |  | `scene.toggle-inclusion` — Keep a scene safely while excluding it from the planned manuscript and compile |
-| Move Scene to Chapter… | `Alt+U, m` (menu) |  | Arguments/author form required; `scene.move` — Move a scene to a chapter and position |
+| Move To… | `Alt+U, m` (menu) |  | `scene.move` — Move the selected Scene, Section, Chapter, or prose document to a valid outline destination |
 | Narrow Outline to Selection | `Alt+U, h` (menu) |  | `outline.hoist` — Show only the selected branch in this pane |
 | New Chapter | `Alt+U, c` (menu); `Alt+Insert` (navigation) | `Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.chapter` — Create a chapter at the selected outline location |
 | New Scene | `Alt+U, n` (menu) | `Insert (Outline/Cards)` | `scene.create` — Create a scene without choosing a chapter; assign its manuscript position later |

@@ -5720,23 +5720,25 @@ under Book, with stable identity, mixed ordering, own prose, cycle prevention,
 and consistent create/move/duplicate/compile/budget/analytics/metadata and
 recovery behavior. This was reread from the current issue body and comments.
 
-The uncommitted schema-65 migration adds `parent_scene_id` to structural and
+The schema-65 migration adds `parent_scene_id` to structural and
 Scene placement, mixed-sibling constraints, cycle checks, lifecycle validation,
 and storage APIs for Scene/structural children of Scenes. Continuous manuscript
 ordering now traverses the mixed recursive hierarchy. The production Outliner
 renders and collapses Scene descendants; New Scene from a selected nested Scene
-preserves its parent and inserts after the selection. Scene collapse state is
-pane-local and saved with the pane view.
+preserves its parent and inserts after the selection. Generic Outline > Move
+To now offers valid Scene and structural destinations, excluding the moving
+item and its descendants. After movement it reveals destination ancestors and
+selects the moved item. Scene collapse state is pane-local and saved with the
+pane view.
 
-Verification so far: storage T3 passed 174/174 before the latest terminal-only
-creation routing adjustment; application T3 passed 91/91; focused terminal
-hierarchy unit tests and the production PTY mixed-hierarchy journey pass,
-including New Scene menu creation and persisted parent/order after reopen.
-Workspace `cargo check --offline --locked --workspace --all-targets` passed.
-Warnings-denied Clippy passes for story-storage, story-app and the terminal
-after correcting a collapsible-if warning and introducing an outline placement
-type alias. Full T4, movement of arbitrary item types to/from Scene
-destinations, bulk creation under Scenes, and human UAT remain open.
-Do not describe #114 as complete.
+Verification: storage T3 passed 174/174 before terminal-only follow-ups; app
+T3 passed 91/91. Focused terminal hierarchy unit tests pass. The production
+PTY covers New Scene creation beneath a Scene, moving a Scene under a Scene,
+moving a Section/Chapter branch beneath a Scene, save/exit/reopen and persisted
+parent identities. Workspace check, terminal warnings-denied Clippy,
+formatting, Python PTY syntax and diff checks pass. Remaining #114 work
+includes bulk insertion under Scene parents, recursive duplicate/delete/
+restore/import/compile/analytics/metadata and word-budget behavior, full T4,
+and human UAT. Do not describe #114 as complete.
 
 Untracked `.serena/`, `UAT/`, and Python cache directories remain protected.

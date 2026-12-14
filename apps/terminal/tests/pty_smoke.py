@@ -3272,9 +3272,71 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Inserted subscene",), timeout=3.0):
                 raise AssertionError("new nested Scene was not shown after insertion")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Final Scene" in row, "down", attempts=12
+            ):
+                raise AssertionError("the cross-parent Scene was not selectable")
+            action_start = open_outline_menu()
+            select_visible_menu_item("Move To…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"outline item: Book root",), action_start, timeout=3.0):
+                raise AssertionError(
+                    "Move To did not open the selected Scene destination chooser: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            destination_start = len(output)
+            os.write(master, b"\x1b[B")
+            if not wait_for_screen_fragments(
+                (b"Move scene to outline item: Scene: Opening",),
+                destination_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Down did not select the Scene parent destination")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Moved scene to Scene: Opening",), timeout=3.0):
+                raise AssertionError("the cross-parent Scene move did not complete")
+            section_selected = move_outline_selection_to_title("Nested Section", attempts=12)
+            section_selected = section_selected or any(
+                "Nested Section" in row and row.strip().startswith("║▸")
+                for row in terminal_snapshot(output, screen_rows, screen_columns)
+            )
+            if not section_selected:
+                raise AssertionError(
+                    "the structural branch could not be selected for Move To: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            action_start = open_outline_menu()
+            select_visible_menu_item("Move To…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Move", b"Book root"), action_start, timeout=3.0):
+                raise AssertionError("Move To did not open the structural destination chooser")
+            structural_destination_start = len(output)
+            selected_scene_parent = False
+            for _ in range(12):
+                if any(
+                    "Move branch into “Scene: Inserted subscene”" in row
+                    for row in terminal_snapshot(output, screen_rows, screen_columns)
+                ):
+                    selected_scene_parent = True
+                    break
+                os.write(master, b"\x1b[B")
+                read_for(0.2)
+            if not selected_scene_parent:
+                raise AssertionError(
+                    "Move To did not offer the selected Scene as a structural parent: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if len(output) == structural_destination_start:
+                raise AssertionError("structural destination navigation produced no rendered response")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                ("Moved “Nested Section” to Scene: Inserted subscene".encode("utf-8"),),
+                timeout=3.0,
+            ):
+                raise AssertionError("the structural branch move to a Scene did not complete")
             if not request_saved_quit():
                 raise AssertionError("nested Scene Outline workflow did not save and quit")
-            print("PTY nested Scene Outline passed: mixed hierarchy, collapse/expand, Insert menu creation, save, and quit.")
+            print("PTY nested Scene Outline passed: mixed hierarchy, collapse/expand, nested insertion, Scene and structural Move To, save, and quit.")
             return
 
         if compile_diagnostic_navigation:

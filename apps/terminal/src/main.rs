@@ -57,7 +57,14 @@ use pane_registry::{
 type SceneRow = (SceneId, String, SceneStatus, u32);
 type OutlineScenePlacement = (SceneId, Option<NodeId>, Option<SceneId>, Option<u32>);
 type SceneCardRow = (Option<SceneId>, Option<NodeId>, String);
-type OutlineMoveDestinations = Vec<(Option<NodeId>, String)>;
+type OutlineMoveDestinations = Vec<(OutlineDestination, String)>;
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum OutlineDestination {
+    Book,
+    Structural(NodeId),
+    Scene(SceneId),
+}
 
 const MAX_OSC52_PAYLOAD_BYTES: usize = 100 * 1024;
 
@@ -3643,8 +3650,8 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         legacy_command(
             "scene.move",
-            "Move Scene to Chapter…",
-            "Move a scene to a chapter and position",
+            "Move To…",
+            "Move the selected manuscript item to a valid outline destination",
             "Edit",
             "move",
             true,
@@ -13811,6 +13818,59 @@ impl AppState {
                 .ok_or("focused outline pane is no longer registered")?;
             pane.collapsed_outline_nodes.remove(&node_id);
             next = node.parent_id;
+        }
+        Ok(())
+    }
+
+    fn reveal_outline_destination(
+        &mut self,
+        destination: OutlineDestination,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let nodes = self.app.list_structural_nodes()?;
+        let scenes = self.app.list_scene_placement_summaries(false)?;
+        let pane_id = self.pane_states.focused_id();
+        let pane = self
+            .pane_states
+            .get_mut(pane_id)
+            .ok_or("focused outline pane is no longer registered")?;
+        let mut parent = destination;
+        let mut visited = BTreeSet::new();
+        loop {
+            match parent {
+                OutlineDestination::Book => break,
+                OutlineDestination::Structural(id) => {
+                    if !visited.insert(OutlineDestination::Structural(id)) {
+                        return Err("outline hierarchy contains a parent cycle".into());
+                    }
+                    let Some(node) = nodes.iter().find(|node| node.id == id) else {
+                        return Err("moved outline parent is no longer present".into());
+                    };
+                    pane.collapsed_outline_nodes.remove(&id);
+                    parent = if let Some(scene) = node.parent_scene_id {
+                        OutlineDestination::Scene(scene)
+                    } else if let Some(node) = node.parent_id {
+                        OutlineDestination::Structural(node)
+                    } else {
+                        OutlineDestination::Book
+                    };
+                }
+                OutlineDestination::Scene(id) => {
+                    if !visited.insert(OutlineDestination::Scene(id)) {
+                        return Err("outline hierarchy contains a parent cycle".into());
+                    }
+                    pane.collapsed_outline_scenes.remove(&id);
+                    let Some(placement) = scenes.iter().find(|scene| scene.scene_id == id) else {
+                        return Err("moved Scene parent is no longer present".into());
+                    };
+                    parent = if let Some(scene) = placement.parent_scene_id {
+                        OutlineDestination::Scene(scene)
+                    } else if let Some(node) = placement.parent_id {
+                        OutlineDestination::Structural(node)
+                    } else {
+                        OutlineDestination::Book
+                    };
+                }
+            }
         }
         Ok(())
     }
@@ -27798,21 +27858,18 @@ impl AppState {
             self.message = "Select a scene in the Outline before choosing Move Scene".into();
             return Ok(());
         };
-        let mut destinations = vec![(None, "Book root".to_owned())];
-        destinations.extend(
-            self.app
-                .list_structural_nodes()?
-                .into_iter()
-                .filter(|node| matches!(node.kind.as_str(), "section" | "chapter"))
-                .map(|node| (Some(node.id), format!("{}: {}", node.kind, node.title))),
-        );
+        let destinations = self.scene_move_destinations(scene)?;
         self.scene_move_target = Some(scene);
         self.selected = destinations
             .iter()
             .position(|(parent, _)| {
-                self.app
-                    .get_scene(scene)
-                    .is_ok_and(|record| record.chapter_id == *parent)
+                self.app.get_scene(scene).is_ok_and(|record| match parent {
+                    OutlineDestination::Book => {
+                        record.chapter_id.is_none() && record.parent_scene_id.is_none()
+                    }
+                    OutlineDestination::Structural(id) => record.chapter_id == Some(*id),
+                    OutlineDestination::Scene(id) => record.parent_scene_id == Some(*id),
+                })
             })
             .unwrap_or(0);
         self.mode = Some('M');
@@ -27834,32 +27891,72 @@ impl AppState {
         moving: NodeId,
     ) -> Result<OutlineMoveDestinations, Box<dyn std::error::Error>> {
         let nodes = self.app.list_structural_nodes()?;
+        let placements = self.app.list_scene_placement_summaries(false)?;
         let Some(source) = nodes.iter().find(|node| node.id == moving) else {
             return Err("selected outline item no longer exists".into());
         };
-        let mut descendants = BTreeSet::new();
-        let mut frontier = vec![moving];
+        let mut descendant_nodes = BTreeSet::new();
+        let mut descendant_scenes = BTreeSet::new();
+        let mut frontier = vec![story_storage::OutlineParent::Structural(moving)];
         while let Some(parent) = frontier.pop() {
-            for child in nodes.iter().filter(|node| node.parent_id == Some(parent)) {
-                if descendants.insert(child.id) {
-                    frontier.push(child.id);
+            for child in nodes.iter().filter(|node| match parent {
+                story_storage::OutlineParent::Book => {
+                    node.parent_id.is_none() && node.parent_scene_id.is_none()
+                }
+                story_storage::OutlineParent::Structural(id) => {
+                    node.parent_id == Some(id) && node.parent_scene_id.is_none()
+                }
+                story_storage::OutlineParent::Scene(id) => {
+                    node.parent_scene_id == Some(id) && node.parent_id.is_none()
+                }
+            }) {
+                if descendant_nodes.insert(child.id) {
+                    frontier.push(story_storage::OutlineParent::Structural(child.id));
+                }
+            }
+            for child in placements.iter().filter(|placement| match parent {
+                story_storage::OutlineParent::Book => {
+                    placement.parent_id.is_none() && placement.parent_scene_id.is_none()
+                }
+                story_storage::OutlineParent::Structural(id) => {
+                    placement.parent_id == Some(id) && placement.parent_scene_id.is_none()
+                }
+                story_storage::OutlineParent::Scene(id) => {
+                    placement.parent_scene_id == Some(id) && placement.parent_id.is_none()
+                }
+            }) {
+                if descendant_scenes.insert(child.scene_id) {
+                    frontier.push(story_storage::OutlineParent::Scene(child.scene_id));
                 }
             }
         }
-        let mut destinations = vec![(None, "Book root".to_owned())];
+        let mut destinations = vec![(OutlineDestination::Book, "Book root".to_owned())];
         destinations.extend(
             structural_nodes_in_outline_order(&nodes)?
                 .into_iter()
-                .filter(|node| node.id != moving && !descendants.contains(&node.id))
+                .filter(|node| node.id != moving && !descendant_nodes.contains(&node.id))
                 .map(|node| {
                     let kind = if node.kind == "chapter" {
                         "Chapter"
                     } else {
                         "Section"
                     };
-                    (Some(node.id), format!("{kind}: {}", node.title))
+                    (
+                        OutlineDestination::Structural(node.id),
+                        format!("{kind}: {}", node.title),
+                    )
                 }),
         );
+        for placement in placements
+            .iter()
+            .filter(|placement| !descendant_scenes.contains(&placement.scene_id))
+        {
+            let record = self.app.get_scene(placement.scene_id)?;
+            destinations.push((
+                OutlineDestination::Scene(placement.scene_id),
+                format!("Scene: {}", record.scene.title),
+            ));
+        }
         // Offer every active structural container, including collapsed items.
         // The storage service validates the current hierarchy matrix and cycle
         // constraints when the selected destination is committed.
@@ -27867,6 +27964,125 @@ impl AppState {
             return Err("this outline item cannot be moved as a structural branch".into());
         }
         Ok(destinations)
+    }
+
+    fn scene_move_destinations(
+        &self,
+        moving: SceneId,
+    ) -> Result<OutlineMoveDestinations, Box<dyn std::error::Error>> {
+        let nodes = self.app.list_structural_nodes()?;
+        let placements = self.app.list_scene_placement_summaries(false)?;
+        if !placements
+            .iter()
+            .any(|placement| placement.scene_id == moving)
+        {
+            return Err("selected Scene has no active outline placement".into());
+        }
+        let mut descendant_nodes = BTreeSet::new();
+        let mut descendant_scenes = BTreeSet::new();
+        let mut frontier = vec![story_storage::OutlineParent::Scene(moving)];
+        while let Some(parent) = frontier.pop() {
+            for child in nodes.iter().filter(|node| match parent {
+                story_storage::OutlineParent::Book => {
+                    node.parent_id.is_none() && node.parent_scene_id.is_none()
+                }
+                story_storage::OutlineParent::Structural(id) => {
+                    node.parent_id == Some(id) && node.parent_scene_id.is_none()
+                }
+                story_storage::OutlineParent::Scene(id) => {
+                    node.parent_scene_id == Some(id) && node.parent_id.is_none()
+                }
+            }) {
+                if descendant_nodes.insert(child.id) {
+                    frontier.push(story_storage::OutlineParent::Structural(child.id));
+                }
+            }
+            for child in placements.iter().filter(|placement| match parent {
+                story_storage::OutlineParent::Book => {
+                    placement.parent_id.is_none() && placement.parent_scene_id.is_none()
+                }
+                story_storage::OutlineParent::Structural(id) => {
+                    placement.parent_id == Some(id) && placement.parent_scene_id.is_none()
+                }
+                story_storage::OutlineParent::Scene(id) => {
+                    placement.parent_scene_id == Some(id) && placement.parent_id.is_none()
+                }
+            }) {
+                if descendant_scenes.insert(child.scene_id) {
+                    frontier.push(story_storage::OutlineParent::Scene(child.scene_id));
+                }
+            }
+        }
+        let mut destinations = vec![(OutlineDestination::Book, "Book root".to_owned())];
+        for node in structural_nodes_in_outline_order(&nodes)? {
+            let kind = if node.kind == "chapter" {
+                "Chapter"
+            } else {
+                "Section"
+            };
+            destinations.push((
+                OutlineDestination::Structural(node.id),
+                format!("{kind}: {}", node.title),
+            ));
+        }
+        for placement in placements.iter().filter(|placement| {
+            placement.scene_id != moving && !descendant_scenes.contains(&placement.scene_id)
+        }) {
+            let record = self.app.get_scene(placement.scene_id)?;
+            destinations.push((
+                OutlineDestination::Scene(placement.scene_id),
+                format!("Scene: {}", record.scene.title),
+            ));
+        }
+        destinations.retain(|(destination, _)| match destination {
+            OutlineDestination::Structural(id) => !descendant_nodes.contains(id),
+            _ => true,
+        });
+        Ok(destinations)
+    }
+
+    fn outline_destination_child_count(
+        &self,
+        destination: OutlineDestination,
+        excluded_node: Option<NodeId>,
+        excluded_scene: Option<SceneId>,
+    ) -> Result<u32, Box<dyn std::error::Error>> {
+        let node_count = self
+            .app
+            .list_structural_nodes()?
+            .iter()
+            .filter(|node| Some(node.id) != excluded_node)
+            .filter(|node| match destination {
+                OutlineDestination::Book => {
+                    node.parent_id.is_none() && node.parent_scene_id.is_none()
+                }
+                OutlineDestination::Structural(id) => {
+                    node.parent_id == Some(id) && node.parent_scene_id.is_none()
+                }
+                OutlineDestination::Scene(id) => {
+                    node.parent_scene_id == Some(id) && node.parent_id.is_none()
+                }
+            })
+            .count();
+        let scene_count = self
+            .app
+            .list_scene_placement_summaries(false)?
+            .iter()
+            .filter(|placement| Some(placement.scene_id) != excluded_scene)
+            .filter(|placement| match destination {
+                OutlineDestination::Book => {
+                    placement.parent_id.is_none() && placement.parent_scene_id.is_none()
+                }
+                OutlineDestination::Structural(id) => {
+                    placement.parent_id == Some(id) && placement.parent_scene_id.is_none()
+                }
+                OutlineDestination::Scene(id) => {
+                    placement.parent_scene_id == Some(id) && placement.parent_id.is_none()
+                }
+            })
+            .count();
+        u32::try_from(node_count + scene_count)
+            .map_err(|_| "outline destination contains too many items".into())
     }
 
     fn content_unit_move_destinations(
@@ -27941,15 +28157,19 @@ impl AppState {
             .selected_card_chapter
             .map(|(_, included)| included)
             .unwrap_or(true);
-        let position = self
-            .app
-            .next_structural_node_position(parent)?
-            .saturating_sub(u32::from(source.parent_id == parent));
-        self.app.move_structural_node(moving, parent, position)?;
-        self.refresh()?;
-        if let Some(parent) = parent {
-            self.reveal_outline_ancestors(Some(parent))?;
+        let position = self.outline_destination_child_count(parent, Some(moving), None)?;
+        match parent {
+            OutlineDestination::Book => self.app.move_structural_node(moving, None, position)?,
+            OutlineDestination::Structural(parent) => {
+                self.app
+                    .move_structural_node(moving, Some(parent), position)?
+            }
+            OutlineDestination::Scene(parent) => self
+                .app
+                .move_structural_node_to_scene(moving, parent, position)?,
         }
+        self.refresh()?;
+        self.reveal_outline_destination(parent)?;
         if self.workspace == Workspace::Cards {
             self.selected_card_chapter = Some((moving, card_included));
         } else {
@@ -64382,14 +64602,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 return Ok(false);
             }
-            let mut destinations = vec![(None, "Book root".to_owned())];
-            destinations.extend(
-                s.app
-                    .list_structural_nodes()?
-                    .into_iter()
-                    .filter(|node| matches!(node.kind.as_str(), "section" | "chapter"))
-                    .map(|node| (Some(node.id), format!("{}: {}", node.kind, node.title))),
-            );
+            let destinations = s
+                .scene_move_target
+                .map(|scene| s.scene_move_destinations(scene))
+                .transpose()?
+                .unwrap_or_default();
             match k.code {
                 KeyCode::Esc => {
                     let target = s.scene_move_target.take();
@@ -64419,9 +64636,25 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     );
                 }
                 KeyCode::Enter if !destinations.is_empty() => {
-                    if let (Some(scene), Some(destination)) =
+                    if let (Some(scene), Some((destination, label))) =
                         (s.scene_move_target, destinations.get(s.selected))
-                        && s.app.get_scene(scene)?.chapter_id == destination.0
+                        && s.app.get_scene(scene)?.parent_scene_id
+                            == match destination {
+                                OutlineDestination::Scene(id) => Some(*id),
+                                _ => None,
+                            }
+                        && match destination {
+                            OutlineDestination::Book => {
+                                let record = s.app.get_scene(scene)?;
+                                record.chapter_id.is_none() && record.parent_scene_id.is_none()
+                            }
+                            OutlineDestination::Structural(id) => {
+                                s.app.get_scene(scene)?.chapter_id == Some(*id)
+                            }
+                            OutlineDestination::Scene(id) => {
+                                s.app.get_scene(scene)?.parent_scene_id == Some(*id)
+                            }
+                        }
                     {
                         let scene_title = s.app.get_scene(scene)?.scene.title;
                         s.scene_move_target = None;
@@ -64429,7 +64662,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.prompt.clear();
                         s.message = format!(
                             "‘{scene_title}’ is already in ‘{}’ · use Move Earlier/Later to reorder",
-                            destination.1
+                            label
                         );
                         return Ok(false);
                     }
@@ -64439,30 +64672,18 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             .get(s.selected)
                             .ok_or("no destination outline item selected")?;
                         let parent = destination.0;
-                        let position = s
-                            .app
-                            .list_structural_nodes()?
-                            .iter()
-                            .filter(|node| node.parent_id == parent)
-                            .count()
-                            + s.app
-                                .list_content_units(false)?
-                                .iter()
-                                .filter(|unit| unit.parent_id == parent)
-                                .count()
-                            + s.app
-                                .list_scenes(false)?
-                                .iter()
-                                .filter(|record| {
-                                    record.chapter_id == parent
-                                        && record.position.is_some()
-                                        && record.scene.id != scene
-                                })
-                                .count();
-                        if let Some(parent) = parent {
-                            s.app.move_scene(scene, parent, position as u32)?;
-                        } else {
-                            s.app.move_scene_to_book(scene, position as u32)?;
+                        let position =
+                            s.outline_destination_child_count(parent, None, Some(scene))?;
+                        match parent {
+                            OutlineDestination::Book => {
+                                s.app.move_scene_to_book(scene, position)?
+                            }
+                            OutlineDestination::Structural(parent) => {
+                                s.app.move_scene(scene, parent, position)?
+                            }
+                            OutlineDestination::Scene(parent) => {
+                                s.app.move_scene_to_scene(scene, parent, position)?
+                            }
                         }
                         s.refresh()?;
                         s.selected = scene_selection_index(s, scene).unwrap_or(s.selected);
@@ -69401,7 +69622,8 @@ mod tests {
         let chapter_destinations = state.structural_move_destinations(chapter).unwrap();
         assert!(
             chapter_destinations.iter().any(|(parent, label)| {
-                *parent == Some(nested_chapter) && label == "Chapter: Chapter Destination"
+                *parent == OutlineDestination::Structural(nested_chapter)
+                    && label == "Chapter: Chapter Destination"
             }),
             "Move To must offer valid nested Chapter destinations, including those beneath collapsed branches"
         );
@@ -69544,6 +69766,105 @@ mod tests {
                 .parent_id,
             Some(nested_chapter),
             "cancelling Move To must leave the chapter hierarchy unchanged"
+        );
+    }
+
+    #[test]
+    fn move_to_offers_scene_parents_and_preserves_recursive_branch_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Recursive Move");
+        let mut app = WriterApp::create_project(&project, "Recursive Move").unwrap();
+        let moving_section = app.create_section("Moving section", 0).unwrap();
+        let chapter = app
+            .create_chapter(Some(moving_section), "Moving chapter", 0)
+            .unwrap();
+        let child = app.create_scene(chapter, "Child scene", 0).unwrap();
+        let grandchild = app
+            .create_scene_under_scene(child, "Grandchild scene", 0)
+            .unwrap();
+        let destination = app.create_book_scene("Destination scene", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+
+        let destinations = state.structural_move_destinations(moving_section).unwrap();
+        assert!(destinations.iter().any(|(parent, label)| {
+            *parent == OutlineDestination::Scene(destination) && label == "Scene: Destination scene"
+        }));
+        state.structural_move_target = Some(moving_section);
+        state.selected = destinations
+            .iter()
+            .position(|(parent, _)| *parent == OutlineDestination::Scene(destination))
+            .unwrap();
+        state
+            .commit_structural_move_to_selected_destination()
+            .unwrap();
+
+        let moved = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == moving_section)
+            .unwrap();
+        assert_eq!(moved.parent_scene_id, Some(destination));
+        assert_eq!(
+            state.app.get_scene(child).unwrap().chapter_id,
+            Some(chapter)
+        );
+        assert!(state.app.load_scene_text(child).is_ok());
+
+        state.refresh().unwrap();
+        let scene_destinations = state.scene_move_destinations(child).unwrap();
+        assert!(
+            scene_destinations
+                .iter()
+                .any(|(parent, _)| { *parent == OutlineDestination::Scene(destination) })
+        );
+        assert!(
+            !scene_destinations
+                .iter()
+                .any(|(parent, _)| *parent == OutlineDestination::Scene(grandchild))
+        );
+        state.scene_move_target = Some(child);
+        state.mode = Some('M');
+        state.selected = scene_destinations
+            .iter()
+            .position(|(parent, _)| *parent == OutlineDestination::Scene(destination))
+            .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.app.get_scene(child).unwrap().parent_scene_id,
+            Some(destination)
+        );
+        assert_eq!(
+            state.app.get_scene(grandchild).unwrap().parent_scene_id,
+            Some(child)
+        );
+
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .find(|node| node.id == moving_section)
+                .unwrap()
+                .parent_scene_id,
+            Some(destination)
+        );
+        assert_eq!(reopened.get_scene(child).unwrap().chapter_id, None);
+        assert_eq!(
+            reopened.get_scene(child).unwrap().parent_scene_id,
+            Some(destination)
+        );
+        assert_eq!(
+            reopened.get_scene(grandchild).unwrap().parent_scene_id,
+            Some(child)
         );
     }
 

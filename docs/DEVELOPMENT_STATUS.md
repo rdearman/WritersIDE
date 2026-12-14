@@ -12468,7 +12468,8 @@ position, verified through the production menu/PTy flow and save/reopen.
 
 Evidence: storage T3 174/174 (no storage changes followed), app T3 91/91,
 focused terminal unit + production PTY hierarchy workflows pass, workspace
-check and warnings-denied Clippy for all three affected crates pass. Arbitrary
-Move To destinations involving Scene parents, bulk
-creation under Scene parents, full T4 and human acceptance remain outstanding.
-This increment is not yet committed or pushed; full T4 and UAT are not claimed.
+check and warnings-denied Clippy for all three affected crates pass. The PTY
+creates a nested Scene, moves another Scene under it, moves a Section/Chapter
+branch beneath a Scene, saves and verifies persisted identities after reopen.
+Bulk creation under Scene parents, remaining recursive consumers, full T4 and
+human acceptance remain outstanding. Full T4 and UAT are not claimed.

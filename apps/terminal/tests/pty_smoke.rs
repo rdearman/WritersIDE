@@ -1466,17 +1466,16 @@ fn nested_scene_outline_is_visible_and_collapsible_through_the_production_pty() 
         .expect("the production Insert menu created a persisted nested Scene");
     assert_eq!(inserted.parent_scene_id, Some(opening));
     assert_eq!(inserted.position, Some(1));
-    assert_eq!(
-        reopened.get_scene(final_scene).unwrap().chapter_id,
-        Some(chapter)
-    );
+    let final_record = reopened.get_scene(final_scene).unwrap();
+    assert_eq!(final_record.chapter_id, None);
+    assert_eq!(final_record.parent_scene_id, Some(opening));
     let section_record = reopened
         .list_structural_nodes()
         .unwrap()
         .into_iter()
         .find(|node| node.id == section)
         .unwrap();
-    assert_eq!(section_record.parent_scene_id, Some(opening));
+    assert_eq!(section_record.parent_scene_id, Some(inserted.scene.id));
 }
 
 #[cfg(target_os = "linux")]
