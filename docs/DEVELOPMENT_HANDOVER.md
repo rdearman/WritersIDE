@@ -1,7 +1,8 @@
 ## 14 December 2026 — current implementation checkpoint
 
-Latest pushed commit: `4bf64ee` (`fix(outline): expose recursive move destinations`).
-Current uncommitted increment extends mixed hierarchy behavior: placed Scene
+Latest pushed commit: `f81b190` (`fix(outline): preserve mixed sibling ordering`),
+following `4bf64ee` (`fix(outline): expose recursive move destinations`). The
+mixed-hierarchy increment extends behavior: placed Scene
 Move Earlier/Later uses shared stored ordering across Scene and structural
 siblings, including direct Book-root scenes; existing cross-parent movement is
 used at container boundaries. Structural Move To now appends after the
@@ -12,8 +13,8 @@ siblings/parents; focused scene-move and structural-move units pass. Warnings-
 denied terminal Clippy, formatting, harness syntax and diff checks pass. A
 stale PTY assumption that one Shift+Down skips an adjacent Section was updated:
 the approved mixed-order operation first reorders sibling items, then crosses
-the parent boundary at its edge. This increment is not yet committed; no full
-T4/UAT package claimed.
+the parent boundary at its edge. Both coherent increments are committed and
+pushed. No full T4/UAT package claimed.
 
 Latest author comments were checked on #105, #111, #112, #113, #114, #117,
 #79, #108, #115 and #61. #114 remains incomplete because Scenes cannot yet
