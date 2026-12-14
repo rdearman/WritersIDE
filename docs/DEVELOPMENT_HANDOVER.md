@@ -1,7 +1,8 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision is `8b8d101`, correcting duplicate placement for
-nested Scenes and Book-level Scenes. `884ac55` extends transactional bulk
+Latest pushed revision is `ac1cd46`, documenting the verification checkpoint
+for `8b8d101`, which corrects duplicate placement for nested and Book-level
+Scenes. `884ac55` extends transactional bulk
 insertion to any `OutlineParent`; `dcd22a8` adds Scene-parent plot-progression
 grouping to #102.
 
@@ -13,7 +14,8 @@ its full consumer matrix.
 
 Verification on `884ac55`: focused recursive bulk storage and production PTY
 passes, existing 20 Chapters × 3 Scenes PTY passes, and affected T3 passes
-(`story-storage` 177/177, `story-app` 91/91). On `8b8d101`, a focused test
+(`story-storage` 177/177, `story-app` 91/91). On `8b8d101`, storage T3 passes
+178/178; a focused test
 reproduced nested duplicate parent loss before the fix, then verifies mixed
 sibling order, Book-level distinction, and reopen integrity; two production
 PTY duplicate journeys pass. Strict Clippy, format, PTY Python syntax and diff

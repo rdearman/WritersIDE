@@ -1,11 +1,12 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision is `8b8d101`, correcting placement when duplicating
+Latest pushed revision is `ac1cd46`, recording verification for `8b8d101`,
+which corrects placement when duplicating
 nested and Book-level Scenes. `884ac55` extends transactional bulk insertion
 to arbitrary outline parents; `dcd22a8` fixes recursive Scene-parent plot
 progression grouping.
 
-On `8b8d101`, the storage regression proves nested Scene duplicates preserve
+On `8b8d101`, storage T3 passes 178/178. The focused regression proves nested Scene duplicates preserve
 their Scene parent, mixed order, Book-level placement and reopen integrity;
 production PTY duplicates a selected nested Scene and confirms visible and
 persisted results. The existing chapter-based duplicate PTY passes. Strict
