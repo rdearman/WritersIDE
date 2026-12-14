@@ -1,3 +1,14 @@
+## 14 December 2026 — structural budget lifecycle fix; T3 171/171
+
+Extended the #105 word-budget lifecycle fix to recoverable empty Section/
+Chapter removal and restoration. The parent budget is recalculated within the
+same transaction, and editing a Scene target through the complete Scene
+record now marks a changed value Manual, preserves its mode when unrelated
+metadata changes, and redistributes siblings. Storage T3 passes 171/171 after
+the first run exposed a real stale-mode bug in `update_scene`; its exact
+regression now passes. Strict storage Clippy, formatting and diff checks pass.
+No full T4 or human acceptance is claimed.
+
 ## 14 December 2026 — pushed word-budget recovery correction `2dfba07`
 
 Closing the word-budget lifecycle gap under #105: recoverable Scene archival

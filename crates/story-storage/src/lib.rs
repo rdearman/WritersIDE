@@ -5686,8 +5686,37 @@ impl ProjectStore {
             scene.end_time.precision,
         )
         .map_err(|e| StorageError::Invalid(e.to_string()))?;
-        let now = now();
-        self.conn.execute("UPDATE scene SET title=?2,synopsis=?3,status=?4,target_words=?5,purpose=?6,goal=?7,outcome=?8,start_nominal=?9,start_lower=?10,start_upper=?11,start_precision=?12,end_nominal=?13,end_lower=?14,end_upper=?15,end_precision=?16,pov_character_id=?17,start_location_id=?18,end_location_id=?19,archived=?20,updated_at=?21,language_code=?22,word_count_policy=?23 WHERE id=?1",params![scene.id.to_string(),scene.title,scene.synopsis,scene.status.as_str(),scene.target_words,scene.purpose,scene.goal,scene.outcome,scene.start_time.nominal,scene.start_time.lower,scene.start_time.upper,precision(scene.start_time.precision),scene.end_time.nominal,scene.end_time.lower,scene.end_time.upper,precision(scene.end_time.precision),scene.pov_character.map(|x|x.to_string()),scene.start_location.map(|x|x.to_string()),scene.end_location.map(|x|x.to_string()),scene.archived,now,scene.language_code,scene.word_count_policy.map(|policy| policy.as_str())])?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let previous: Option<(Option<u64>, String)> = tx
+            .query_row(
+                "SELECT target_words,word_budget_mode FROM scene WHERE id=?1",
+                [scene.id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((previous_target, previous_mode)) = previous else {
+            return Err(StorageError::NotFound(scene.id.to_string()));
+        };
+        let target_changed = previous_target != scene.target_words;
+        let budget_mode = if target_changed {
+            if scene.target_words.is_some() {
+                "manual"
+            } else {
+                "unallocated"
+            }
+        } else {
+            previous_mode.as_str()
+        };
+        let parent_budget = if target_changed {
+            word_budget_parent_owner(&tx, WordBudgetOwner::Scene(scene.id))?
+        } else {
+            None
+        };
+        tx.execute("UPDATE scene SET title=?2,synopsis=?3,status=?4,target_words=?5,word_budget_mode=?6,purpose=?7,goal=?8,outcome=?9,start_nominal=?10,start_lower=?11,start_upper=?12,start_precision=?13,end_nominal=?14,end_lower=?15,end_upper=?16,end_precision=?17,pov_character_id=?18,start_location_id=?19,end_location_id=?20,archived=?21,updated_at=?22,language_code=?23,word_count_policy=?24 WHERE id=?1",params![scene.id.to_string(),scene.title,scene.synopsis,scene.status.as_str(),scene.target_words,budget_mode,scene.purpose,scene.goal,scene.outcome,scene.start_time.nominal,scene.start_time.lower,scene.start_time.upper,precision(scene.start_time.precision),scene.end_time.nominal,scene.end_time.lower,scene.end_time.upper,precision(scene.end_time.precision),scene.pov_character.map(|x|x.to_string()),scene.start_location.map(|x|x.to_string()),scene.end_location.map(|x|x.to_string()),scene.archived,now(),scene.language_code,scene.word_count_policy.map(|policy| policy.as_str())])?;
+        if let Some(parent_budget) = parent_budget {
+            recalculate_word_budget_tree(&tx, parent_budget)?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -6802,45 +6831,65 @@ impl ProjectStore {
             .map_err(|_| StorageError::Invalid("structural position space exhausted".into()))
     }
     pub fn archive_empty_structural_node(&mut self, id: NodeId) -> Result<()> {
-        let updated = self.conn.execute(
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let current: Option<(Option<String>, bool)> = tx
+            .query_row(
+                "SELECT parent_id,archived FROM structural_node WHERE id=?1",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((parent_id, archived)) = current else {
+            return Err(StorageError::NotFound(format!("structural node {id}")));
+        };
+        if archived {
+            return Err(StorageError::Invalid(
+                "section or chapter is already in Removed Documents".into(),
+            ));
+        }
+        let parent_budget = word_budget_owner_for_parent_id(&tx, parent_id.as_deref())?;
+        let updated = tx.execute(
             "UPDATE structural_node SET archived=1,updated_at=?2 WHERE id=?1 AND archived=0",
             params![id.to_string(), now()],
         )?;
         if updated == 0 {
-            let exists: bool = self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1)",
-                [id.to_string()],
-                |row| row.get(0),
-            )?;
-            return if exists {
-                Err(StorageError::Invalid(
-                    "section or chapter is already in Removed Documents".into(),
-                ))
-            } else {
-                Err(StorageError::NotFound(format!("structural node {id}")))
-            };
+            return Err(StorageError::Conflict(format!(
+                "structural node {id} changed during archival"
+            )));
         }
+        recalculate_word_budget_tree(&tx, parent_budget)?;
+        tx.commit()?;
         Ok(())
     }
     pub fn restore_archived_structural_node(&mut self, id: NodeId) -> Result<()> {
-        let updated = self.conn.execute(
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let current: Option<(Option<String>, bool)> = tx
+            .query_row(
+                "SELECT parent_id,archived FROM structural_node WHERE id=?1",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((parent_id, archived)) = current else {
+            return Err(StorageError::NotFound(format!("structural node {id}")));
+        };
+        if !archived {
+            return Err(StorageError::Invalid(
+                "section or chapter is not in Removed Documents".into(),
+            ));
+        }
+        let parent_budget = word_budget_owner_for_parent_id(&tx, parent_id.as_deref())?;
+        let updated = tx.execute(
             "UPDATE structural_node SET archived=0,updated_at=?2 WHERE id=?1 AND archived=1",
             params![id.to_string(), now()],
         )?;
         if updated == 0 {
-            let exists: bool = self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1)",
-                [id.to_string()],
-                |row| row.get(0),
-            )?;
-            return if exists {
-                Err(StorageError::Invalid(
-                    "section or chapter is not in Removed Documents".into(),
-                ))
-            } else {
-                Err(StorageError::NotFound(format!("structural node {id}")))
-            };
+            return Err(StorageError::Conflict(format!(
+                "structural node {id} changed during restoration"
+            )));
         }
+        recalculate_word_budget_tree(&tx, parent_budget)?;
+        tx.commit()?;
         Ok(())
     }
     /// Move a populated structural subtree to Removed Documents without
@@ -15780,29 +15829,39 @@ fn word_budget_parent_owner(
             .optional()?
             .flatten(),
     };
+    Ok(Some(word_budget_owner_for_parent_id(
+        tx,
+        parent_id.as_deref(),
+    )?))
+}
+
+fn word_budget_owner_for_parent_id(
+    tx: &Connection,
+    parent_id: Option<&str>,
+) -> Result<WordBudgetOwner> {
     let Some(parent_id) = parent_id else {
         let project_id: String =
             tx.query_row("SELECT id FROM project WHERE singleton=1", [], |row| {
                 row.get(0)
             })?;
-        return Ok(Some(WordBudgetOwner::Book(ProjectId::from(
+        return Ok(WordBudgetOwner::Book(ProjectId::from(
             Uuid::parse_str(&project_id)
                 .map_err(|error| StorageError::Invalid(error.to_string()))?,
-        ))));
+        )));
     };
     let kind: String = tx.query_row(
         "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
-        [&parent_id],
+        [parent_id],
         |row| row.get(0),
     )?;
     let id = NodeId::from(
-        Uuid::parse_str(&parent_id).map_err(|error| StorageError::Invalid(error.to_string()))?,
+        Uuid::parse_str(parent_id).map_err(|error| StorageError::Invalid(error.to_string()))?,
     );
-    Ok(Some(if kind == "section" || kind == "group" {
+    Ok(if kind == "section" || kind == "group" {
         WordBudgetOwner::Section(id)
     } else {
         WordBudgetOwner::Chapter(id)
-    }))
+    })
 }
 
 fn list_word_budget_children(tx: &Connection, owner: WordBudgetOwner) -> Result<Vec<BudgetChild>> {
@@ -25098,6 +25157,64 @@ mod tests {
         assert_eq!(
             store
                 .word_budget_allocation(WordBudgetOwner::Scene(second))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+    }
+
+    #[test]
+    fn archiving_and_restoring_empty_section_rebalances_book_budget() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Section Budget Recovery");
+        let mut store = ProjectStore::create(&project, "Section Budget Recovery").unwrap();
+        let book = store.get_project().unwrap().id;
+        store
+            .set_word_budget_target(WordBudgetOwner::Book(book), Some(100))
+            .unwrap();
+        let first = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let second = store
+            .create_node(None, NodeKind::Section, "Part Two", 1)
+            .unwrap();
+
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(first))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(second))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+
+        store.archive_empty_structural_node(first).unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(second))
+                .unwrap()
+                .target_words,
+            Some(100),
+            "archiving a Section redistributes its Book allocation"
+        );
+
+        store.restore_archived_structural_node(first).unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(first))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(second))
                 .unwrap()
                 .target_words,
             Some(50)

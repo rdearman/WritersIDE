@@ -1,6 +1,6 @@
 ## 14 December 2026 — current implementation checkpoint
 
-Latest pushed implementation: `2dfba07` (`fix(budgets): rebalance on scene recovery`). Scene recovery now recalculates the containing Book/structural budget in the same transaction: archive redistributes to active children; restore deterministically reallocates. Storage tests verify 101 words across two Scenes (51/50), archive (101), restore (51/50), plus the existing manual override/remainder case. Warnings-denied storage Clippy, formatting and diff checks pass. The preceding `9264ee8` movement fix covers moving a Chapter into and back out of an adjacent empty Section through a production PTY. No full T4 or UAT package claimed.
+Latest local word-budget correction: recoverable empty Section/Chapter removal and restoration now recalculate the parent allocation transactionally. Editing a Scene target through the full Scene update marks a changed target Manual, retains its existing mode for unrelated edits, and redistributes eligible siblings. Storage T3 passes 171/171 after a focused failure exposed the stale allocation mode; strict storage Clippy, formatting and diff checks pass. This follow-up is not yet committed at the time of this note. The prior pushed Scene lifecycle fix is `2dfba07`; no full T4 or UAT package claimed.
 
 The prior pushed hierarchy checkpoint also offers all active structural destinations in Move To, expands collapsed destinations and appends moved branches after the full mixed sibling list. Human acceptance remains open.
 
@@ -5583,6 +5583,23 @@ redistribution to the surviving Scene on archive, restoration to 51/50, and
 the established manual override/remainder rules. Storage tests, warnings-
 denied storage Clippy, formatting and diff checks pass. This does not establish
 human acceptance, full Beta word-budget coverage or full T4; see issue #105.
+
+## 14 December 2026 — structural word-budget lifecycle follow-up
+
+Extended the recovery correction to empty structural container archive/restore
+and fixed Scene record updates: when the numeric target changes, the stored
+mode now becomes Manual (or Unallocated when cleared); unrelated Scene edits
+retain Calculated/Manual mode. The first full `story-storage` T3 run exposed
+`scene_placement_projection_does_not_require_scene_text_records`: a test set a
+Scene target through `update_scene` while leaving mode `unallocated`, and the
+new recovery redistribution correctly erased that contradictory state. The
+fix changed the update service so that an actual author target edit is marked
+Manual. Targeted Scene recovery, structural recovery, 52,000-word manual/
+calculated distribution and the original projection test all pass. Full
+`cargo test --offline --locked -p story-storage` passes 171/171 (111.03 s),
+and warnings-denied storage Clippy, formatting and diff checks pass. No full
+workspace T4 or human acceptance is claimed. This local follow-up still needs
+its implementation commit/push.
 
 ## 14 December 2026 — #114 recursive structural container increment
 
