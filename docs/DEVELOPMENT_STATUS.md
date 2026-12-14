@@ -12518,3 +12518,25 @@ Book-root workflow PTY pass. The affected storage suite passes 176/176 after
 correcting the stale schema-version assertion and v65 upgrade backup
 threshold. Strict storage/terminal Clippy passes. Workspace T4 and human
 acceptance remain open.
+
+## 14 December 2026 — recursive hierarchy recovery in progress
+
+Current uncommitted storage correction extends recoverable structural subtree
+archive/restore/redo across mixed Scene and structural parent edges. It fixes a
+reproduced lifecycle-trigger failure, preserves active/pre-archived members,
+owned prose and Scene status, and rejects recovery when the recorded subtree's
+member identities have changed.
+
+Evidence: storage T3 passed 182/182 before the final identity-set guard;
+after the guard, focused mixed-subtree archive/restore/redo, changed-descendant
+redo conflict, and existing populated-subtree recovery regressions pass.
+Warnings-denied storage Clippy, formatting and diff checks pass. Latest
+implementation commit remains `f182617`; the working change is not yet
+committed. No full T4 or UAT package is claimed. Human UAT remains open.
+
+The production chapter-removal PTY now includes a Scene-owned Section and
+nested Scene. Its menu deletion, reopen, compile omission and full restoration
+journey passes (1/1, 7.00 s), verifying the persisted nested parent identity and
+text. After the membership guard, focused storage tests for mixed recursive
+recovery, post-undo descendant-change conflict and existing populated-subtree
+recovery all pass. No full T4 or human acceptance is claimed.

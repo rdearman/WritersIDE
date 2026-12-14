@@ -1643,3 +1643,18 @@ the subsequent populated-subtree correction has focused storage regressions
 and strict Clippy/format checks. The author's hierarchical budget acceptance
 workflow remains open, and a full workspace T4 has not been run on these
 revisions.
+
+## #114 — recursive recovery and remaining parity (14 December 2026)
+
+Mixed recursive structural subtree archive/restore/redo is implemented in the
+current working tree but has not yet been committed. Storage tests verify nested
+Scene/Section/Chapter recovery, prose and text retention, close/reopen, and a
+safe conflict when descendant membership changes before redo. This targeted
+correction has not received a production PTY or human UAT. Recursive import,
+compile, analytics, complete budgeting parity, full T4 and human acceptance
+remain outstanding.
+
+The existing production terminal chapter-deletion workflow has now been
+extended to include a nested Scene-owned Section and Scene. Delete, reopen,
+compile omission and restoration all pass in a focused PTY (1/1). Full T4 and
+human acceptance remain outstanding.

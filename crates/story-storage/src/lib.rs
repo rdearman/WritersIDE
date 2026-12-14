@@ -790,7 +790,6 @@ struct StructuralRemovalScene {
     original_chapter_id: Option<String>,
     original_position: Option<u32>,
     was_archived: bool,
-    previous_status: String,
     applied_chapter_id: Option<String>,
     applied_position: Option<i64>,
     applied_unplaced_position: Option<i64>,
@@ -7414,7 +7413,6 @@ impl ProjectStore {
     /// deleting its rows or manuscript files. The removal record makes the
     /// exact original hierarchy and object states restorable after restart.
     pub fn archive_structural_subtree(&mut self, id: NodeId) -> Result<Uuid> {
-        let scenes = self.list_scenes(true)?;
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let root_exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
@@ -7426,65 +7424,56 @@ impl ProjectStore {
                 "active structural node {id}"
             )));
         }
-        let root_parent: Option<String> = tx.query_row(
-            "SELECT parent_id FROM structural_node WHERE id=?1",
+        let (root_parent, root_scene_parent): (Option<String>, Option<String>) = tx.query_row(
+            "SELECT parent_id,parent_scene_id FROM structural_node WHERE id=?1",
             [id.to_string()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        let parent_budget = word_budget_owner_for_parent_id(&tx, root_parent.as_deref())?;
+        let parent_key = root_scene_parent
+            .map(|scene| format!("scene:{scene}"))
+            .or(root_parent);
+        let parent_budget = word_budget_owner_for_parent_id(&tx, parent_key.as_deref())?;
+        let mut members = query_mixed_structural_subtree(&tx, &id.to_string())?;
+        members.sort_by(|left, right| right.2.cmp(&left.2).then_with(|| left.0.cmp(&right.0)));
         let removal_id = Uuid::new_v4();
         tx.execute(
             "INSERT INTO structural_removal(id,root_node_id,mode,created_at) VALUES(?1,?2,'delete_subtree',?3)",
             params![removal_id.to_string(), id.to_string(), now()],
         )?;
-        let nodes: Vec<(String, i64, bool)> = {
-            let mut statement = tx.prepare(
-                "WITH RECURSIVE tree(id,depth) AS (
-                    SELECT id,0 FROM structural_node WHERE id=?1
-                    UNION ALL SELECT child.id,tree.depth+1 FROM structural_node child JOIN tree ON child.parent_id=tree.id
-                 ) SELECT node.id,tree.depth,node.archived FROM structural_node node JOIN tree ON tree.id=node.id ORDER BY tree.depth DESC",
-            )?;
-            statement
-                .query_map([id.to_string()], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                })?
-                .collect::<std::result::Result<_, _>>()?
-        };
-        let node_ids: std::collections::HashSet<String> =
-            nodes.iter().map(|(node, _, _)| node.clone()).collect();
-        for (node, _, was_archived) in &nodes {
-            tx.execute(
-                "INSERT INTO structural_removal_node(removal_id,node_id,was_archived) VALUES(?1,?2,?3)",
-                params![removal_id.to_string(), node, was_archived],
-            )?;
-        }
-        for scene in scenes.iter().filter(|scene| {
-            scene
-                .chapter_id
-                .is_some_and(|chapter| node_ids.contains(&chapter.to_string()))
-        }) {
-            tx.execute(
-                "INSERT INTO structural_removal_scene(removal_id,scene_id,original_chapter_id,original_position,was_archived,previous_status,applied_chapter_id,applied_position) VALUES(?1,?2,?3,?4,?5,?6,?3,?4)",
-                params![removal_id.to_string(), scene.scene.id.to_string(), scene.chapter_id.map(|node| node.to_string()), scene.position, scene.scene.archived, scene.scene.status.as_str()],
-            )?;
-            if !scene.scene.archived {
+        let mut node_ids = std::collections::HashSet::new();
+        for (kind, member, _, was_archived) in &members {
+            if kind == "node" {
+                node_ids.insert(member.clone());
                 tx.execute(
-                    "UPDATE scene SET status_before_archive=status,status='archived',archived=1,updated_at=?2 WHERE id=?1",
-                    params![scene.scene.id.to_string(), now()],
+                    "INSERT INTO structural_removal_node(removal_id,node_id,was_archived) VALUES(?1,?2,?3)",
+                    params![removal_id.to_string(), member, was_archived],
+                )?;
+            } else {
+                let (chapter, position, status): (Option<String>, Option<i64>, String) = tx
+                    .query_row(
+                        "SELECT placement.chapter_id,placement.position,scene.status FROM scene JOIN scene_placement placement ON placement.scene_id=scene.id WHERE scene.id=?1",
+                        [member],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )?;
+                tx.execute(
+                    "INSERT INTO structural_removal_scene(removal_id,scene_id,original_chapter_id,original_position,was_archived,previous_status,applied_chapter_id,applied_position) VALUES(?1,?2,?3,?4,?5,?6,?3,?4)",
+                    params![removal_id.to_string(), member, chapter, position, was_archived, status],
                 )?;
             }
         }
-        let units: Vec<(String, bool)> = {
+        let mut units = Vec::<(String, bool)>::new();
+        let mut ordered_node_ids = node_ids.into_iter().collect::<Vec<_>>();
+        ordered_node_ids.sort();
+        for node in ordered_node_ids {
             let mut statement = tx.prepare(
-                "WITH RECURSIVE tree(id) AS (
-                    SELECT id FROM structural_node WHERE id=?1
-                    UNION ALL SELECT child.id FROM structural_node child JOIN tree ON child.parent_id=tree.id
-                 ) SELECT unit.id,unit.archived FROM content_unit unit WHERE unit.parent_node_id IN tree",
+                "SELECT id,archived FROM content_unit WHERE parent_node_id=?1 ORDER BY position,id",
             )?;
-            statement
-                .query_map([id.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<std::result::Result<_, _>>()?
-        };
+            units.extend(
+                statement
+                    .query_map([&node], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?,
+            );
+        }
         for (unit, was_archived) in units {
             tx.execute(
                 "INSERT INTO structural_removal_content_unit(removal_id,content_unit_id,was_archived) VALUES(?1,?2,?3)",
@@ -7497,14 +7486,21 @@ impl ProjectStore {
                 )?;
             }
         }
-        // The recursive query is deepest first so database triggers can
-        // require that every child is already archived before its parent.
-        for (node, _, was_archived) in nodes {
+        // Archive deepest-first so SQL lifecycle guards see each child as
+        // removed before its Scene or structural parent is removed.
+        for (kind, member, _, was_archived) in members {
             if !was_archived {
-                tx.execute(
-                    "UPDATE structural_node SET archived=1,updated_at=?2 WHERE id=?1",
-                    params![node, now()],
-                )?;
+                if kind == "node" {
+                    tx.execute(
+                        "UPDATE structural_node SET archived=1,updated_at=?2 WHERE id=?1",
+                        params![member, now()],
+                    )?;
+                } else {
+                    tx.execute(
+                        "UPDATE scene SET status_before_archive=status,status='archived',archived=1,updated_at=?2 WHERE id=?1",
+                        params![member, now()],
+                    )?;
+                }
             }
         }
         recalculate_word_budget_tree(&tx, parent_budget)?;
@@ -7917,25 +7913,67 @@ impl ProjectStore {
         let root_id = NodeId(
             Uuid::parse_str(&root).map_err(|error| StorageError::Invalid(error.to_string()))?,
         );
-        let nodes: Vec<(String, i64, bool)> = {
-            let mut statement = tx.prepare(
-                "WITH RECURSIVE tree(id,depth) AS (
-                    SELECT id,0 FROM structural_node WHERE id=?1
-                    UNION ALL SELECT child.id,tree.depth+1 FROM structural_node child JOIN tree ON child.parent_id=tree.id
-                 ) SELECT member.node_id,tree.depth,member.was_archived FROM structural_removal_node member JOIN tree ON tree.id=member.node_id WHERE member.removal_id=?2 ORDER BY tree.depth ASC",
-            )?;
-            statement
-                .query_map(params![root, removal_id.to_string()], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                })?
-                .collect::<std::result::Result<_, _>>()?
-        };
-        for (node, _, was_archived) in nodes {
-            if !was_archived {
-                tx.execute(
-                    "UPDATE structural_node SET archived=0,updated_at=?2 WHERE id=?1",
-                    params![node, now()],
+        if mode == "delete_subtree" {
+            let members = query_mixed_structural_subtree(&tx, &root)?;
+            validate_structural_removal_membership(&tx, removal_id, &members)?;
+            for (kind, member, _, currently_archived) in members {
+                if !currently_archived {
+                    continue;
+                }
+                let was_archived: bool = if kind == "node" {
+                    tx.query_row(
+                        "SELECT was_archived FROM structural_removal_node WHERE removal_id=?1 AND node_id=?2",
+                        params![removal_id.to_string(), member],
+                        |row| row.get(0),
+                    )?
+                } else {
+                    tx.query_row(
+                        "SELECT was_archived FROM structural_removal_scene WHERE removal_id=?1 AND scene_id=?2",
+                        params![removal_id.to_string(), member],
+                        |row| row.get(0),
+                    )?
+                };
+                if was_archived {
+                    continue;
+                }
+                if kind == "node" {
+                    tx.execute(
+                        "UPDATE structural_node SET archived=0,updated_at=?2 WHERE id=?1",
+                        params![member, now()],
+                    )?;
+                } else {
+                    let previous_status: String = tx.query_row(
+                        "SELECT previous_status FROM structural_removal_scene WHERE removal_id=?1 AND scene_id=?2",
+                        params![removal_id.to_string(), member],
+                        |row| row.get(0),
+                    )?;
+                    tx.execute(
+                        "UPDATE scene SET archived=0,status=?2,status_before_archive=NULL,updated_at=?3 WHERE id=?1",
+                        params![member, previous_status, now()],
+                    )?;
+                }
+            }
+        } else {
+            let nodes: Vec<(String, i64, bool)> = {
+                let mut statement = tx.prepare(
+                    "WITH RECURSIVE tree(id,depth) AS (
+                        SELECT id,0 FROM structural_node WHERE id=?1
+                        UNION ALL SELECT child.id,tree.depth+1 FROM structural_node child JOIN tree ON child.parent_id=tree.id
+                     ) SELECT member.node_id,tree.depth,member.was_archived FROM structural_removal_node member JOIN tree ON tree.id=member.node_id WHERE member.removal_id=?2 ORDER BY tree.depth ASC",
                 )?;
+                statement
+                    .query_map(params![root, removal_id.to_string()], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    })?
+                    .collect::<std::result::Result<_, _>>()?
+            };
+            for (node, _, was_archived) in nodes {
+                if !was_archived {
+                    tx.execute(
+                        "UPDATE structural_node SET archived=0,updated_at=?2 WHERE id=?1",
+                        params![node, now()],
+                    )?;
+                }
             }
         }
         let promoted_nodes: Vec<PromotedStructuralNode> = {
@@ -7974,7 +8012,7 @@ impl ProjectStore {
         }
         let scenes: Vec<StructuralRemovalScene> = {
             let mut statement = tx.prepare(
-                "SELECT scene_id,original_chapter_id,original_position,was_archived,previous_status,applied_chapter_id,applied_position,applied_unplaced_position FROM structural_removal_scene WHERE removal_id=?1 ORDER BY original_chapter_id,original_position,scene_id",
+                "SELECT scene_id,original_chapter_id,original_position,was_archived,applied_chapter_id,applied_position,applied_unplaced_position FROM structural_removal_scene WHERE removal_id=?1 ORDER BY original_chapter_id,original_position,scene_id",
             )?;
             statement
                 .query_map([removal_id.to_string()], |row| {
@@ -7983,22 +8021,15 @@ impl ProjectStore {
                         original_chapter_id: row.get(1)?,
                         original_position: row.get(2)?,
                         was_archived: row.get(3)?,
-                        previous_status: row.get(4)?,
-                        applied_chapter_id: row.get(5)?,
-                        applied_position: row.get(6)?,
-                        applied_unplaced_position: row.get(7)?,
+                        applied_chapter_id: row.get(4)?,
+                        applied_position: row.get(5)?,
+                        applied_unplaced_position: row.get(6)?,
                     })
                 })?
                 .collect::<std::result::Result<_, _>>()?
         };
         for scene in scenes {
             if mode == "delete_subtree" {
-                if !scene.was_archived {
-                    tx.execute(
-                        "UPDATE scene SET archived=0,status=?2,status_before_archive=NULL,updated_at=?3 WHERE id=?1",
-                        params![scene.scene_id, scene.previous_status, now()],
-                    )?;
-                }
                 continue;
             }
             let current: (Option<String>, Option<u32>, Option<i64>, bool) = tx.query_row(
@@ -8187,16 +8218,19 @@ impl ProjectStore {
         let root_id = NodeId(
             Uuid::parse_str(&root).map_err(|error| StorageError::Invalid(error.to_string()))?,
         );
-        let root_parent: Option<String> = tx.query_row(
-            "SELECT parent_id FROM structural_node WHERE id=?1",
+        let (root_parent, root_scene_parent): (Option<String>, Option<String>) = tx.query_row(
+            "SELECT parent_id,parent_scene_id FROM structural_node WHERE id=?1",
             [root.clone()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        let parent_budget = word_budget_owner_for_parent_id(&tx, root_parent.as_deref())?;
+        let parent_key = root_scene_parent
+            .map(|scene| format!("scene:{scene}"))
+            .or(root_parent);
+        let parent_budget = word_budget_owner_for_parent_id(&tx, parent_key.as_deref())?;
 
         let scenes: Vec<StructuralRemovalScene> = {
             let mut statement = tx.prepare(
-                "SELECT scene_id,original_chapter_id,original_position,was_archived,previous_status,applied_chapter_id,applied_position,applied_unplaced_position FROM structural_removal_scene WHERE removal_id=?1 ORDER BY original_chapter_id,original_position,scene_id",
+                "SELECT scene_id,original_chapter_id,original_position,was_archived,applied_chapter_id,applied_position,applied_unplaced_position FROM structural_removal_scene WHERE removal_id=?1 ORDER BY original_chapter_id,original_position,scene_id",
             )?;
             statement
                 .query_map([removal_id.to_string()], |row| {
@@ -8205,10 +8239,9 @@ impl ProjectStore {
                         original_chapter_id: row.get(1)?,
                         original_position: row.get(2)?,
                         was_archived: row.get(3)?,
-                        previous_status: row.get(4)?,
-                        applied_chapter_id: row.get(5)?,
-                        applied_position: row.get(6)?,
-                        applied_unplaced_position: row.get(7)?,
+                        applied_chapter_id: row.get(4)?,
+                        applied_position: row.get(5)?,
+                        applied_unplaced_position: row.get(6)?,
                     })
                 })?
                 .collect::<std::result::Result<_, _>>()?
@@ -8287,15 +8320,6 @@ impl ProjectStore {
                     tx.execute(
                         "INSERT INTO unplaced_scene_order(scene_id,position) VALUES(?1,?2)",
                         params![scene.scene_id, position],
-                    )?;
-                }
-            }
-        } else {
-            for scene in &scenes {
-                if !scene.was_archived {
-                    tx.execute(
-                        "UPDATE scene SET status_before_archive=status,status='archived',archived=1,updated_at=?2 WHERE id=?1",
-                        params![scene.scene_id, now()],
                     )?;
                 }
             }
@@ -8423,22 +8447,60 @@ impl ProjectStore {
                 params![node, applied_parent, applied_position, now()],
             )?;
         }
-        let nodes: Vec<(String, i64, bool)> = {
-            let mut statement = tx.prepare(
-                "WITH RECURSIVE tree(id,depth) AS (SELECT id,0 FROM structural_node WHERE id=?1 UNION ALL SELECT child.id,tree.depth+1 FROM structural_node child JOIN tree ON child.parent_id=tree.id) SELECT member.node_id,tree.depth,member.was_archived FROM structural_removal_node member JOIN tree ON tree.id=member.node_id WHERE member.removal_id=?2 ORDER BY tree.depth DESC",
-            )?;
-            statement
-                .query_map(params![root, removal_id.to_string()], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                })?
-                .collect::<std::result::Result<_, _>>()?
-        };
-        for (node, _, was_archived) in nodes {
-            if !was_archived {
-                tx.execute(
-                    "UPDATE structural_node SET archived=1,updated_at=?2 WHERE id=?1",
-                    params![node, now()],
+        if mode == "delete_subtree" {
+            let mut members = query_mixed_structural_subtree(&tx, &root)?;
+            validate_structural_removal_membership(&tx, removal_id, &members)?;
+            members.sort_by(|left, right| right.2.cmp(&left.2).then_with(|| left.0.cmp(&right.0)));
+            for (kind, member, _, currently_archived) in members {
+                if currently_archived {
+                    continue;
+                }
+                let was_archived: bool = if kind == "node" {
+                    tx.query_row(
+                        "SELECT was_archived FROM structural_removal_node WHERE removal_id=?1 AND node_id=?2",
+                        params![removal_id.to_string(), member],
+                        |row| row.get(0),
+                    )?
+                } else {
+                    tx.query_row(
+                        "SELECT was_archived FROM structural_removal_scene WHERE removal_id=?1 AND scene_id=?2",
+                        params![removal_id.to_string(), member],
+                        |row| row.get(0),
+                    )?
+                };
+                if was_archived {
+                    continue;
+                }
+                if kind == "node" {
+                    tx.execute(
+                        "UPDATE structural_node SET archived=1,updated_at=?2 WHERE id=?1",
+                        params![member, now()],
+                    )?;
+                } else {
+                    tx.execute(
+                        "UPDATE scene SET status_before_archive=status,status='archived',archived=1,updated_at=?2 WHERE id=?1",
+                        params![member, now()],
+                    )?;
+                }
+            }
+        } else {
+            let nodes: Vec<(String, i64, bool)> = {
+                let mut statement = tx.prepare(
+                    "WITH RECURSIVE tree(id,depth) AS (SELECT id,0 FROM structural_node WHERE id=?1 UNION ALL SELECT child.id,tree.depth+1 FROM structural_node child JOIN tree ON child.parent_id=tree.id) SELECT member.node_id,tree.depth,member.was_archived FROM structural_removal_node member JOIN tree ON tree.id=member.node_id WHERE member.removal_id=?2 ORDER BY tree.depth DESC",
                 )?;
+                statement
+                    .query_map(params![root, removal_id.to_string()], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    })?
+                    .collect::<std::result::Result<_, _>>()?
+            };
+            for (node, _, was_archived) in nodes {
+                if !was_archived {
+                    tx.execute(
+                        "UPDATE structural_node SET archived=1,updated_at=?2 WHERE id=?1",
+                        params![node, now()],
+                    )?;
+                }
             }
         }
         tx.execute(
@@ -16702,6 +16764,70 @@ fn query_mixed_outline_siblings(
         }
     })
     .collect()
+}
+
+/// Enumerate a structural root and every Scene/structural descendant in
+/// parent-before-child order, including already-archived descendants.
+fn query_mixed_structural_subtree(
+    conn: &Connection,
+    root: &str,
+) -> Result<Vec<(String, String, i64, bool)>> {
+    let mut statement = conn.prepare(
+        "WITH RECURSIVE tree(kind,id,depth) AS (
+            SELECT 'node',id,0 FROM structural_node WHERE id=?1
+            UNION
+            SELECT 'node',child.id,tree.depth+1 FROM structural_node child JOIN tree
+              ON (tree.kind='node' AND child.parent_id=tree.id)
+              OR (tree.kind='scene' AND child.parent_scene_id=tree.id)
+            UNION
+            SELECT 'scene',placement.scene_id,tree.depth+1 FROM scene_placement placement JOIN tree
+              ON (tree.kind='node' AND placement.chapter_id=tree.id)
+              OR (tree.kind='scene' AND placement.parent_scene_id=tree.id)
+         )
+         SELECT tree.kind,tree.id,tree.depth,CASE tree.kind
+           WHEN 'node' THEN node.archived ELSE scene.archived END
+         FROM tree
+         LEFT JOIN structural_node node ON tree.kind='node' AND node.id=tree.id
+         LEFT JOIN scene ON tree.kind='scene' AND scene.id=tree.id
+         ORDER BY tree.depth,tree.kind,tree.id",
+    )?;
+    let rows = statement.query_map([root], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, bool>(3)?,
+        ))
+    })?;
+    rows.collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(StorageError::from)
+}
+
+fn validate_structural_removal_membership(
+    conn: &Connection,
+    removal_id: Uuid,
+    members: &[(String, String, i64, bool)],
+) -> Result<()> {
+    let mut statement = conn.prepare(
+        "SELECT 'node',node_id FROM structural_removal_node WHERE removal_id=?1
+         UNION ALL
+         SELECT 'scene',scene_id FROM structural_removal_scene WHERE removal_id=?1",
+    )?;
+    let recorded: std::collections::HashSet<(String, String)> = statement
+        .query_map([removal_id.to_string()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    let current: std::collections::HashSet<(String, String)> = members
+        .iter()
+        .map(|(kind, id, _, _)| (kind.clone(), id.clone()))
+        .collect();
+    if current != recorded {
+        return Err(StorageError::RecoveryConflict(format!(
+            "cannot restore or redo structural removal {removal_id} because its descendant hierarchy changed"
+        )));
+    }
+    Ok(())
 }
 
 fn stage_mixed_outline_siblings(conn: &Connection, parent: Option<&str>) -> Result<i64> {
@@ -25994,6 +26120,126 @@ mod tests {
             Some((removal, section))
         );
         reopened.validate().unwrap();
+    }
+
+    #[test]
+    fn nested_mixed_structural_subtree_archives_restores_and_redoes_across_scene_parents() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let book_scene = store.create_book_scene(0, "Book Scene").unwrap();
+        let section = store
+            .create_node_under_scene(book_scene, NodeKind::Section, "Part", 0)
+            .unwrap();
+        let first = store.create_scene(section, 0, "First Scene").unwrap();
+        let nested_section = store
+            .create_node_under_scene(first, NodeKind::Section, "Nested Part", 0)
+            .unwrap();
+        let final_scene = store
+            .create_scene(nested_section, 0, "Final Scene")
+            .unwrap();
+        let section_prose = store
+            .create_content_unit(
+                ContentUnitKind::SectionBody,
+                "Section prose",
+                Some(nested_section),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, prose_hash) = store.load_content_unit_text(section_prose).unwrap();
+        store
+            .save_content_unit_text(section_prose, Some(&prose_hash), "Nested planning prose.")
+            .unwrap();
+        let (_, final_hash) = store.load_text(final_scene).unwrap();
+        store
+            .save_text(final_scene, Some(&final_hash), "Final manuscript passage.")
+            .unwrap();
+        let prior_status = store.get_scene(final_scene).unwrap().scene.status;
+
+        let removal = store.archive_structural_subtree(section).unwrap();
+        assert!(store.list_structural_nodes().unwrap().is_empty());
+        let visible_scenes = store.list_scenes(false).unwrap();
+        assert_eq!(visible_scenes.len(), 1);
+        assert_eq!(visible_scenes[0].scene.id, book_scene);
+        assert!(store.get_content_unit(section_prose).unwrap().archived);
+        assert!(store.get_scene(final_scene).unwrap().scene.archived);
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened.restore_structural_subtree(removal).unwrap(),
+            section
+        );
+        assert!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| node.id == nested_section && node.parent_scene_id == Some(first))
+        );
+        assert!(
+            reopened
+                .list_scenes(false)
+                .unwrap()
+                .iter()
+                .any(|record| record.scene.id == final_scene
+                    && record.chapter_id == Some(nested_section))
+        );
+        assert!(!reopened.get_content_unit(section_prose).unwrap().archived);
+        assert_eq!(
+            reopened.load_content_unit_text(section_prose).unwrap().0,
+            "Nested planning prose."
+        );
+        assert_eq!(
+            reopened.load_text(final_scene).unwrap().0,
+            "Final manuscript passage."
+        );
+        assert_eq!(
+            reopened.get_scene(final_scene).unwrap().scene.status,
+            prior_status
+        );
+        reopened.redo_structural_removal(removal).unwrap();
+        assert!(reopened.list_structural_nodes().unwrap().is_empty());
+        let visible_scenes = reopened.list_scenes(false).unwrap();
+        assert_eq!(visible_scenes.len(), 1);
+        assert_eq!(visible_scenes[0].scene.id, book_scene);
+        assert!(reopened.get_content_unit(section_prose).unwrap().archived);
+        assert!(reopened.get_scene(final_scene).unwrap().scene.archived);
+        reopened.validate().unwrap();
+    }
+
+    #[test]
+    fn structural_subtree_redo_refuses_a_changed_descendant_set() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part", 0)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let removal = store.archive_structural_subtree(section).unwrap();
+        store.restore_structural_subtree(removal).unwrap();
+        let added = store
+            .create_node(Some(section), NodeKind::Section, "Added after undo", 1)
+            .unwrap();
+
+        assert!(matches!(
+            store.redo_structural_removal(removal),
+            Err(StorageError::RecoveryConflict(_))
+        ));
+        let active_ids: std::collections::HashSet<_> = store
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .map(|node| node.id)
+            .collect();
+        assert!(active_ids.contains(&section));
+        assert!(active_ids.contains(&chapter));
+        assert!(active_ids.contains(&added));
+        store.validate().unwrap();
     }
 
     #[test]

@@ -10930,9 +10930,25 @@ fn populated_chapter_subtree_deletion_is_recoverable_through_a_real_pty() {
     let mut app = WriterApp::create_project(&project, "Chapter Removal Project").unwrap();
     let chapter = app.create_chapter(None, "Opening", 0).unwrap();
     let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let nested_section = app
+        .create_structural_node_under_scene(
+            scene,
+            story_core::NodeKind::Section,
+            "Scene-owned section",
+            0,
+        )
+        .unwrap();
+    let nested_scene = app.create_scene(nested_section, "Nested scene", 0).unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "The traveler arrives.")
         .unwrap();
+    let (_, nested_hash) = app.load_scene_text(nested_scene).unwrap();
+    app.save_scene_text(
+        nested_scene,
+        Some(&nested_hash),
+        "The second passage follows.",
+    )
+    .unwrap();
     let snapshot = app
         .create_snapshot(scene, "Before chapter removal")
         .unwrap();
@@ -11009,6 +11025,7 @@ fn populated_chapter_subtree_deletion_is_recoverable_through_a_real_pty() {
             .any(|node| node.id == chapter)
     );
     assert!(reopened.get_content_unit(prose).unwrap().archived);
+    assert!(reopened.get_scene(nested_scene).unwrap().scene.archived);
     let compiled = String::from_utf8(
         reopened
             .compile_artifact(CompileFormat::Markdown, false)
@@ -11021,10 +11038,18 @@ fn populated_chapter_subtree_deletion_is_recoverable_through_a_real_pty() {
 
     reopened.restore_latest_structural_removal(chapter).unwrap();
     assert_eq!(reopened.get_scene(scene).unwrap().chapter_id, Some(chapter));
+    assert_eq!(
+        reopened.get_scene(nested_scene).unwrap().chapter_id,
+        Some(nested_section)
+    );
     assert!(!reopened.get_content_unit(prose).unwrap().archived);
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
         "The traveler arrives."
+    );
+    assert_eq!(
+        reopened.load_scene_text(nested_scene).unwrap().0,
+        "The second passage follows."
     );
     assert_eq!(
         reopened.load_content_unit_text(prose).unwrap().0,

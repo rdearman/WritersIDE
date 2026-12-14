@@ -5809,3 +5809,41 @@ Book-root workflow (1/1). The full `story-storage` T3 run passes 176/176 in
 Remaining #114 work includes recursive bulk creation,
 duplicate/delete/archive/restore/import/compile/analytics/metadata and
 word-budget behavior.
+
+## 14 December 2026 — mixed recursive subtree recovery (#114)
+
+The next #114 hierarchy gap is recoverable archive/restore/redo for structural
+subtrees that cross Scene-parent boundaries. The previous implementation
+walked only structural `parent_id` edges, so a subtree containing a Scene with
+nested Sections/Chapters could fail a lifecycle trigger or omit descendants.
+It now traverses the shared mixed structural/Scene hierarchy, records and
+archives every member deepest-first, restores top-down, and redoes deepest-first.
+The root's Scene parent is also used when recalculating hierarchical budgets.
+
+Recovery now compares the current mixed descendant identity set with the
+removal record before restore/redo. A changed subtree returns a recovery
+conflict rather than silently partially restoring/removing it. Regression
+coverage includes Scene → Section → Scene → Section → Scene, owned prose,
+Scene text/status, close/reopen, restore, redo, and a conflict when a new
+child is added before redo.
+
+Verification: `cargo test --offline --locked -p story-storage` passed 182/182
+before the final membership guard; after that guard, focused mixed-subtree
+archive/restore/redo, changed-descendant conflict, and existing populated
+subtree archive/restore tests pass. Warnings-denied storage Clippy, formatting,
+and diff checks pass. No production PTY, T4, UAT package, or human acceptance
+is claimed for this storage correction. GitHub issue-list refresh showed #114
+last updated 05:59Z; subsequent comment retrieval was temporarily unavailable
+(`gh` could not connect to api.github.com), so recheck comments before the next
+#114 implementation increment.
+
+Known remaining #114 parity work includes recursive import/compile/analytics,
+word budgeting across all nested parent kinds, and broader author-facing
+lifecycle verification. Full T4 and human acceptance remain open.
+
+The existing production terminal deletion journey was extended so its fixture
+includes a Scene-owned Section and nested Scene. The actual menu deletion,
+application exit/reopen, compiler omission, and recoverable restoration now pass
+as one PTY workflow; persisted nested parent IDs and both manuscript passages
+are checked after recovery. This supplements storage tests with the author-facing
+path. Still no full T4 or human acceptance claim.
