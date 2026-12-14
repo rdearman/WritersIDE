@@ -6120,3 +6120,9 @@ terminal `cargo check`, formatting, Python syntax and diff checks pass. Full T4
 was not run. Next retained Beta 1 priority is B33 subtree promotion/demotion
 with descendant type conversions; human UAT and the previously failed T4 gate
 remain open.
+
+The same production workflow now also compiles a Book-level `<$cover-artist>`
+variable into the DOCX and verifies that the source manuscript retains the
+variable and that its metadata survives reopening. This is targeted end-to-end
+coverage of retained publication substitution behaviour, not a full export
+fidelity or T4 acceptance claim.

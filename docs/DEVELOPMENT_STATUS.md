@@ -12692,3 +12692,8 @@ guard; the project-setting reopen test also passes. `cargo check`, formatting,
 Python syntax and diff checks pass. No full T4 was performed. Beta 1 human
 acceptance and the historical failed T4 remain open; next mandatory scope item
 is B33 subtree promotion/demotion with descendant type conversions.
+
+The same PTY journey verifies Book metadata `<$cover-artist>` substitution in
+the generated DOCX while preserving the manuscript source and metadata across
+reopen. This is targeted retained-scope verification, not publication-fidelity
+acceptance or full T4.

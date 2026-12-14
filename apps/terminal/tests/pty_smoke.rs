@@ -8871,15 +8871,40 @@ fn quick_compile_uses_book_format_and_never_overwrites_an_unrecognized_file() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
+    use story_core::{
+        CustomFieldDefinition, CustomFieldOwner, CustomFieldOwnerKind, FieldId, FieldType,
+        FieldValue,
+    };
 
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Quick Compile Book");
     let mut app = WriterApp::create_project(&project, "Quick Compile Book").unwrap();
+    let book = app.get_project().unwrap().id;
+    let cover_artist = FieldId::new();
+    app.define_custom_field_for_owners(
+        &CustomFieldDefinition {
+            id: cover_artist,
+            name: "cover-artist".into(),
+            field_type: FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        },
+        &[CustomFieldOwnerKind::Book],
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        CustomFieldOwner::Book(book),
+        cover_artist,
+        &FieldValue::Text("Alfred Artist".into()),
+    )
+    .unwrap();
     let chapter = app.create_chapter(None, "Opening", 0).unwrap();
     let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
-    app.save_scene_text(scene, Some(&hash), "Quick compile keeps this manuscript.")
-        .unwrap();
+    let source = "Quick compile keeps this manuscript. Cover art: <$cover-artist>";
+    app.save_scene_text(scene, Some(&hash), source).unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -8911,6 +8936,8 @@ fn quick_compile_uses_book_format_and_never_overwrites_an_unrecognized_file() {
     )
     .unwrap();
     assert!(document.contains("Quick compile keeps this manuscript."));
+    assert!(document.contains("Alfred Artist"), "{document}");
+    assert!(!document.contains("<$cover-artist>"), "{document}");
 
     std::fs::write(&output, b"unrelated external file").unwrap();
     let second = run("quick-compile-conflict");
@@ -8929,9 +8956,14 @@ fn quick_compile_uses_book_format_and_never_overwrites_an_unrecognized_file() {
             .as_deref(),
         Some("docx")
     );
-    assert_eq!(
-        reopened.load_scene_text(scene).unwrap().0,
-        "Quick compile keeps this manuscript."
+    assert_eq!(reopened.load_scene_text(scene).unwrap().0, source);
+    assert!(
+        reopened
+            .custom_field_values_for_owner(CustomFieldOwner::Book(book))
+            .unwrap()
+            .iter()
+            .any(|(definition, value)| definition.id == cover_artist
+                && value == &Some(FieldValue::Text("Alfred Artist".into())))
     );
 }
 
