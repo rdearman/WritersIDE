@@ -1,8 +1,8 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision: `6c064cd`. The current uncommitted #114 increment
-extends recoverable subtree removal to a Scene root with mixed Scene/Section/
-Chapter descendants. It records descendant identities and previous archive /
+Latest pushed revision: `3321286`. The #114 increment extends recoverable
+subtree removal to a Scene root with mixed Scene/Section/Chapter descendants.
+It records descendant identities and previous archive /
 Scene-status state, archives deepest-first, restores top-down, and rejects
 recovery when the descendant set changed. Scene-owned prose documents are
 included. Recovery recalculates the parent word budget transactionally. Schema

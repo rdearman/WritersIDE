@@ -1,7 +1,7 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed implementation is `6c064cd`. The verified, uncommitted #114
-correction extends recoverable removal to a Scene that owns a mixed recursive hierarchy.
+Latest pushed implementation is `3321286` (scene-root recursive removal under
+#114).
 The prior `archive_scene` path handled the selected Scene only, so the storage
 guard rejected deletion when that Scene had child Scenes or structural
 descendants. Migration 67 records the removed root and complete descendant

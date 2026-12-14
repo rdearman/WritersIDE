@@ -1,6 +1,6 @@
 # Current #114 recursive removal checkpoint — 14 December 2026
 
-Working tree based on pushed `6c064cd` adds migration 67 and recoverable
+Pushed as `3321286`, migration 67 adds recoverable
 archive/restore for selected Scene roots with mixed Scene/Section/Chapter
 descendants. A Scene-root delete previously failed when child outline items
 existed. The new lifecycle records subtree membership and prior states,
