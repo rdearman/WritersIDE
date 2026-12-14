@@ -1,11 +1,10 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision is `dcd22a8`, fixing #102 plotline progression report
-classification for nested Scene-parent groups. Current implementation work
-extends the existing transactional bulk insertion workflow to accept any
-`OutlineParent` (Book, structural item or Scene), including Chapters with
-Scenes beneath a selected Scene. The single-insert, mixed sibling-order,
-identity and transactional file preparation paths are reused.
+Latest pushed revision is `884ac55`, extending transactional bulk insertion
+to any `OutlineParent` (Book, structural item or Scene), including Chapters
+with Scenes beneath a selected Scene. The existing mixed-sibling ordering,
+stable identity and transactional file preparation paths are reused. The
+preceding `dcd22a8` adds Scene-parent plot-progression grouping to #102.
 
 Latest author comments were checked on #105, #106, #109, #111, #112, #113,
 #114, #115, #117, #79 and #102. Existing #109 coverage still verifies 20
@@ -13,13 +12,14 @@ Chapters × 3 Scenes in one operation. #114 remains open for recursive
 duplicate/archive/restore, import, metadata, budget, analytics, human UAT and
 its full consumer matrix.
 
-Verification of current bulk work: focused storage parent/order/persistence
-test passes; production PTY creates two Chapters with two Scenes each beneath
-a selected Scene, exits, reopens and verifies identities/placements; existing
-20 Chapters × 3 Scenes PTY and prior single-level batch storage regressions
-pass. Affected storage and application T3 pass (177/177 and 91/91); strict
-Clippy and formatting pass. Full T4 and human acceptance are not claimed. Do
-not stage `.serena/`, `UAT/`, or Python cache directories.
+Verification on `884ac55`: the focused mixed-parent storage test and new
+production PTY create/reopen workflow pass; the existing 20 Chapters × 3
+Scenes PTY and prior single-level batch storage tests pass. Affected T3 passes
+(`story-storage` 177/177, `story-app` 91/91); warnings-denied Clippy, format,
+PTY Python syntax and diff checks pass. Full T4 and human acceptance are not
+claimed. Next inspect and correct recursive subtree duplication under #114;
+test Scene-parent descendants explicitly before changing that path. Do not
+stage `.serena/`, `UAT/`, or Python cache directories.
 
 ## Author-facing word-budget verification
 

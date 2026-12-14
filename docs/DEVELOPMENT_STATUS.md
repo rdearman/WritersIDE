@@ -1,17 +1,18 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision is `dcd22a8`. Current working change extends
-transactional bulk insertion to arbitrary outline parents, including creating
-Chapters with Scenes beneath a selected Scene. It reuses the shared
-`OutlineParent` type and mixed sibling ordering.
+Latest pushed revision is `884ac55`, extending transactional bulk insertion
+to arbitrary outline parents, including creating Chapters with Scenes beneath
+a selected Scene. It reuses the shared `OutlineParent` type and mixed sibling
+ordering. `dcd22a8` fixes recursive Scene-parent grouping in plot progression.
 
-Verification: storage focused parent/order/reopen test passes; the production
-PTY creates nested Chapters/Scenes through the Outline menu and verifies
-reopened identities; existing 20 Chapters × 3 Scenes PTY and prior structural
-and scene batch tests pass. Affected T3 passes: `story-storage` 177/177 and
-`story-app` 91/91. Warnings-denied affected-crate Clippy, formatting, PTY
-Python syntax and diff checks pass. Full workspace T4 and human acceptance
-remain open.
+Verification on `884ac55`: storage focused parent/order/reopen test passes;
+the production PTY creates nested Chapters/Scenes through the Outline menu
+and verifies reopened identities; existing 20 Chapters × 3 Scenes PTY and
+prior structural/scene batch tests pass. Affected T3 passes: `story-storage`
+177/177 and `story-app` 91/91. Warnings-denied affected-crate Clippy,
+formatting, PTY Python syntax and diff checks pass. Full workspace T4 and
+human acceptance remain open. Next #114 action: reproduce and correct
+recursive subtree duplication, including Scene-parent descendants.
 
 ## 14 December 2026 — word-budget recovery author workflow
 

@@ -17,8 +17,8 @@ structural-node IDs, so it could not create a batch beneath a Scene or
 distinguish Book-level placement from unplaced Scenes. The current change
 routes bulk insertion through `OutlineParent`, preserving unplaced Scene
 creation separately. Focused storage and production PTY coverage exercises
-mixed children and Chapter-with-Scenes creation beneath a Scene; full T4 and
-human acceptance remain open.
+mixed children and Chapter-with-Scenes creation beneath a Scene. This is
+pushed as `884ac55`; full T4 and human acceptance remain open.
 
 # 14 December 2026 — #114 compiler propagation for recursive Scene parents
 
