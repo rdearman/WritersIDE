@@ -1,6 +1,6 @@
 ## 14 December 2026 — current implementation checkpoint
 
-Latest pushed implementation: `9264ee8` (`fix(outline): move boundary items into empty containers`). At a structural boundary, Move Earlier/Later now moves the selected item into an adjacent empty Section/Chapter; reversing from the empty destination returns it to the preceding container. The production PTY preserves and verifies the Chapter subtree, final parent identities and prose after save/reopen. Related movement PTYs (2/2), the chapter boundary unit (1/1), warnings-denied terminal Clippy, formatting, PTY harness syntax and diff checks pass. No full T4 or UAT package claimed.
+Latest pushed implementation: `2dfba07` (`fix(budgets): rebalance on scene recovery`). Scene recovery now recalculates the containing Book/structural budget in the same transaction: archive redistributes to active children; restore deterministically reallocates. Storage tests verify 101 words across two Scenes (51/50), archive (101), restore (51/50), plus the existing manual override/remainder case. Warnings-denied storage Clippy, formatting and diff checks pass. The preceding `9264ee8` movement fix covers moving a Chapter into and back out of an adjacent empty Section through a production PTY. No full T4 or UAT package claimed.
 
 The prior pushed hierarchy checkpoint also offers all active structural destinations in Move To, expands collapsed destinations and appends moved branches after the full mixed sibling list. Human acceptance remains open.
 
@@ -5572,6 +5572,17 @@ syntax and diff checks pass. This increment was committed and pushed as
 approved #114/#111
 hierarchy corrections; Scenes remain leaves, so the arbitrary recursive
 hierarchy requirement is incomplete.
+
+## 14 December 2026 — word-budget recovery follow-up `2dfba07`
+
+Scene archival and restoration now recalculate the containing Book/Section/
+Chapter budget before the same SQLite transaction commits. This closes the
+specific stale-allocation lifecycle gap for recoverable Scene removal. Storage
+regressions verify deterministic 51/50 allocation from a 101-word Book target,
+redistribution to the surviving Scene on archive, restoration to 51/50, and
+the established manual override/remainder rules. Storage tests, warnings-
+denied storage Clippy, formatting and diff checks pass. This does not establish
+human acceptance, full Beta word-budget coverage or full T4; see issue #105.
 
 ## 14 December 2026 — #114 recursive structural container increment
 

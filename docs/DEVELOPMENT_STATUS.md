@@ -1,4 +1,4 @@
-## 14 December 2026 — scene recovery maintains word allocations
+## 14 December 2026 — pushed word-budget recovery correction `2dfba07`
 
 Closing the word-budget lifecycle gap under #105: recoverable Scene archival
 and restoration now recalculate the Book/parent allocation in the same SQLite
