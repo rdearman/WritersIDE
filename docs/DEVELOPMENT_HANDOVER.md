@@ -1,3 +1,11 @@
+## Verification update — affected storage T3
+
+`cargo test --offline --locked -p story-storage` passed 172/172 on committed
+revision `ac4fabb` (111.38 seconds). This covers the recent budget redo
+correction and storage regressions. Full workspace T4 was not run. Next
+architectural priority remains #114: current Scene placement is still
+structural-container-only, so Scene-parent nesting has not been delivered.
+
 ## Current implementation checkpoint — budget redo lifecycle
 
 The working increment completes #105 recovery-budget handling: redo of a

@@ -1,3 +1,10 @@
+## 14 December 2026 — storage T3 checkpoint
+
+After the subtree archive/restore/redo budget correction, the full affected
+`story-storage` crate regression passes 172/172 on `ac4fabb` (111.38 s).
+No full workspace T4 was run. Human acceptance remains open, and #114's
+arbitrary recursive hierarchy is still incomplete.
+
 ## 14 December 2026 — budget recalculation on redo
 
 Completed the recoverable subtree budget lifecycle in #105: redoing an
