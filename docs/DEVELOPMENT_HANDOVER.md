@@ -6009,6 +6009,16 @@ as one PTY workflow; persisted nested parent IDs and both manuscript passages
 are checked after recovery. This supplements storage tests with the author-facing
 path. Still no full T4 or human acceptance claim.
 
+## 14 December 2026 — Alpha 124 preflight and T4 failure correction
+
+The requested T4 run started from exact source `585b5baed6296c9d801f6440f4155a48ed07baf0` in an isolated archive. Its workspace crates passed, then terminal unit tests reported 760 passed, 11 failed and 4 ignored. Cargo stopped at that failure point; the production PTY phase was not run. The retained log is `/tmp/wide-t4-585b5ba-unsandboxed.log` (the earlier sandboxed attempt could not bind a loopback port and was repeated unsandboxed).
+
+Corrected and targeted-reran the failure set: Chapter insertion now inserts a sibling when a Chapter is selected; Book-root mixed-order chapter movement uses the target's mixed sibling position; default Shift+Up/Down resolution dispatches the approved outline action in Outline/Cards; Scene movement prefers the adjacent container of the same structural type and reveals its ancestors; duplicated unplaced Scene rows are filtered by identity. Bulk structural creation now chooses a valid parent for the selected type, and creating a Chapter from a Scene does not create a Scene descendant for Beta 1. Recursive Scene support remains retained and is not part of Beta 1 acceptance.
+
+The other failing assertions were stale relative to approved UI state: structural own-prose is accessed through its owner instead of a second outline row; bulk insertion must honor valid parent types; expansion/collapse is pane-local; and File > Close Reference is contextual. The generated binding reference and review inventory were regenerated. All 11 previously failing terminal unit tests now pass individually, plus focused insertion, movement, menu and keymap-reference checks.
+
+T0/T1 on the working tree: `cargo fmt --all -- --check`, workspace all-target Clippy with `-D warnings`, Bash/Python syntax checks, `git diff --check`, and affected terminal unit tests pass. Alpha 124 still requires a coherent commit, exact-revision full T4 including production PTYs, package/smoke verification and `current-test` update. Do not call this release verification until T4 completes. Author acceptance remains open.
+
 ## 14 December 2026 — Scene-parented word-budget recovery regression
 
 Added a focused regression for the parent-budget edge in #105/#114: a Scene

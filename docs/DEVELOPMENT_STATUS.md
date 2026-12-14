@@ -1,3 +1,22 @@
+# 14 December 2026 — Alpha UAT 124 T4 preflight corrections
+
+The first full T4 attempt against `585b5ba` reached terminal unit tests and
+reported 11 failures (760 passed, 11 failed, 4 ignored); the PTY phase did not
+start. The failures exposed real outline defects: new Chapter insertion under a
+selected Chapter, mixed-order Chapter movement, navigation-default dispatch,
+destination reveal and duplicate unplaced Scene rows. Related stale test
+assumptions involved hidden owner-prose rows, contextual menu visibility and
+pane-local state; generated keybinding references were out of date.
+
+These corrections now pass focused regressions, including visible/persisted
+Chapter creation and movement, mixed Scene/Chapter order, insertion of Sections
+under valid structural parents, cross-parent Scene move destination reveal,
+pane-local outline selection, menu visibility, and the generated keybinding
+reference. Creating a Chapter from a Scene now keeps Scenes leaf-level for
+Beta 1. Recursive Scene support remains present but is not an acceptance
+requirement. Full T4 is being rerun on the next exact committed revision before
+Alpha 124 packaging; no full-suite pass or human acceptance is claimed yet.
+
 # 14 December 2026 — recursive cross-parent Scene movement
 
 The working tree now moves a selected Scene across an outline-container

@@ -6,12 +6,13 @@ COMMIT=HEAD
 OUTPUT_ROOT="$ROOT/test-builds"
 NUMBER=""
 DIAGNOSTIC=0
+REGRESSION_SUMMARY=""
 PACKAGE_TIMESTAMP=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 STATE_HELPER="$ROOT/tools/uat_package_state.py"
 
 usage() {
   cat <<'EOF'
-Usage: tools/package_uat.sh [--number N] [--commit REF] [--output-root DIR] [--diagnostic]
+Usage: tools/package_uat.sh [--number N] [--commit REF] [--output-root DIR] [--diagnostic] [--regression-summary FILE]
 
 Build a numbered, isolated Linux Alpha UAT bundle from a committed Git revision.
 Synthetic sample projects are freshly generated from the committed inputs in
@@ -19,6 +20,8 @@ tools/uat-fixtures. Retention runs only after package verification and keeps the
 three newest successful managed bundles.
 --diagnostic is a compatibility flag; all bundles run the navigation and
 diagnostic regression journeys.
+--regression-summary adds a concise, revision-matched T4 result record to the
+immutable package. Without it, the manifest accurately reports T4 as not run.
 EOF
 }
 
@@ -28,6 +31,7 @@ while (($#)); do
     --commit) COMMIT=${2:?missing commit}; shift 2 ;;
     --output-root) OUTPUT_ROOT=${2:?missing output directory}; shift 2 ;;
     --diagnostic) DIAGNOSTIC=1; shift ;;
+    --regression-summary) REGRESSION_SUMMARY=${2:?missing T4 summary file}; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -36,6 +40,13 @@ done
 cd "$ROOT"
 RESOLVED_COMMIT=$(git rev-parse --verify "$COMMIT^{commit}")
 SHORT_COMMIT=${RESOLVED_COMMIT:0:7}
+if [[ -n "$REGRESSION_SUMMARY" ]]; then
+  if [[ -L "$REGRESSION_SUMMARY" || ! -f "$REGRESSION_SUMMARY" ]] \
+    || ! grep -Fq "$RESOLVED_COMMIT" "$REGRESSION_SUMMARY"; then
+    echo "T4 summary must be a regular file naming exact source revision $RESOLVED_COMMIT" >&2
+    exit 2
+  fi
+fi
 if [[ -L "$OUTPUT_ROOT" ]]; then
   echo "UAT output root must not be a symbolic link: $OUTPUT_ROOT" >&2
   exit 1
@@ -113,6 +124,9 @@ echo "Building WritersIDE from $RESOLVED_COMMIT (isolated offline release build)
 
 mkdir -p "$BUNDLE_STAGE/bin" "$BUNDLE_STAGE/tools" "$BUNDLE_STAGE/data/projects" \
   "$BUNDLE_STAGE/preferences/config" "$BUNDLE_STAGE/preferences/data"
+if [[ -n "$REGRESSION_SUMMARY" ]]; then
+  install -m 0644 "$REGRESSION_SUMMARY" "$BUNDLE_STAGE/REGRESSION-RESULTS.md"
+fi
 install -m 0755 "$WORK/cargo-target/release/writers-ide-terminal" "$BUNDLE_STAGE/bin/writers-ide-terminal"
 install -m 0755 "$WORK/cargo-target/release/writers-ide" "$BUNDLE_STAGE/bin/writers-ide"
 install -m 0755 "$WORK/source/tools/pane_navigation_diagnostic.py" \
@@ -200,19 +214,29 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Create or import a project; write, autosave, explicitly save, close and reopen.
 - [ ] Open outline and manuscript in independent panes; test focus, editing and clipboard.
 - [ ] Reorganise manuscript items and verify the outline after reopening.
+- [ ] Retest Alpha 121 Book/Section/Chapter collapse and expansion, including the selected item remaining visible and the displayed Left/Right instructions.
+- [ ] Retest Alpha 121 multiline Synopsis fields with blank paragraphs; navigate by Tab through Synopsis and Custom Metadata and confirm focus highlights the field being edited after save/reopen.
+- [ ] Retest Alpha 121 external-file opening from Pane 2: only Pane 2 changes, Pane 1 remains unchanged, no extra pane is created, and opening a second reference still targets the invoking pane.
+- [ ] Copy text from the external reference pane into a different manuscript pane, save, close and reopen; verify both source and destination contents.
+- [ ] Retest Alpha 121 File > Save Project followed immediately by Quit; confirm no redundant save prompt appears when clean. A dirty scratch buffer must still request explicit save/discard confirmation.
+- [ ] On the Alpha 121 imported-project workflow, inspect heading visibility and TOC controls; compare the reported first-paragraph typography with the source and compiled output without using or changing private manuscript data.
 - [ ] Confirm the selectable Book root is shown; create a Scene directly under the Book.
 - [ ] Open Tools > Book Metadata; edit Book Title, Author and Genre, define a Book custom field such as cover-artist, compile <\$project-title>, <\$authorname>, <\$genre> and <\$cover-artist>, then save/reopen and confirm values and canonical source are preserved.
 - [ ] Create Sections, Chapters and Scenes under every permitted parent; reject invalid parent-child combinations without changing data.
+- [ ] Treat Scenes as leaf items for Beta 1 acceptance; do not require creation or manipulation of descendants beneath Scenes.
 - [ ] Mix Sections, Chapters and Book-level Scenes in sibling order; save/reopen and confirm the order is unchanged.
 - [ ] Move a populated Chapter across Sections and a populated Section across Chapters in both directions; confirm descendants, prose, metadata and associations remain attached.
 - [ ] Move Scenes between Chapter and Section parents; confirm destination reveal and the selected moved item.
+- [ ] Duplicate a Section, Chapter and Scene; verify stable identities are new, copied prose/metadata/associations are correct, and deleting then recovering an item preserves its original identity and content.
 - [ ] Open Scene Cards and confirm Included and Excluded Scenes share one hierarchy with per-item inclusion state.
 - [ ] Focus two different document panes, remove/close the focused pane, then confirm the visible focus and following edits target the displayed document.
 - [ ] Compile a publication and inspect the generated output.
 - [ ] In Outline, select Book → Outline > Set Planned Words; set a Book target, then Section target, override one Chapter, save and reopen. Confirm the manual value remains and the other Chapter targets recalculate equally with deterministic remainder allocation.
+- [ ] Verify a 52,000-word Section with 13 Chapters calculates 4,000 each; manually set one Chapter to 8,000, then verify the remaining 44,000 is distributed as eight 3,667 targets and four 3,666 targets. Change the parent target and child count; confirm manual values persist and actual word counts remain separate.
 - [ ] Confirm the planned-word dialogue supports Home/End, Ctrl+A replacement, clipboard paste and Backspace without appending to its prior value.
 - [ ] Confirm the top menu shows compact File/Edit/Insert/Format labels with the existing Alt bindings and colored mnemonic letters (F, E, I, o).
 - [ ] In a publication profile, independently change Section/Chapter/Scene heading visibility and TOC inclusion; compile and verify heading display, TOC entries, manuscript prose and ordering.
+- [ ] Compile the same manuscript to EPUB and DOCX after hierarchy changes; verify correct document order, headings/TOC settings, retained prose and Unicode, and that compiling does not alter the source project.
 - [ ] If Shift+Insert differs in your terminal, launch diagnostic mode with ./run.sh --debug, repeat the shortcut, then share the allowlisted diagnostic log path displayed by WIDE. It never records manuscript text or paste contents.
 - [ ] Retest UAT 104-002 chapter/section shortcuts, 104-007 inline character/plot editing, 104-008 POV role label, 104-012 formatting/indentation, 104-014–016 interactive spelling review, 104-018 Editor + Grammar + unfocused Outline, and 104-019 temporary activity-pane Escape lifecycle.
 - [ ] In Analysis > Writing Progress, verify plot coverage: scene and word counts per plot, unassigned scenes, explicit denominators, and overlapping assignments (totals can exceed 100%).
@@ -264,6 +288,11 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 - Launcher: ./run.sh (then choose Resume Last Project)
 - Keyboard navigation acceptance:
 EOF
+if [[ -n "$REGRESSION_SUMMARY" ]]; then
+  echo "- Full T4 regression results for this exact revision: see REGRESSION-RESULTS.md" >> "$BUNDLE_STAGE/BUILD-MANIFEST.md"
+else
+  echo "- Full T4 workspace and production PTY regression: not run for this package." >> "$BUNDLE_STAGE/BUILD-MANIFEST.md"
+fi
 cat >> "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<'EOF'
   - Automated package smoke and pane keyboard regression passed before atomic promotion, before and after relocation.
   - Shell diagnostic production journey passed with legacy and enhanced keyboard events.
@@ -336,7 +365,7 @@ cat > "$BUNDLE_STAGE/VERIFICATION.md" <<EOF
 - Passed: \`tools/smoke_uat_bundle.py\` before and after relocation (launch, sample open, clean exit).
 - Passed: \`tools/regress_uat_panes.py\` before and after relocation.
 - Passed: production diagnostic sidebar PTY workflow.
-- Full T4 workspace and complete production PTY suite: not run by this packaging command; this package is an exploratory development snapshot.
+- Full T4 workspace and complete production PTY suite: $(if [[ -n "$REGRESSION_SUMMARY" ]]; then echo 'see the exact-revision REGRESSION-RESULTS.md record.'; else echo 'not run by this packaging command.'; fi)
 - Known defects, previous full-suite failures, targeted rerun evidence, and unverified functionality: see \`KNOWN-LIMITATIONS.md\`.
 - Human acceptance: pending.
 EOF

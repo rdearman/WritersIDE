@@ -215,21 +215,108 @@ fn bulk_node_location(
     kind: BulkItemKind,
 ) -> Result<(Option<story_storage::OutlineParent>, u32), Box<dyn std::error::Error>> {
     let selected_row = outline_rows(state).get(state.selected).cloned();
-    let parent = match selected_row {
-        Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => {
-            Some(story_storage::OutlineParent::Structural(id))
+    let (parent, after_selected_position) = match selected_row {
+        Some(OutlineRow::Section { id, .. }) => {
+            (Some(story_storage::OutlineParent::Structural(id)), None)
         }
-        Some(OutlineRow::Scene(id)) => Some(story_storage::OutlineParent::Scene(id)),
-        Some(OutlineRow::Book(_)) => Some(story_storage::OutlineParent::Book),
-        Some(OutlineRow::ContentUnit(id)) => state
-            .app
-            .get_content_unit(id)?
-            .parent_id
-            .map(story_storage::OutlineParent::Structural),
-        None => None,
+        Some(OutlineRow::Chapter { id, .. }) => {
+            let chapter = state
+                .app
+                .list_structural_nodes()?
+                .into_iter()
+                .find(|node| node.id == id)
+                .ok_or("selected Chapter is no longer present")?;
+            if kind == BulkItemKind::Scene {
+                (Some(story_storage::OutlineParent::Structural(id)), None)
+            } else {
+                let parent = chapter.parent_id.map_or(
+                    story_storage::OutlineParent::Book,
+                    story_storage::OutlineParent::Structural,
+                );
+                (Some(parent), Some(chapter.position.saturating_add(1)))
+            }
+        }
+        Some(OutlineRow::Scene(id)) => {
+            let placement = state
+                .app
+                .list_scene_placement_summaries(false)?
+                .into_iter()
+                .find(|placement| placement.scene_id == id);
+            if let Some(placement) = placement {
+                if placement.parent_scene_id.is_some() {
+                    (Some(story_storage::OutlineParent::Book), None)
+                } else {
+                    let structural_parent = placement.parent_id;
+                    if kind == BulkItemKind::Scene {
+                        let parent = structural_parent.map_or(
+                            story_storage::OutlineParent::Book,
+                            story_storage::OutlineParent::Structural,
+                        );
+                        (Some(parent), Some(placement.position.saturating_add(1)))
+                    } else {
+                        let parent_node = structural_parent.and_then(|id| {
+                            state
+                                .app
+                                .list_structural_nodes()
+                                .ok()?
+                                .into_iter()
+                                .find(|node| node.id == id)
+                        });
+                        match parent_node {
+                            Some(node) if node.kind == "section" => (
+                                Some(story_storage::OutlineParent::Structural(node.id)),
+                                Some(placement.position.saturating_add(1)),
+                            ),
+                            Some(node) => {
+                                let parent = node.parent_id.map_or(
+                                    story_storage::OutlineParent::Book,
+                                    story_storage::OutlineParent::Structural,
+                                );
+                                (Some(parent), Some(node.position.saturating_add(1)))
+                            }
+                            None => (
+                                Some(story_storage::OutlineParent::Book),
+                                Some(placement.position.saturating_add(1)),
+                            ),
+                        }
+                    }
+                }
+            } else {
+                (None, None)
+            }
+        }
+        Some(OutlineRow::Book(_)) => (Some(story_storage::OutlineParent::Book), None),
+        Some(OutlineRow::ContentUnit(id)) => {
+            let owner = state.app.get_content_unit(id)?.parent_id.and_then(|id| {
+                state
+                    .app
+                    .list_structural_nodes()
+                    .ok()?
+                    .into_iter()
+                    .find(|node| node.id == id)
+            });
+            match owner {
+                Some(node) if node.kind == "chapter" && kind != BulkItemKind::Scene => {
+                    let parent = node.parent_id.map_or(
+                        story_storage::OutlineParent::Book,
+                        story_storage::OutlineParent::Structural,
+                    );
+                    (Some(parent), Some(node.position.saturating_add(1)))
+                }
+                Some(node) => (
+                    Some(story_storage::OutlineParent::Structural(node.id)),
+                    None,
+                ),
+                None => (None, None),
+            }
+        }
+        None => (None, None),
     };
     if let Some(parent) = parent {
-        Ok((Some(parent), state.app.next_outline_item_position(parent)?))
+        Ok((
+            Some(parent),
+            after_selected_position.unwrap_or(state.app.next_outline_item_position(parent)?),
+        ))
     } else if kind == BulkItemKind::Scene {
         let unplaced = state
             .app
@@ -6767,6 +6854,19 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         && !(state.workspace == Workspace::Editor
             && matches!(key.code, KeyCode::F(3 | 5 | 11 | 12)))
         && let Some(command) = workspace_command_for_shortcut(state, key)
+    {
+        return Some(command);
+    }
+    if !modal_is_open
+        && matches!(
+            focused_workspace(state),
+            Workspace::Outline | Workspace::Cards
+        )
+        && let Some(command) = command_for_effective_shortcut(state, key)
+        && matches!(
+            command.action,
+            CommandAction::MoveOutlineUp | CommandAction::MoveOutlineDown
+        )
     {
         return Some(command);
     }
@@ -13665,39 +13765,106 @@ impl AppState {
         } else {
             None
         };
+        let selected_scene = match selection_workspace {
+            Workspace::Outline => match outline_row.as_ref() {
+                Some(OutlineRow::Scene(id)) => Some(*id),
+                _ => None,
+            },
+            Workspace::Cards if focused_card_chapter.is_none() => {
+                selected_scene_for_workspace(self)
+            }
+            _ => None,
+        };
+        let selected_scene_parent =
+            selected_scene.and_then(|id| self.app.get_scene(id).ok()?.chapter_id);
+        let selected_scene_chapter = selected_scene_parent.filter(|id| {
+            nodes
+                .iter()
+                .any(|node| node.id == *id && node.kind == "chapter")
+        });
+        let selected_scene_section = selected_scene_parent.filter(|id| {
+            nodes
+                .iter()
+                .any(|node| node.id == *id && node.kind == "section")
+        });
         let outline_node = if selection_workspace == Workspace::Outline {
             match outline_row.as_ref() {
                 Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Some(*id),
                 Some(OutlineRow::ContentUnit(id)) => self.app.get_content_unit(*id)?.parent_id,
-                Some(OutlineRow::Scene(_)) | Some(OutlineRow::Book(_)) => None,
+                Some(OutlineRow::Scene(_)) => selected_scene_section,
+                Some(OutlineRow::Book(_)) => None,
                 None => None,
             }
         } else {
             None
         };
         let selected_node = match selection_workspace {
-            Workspace::Cards => focused_card_chapter.map(|(chapter, _)| chapter),
+            Workspace::Cards => focused_card_chapter
+                .map(|(chapter, _)| chapter)
+                .or(selected_scene_section),
             Workspace::Outline => outline_node,
             _ => selected_scene_for_workspace(self)
                 .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
         };
-        let parent_scene = match outline_row {
-            Some(OutlineRow::Scene(id)) => Some(id),
-            _ => None,
-        };
+        let selected_chapter = focused_card_chapter
+            .map(|(chapter, _)| chapter)
+            .or_else(|| match outline_row.as_ref() {
+                Some(OutlineRow::Chapter { id, .. }) => Some(*id),
+                Some(OutlineRow::ContentUnit(id)) => self
+                    .app
+                    .get_content_unit(*id)
+                    .ok()?
+                    .parent_id
+                    .filter(|parent| {
+                        nodes
+                            .iter()
+                            .any(|node| node.id == *parent && node.kind == "chapter")
+                    }),
+                _ => None,
+            })
+            .or(selected_scene_chapter);
         let anchor = selected_node.and_then(|id| nodes.iter().find(|node| node.id == id));
-        let chapter = if let Some(parent_scene) = parent_scene {
-            let insertion = self.outline_destination_insertion_position(
-                OutlineDestination::Scene(parent_scene),
-                None,
-                None,
-            )?;
-            self.app.create_structural_node_under_scene(
-                parent_scene,
-                story_core::NodeKind::Chapter,
+        let chapter = if let Some(selected_chapter) = selected_chapter {
+            let selected = nodes
+                .iter()
+                .find(|node| node.id == selected_chapter)
+                .ok_or("selected Chapter is no longer present")?;
+            self.app.create_chapter(
+                selected.parent_id,
                 title.trim(),
-                insertion,
+                selected.position.saturating_add(1),
             )?
+        } else if let Some(scene_id) = selected_scene {
+            let scene = self.app.get_scene(scene_id)?;
+            let (parent, insertion) = if scene.parent_scene_id.is_some() {
+                // Beta 1 treats Scenes as leaves. If opening a legacy nested
+                // Scene, place the new Chapter at the Book root rather than
+                // extending the recursive hierarchy.
+                (None, self.app.next_structural_node_position(None)?)
+            } else if let Some(parent_id) = scene.chapter_id {
+                let parent = nodes
+                    .iter()
+                    .find(|node| node.id == parent_id)
+                    .ok_or("selected Scene parent is no longer present")?;
+                if parent.kind == "chapter" {
+                    (parent.parent_id, parent.position.saturating_add(1))
+                } else {
+                    (
+                        Some(parent.id),
+                        scene.position.unwrap_or_default().saturating_add(1),
+                    )
+                }
+            } else {
+                (
+                    None,
+                    scene
+                        .position
+                        .map_or(self.app.next_structural_node_position(None)?, |position| {
+                            position.saturating_add(1)
+                        }),
+                )
+            };
+            self.app.create_chapter(parent, title.trim(), insertion)?
         } else {
             let (parent, insertion) = match anchor {
                 Some(node) => (
@@ -13709,9 +13876,6 @@ impl AppState {
             self.app.create_chapter(parent, title.trim(), insertion)?
         };
         self.refresh()?;
-        if let Some(parent_scene) = parent_scene {
-            self.reveal_outline_destination(OutlineDestination::Scene(parent_scene))?;
-        }
         if selection_workspace == Workspace::Cards {
             self.selected_card_chapter = Some((chapter, true));
         } else {
@@ -14192,40 +14356,41 @@ impl AppState {
                 .iter()
                 .position(|parent| *parent == outline_parent)
                 .ok_or("selected Scene parent is missing from the outline")?;
-            let adjacent_parent = if direction < 0 {
-                let mut destination = None;
-                for parent in outline_containers.ordered[..parent_index]
+            let ordered_candidates = if direction < 0 {
+                outline_containers.ordered[..parent_index]
                     .iter()
                     .rev()
                     .copied()
-                {
-                    if !self.outline_destination_is_within_scene_subtree(
-                        parent,
-                        scene,
-                        &outline_containers.parents,
-                    )? {
-                        destination = Some(parent);
-                        break;
-                    }
-                }
-                destination
+                    .collect::<Vec<_>>()
             } else {
-                let mut destination = None;
-                for parent in outline_containers.ordered[parent_index.saturating_add(1)..]
-                    .iter()
-                    .copied()
-                {
-                    if !self.outline_destination_is_within_scene_subtree(
-                        parent,
-                        scene,
-                        &outline_containers.parents,
-                    )? {
-                        destination = Some(parent);
-                        break;
-                    }
-                }
-                destination
+                outline_containers.ordered[parent_index.saturating_add(1)..].to_vec()
             };
+            let mut candidates = Vec::new();
+            for parent in ordered_candidates {
+                if !self.outline_destination_is_within_scene_subtree(
+                    parent,
+                    scene,
+                    &outline_containers.parents,
+                )? {
+                    candidates.push(parent);
+                }
+            }
+            let nodes = self.app.list_structural_nodes()?;
+            let source_kind = match outline_parent {
+                OutlineDestination::Structural(id) => nodes
+                    .iter()
+                    .find(|node| node.id == id)
+                    .map(|node| node.kind.as_str()),
+                _ => None,
+            };
+            let adjacent_parent = source_kind
+                .and_then(|kind| {
+                    candidates.iter().copied().find(|candidate| {
+                        matches!(candidate, OutlineDestination::Structural(id)
+                            if nodes.iter().any(|node| node.id == *id && node.kind == kind))
+                    })
+                })
+                .or_else(|| candidates.first().copied());
             let Some(destination) = adjacent_parent else {
                 self.message = if direction < 0 {
                     "Already at the first valid outline container · no change made".into()
@@ -14469,8 +14634,9 @@ impl AppState {
             self.message = "Chapter is already at this boundary · no change made".into();
             return Ok(());
         };
+        let target_node = siblings[target];
         self.app
-            .move_structural_node(chapter, parent, target as u32)?;
+            .move_structural_node(chapter, parent, target_node.position)?;
         self.refresh()?;
         if let Some(scene) = selected_scene {
             self.select_scene_in_current_outliner(scene);
@@ -28005,11 +28171,10 @@ impl AppState {
             self.open_scene_planning_field_picker();
             return Ok(());
         }
-        if command_id == "outline.move-up" && self.workspace == Workspace::Cards {
-            return self.move_scene_card(-1);
-        }
-        if command_id == "outline.move-down" && self.workspace == Workspace::Cards {
-            return self.move_scene_card(1);
+        if self.workspace == Workspace::Cards
+            && matches!(command_id, "outline.move-up" | "outline.move-down")
+        {
+            return self.move_selected_outline_entry(command_id == "outline.move-down");
         }
         if command_id == "edit.snippet-insert" && arguments.is_none() {
             self.open_snippet_chooser();
@@ -28072,7 +28237,7 @@ impl AppState {
                 Some(OutlineRow::Scene(_))
             )
         {
-            "New Scene under the selected Scene · enter a title or Esc to cancel".into()
+            "New Scene beside the selected Scene · enter a title or Esc to cancel".into()
         } else if self.selected_card_chapter.is_some()
             || (self.workspace == Workspace::Outline
                 && matches!(
@@ -33378,16 +33543,23 @@ impl AppState {
                 _ => selected_scene_for_focused_pane(self)
                     .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
             };
-            let selected_scene_parent = match selected_outline_row.as_ref() {
-                Some(OutlineRow::Scene(id)) => Some(*id),
-                _ => None,
-            };
             let selected_root_position = match selected_outline_row.as_ref() {
                 Some(OutlineRow::Book(_)) => Some(self.app.next_structural_node_position(None)?),
                 Some(OutlineRow::Scene(id)) => {
                     let selected = self.app.get_scene(*id)?;
                     (selected.chapter_id.is_none() && selected.position.is_some())
                         .then(|| selected.position.unwrap().saturating_add(1))
+                }
+                _ => None,
+            };
+            let selected_scene_parent = match selected_outline_row.as_ref() {
+                Some(OutlineRow::Scene(id))
+                    if self
+                        .app
+                        .get_scene(*id)
+                        .is_ok_and(|scene| scene.parent_scene_id.is_some()) =>
+                {
+                    Some(*id)
                 }
                 _ => None,
             };
@@ -33427,14 +33599,10 @@ impl AppState {
                     } else {
                         Workspace::Cards
                     };
-                    if return_workspace == Workspace::Outline {
-                        if let Some(parent) = selected_scene_parent {
-                            self.reveal_outline_destination(OutlineDestination::Scene(parent))?;
-                        } else if let Some(parent) = selected_parent {
-                            self.reveal_outline_destination(OutlineDestination::Structural(
-                                parent,
-                            ))?;
-                        }
+                    if return_workspace == Workspace::Outline
+                        && let Some(parent) = selected_parent
+                    {
+                        self.reveal_outline_destination(OutlineDestination::Structural(parent))?;
                     }
                     self.select_scene_in_current_outliner(scene);
                     self.message = if let Some(parent) = selected_parent {
@@ -58527,11 +58695,15 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             (row.0, parent_node, parent_scene, position)
         })
         .collect::<Vec<_>>();
+    // The refreshed scene catalogue already contains unplaced records. Add
+    // any identity missing from that cache, but never render one Scene twice.
+    let mut seen_scene_ids = scenes.iter().map(|scene| scene.0).collect::<BTreeSet<_>>();
     scenes.extend(
         s.app
             .list_unplaced_scene_ids(false)
             .unwrap_or_default()
             .into_iter()
+            .filter(|id| seen_scene_ids.insert(*id))
             .map(|id| (id, None, None, None)),
     );
     if let Some(matches) = filter_matches.as_ref() {
@@ -67710,7 +67882,7 @@ mod tests {
         .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.refresh().unwrap();
-        state.workspace = Workspace::Outline;
+        state.switch(Workspace::Outline);
 
         let regular_menus = visible_menu_category_indices(&state);
         assert!(
@@ -70441,7 +70613,7 @@ mod tests {
         let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let section = app.create_section("Part One", 0).unwrap();
         let mut state = AppState::new(app, default_bindings());
-        state.workspace = Workspace::Outline;
+        state.switch(Workspace::Outline);
         state.selected = outline_rows(&state)
             .iter()
             .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
@@ -73410,19 +73582,21 @@ mod tests {
             .create_scene(second_chapter, "Existing destination scene", 0)
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
-        state.workspace = Workspace::Outline;
+        state.switch(Workspace::Outline);
         state.refresh().unwrap();
-        state.collapsed_outline_nodes.insert(second_section);
-        state.collapsed_outline_nodes.insert(second_chapter);
+        let pane_id = state.pane_states.focused_id();
+        let pane = state.pane_states.get_mut(pane_id).unwrap();
+        pane.collapsed_outline_nodes.insert(second_section);
+        pane.collapsed_outline_nodes.insert(second_chapter);
         state.selected = outline_rows(&state)
             .iter()
             .position(|row| *row == OutlineRow::Scene(moving))
             .unwrap();
-
         state.move_scene_card(1).unwrap();
 
-        assert!(!state.collapsed_outline_nodes.contains(&second_section));
-        assert!(!state.collapsed_outline_nodes.contains(&second_chapter));
+        let pane = state.pane_states.get(pane_id).unwrap();
+        assert!(!pane.collapsed_outline_nodes.contains(&second_section));
+        assert!(!pane.collapsed_outline_nodes.contains(&second_chapter));
         assert_eq!(
             state.app.get_scene(moving).unwrap().chapter_id,
             Some(second_chapter)
@@ -73452,7 +73626,7 @@ mod tests {
             .create_chapter(Some(second_section), "Chapter Fourteen", 0)
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
-        state.workspace = Workspace::Outline;
+        state.switch(Workspace::Outline);
         state.refresh().unwrap();
         state.selected = outline_rows(&state)
             .iter()
@@ -91090,7 +91264,7 @@ mod tests {
             .create_chapter(Some(section), "Existing Chapter", 0)
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
-        state.workspace = Workspace::Outline;
+        state.switch(Workspace::Outline);
         state.refresh().unwrap();
         state.selected = outline_rows(&state)
             .iter()
@@ -91150,6 +91324,26 @@ mod tests {
         assert!(outline_rows(&reopened_outline).iter().any(
             |row| matches!(row, OutlineRow::Chapter { id, title, scene_count: 0, .. } if *id == created && title == "New Chapter")
         ));
+
+        let scene = state.app.create_scene(existing, "A leaf Scene", 0).unwrap();
+        state.refresh().unwrap();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(scene))
+            .unwrap();
+        state.prompt_for_registered_command(command).unwrap();
+        state.prompt = "Chapter beside Scene".into();
+        state.command().unwrap();
+        let new_chapter = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.title == "Chapter beside Scene")
+            .unwrap();
+        assert_eq!(new_chapter.parent_id, Some(section));
+        assert_eq!(new_chapter.parent_scene_id, None);
+        assert_eq!(state.app.get_scene(scene).unwrap().parent_scene_id, None);
     }
 
     #[test]
@@ -95000,6 +95194,7 @@ mod tests {
                 "file.import-scrivener-current",
                 "series.import-scrivener",
                 "file.open-text",
+                "file.close-reference",
                 "file.import-document",
                 "series.remove-selected-book",
                 "series.removed-books",
@@ -95075,6 +95270,12 @@ mod tests {
                     )
                 })
                 .collect::<Vec<_>>();
+            if !state
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.source_key.starts_with("external-text:"))
+            {
+                expected.retain(|id| *id != "file.close-reference");
+            }
             if top == VIEW_MENU_INDEX {
                 expected.retain(|id| {
                     matches!(
@@ -98040,7 +98241,7 @@ mod tests {
         state.refresh().unwrap();
         state.selected = outline_rows(&state)
             .iter()
-            .position(|row| *row == OutlineRow::ContentUnit(unit))
+            .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
             .unwrap();
         let unit_buffer = format!("content-unit:{unit}");
         let buffer = state.editor.get_buffer_mut(&unit_buffer).unwrap();

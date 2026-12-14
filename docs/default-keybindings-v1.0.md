@@ -15,7 +15,7 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **430 IDs**, **427 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **431 IDs**, **428 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
@@ -27,7 +27,7 @@ Registry: **430 IDs**, **427 distinct dispatch actions**. Aliases sharing an act
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 104/427 (24.4%)** distinct registry actions have a proposed route, of which **46/427 (10.8%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/428 (24.3%)** distinct registry actions have a proposed route, of which **46/428 (10.7%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -382,6 +382,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 |---|---|---|---|
 | Add Current Book to Series | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `series.add-current` — Register this project in the selected series with a guided title form |
 | Book Type… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.book-type` — View or change whether this project is Fiction, Non-fiction, or Custom |
+| Close External Reference | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.close-reference` — Close the focused read-only reference buffer while keeping its pane and other documents |
 | Create Series | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `series.create` — Create a portable series with a guided directory and title form |
 | Import Document… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.import-document` — Preview and import plain text, Markdown, or Org-mode as editable manuscript content |
 | Import Scrivener Book into Series | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `series.import-scrivener` — Choose a Scrivener project and book name, then preview and map its binder |
@@ -536,7 +537,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Unwrap Paragraph | `Alt+O, r` (menu) |  | `edit.reflow-paragraph` — Join imported soft-wrapped lines while preserving paragraph and explicit break boundaries |
+| Unwrap Paragraph | `Alt+O, r` (menu) |  | `edit.reflow-paragraph` — Join imported hard-wrapped lines while preserving paragraph and explicit break boundaries |
 
 #### unbound
 
@@ -963,7 +964,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Move Outline Item Down | `Alt+U, l` (menu); `Shift+Down` (navigation) | `Shift+Down (Outline/Cards)` | `outline.move-down` — Move the selected chapter or section after its sibling |
 | Move Outline Item Up | `Alt+U, u` (menu); `Shift+Up` (navigation) | `Shift+Up (Outline/Cards)` | `outline.move-up` — Move the selected chapter or section before its sibling |
 | Move Scene Between Included and Excluded | `Alt+U, a` (menu) |  | `scene.toggle-inclusion` — Keep a scene safely while excluding it from the planned manuscript and compile |
-| Move To… | `Alt+U, m` (menu) |  | `scene.move` — Move the selected Scene, Section, Chapter, or prose document to a valid outline destination |
+| Move To… | `Alt+U, m` (menu) |  | Arguments/author form required; `scene.move` — Move the selected manuscript item to a valid outline destination |
 | Narrow Outline to Selection | `Alt+U, h` (menu) |  | `outline.hoist` — Show only the selected branch in this pane |
 | New Chapter | `Alt+U, c` (menu); `Alt+Insert` (navigation) | `Shift+Insert (Outline/Cards)` | Arguments/author form required; `structure.chapter` — Create a chapter at the selected outline location |
 | New Scene | `Alt+U, n` (menu) | `Insert (Outline/Cards)` | `scene.create` — Create a scene without choosing a chapter; assign its manuscript position later |
@@ -982,7 +983,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Move Scene Earlier | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.move-earlier` — Move the selected scene one position earlier in the manuscript |
 | Move Scene Later | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.move-later` — Move the selected scene one position later in the manuscript |
 | Move Scene to Removed | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.remove` — Reversibly remove the selected scene while preserving its prose and relationships |
-| New Chapter in Section | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.subchapter` — Create a chapter under a section |
+| New Chapter under Selected Item | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.subchapter` — Create a chapter under the selected structural container |
 | Remove Selected Section or Chapter… | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.remove-empty-node` — Choose how to retain, rehome or recoverably remove its contents |
 | Rename Scene | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.rename` — Rename a scene without changing its identity |
 | Restore Selected Prose Document | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.restore-content-unit` — Restore removed chapter or section prose to its original location |
