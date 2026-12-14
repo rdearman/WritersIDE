@@ -1528,3 +1528,13 @@ before saving. This confirms the renderer's existing `POV` label and guards
 against the confusing `[P]` abbreviation reported in UAT 104-008. Focused
 production PTY passes 1/1. Human retest remains open; no product change was
 needed for this verification increment.
+## 14 December 2026 — hierarchical budget recovery follow-up
+
+Current pushed corrections `2dfba07`/`715ef97`/`b6a5d58` recalculate parent
+word allocations after recoverable Scene, empty Section/Chapter, and populated
+subtree archive/restore. Scene planned-word edits now preserve Manual versus
+Calculated allocation semantics. The 171-test storage T3 passed on `715ef97`;
+the subsequent populated-subtree correction has focused storage regressions
+and strict Clippy/format checks. The author's hierarchical budget acceptance
+workflow remains open, and a full workspace T4 has not been run on these
+revisions.

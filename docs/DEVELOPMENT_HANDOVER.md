@@ -1,6 +1,6 @@
 ## 14 December 2026 — current implementation checkpoint
 
-Latest pushed implementation: `715ef97` (`fix(budgets): recalculate structural recovery allocations`). It covers Scene recovery, empty structural recovery, and target-mode correctness. Current local follow-up extends recalculation to populated subtree removal/restoration, preserving the subtree's manuscript text and identities; focused storage tests, prior full storage T3 (171/171), strict storage Clippy and formatting pass. This subtree follow-up is not yet committed. No full workspace T4 or UAT package claimed.
+Latest pushed implementation: `b6a5d58` (`fix(budgets): recalculate on subtree recovery`). Recoverable Scene, empty structural, and populated structural subtree archive/restore recalculate parent allocations transactionally. Changed Scene targets become Manual/Unallocated as appropriate and unrelated edits retain allocation mode. The affected storage T3 passed 171/171 on `715ef97`; the populated-subtree follow-up passed focused storage recovery tests, strict storage Clippy, formatting and diff checks. No full workspace T4 or UAT package claimed.
 
 The prior pushed hierarchy checkpoint also offers all active structural destinations in Move To, expands collapsed destinations and appends moved branches after the full mixed sibling list. Human acceptance remains open.
 
@@ -5609,8 +5609,8 @@ recalculates after restoring it. A storage test uses a 100-word Book budget
 across two Sections, with the removed Section containing a Chapter and Scene;
 archive redistributes to 100 for the remaining Section, restore returns 50/50,
 and the Scene prose is unchanged. The existing populated-subtree recovery test
-also passes. Strict storage Clippy, formatting and diff checks pass. This small
-follow-up is not yet committed, and human acceptance/full T4 remain open.
+also passes. Strict storage Clippy, formatting and diff checks pass. This
+follow-up was pushed as `b6a5d58`; human acceptance and full T4 remain open.
 
 ## 14 December 2026 — #114 recursive structural container increment
 

@@ -1,4 +1,4 @@
-## 14 December 2026 — structural subtree budget recovery follow-up
+## 14 December 2026 — pushed subtree budget recovery `b6a5d58`
 
 Extended #105 budget recalculation to populated structural subtree archive and
 restore. Archiving a Section containing a Chapter and Scene now reallocates
