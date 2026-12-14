@@ -3504,6 +3504,29 @@ impl ProjectStore {
             return Ok(());
         }
 
+        // Type conversion must not leave a hierarchy that ordinary insertion
+        // would reject. Section -> Chapter can retain direct Sections (and
+        // legacy Groups), but direct Chapter children need an explicit
+        // descendant conversion first. Reject before changing metadata or
+        // prose so the operation remains all-or-nothing until subtree
+        // conversion is available.
+        if target == NodeKind::Chapter {
+            let incompatible_child: Option<String> = tx
+                .query_row(
+                    "SELECT title FROM structural_node
+                     WHERE parent_id=?1 AND archived=0 AND kind NOT IN ('section','group')
+                     ORDER BY position LIMIT 1",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(title) = incompatible_child {
+                return Err(StorageError::Invalid(format!(
+                    "convert or relocate child ‘{title}’ before changing this item to Chapter; no changes made"
+                )));
+            }
+        }
+
         let body_kind: Option<String> = tx
             .query_row(
                 "SELECT kind FROM content_unit WHERE parent_node_id=?1 AND kind IN('section_body','chapter_body') AND archived=0",
@@ -3564,6 +3587,10 @@ impl ProjectStore {
              END;
              CREATE TRIGGER structural_node_kind_conversion_guard
              BEFORE UPDATE OF kind ON structural_node WHEN NEW.kind<>OLD.kind BEGIN
+               SELECT CASE WHEN NEW.kind='chapter' AND EXISTS(
+                 SELECT 1 FROM structural_node WHERE parent_id=OLD.id AND archived=0
+                   AND kind NOT IN ('section','group')
+               ) THEN RAISE(ABORT,'convert or relocate incompatible child items before converting to Chapter') END;
                SELECT CASE WHEN NEW.kind<>'chapter' AND EXISTS(
                  SELECT 1 FROM content_unit WHERE parent_node_id=OLD.id AND kind='chapter_body'
                ) THEN RAISE(ABORT,'move or preserve the chapter prose before converting it') END;
@@ -19741,6 +19768,61 @@ mod tests {
         store
             .convert_structural_node(chapter, NodeKind::Chapter)
             .unwrap();
+    }
+
+    #[test]
+    fn section_to_chapter_rejects_incompatible_chapter_child_without_partial_changes() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Opening").unwrap();
+        let (_, hash) = store.load_text(scene).unwrap();
+        store
+            .save_text(scene, Some(&hash), "The existing scene remains intact.\n")
+            .unwrap();
+
+        let error = store
+            .convert_structural_node(section, NodeKind::Chapter)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Chapter One"), "{error}");
+        let nodes = store.list_structural_nodes().unwrap();
+        assert!(
+            nodes
+                .iter()
+                .any(|node| node.id == section && node.kind == "section")
+        );
+        assert!(
+            nodes
+                .iter()
+                .any(|node| node.id == chapter && node.kind == "chapter")
+        );
+        assert_eq!(store.get_scene(scene).unwrap().chapter_id, Some(chapter));
+        assert_eq!(
+            store.load_text(scene).unwrap().0,
+            "The existing scene remains intact.\n"
+        );
+
+        drop(store);
+        let reopened = ProjectStore::open(&project).unwrap();
+        reopened.validate().unwrap();
+        assert!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| node.id == section && node.kind == "section")
+        );
+        assert_eq!(
+            reopened.load_text(scene).unwrap().0,
+            "The existing scene remains intact.\n"
+        );
     }
 
     #[test]

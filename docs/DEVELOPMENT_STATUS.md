@@ -12697,3 +12697,17 @@ The same PTY journey verifies Book metadata `<$cover-artist>` substitution in
 the generated DOCX while preserving the manuscript source and metadata across
 reopen. This is targeted retained-scope verification, not publication-fidelity
 acceptance or full T4.
+## 14 December 2026 — conversion hierarchy safety
+
+Section-to-Chapter storage conversion now preflights direct child types and
+rejects a Chapter child before mutating any data. Regression covers unchanged
+node kinds, Scene placement, prose and reopen integrity. Conversion tests 2/2,
+the legacy schema-upgrade conversion 1/1, focused rejection 1/1, strict
+storage Clippy, formatting and diff checks pass. Full subtree type conversion
+under #120 remains outstanding; no human acceptance is claimed.
+
+Alpha 89 reappeared only as a LibreOffice preferences directory; its sole file
+matches the separately preserved copy by SHA-256. Its origin is unverified,
+and the packaging script does not allocate or build Alpha 89. The duplicate
+was removed after verification. If it reappears, identify the creating process
+before removal.

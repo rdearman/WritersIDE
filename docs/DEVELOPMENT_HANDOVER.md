@@ -1,4 +1,27 @@
-# Current checkpoint — Alpha UAT 125 and Beta 1 scope #120, 14 December 2026
+# Current checkpoint — Beta 1 hierarchy conversion safety, 14 December 2026
+
+Section-to-Chapter conversion now rejects a direct Chapter child before
+changing the parent. The previous conversion path temporarily replaced the
+schema conversion guard with a reduced trigger that omitted this hierarchy
+constraint. The focused storage regression confirms a rejected conversion
+leaves node kinds, Scene placement and manuscript text unchanged after close
+and reopen. Conversion of descendant types is still required by #120; this is
+a safety guard, not completion of subtree conversion. Focused tests pass:
+conversion cases 2/2, the schema-upgrade conversion case 1/1, the new invalid
+subtree rejection 1/1; warnings-denied storage Clippy, formatting and diff
+checks pass. Full T4 and human acceptance remain open.
+
+Alpha 89 reappeared after the Alpha 125 checkpoint as an incomplete directory
+containing only the LibreOffice registry preferences file. Its SHA-256 matched
+the separately preserved copy exactly. It was not a registered package and
+the packaging script stages the requested Alpha number rather than recreating
+89; no live process referencing 89 was found. The precise process that
+recreated the file is unknown. The verified duplicate was removed again; if
+it returns, capture the creating process before cleanup. The package retention
+code only deletes a recognised old cache-only remnant after a successful
+package; it is not the source of the directory.
+
+# Previous checkpoint — Alpha UAT 125 and Beta 1 scope #120, 14 December 2026
 
 Follow-on B33 increment: Section↔Chapter conversion now changes an owned
 SectionBody/ChapterBody kind in the same SQLite transaction as the node kind,
