@@ -6120,7 +6120,7 @@ impl ProjectStore {
         Ok(())
     }
     pub fn archive_scene(&mut self, id: SceneId) -> Result<()> {
-        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Deferred)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let current: Option<(String, bool)> = tx
             .query_row(
                 "SELECT status,archived FROM scene WHERE id=?1",
@@ -6136,15 +6136,18 @@ impl ProjectStore {
                 "scene is already in Removed Scenes".into(),
             ));
         }
+        let parent_budget = word_budget_parent_owner(&tx, WordBudgetOwner::Scene(id))?
+            .ok_or_else(|| StorageError::Invalid("scene has no word-budget owner".into()))?;
         tx.execute(
             "UPDATE scene SET archived=1,status_before_archive=?2,status='archived',updated_at=?3 WHERE id=?1",
             params![id.to_string(), status, now()],
         )?;
+        recalculate_word_budget_tree(&tx, parent_budget)?;
         tx.commit()?;
         Ok(())
     }
     pub fn restore_archived_scene(&mut self, id: SceneId) -> Result<()> {
-        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Deferred)?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let archived: Option<(bool, Option<String>)> = tx
             .query_row(
                 "SELECT archived,status_before_archive FROM scene WHERE id=?1",
@@ -6160,11 +6163,14 @@ impl ProjectStore {
                 "scene is not in Removed Scenes".into(),
             ));
         }
+        let parent_budget = word_budget_parent_owner(&tx, WordBudgetOwner::Scene(id))?
+            .ok_or_else(|| StorageError::Invalid("scene has no word-budget owner".into()))?;
         let status = previous_status.unwrap_or_else(|| "idea".into());
         tx.execute(
             "UPDATE scene SET archived=0,status=?2,status_before_archive=NULL,updated_at=?3 WHERE id=?1",
             params![id.to_string(), status, now()],
         )?;
+        recalculate_word_budget_tree(&tx, parent_budget)?;
         tx.commit()?;
         Ok(())
     }
@@ -25042,5 +25048,59 @@ mod tests {
             Some(8_000)
         );
         targets.clear();
+    }
+
+    #[test]
+    fn archiving_and_restoring_scene_rebalances_parent_word_budget() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Scene Budget Recovery");
+        let mut store = ProjectStore::create(&project, "Scene Budget Recovery").unwrap();
+        let book = store.get_project().unwrap().id;
+        store
+            .set_word_budget_target(WordBudgetOwner::Book(book), Some(101))
+            .unwrap();
+        let first = store.create_book_scene(0, "Scene One").unwrap();
+        let second = store.create_book_scene(1, "Scene Two").unwrap();
+
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Scene(first))
+                .unwrap()
+                .target_words,
+            Some(51)
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Scene(second))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+
+        store.archive_scene(first).unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Scene(second))
+                .unwrap()
+                .target_words,
+            Some(101),
+            "archiving a Scene redistributes its available allocation"
+        );
+
+        store.restore_archived_scene(first).unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Scene(first))
+                .unwrap()
+                .target_words,
+            Some(51)
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Scene(second))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
     }
 }

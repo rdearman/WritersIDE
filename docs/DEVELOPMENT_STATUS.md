@@ -1,3 +1,14 @@
+## 14 December 2026 — scene recovery maintains word allocations
+
+Closing the word-budget lifecycle gap under #105: recoverable Scene archival
+and restoration now recalculate the Book/parent allocation in the same SQLite
+transaction. A storage regression allocates 101 words across two Book-level
+Scenes (51/50), archives one and verifies the remaining Scene receives 101,
+then restores it and verifies deterministic 51/50 allocation. The existing
+52,000-word manual-override/residual-allocation test also passes. Affected
+crate Clippy with warnings denied, formatting and diff checks pass. Human
+acceptance and broader Beta regression remain open.
+
 ## 14 December 2026 — pushed cross-parent movement checkpoint `9264ee8`
 
 Extended #111 boundary movement: when the selected structural item is at the
