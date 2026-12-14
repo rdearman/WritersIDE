@@ -10179,6 +10179,12 @@ def main():
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Part Two" in row, "down"):
+                raise AssertionError("destination Section Part Two was not selectable")
+            os.write(master, b"\x1b[D")
+            read_for(0.2)
+            if b"Chapter Destination" in "\n".join(terminal_snapshot(output, 24, 80)).encode():
+                raise AssertionError("fixture Chapter Destination should be hidden under collapsed Part Two")
             if not move_outline_selection_until(lambda row: "Chapter One" in row, "up"):
                 raise AssertionError(
                     "the chapter branch to move was not selectable; screen: "
@@ -10192,14 +10198,14 @@ def main():
                     "Move To did not show valid structural destinations; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x1b[B" * 3)  # Book root → Part One → Part One A → Part Two.
+            os.write(master, b"\x1b[B" * 4)  # Include Chapter Destination beneath Part Two.
             read_for(0.3)
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Moved", b"Chapter One"), start, timeout=3.0):
                 read_for(0.4)
             screen = "\n".join(terminal_snapshot(output, 24, 80))
-            if "Chapter One" not in screen or "Arrival" not in screen:
-                raise AssertionError("moved branch did not remain visible; screen: " + repr(screen))
+            if "Chapter One" not in screen or "Arrival" not in screen or "Chapter Destination" not in screen:
+                raise AssertionError("moved branch was not revealed beneath its collapsed destination; screen: " + repr(screen))
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -10209,7 +10215,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after structural Move To")
-            print("PTY structural Move To passed: chapter branch reparented through Outline > Move To.")
+            print("PTY structural Move To passed: chapter branch moved into a nested Chapter through Outline > Move To.")
             return
 
         if collapsed_outline_scene_move:

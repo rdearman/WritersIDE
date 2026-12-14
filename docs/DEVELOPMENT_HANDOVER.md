@@ -1,3 +1,24 @@
+## 14 December 2026 — cross-container Move To
+
+Pushed checkpoint `6198796` remains the prior base. Current uncommitted
+increment broadens Outline > Move To for Section/Chapter branches to list all
+active structural containers in hierarchy order, including those hidden under
+collapsed branches; self/descendant destinations remain excluded. After a
+successful move, the focused Outline expands destination ancestors and keeps
+the moved node selected. Production PTY and focused unit cover moving a
+populated Chapter under another Chapter inside a collapsed Section, preserving
+the child Scene and its prose through save/reopen. Both tests pass; strict
+terminal Clippy, formatting, PTY harness syntax and diff checks pass. The
+increment is not yet committed/pushed, and no full T4 or UAT package is claimed.
+
+Latest author comments were checked on #105, #111, #112, #113, #114, #117,
+#79 and #108. #114 explicitly remains incomplete because Scenes are still leaf
+items in the current model. #106's mnemonic rendering has existing current-
+source automated evidence but still needs human retest. #107's project-title
+bracketed paste was already corrected and covered on a prior pushed revision;
+Windows Terminal/SSH acceptance is still outstanding. Do not stage local
+environment data (`.serena/`, `UAT/`, Python cache directories).
+
 ## 13 December 2026 — one outline row for container-owned prose
 
 Addressed Alpha 121 #105's report that structural containers appeared twice

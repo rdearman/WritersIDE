@@ -1012,6 +1012,9 @@ fn structural_move_to_reparents_a_chapter_branch_through_the_production_pty() {
     let mut app = WriterApp::create_project(&project, "Structural Move").unwrap();
     let first_section = app.create_section("Part One", 0).unwrap();
     let second_section = app.create_section("Part Two", 1).unwrap();
+    let nested_destination = app
+        .create_chapter(Some(second_section), "Chapter Destination", 0)
+        .unwrap();
     let chapter = app
         .create_chapter(Some(first_section), "Chapter One", 0)
         .unwrap();
@@ -1044,7 +1047,7 @@ fn structural_move_to_reparents_a_chapter_branch_through_the_production_pty() {
         .into_iter()
         .find(|node| node.id == chapter)
         .unwrap();
-    assert_eq!(moved_chapter.parent_id, Some(second_section));
+    assert_eq!(moved_chapter.parent_id, Some(nested_destination));
     assert_eq!(reopened.get_scene(scene).unwrap().chapter_id, Some(chapter));
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,

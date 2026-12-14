@@ -1,3 +1,17 @@
+## 14 December 2026 — Move To offers recursive structural destinations
+
+Extended Outline > Move To for Section/Chapter branches to offer every active
+structural container in hierarchy order, including destinations under collapsed
+branches. Self and descendant destinations remain excluded, and the storage
+service remains authoritative for hierarchy validation and cycle prevention.
+After a move, the destination ancestors are expanded in the focused Outline so
+the moved selection remains visible. A regression covers moving a populated
+Chapter into another Chapter, preserving its Scene and prose, and reopening the
+collapsed destination. Targeted unit and production PTY tests pass (1/1 each);
+warnings-denied terminal Clippy, formatting, PTY harness syntax and diff checks
+pass. This is partial #114/#111 progress; Scene-as-parent remains unsupported,
+and human UAT/full T4 remain open.
+
 ## 14 December 2026 — recursive structural container support (#114)
 
 Current source adds schema migration 64, removing type-based parent restrictions

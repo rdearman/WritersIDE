@@ -27597,27 +27597,22 @@ impl AppState {
             }
         }
         let mut destinations = vec![(None, "Book root".to_owned())];
-        destinations.extend(outline_rows(self).into_iter().filter_map(|row| {
-            let id = match row {
-                OutlineRow::Section { id, .. } => id,
-                OutlineRow::Chapter { id, .. } if source.kind == "section" => id,
-                _ => return None,
-            };
-            if id == moving || descendants.contains(&id) {
-                return None;
-            }
-            nodes.iter().find(|node| node.id == id).map(|node| {
-                let kind = if node.kind == "chapter" {
-                    "Chapter"
-                } else {
-                    "Section"
-                };
-                (Some(node.id), format!("{kind}: {}", node.title))
-            })
-        }));
-        // Chapters can be moved into Sections or to the Book. Sections can be
-        // nested in Sections or under Chapters. Storage remains the final
-        // authority for the hierarchy matrix and cycle checks.
+        destinations.extend(
+            structural_nodes_in_outline_order(&nodes)?
+                .into_iter()
+                .filter(|node| node.id != moving && !descendants.contains(&node.id))
+                .map(|node| {
+                    let kind = if node.kind == "chapter" {
+                        "Chapter"
+                    } else {
+                        "Section"
+                    };
+                    (Some(node.id), format!("{kind}: {}", node.title))
+                }),
+        );
+        // Offer every active structural container, including collapsed items.
+        // The storage service validates the current hierarchy matrix and cycle
+        // constraints when the selected destination is committed.
         if source.kind != "section" && source.kind != "chapter" {
             return Err("this outline item cannot be moved as a structural branch".into());
         }
@@ -27702,6 +27697,9 @@ impl AppState {
             .count() as u32;
         self.app.move_structural_node(moving, parent, position)?;
         self.refresh()?;
+        if let Some(parent) = parent {
+            self.reveal_outline_ancestors(Some(parent))?;
+        }
         if self.workspace == Workspace::Cards {
             self.selected_card_chapter = Some((moving, card_included));
         } else {
@@ -68923,24 +68921,51 @@ mod tests {
             ["Book root", "Section: Part Two"],
             "a section cannot be moved into itself or its descendant branch"
         );
+        let nested_chapter = state
+            .app
+            .create_chapter(Some(second_section), "Chapter Destination", 0)
+            .unwrap();
+        state.refresh().unwrap();
         state.selected = outline_rows(&state)
             .iter()
             .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
             .unwrap();
 
+        let chapter_destinations = state.structural_move_destinations(chapter).unwrap();
+        assert!(
+            chapter_destinations.iter().any(|(parent, label)| {
+                *parent == Some(nested_chapter) && label == "Chapter: Chapter Destination"
+            }),
+            "Move To must offer valid nested Chapter destinations, including those beneath collapsed branches"
+        );
+        state
+            .pane_states
+            .get_mut(state.focused_pane_id())
+            .unwrap()
+            .collapsed_outline_nodes
+            .insert(second_section);
+
         state.dispatch_registered_command_id("scene.move").unwrap();
         assert_eq!(state.mode, Some('M'));
         assert_eq!(state.structural_move_target, Some(chapter));
-        // Destination list follows the visible outline: Book root, Part One,
-        // Part One A, Part Two.
-        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
-        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
-        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        // The valid destination list includes all structural containers in
+        // preorder, including Chapter Destination beneath Part Two.
+        for _ in 0..4 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
+        assert!(
+            !state
+                .pane_states
+                .get(state.focused_pane_id())
+                .unwrap()
+                .collapsed_outline_nodes
+                .contains(&second_section)
+        );
 
         let moved_chapter = state
             .app
@@ -68949,7 +68974,7 @@ mod tests {
             .into_iter()
             .find(|node| node.id == chapter)
             .unwrap();
-        assert_eq!(moved_chapter.parent_id, Some(second_section));
+        assert_eq!(moved_chapter.parent_id, Some(nested_chapter));
         assert_eq!(state.structural_move_target, None);
         assert_eq!(state.workspace, Workspace::Outline);
         assert!(
@@ -68973,7 +68998,7 @@ mod tests {
                 .find(|node| node.id == chapter)
                 .unwrap()
                 .parent_id,
-            Some(second_section)
+            Some(nested_chapter)
         );
         assert_eq!(
             reopened.load_scene_text(scene).unwrap().0,
@@ -69050,7 +69075,7 @@ mod tests {
                 .find(|node| node.id == chapter)
                 .unwrap()
                 .parent_id,
-            Some(second_section),
+            Some(nested_chapter),
             "cancelling Move To must leave the chapter hierarchy unchanged"
         );
     }
