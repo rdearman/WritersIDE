@@ -1,4 +1,4 @@
-# Current checkpoint — Beta 1 scope #120, 14 December 2026
+# Current checkpoint — Alpha UAT 125 and Beta 1 scope #120, 14 December 2026
 
 Issue #120 is the controlling Beta 1 scope. Deferred items are excluded from
 implementation priority; B33 subtree promotion/demotion with descendant type
@@ -7,10 +7,19 @@ requests reuse one stable unnamed buffer identity, preserves its text when
 reopened, and clears it in place only after the existing discard flow. Old
 UUID-keyed recovery buffers are left intact. Targeted unit tests (2/2) and the
 production scratch/editor PTY journey (1/1) pass, along with formatting,
-Python syntax and diff checks. This is implementation/automation evidence,
-not human acceptance. Alpha 124 remains the latest UAT build; no full T4 was
-run for it. Next: continue retained Beta 1 authoring defects, with B33 subtree
-conversion still outstanding.
+Python syntax and diff checks. Alpha 125 is now packaged from pushed commit
+`f77f66b7b0c242d29e040f8752b08fe457bbc5a8` at
+`test-builds/alpha-uat-125-f77f66b`; `current-test` points to it. The isolated
+locked release build, generated sample DB integrity, SHA-256 verification,
+chooser/sample-open/clean-exit PTY, pane-navigation diagnostic, and pane
+create/restore smoke checks passed. Full T4 was not run; human acceptance is
+pending. Managed packages are Alphas 123–125. Alpha 89's incomplete remnant
+contained one LibreOffice registry file whose SHA-256 matched its preserved
+copy exactly; the redundant directory and stale package-state entry were
+removed after Alpha 125 verification. No process was using it at inspection;
+its earlier recreation source is unverified. B33 subtree type conversion is
+still outstanding; resume that retained Beta 1 requirement next, with no
+recursive Scene development beyond fixing any release-blocking safety defect.
 
 # Current checkpoint — Alpha UAT 124 delivery, 14 December 2026
 
