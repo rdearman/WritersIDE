@@ -12458,6 +12458,8 @@ T4 on exact `6756d3a1378823664f3ceef148817b677fb8b6d6` completed the workspace a
 Formatting, Python compilation, `git diff --check` and warnings-denied terminal Clippy pass. Full T4 has **not** been rerun after the corrections, so current T4 status remains unverified and no release gate is claimed. Human UAT remains open. Next: commit/push this coherent correction, then repeat T4 on the exact pushed revision and continue remaining Beta 1 requirements.
 ## 14 December 2026 — #114 arbitrary recursive hierarchy in progress
 
+Latest pushed implementation: `b8ce72b` (`feat(outline): move branches into nested scenes`).
+
 Latest #114 issue body/comments explicitly require arbitrary nesting of
 Sections, Chapters and Scenes under the Book, superseding the older
 leaf-Scene hierarchy table. The in-progress schema-65 increment adds Scene

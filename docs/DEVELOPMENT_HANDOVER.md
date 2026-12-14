@@ -5714,6 +5714,9 @@ claimed. Untracked `.serena/`, `UAT/`, and Python cache directories are
 author/environment data and must remain untouched.
 ## 14 December 2026 — #114 nested Scene hierarchy work in progress
 
+Latest pushed commits: `d0d2cee` (schema/app/Outliner recursion) and
+`b8ce72b` (generic recursive Move To workflow).
+
 The latest issue #114 author requirement now explicitly supersedes the earlier
 leaf-Scene matrix: Sections, Chapters and Scenes may nest in any combination
 under Book, with stable identity, mixed ordering, own prose, cycle prevention,
