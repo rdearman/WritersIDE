@@ -26243,6 +26243,55 @@ mod tests {
     }
 
     #[test]
+    fn removing_scene_owned_section_rebalances_its_scene_word_budget() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let parent_scene = store.create_book_scene(0, "Parent Scene").unwrap();
+        store
+            .set_word_budget_target(WordBudgetOwner::Scene(parent_scene), Some(100))
+            .unwrap();
+        let first = store
+            .create_node_under_scene(parent_scene, NodeKind::Section, "First", 0)
+            .unwrap();
+        let second = store
+            .create_node_under_scene(parent_scene, NodeKind::Section, "Second", 1)
+            .unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(first))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+
+        let removal = store.archive_structural_subtree(first).unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(second))
+                .unwrap()
+                .target_words,
+            Some(100),
+            "archiving a child must redistribute its parent Scene's allocation"
+        );
+        store.restore_structural_subtree(removal).unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(first))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(second))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+    }
+
+    #[test]
     fn chapter_rehome_to_unplaced_is_atomic_and_restores_order_after_reopen() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");

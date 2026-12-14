@@ -12540,3 +12540,9 @@ journey passes (1/1, 7.00 s), verifying the persisted nested parent identity and
 text. After the membership guard, focused storage tests for mixed recursive
 recovery, post-undo descendant-change conflict and existing populated-subtree
 recovery all pass. No full T4 or human acceptance is claimed.
+
+A focused #105/#114 storage regression now covers budget propagation where a
+structural subtree is parented by a Scene: archive and restore redistribute a
+100-word parent target 50 → 100 → 50/50. It passes, with warnings-denied
+storage Clippy, formatting and diff checks. This test was added after the
+182/182 storage suite run; no new full storage T3 or T4 is claimed.

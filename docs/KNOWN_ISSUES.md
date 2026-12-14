@@ -1658,3 +1658,7 @@ The existing production terminal chapter-deletion workflow has now been
 extended to include a nested Scene-owned Section and Scene. Delete, reopen,
 compile omission and restoration all pass in a focused PTY (1/1). Full T4 and
 human acceptance remain outstanding.
+
+A focused regression confirms Scene-parented structural removal restores
+hierarchical budget allocation (50/50 → 100 → 50/50). It passes on current
+source; this is not a complete rerun of the storage suite or full T4.

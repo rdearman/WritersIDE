@@ -5847,3 +5847,12 @@ application exit/reopen, compiler omission, and recoverable restoration now pass
 as one PTY workflow; persisted nested parent IDs and both manuscript passages
 are checked after recovery. This supplements storage tests with the author-facing
 path. Still no full T4 or human acceptance claim.
+
+## 14 December 2026 — Scene-parented word-budget recovery regression
+
+Added a focused regression for the parent-budget edge in #105/#114: a Scene
+with two Section children receives a 100-word target, removal redistributes the
+active child's calculated target from 50 to 100, and restoration returns both
+children to 50. The focused test passes; warnings-denied storage Clippy,
+formatting and diff checks pass. This is targeted verification only; no complete
+storage rerun or T4 was run after adding it.
