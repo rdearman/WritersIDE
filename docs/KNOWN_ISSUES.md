@@ -1,15 +1,15 @@
-# 14 December 2026 — #114 nested Scene-parent movement correction
+# 14 December 2026 — #111/#114 recursive Scene movement
 
-Pushed `311de7c` corrects movement among mixed Scene/Section/Chapter children
-when the selected Scene is itself beneath a Scene. The old terminal sibling
-query keyed only on optional `parent_id`, which conflated Scene-parented and
-Book-level children and could route the movement to the wrong hierarchy.
-Parent-aware production PTYs pass for reordering under a Scene, cross-Chapter
-Scene movement, and the existing Chapter/Section parent move. Strict terminal
-Clippy, formatting, PTY syntax and diff checks pass. No T3/T4 or human
-acceptance is claimed. At a Scene parent's first/last child, Shift+Up/Down is
-currently a safe no-op; crossing that boundary into an adjacent parent remains
-outstanding under #114/#111. Alpha UAT 122 predates this fix.
+The working tree extends `311de7c` to allow Shift+Up/Down across an outline
+container boundary when the selected Scene has no sibling in that direction.
+It walks the mixed recursive container order, rejects the moved Scene's own
+subtree, and uses the existing validated placement services. The destination
+is expanded and the moved Scene remains selected. Targeted PTYs pass for
+Scene-parent boundary round trips, Chapter/Section Scene parents, mixed
+structural ordering, Section/Chapter movement and the populated-Part Chapter
+journey. Strict terminal Clippy, formatting, Python syntax and diff checks
+pass. This is working-tree evidence pending commit; no T3/T4 or human
+acceptance is claimed. Alpha UAT 123 predates this correction.
 
 # 14 December 2026 — #112/#114 recursive custom-metadata filter correction
 

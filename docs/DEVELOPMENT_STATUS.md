@@ -1,20 +1,21 @@
-# 14 December 2026 — recursive Scene-parent movement correction
+# 14 December 2026 — recursive cross-parent Scene movement
 
-Pushed `311de7c` fixes mixed-sibling lookup for Scenes beneath Scenes. The
-previous lookup represented a parent only as an optional structural ID, so a
-Scene parent (`parent_scene_id`) was mistaken for Book root. It could compare
-the wrong sibling set and route an edit to Book. The shared lookup now uses
-Book/Structural/Scene parent identity, and the move dispatch retains that
-parent and reveals its ancestors. At a Scene-parent boundary with no local
-next sibling, movement is safely a no-op; moving across that boundary to an
-adjacent container remains incomplete.
+The working tree now moves a selected Scene across an outline-container
+boundary when no sibling remains in its current mixed parent. It reuses the
+validated Book/Section/Chapter/Scene move services, prevents destinations in
+the moved Scene's own subtree, reveals the destination and retains pane-local
+selection. Same-parent mixed sibling reordering is unchanged.
 
-Production PTYs pass for mixed Scene/Section reordering under a Scene
-(1/1, including save/reopen parent, ordering and prose checks), Scene movement
-between Chapter parents (1/1), and the existing Chapter/Section move in both
-directions (1/1). Warnings-denied terminal Clippy, formatting, PTY Python
-syntax and diff checks pass. No full T3/T4 or human acceptance is claimed.
-Alpha UAT 122 predates this fix.
+Targeted production PTYs pass: Scene-parent mixed order and boundary roundtrip
+3/3; Scene movement between Chapter/Section parents 1/1; structural mixed
+Earlier/Later 2/2; Section/Chapter crossing 1/1; populated-Part Chapter
+movement 1/1. Warnings-denied terminal Clippy, `cargo fmt --all -- --check`,
+PTY Python syntax and `git diff --check` pass. Full T3/T4 and author acceptance
+are outstanding. Alpha UAT 123 (`ed880e3`) predates this working change.
+
+Next: commit and push this correction with #111/#114 evidence, then continue
+the outstanding Beta 1 authoring work. No human acceptance is inferred from
+these tests.
 
 ## 14 December 2026 — recursive custom-metadata filters
 

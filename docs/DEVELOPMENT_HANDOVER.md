@@ -1,4 +1,30 @@
-# Current checkpoint — recursive Scene-parent movement, 14 December 2026
+# Current checkpoint — cross-parent Scene movement, 14 December 2026
+
+Working implementation extends #111/#114 Shift+Up/Down movement across the
+first/last child boundary of any Scene parent. It walks the mixed outline
+container order, rejects candidate destinations inside the moved Scene's own
+subtree, uses the existing validated move services, then expands the
+destination and retains selection. The same destination-parent index avoids
+reloading the full outline for every candidate. Scene movement stays within
+the current mixed parent when a sibling is available; only a boundary move
+changes parents.
+
+Production PTY evidence on the working tree: recursive Scene-parent
+reorder/round-trip 3/3; Chapter↔Section Scene parent journey 1/1; mixed
+structural Earlier/Later 2/2; Section↔Chapter movement 1/1; populated-Part
+Chapter movement 1/1. Terminal all-target Clippy with warnings denied, Rust
+formatting, PTY harness Python syntax and diff checks pass. These are targeted
+T2/T0 checks; no T3/T4 or human acceptance is claimed. The first retest caught
+stale test expectations (parent-boundary no-op and old status capitalization);
+the tests now assert the implemented visible and persisted outcomes.
+
+The latest packaged candidate remains Alpha UAT 123 from `ed880e3`; it does
+not contain this working change. After the next implementation checkpoint,
+package the committed source for author retest. Refresh #111/#114 with the
+commit and test evidence. Continue on the remaining v1.0 requirements; do not
+close the human acceptance gate.
+
+## Previous checkpoint — recursive Scene-parent movement, 14 December 2026
 
 Latest pushed revision: `311de7c53f920ed8bfe93bd791112cce74f8768f`.
 Scene movement now obtains mixed siblings using the full Book, structural, or

@@ -66,6 +66,11 @@ enum OutlineDestination {
     Scene(SceneId),
 }
 
+struct OutlineContainerOrder {
+    ordered: Vec<OutlineDestination>,
+    parents: BTreeMap<OutlineDestination, OutlineDestination>,
+}
+
 const MAX_OSC52_PAYLOAD_BYTES: usize = 100 * 1024;
 
 fn terminal_clipboard_sequence(text: &str) -> Option<String> {
@@ -14015,6 +14020,124 @@ impl AppState {
         Ok(siblings)
     }
 
+    fn ordered_outline_containers(
+        &self,
+    ) -> Result<OutlineContainerOrder, Box<dyn std::error::Error>> {
+        let nodes = self.app.list_structural_nodes()?;
+        let scenes = self.app.list_scene_placement_summaries(false)?;
+        let mut children: BTreeMap<OutlineDestination, Vec<(u32, OutlineDestination)>> =
+            BTreeMap::new();
+        let mut parents = BTreeMap::new();
+        for node in &nodes {
+            let parent = if let Some(scene) = node.parent_scene_id {
+                OutlineDestination::Scene(scene)
+            } else if let Some(node) = node.parent_id {
+                OutlineDestination::Structural(node)
+            } else {
+                OutlineDestination::Book
+            };
+            let item = OutlineDestination::Structural(node.id);
+            parents.insert(item, parent);
+            children
+                .entry(parent)
+                .or_default()
+                .push((node.position, item));
+        }
+        for scene in &scenes {
+            let parent = if let Some(scene) = scene.parent_scene_id {
+                OutlineDestination::Scene(scene)
+            } else if let Some(node) = scene.parent_id {
+                OutlineDestination::Structural(node)
+            } else {
+                OutlineDestination::Book
+            };
+            let item = OutlineDestination::Scene(scene.scene_id);
+            parents.insert(item, parent);
+            children
+                .entry(parent)
+                .or_default()
+                .push((scene.position, item));
+        }
+        for siblings in children.values_mut() {
+            siblings.sort_by_key(|(position, item)| (*position, format!("{item:?}")));
+        }
+
+        let mut ordered = vec![OutlineDestination::Book];
+        let mut visited = BTreeSet::new();
+        let mut stack = children
+            .get(&OutlineDestination::Book)
+            .into_iter()
+            .flatten()
+            .rev()
+            .map(|(_, item)| *item)
+            .collect::<Vec<_>>();
+        while let Some(item) = stack.pop() {
+            if !visited.insert(item) {
+                return Err(
+                    "outline hierarchy contains a parent cycle or duplicate identity".into(),
+                );
+            }
+            if !parents.contains_key(&item) {
+                return Err("outline item has no recorded parent".into());
+            }
+            ordered.push(item);
+            stack.extend(
+                children
+                    .get(&item)
+                    .into_iter()
+                    .flatten()
+                    .rev()
+                    .map(|(_, child)| *child),
+            );
+        }
+        if visited.len() != nodes.len() + scenes.len() {
+            return Err("outline hierarchy contains an unreachable container".into());
+        }
+        Ok(OutlineContainerOrder { ordered, parents })
+    }
+
+    fn outline_destination_is_within_scene_subtree(
+        &self,
+        destination: OutlineDestination,
+        scene: SceneId,
+        parents: &BTreeMap<OutlineDestination, OutlineDestination>,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let mut current = destination;
+        let mut visited = BTreeSet::new();
+        loop {
+            if current == OutlineDestination::Scene(scene) {
+                return Ok(true);
+            }
+            if current == OutlineDestination::Book {
+                return Ok(false);
+            }
+            if !visited.insert(current) {
+                return Err("outline hierarchy contains a parent cycle".into());
+            }
+            current = *parents
+                .get(&current)
+                .ok_or("outline destination is no longer present")?;
+        }
+    }
+
+    fn move_scene_to_outline_destination(
+        &mut self,
+        scene: SceneId,
+        destination: OutlineDestination,
+        position: u32,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        match destination {
+            OutlineDestination::Book => self.app.move_scene_to_book(scene, position)?,
+            OutlineDestination::Structural(parent) => {
+                self.app.move_scene(scene, parent, position)?
+            }
+            OutlineDestination::Scene(parent) => {
+                self.app.move_scene_to_scene(scene, parent, position)?
+            }
+        }
+        Ok(())
+    }
+
     fn move_scene_card(&mut self, direction: isize) -> Result<(), Box<dyn std::error::Error>> {
         if self.removed_scenes_list {
             self.message = "Restore the scene before changing its manuscript position".into();
@@ -14044,18 +14167,11 @@ impl AppState {
             };
             if let Some(target_index) = target_index {
                 let destination_position = siblings[target_index].0;
-                match outline_parent {
-                    OutlineDestination::Book => {
-                        self.app.move_scene_to_book(scene, destination_position)?;
-                    }
-                    OutlineDestination::Structural(parent) => {
-                        self.app.move_scene(scene, parent, destination_position)?;
-                    }
-                    OutlineDestination::Scene(parent) => {
-                        self.app
-                            .move_scene_to_scene(scene, parent, destination_position)?;
-                    }
-                }
+                self.move_scene_to_outline_destination(
+                    scene,
+                    outline_parent,
+                    destination_position,
+                )?;
                 self.refresh()?;
                 if self.workspace == Workspace::Outline {
                     self.reveal_outline_destination(outline_parent)?;
@@ -14070,22 +14186,77 @@ impl AppState {
                 };
                 return Ok(());
             }
-            if matches!(outline_parent, OutlineDestination::Scene(_)) {
+            let outline_containers = self.ordered_outline_containers()?;
+            let parent_index = outline_containers
+                .ordered
+                .iter()
+                .position(|parent| *parent == outline_parent)
+                .ok_or("selected Scene parent is missing from the outline")?;
+            let adjacent_parent = if direction < 0 {
+                let mut destination = None;
+                for parent in outline_containers.ordered[..parent_index]
+                    .iter()
+                    .rev()
+                    .copied()
+                {
+                    if !self.outline_destination_is_within_scene_subtree(
+                        parent,
+                        scene,
+                        &outline_containers.parents,
+                    )? {
+                        destination = Some(parent);
+                        break;
+                    }
+                }
+                destination
+            } else {
+                let mut destination = None;
+                for parent in outline_containers.ordered[parent_index.saturating_add(1)..]
+                    .iter()
+                    .copied()
+                {
+                    if !self.outline_destination_is_within_scene_subtree(
+                        parent,
+                        scene,
+                        &outline_containers.parents,
+                    )? {
+                        destination = Some(parent);
+                        break;
+                    }
+                }
+                destination
+            };
+            let Some(destination) = adjacent_parent else {
                 self.message = if direction < 0 {
-                    "Already first among this Scene’s outline children · no change made".into()
+                    "Already at the first valid outline container · no change made".into()
                 } else {
-                    "Already last among this Scene’s outline children · no change made".into()
+                    "Already at the last valid outline container · no change made".into()
                 };
                 return Ok(());
-            }
-            if record.chapter_id.is_none() {
-                self.message = if direction < 0 {
-                    "Already first in the Book outline · no change made".into()
-                } else {
-                    "Already last in the Book outline · no change made".into()
-                };
-                return Ok(());
-            }
+            };
+            let destination_siblings = self.mixed_outline_siblings_at(destination)?;
+            let scene_positions = destination_siblings
+                .iter()
+                .filter_map(|(position, item)| {
+                    matches!(item, MixedOutlineSibling::Scene(_)).then_some(*position)
+                })
+                .collect::<Vec<_>>();
+            let position = if direction < 0 {
+                scene_positions
+                    .last()
+                    .map_or(0, |position| position.saturating_add(1))
+            } else {
+                scene_positions.first().copied().unwrap_or(0)
+            };
+            self.move_scene_to_outline_destination(scene, destination, position)?;
+            self.refresh()?;
+            self.reveal_outline_destination(destination)?;
+            self.select_scene_in_current_outliner(scene);
+            self.message = format!(
+                "Moved Scene to position {} in the adjacent outline container · selection kept",
+                position + 1
+            );
+            return Ok(());
         }
         let included = self.app.scene_is_included(scene)?;
         let candidates = self

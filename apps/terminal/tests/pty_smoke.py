@@ -280,6 +280,7 @@ def main():
     cross_parent_scene_container_move = modes == ["cross-parent-scene-container-move"]
     cross_chapter_scene_move = modes == ["cross-chapter-scene-move"]
     scene_parent_mixed_sibling_move = modes == ["scene-parent-mixed-sibling-move"]
+    scene_parent_boundary_move = modes == ["scene-parent-boundary-move"]
     cross_parent_outline_move = modes == ["cross-parent-outline-move"]
     uat108_populated_cross_parent_move = modes == ["uat108-populated-cross-parent-move"]
     mixed_structural_outline_move = modes == ["mixed-structural-outline-move"]
@@ -456,6 +457,7 @@ def main():
         or cross_parent_scene_container_move
         or cross_chapter_scene_move
         or scene_parent_mixed_sibling_move
+        or scene_parent_boundary_move
         or cross_parent_outline_move
         or mixed_structural_outline_move
         or book_root_hierarchy
@@ -10626,7 +10628,11 @@ def main():
                 raise AssertionError("Shift+Down did not first reorder the Scene after its Section sibling")
             down_start = len(output)
             os.write(master, b"\x1b[1;2B")
-            if not wait_for_screen_fragments((b"Moved scene", b"Nested Section"), down_start, timeout=4.0):
+            if not wait_for_screen_fragments(
+                (b"Moved Scene to position", b"adjacent outline container"),
+                down_start,
+                timeout=4.0,
+            ):
                 raise AssertionError("a second Shift+Down did not move the Scene into the adjacent Section")
             visible = terminal_snapshot(output, 24, 80)
             section_row = next((i for i, row in enumerate(visible) if "Nested Section" in row), None)
@@ -10635,7 +10641,11 @@ def main():
                 raise AssertionError(f"scene was not rendered under the destination Section: {visible!r}")
             up_start = len(output)
             os.write(master, b"\x1b[1;2A")
-            if not wait_for_screen_fragments((b"Moved scene", b"Chapter One"), up_start, timeout=4.0):
+            if not wait_for_screen_fragments(
+                (b"Moved Scene to position", b"adjacent outline container"),
+                up_start,
+                timeout=4.0,
+            ):
                 raise AssertionError("Shift+Up did not return the Scene to its Chapter")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
@@ -10662,24 +10672,26 @@ def main():
             start = len(output)
             os.write(master, b"\x1b[1;2B")  # Approved Shift+Down movement.
             if not wait_for_screen_fragments(
-                (b"Moved scene to position", b"Chapter Two"), start, timeout=4.0
+                (b"Moved Scene to position", b"adjacent outline container"), start, timeout=4.0
             ):
                 raise AssertionError(
-                    "Shift+Down did not move the Scene into the next Chapter; screen: "
+                    "Shift+Down did not move the Scene into the next valid outline container; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             rows = terminal_snapshot(output, 24, 80)
+            section_row = next((i for i, row in enumerate(rows) if "Part Two" in row), None)
             chapter_row = next((i for i, row in enumerate(rows) if "Chapter Two" in row), None)
             moving_row = next((i for i, row in enumerate(rows) if "Moving Scene" in row), None)
             destination_row = next((i for i, row in enumerate(rows) if "Destination Scene" in row), None)
             if (
-                chapter_row is None
+                section_row is None
+                or chapter_row is None
                 or moving_row is None
                 or destination_row is None
-                or not chapter_row < moving_row < destination_row
+                or not section_row < moving_row < chapter_row < destination_row
             ):
                 raise AssertionError(
-                    "the moved Scene was not visibly selected before the existing destination Scene: "
+                    "the moved Scene was not visibly selected beneath Part Two before Chapter Two: "
                     + repr(rows)
                 )
             selected_row = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
@@ -10705,7 +10717,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after cross-Chapter Scene movement")
-            print("PTY cross-Chapter Scene movement passed: Shift+Down/Up moves between Chapter parents and preserves selection.")
+            print("PTY cross-parent Scene movement passed: Shift+Down/Up moves between Chapter and Section parents and preserves selection.")
             return
 
         if scene_parent_mixed_sibling_move:
@@ -10759,12 +10771,26 @@ def main():
             start = len(output)
             os.write(master, b"\x1b[1;2A")
             if not wait_for_screen_fragments(
-                (b"Already first among this Scene",), start, timeout=4.0
+                (b"Moved Scene to position",), start, timeout=4.0
             ):
-                raise AssertionError("moving above the first child did not safely remain in its Scene parent")
+                raise AssertionError("Shift+Up did not move the first child to Book level")
             rows = terminal_snapshot(output, 24, 80)
-            if "Moving Child" not in next((row for row in rows if row.strip("│║ ").startswith("▸")), ""):
-                raise AssertionError("the no-op boundary move changed the selected child")
+            container_row = next((i for i, row in enumerate(rows) if "Container Scene" in row), None)
+            moving_row = next((i for i, row in enumerate(rows) if "Moving Child" in row), None)
+            if container_row is None or moving_row is None or moving_row <= container_row:
+                raise AssertionError("the moved Scene was not visibly at Book level: " + repr(rows))
+
+            start = len(output)
+            os.write(master, b"\x1b[1;2B")
+            if not wait_for_screen_fragments(
+                (b"Moved Scene to position",), start, timeout=4.0
+            ):
+                raise AssertionError("Shift+Down did not return the Scene beneath its parent")
+            rows = terminal_snapshot(output, 24, 80)
+            container_row = next((i for i, row in enumerate(rows) if "Container Scene" in row), None)
+            moving_row = next((i for i, row in enumerate(rows) if "Moving Child" in row), None)
+            if container_row is None or moving_row is None or moving_row <= container_row:
+                raise AssertionError("returned Scene was not visible beneath Container Scene: " + repr(rows))
 
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
@@ -10775,7 +10801,60 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Scene-parent reordering")
-            print("PTY Scene-parent movement passed: mixed child order changes without changing the parent.")
+            print("PTY Scene-parent movement passed: mixed sibling reorder and cross-parent round trip preserve selection.")
+            return
+
+        if scene_parent_boundary_move:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("the manuscript Outline did not open")
+            if not move_outline_selection_until(lambda row: "Moving Scene" in row, "down"):
+                raise AssertionError("the Scene to move was not selectable")
+            read_for(0.2)
+
+            start = len(output)
+            os.write(master, b"\x1b[1;2B")
+            if not wait_for_screen_fragments(
+                (b"Moved Scene to position",), start, timeout=4.0
+            ):
+                raise AssertionError(
+                    "Shift+Down did not move the last child to the adjacent Scene parent; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            rows = terminal_snapshot(output, 24, 80)
+            second_row = next((i for i, row in enumerate(rows) if "Second Container" in row), None)
+            moving_row = next((i for i, row in enumerate(rows) if "Moving Scene" in row), None)
+            destination_row = next((i for i, row in enumerate(rows) if "Destination Scene" in row), None)
+            if (
+                second_row is None
+                or moving_row is None
+                or destination_row is None
+                or not second_row < moving_row < destination_row
+            ):
+                raise AssertionError("moved Scene was not revealed before the target child: " + repr(rows))
+
+            start = len(output)
+            os.write(master, b"\x1b[1;2A")
+            if not wait_for_screen_fragments((b"Moved Scene to position",), start, timeout=4.0):
+                raise AssertionError("Shift+Up did not return the Scene to the previous parent")
+            rows = terminal_snapshot(output, 24, 80)
+            first_row = next((i for i, row in enumerate(rows) if "First Container" in row), None)
+            moving_row = next((i for i, row in enumerate(rows) if "Moving Scene" in row), None)
+            if first_row is None or moving_row is None or moving_row <= first_row:
+                raise AssertionError("returned Scene was not revealed beneath First Container: " + repr(rows))
+
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after Scene-parent boundary movement")
+            print("PTY Scene-parent boundary movement passed: Shift+Down/Up transfers a Scene between adjacent nested containers.")
             return
 
         if uat108_populated_cross_parent_move:

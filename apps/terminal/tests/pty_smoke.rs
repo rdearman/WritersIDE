@@ -1600,14 +1600,70 @@ fn outline_scene_reorders_mixed_children_of_a_scene_parent_without_reparenting()
         .unwrap();
     let anchor = reopened.get_scene(anchor).unwrap();
     assert_eq!(moved.parent_scene_id, Some(container));
-    assert_eq!(moved.position, Some(0));
+    assert_eq!(moved.position, Some(1));
     assert_eq!(section.parent_scene_id, Some(container));
-    assert_eq!(section.position, 1);
+    assert_eq!(section.position, 0);
     assert_eq!(anchor.parent_scene_id, Some(container));
     assert_eq!(anchor.position, Some(2));
     assert_eq!(
         reopened.load_scene_text(moving).unwrap().0,
         "This Scene must stay nested."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn outline_scene_moves_across_adjacent_scene_parents_and_returns() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Adjacent Scene Parent Move Project");
+    let mut app = WriterApp::create_project(&project, "Adjacent Scene Parent Move").unwrap();
+    let first_container = app.create_book_scene("First Container", 0).unwrap();
+    let second_container = app.create_book_scene("Second Container", 1).unwrap();
+    let moving = app
+        .create_scene_under_scene(first_container, "Moving Scene", 0)
+        .unwrap();
+    let destination_scene = app
+        .create_scene_under_scene(second_container, "Destination Scene", 0)
+        .unwrap();
+    let (_, hash) = app.load_scene_text(moving).unwrap();
+    app.save_scene_text(moving, Some(&hash), "Scene-parent boundary prose remains.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("scene-parent-boundary-move")
+        .output()
+        .expect("move a Scene between adjacent Scene parents through the production Linux PTY");
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert!(
+        result.status.success(),
+        "Scene-parent boundary movement PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        reopened.get_scene(moving).unwrap().parent_scene_id,
+        Some(first_container)
+    );
+    assert_eq!(
+        reopened
+            .get_scene(destination_scene)
+            .unwrap()
+            .parent_scene_id,
+        Some(second_container)
+    );
+    assert_eq!(
+        reopened.load_scene_text(moving).unwrap().0,
+        "Scene-parent boundary prose remains."
     );
 }
 
