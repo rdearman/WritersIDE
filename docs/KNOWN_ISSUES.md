@@ -1,3 +1,16 @@
+# 14 December 2026 — #114 nested Scene-parent movement correction
+
+Pushed `311de7c` corrects movement among mixed Scene/Section/Chapter children
+when the selected Scene is itself beneath a Scene. The old terminal sibling
+query keyed only on optional `parent_id`, which conflated Scene-parented and
+Book-level children and could route the movement to the wrong hierarchy.
+Parent-aware production PTYs pass for reordering under a Scene, cross-Chapter
+Scene movement, and the existing Chapter/Section parent move. Strict terminal
+Clippy, formatting, PTY syntax and diff checks pass. No T3/T4 or human
+acceptance is claimed. At a Scene parent's first/last child, Shift+Up/Down is
+currently a safe no-op; crossing that boundary into an adjacent parent remains
+outstanding under #114/#111. Alpha UAT 122 predates this fix.
+
 # 14 December 2026 — #112/#114 recursive custom-metadata filter correction
 
 Pushed `2123332` fixes owner-scoped custom-metadata queries for Scenes beneath

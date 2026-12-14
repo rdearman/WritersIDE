@@ -1,3 +1,30 @@
+# Current checkpoint — recursive Scene-parent movement, 14 December 2026
+
+Latest pushed revision: `311de7c53f920ed8bfe93bd791112cce74f8768f`.
+Scene movement now obtains mixed siblings using the full Book, structural, or
+Scene parent identity. The former optional-structural-parent helper conflated
+Scene-parent children with Book-level nodes. In the terminal operation, this
+could select the wrong siblings and send a nested Scene move to Book. The
+current implementation routes moves to the same authoritative parent and
+expands that parent chain before restoring selection.
+
+Verification on this source: production PTY reorders a Scene around a Section
+under a Scene, checks the selected row and exact persisted mixed positions,
+quits/reopens, and confirms parent identities and prose (1/1). Scene movement
+between Chapter parents passes (1/1); the existing Chapter/Section
+cross-parent Scene movement passes (1/1). Terminal all-target Clippy with
+warnings denied, `cargo fmt --all -- --check`, PTY harness `py_compile`, and
+`git diff --check` pass. No full T3/T4 was run. Human Windows Terminal/SSH
+acceptance remains open. Alpha UAT 122 (`70f09c4`) does not include this fix.
+
+Remaining limitation: Shift+Up/Down at the first/last child of a Scene parent
+currently gives a safe no-op. The common hierarchy requirement to cross from
+that boundary into an adjacent valid parent still needs implementation and
+author-facing verification. Use Outline > Move To for explicit relocation in
+the meantime. Next, continue with remaining cross-parent hierarchy behavior
+and then the still-open manuscript authoring and release requirements; do not
+claim #111/#114 completion or human acceptance.
+
 ## Current checkpoint — recursive custom-metadata filters, 14 December 2026
 
 Latest pushed source is `2123332` (`fix(metadata): follow recursive scene

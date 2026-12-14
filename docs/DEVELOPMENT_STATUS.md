@@ -1,3 +1,21 @@
+# 14 December 2026 — recursive Scene-parent movement correction
+
+Pushed `311de7c` fixes mixed-sibling lookup for Scenes beneath Scenes. The
+previous lookup represented a parent only as an optional structural ID, so a
+Scene parent (`parent_scene_id`) was mistaken for Book root. It could compare
+the wrong sibling set and route an edit to Book. The shared lookup now uses
+Book/Structural/Scene parent identity, and the move dispatch retains that
+parent and reveals its ancestors. At a Scene-parent boundary with no local
+next sibling, movement is safely a no-op; moving across that boundary to an
+adjacent container remains incomplete.
+
+Production PTYs pass for mixed Scene/Section reordering under a Scene
+(1/1, including save/reopen parent, ordering and prose checks), Scene movement
+between Chapter parents (1/1), and the existing Chapter/Section move in both
+directions (1/1). Warnings-denied terminal Clippy, formatting, PTY Python
+syntax and diff checks pass. No full T3/T4 or human acceptance is claimed.
+Alpha UAT 122 predates this fix.
+
 ## 14 December 2026 — recursive custom-metadata filters
 
 Pushed `2123332` fixes saved owner-scoped metadata queries through nested
