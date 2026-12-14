@@ -1,3 +1,11 @@
+## 14 December 2026 — word-budget recovery author workflow
+
+The existing production terminal word-budget workflow passes against the
+current source (1/1): author sets a Book target, applies a manual Chapter
+override, confirms deterministic residual allocation, saves, and reopens to
+verify the persisted 52,000-word reconciliation. The affected storage T3 also
+passes 172/172. Human UAT and full workspace T4 remain open.
+
 ## 14 December 2026 — storage T3 checkpoint
 
 After the subtree archive/restore/redo budget correction, the full affected

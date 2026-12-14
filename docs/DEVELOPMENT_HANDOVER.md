@@ -1,3 +1,14 @@
+## Author-facing word-budget verification
+
+On the current source, production PTY
+`production_pty_hierarchical_word_budget_editing_persists_author_allocations`
+passes 1/1 (29.27 seconds). It drives the terminal workflow, saves and
+reopens, then verifies a 52,000-word Section allocation, one 8,000-word
+manual Chapter target, and exact deterministic 3,667/3,666 residual targets
+across the other twelve Chapters. Combined with storage T3 172/172, this is
+automated evidence for the implemented basic budget path, not human
+acceptance of all hierarchical budgeting rules.
+
 ## Verification update — affected storage T3
 
 `cargo test --offline --locked -p story-storage` passed 172/172 on committed

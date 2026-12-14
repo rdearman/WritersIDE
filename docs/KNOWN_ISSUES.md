@@ -1528,6 +1528,15 @@ before saving. This confirms the renderer's existing `POV` label and guards
 against the confusing `[P]` abbreviation reported in UAT 104-008. Focused
 production PTY passes 1/1. Human retest remains open; no product change was
 needed for this verification increment.
+## 14 December 2026 — hierarchical word-budget workflow verification
+
+Current-source production terminal PTY passes the author-facing Book target,
+manual Chapter override, calculated residual allocation, save and reopen
+journey (1/1); storage crate T3 passes 172/172. This does not establish human
+acceptance or complete all #105 budgeting interactions (for example,
+reallocation after every hierarchy mutation remains subject to broader
+acceptance).
+
 ## 14 December 2026 — subtree budget redo
 
 The #105 recoverable structural-removal redo path now recalculates the
