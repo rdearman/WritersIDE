@@ -1,3 +1,31 @@
+## Current checkpoint — recursive custom-metadata filters, 14 December 2026
+
+Latest pushed source is `2123332` (`fix(metadata): follow recursive scene
+ancestry in filters`). Saved custom-metadata scene queries used a CTE that
+walked structural `parent_id` edges but stopped at structural nodes attached
+through `parent_scene_id`. A Section or Chapter field therefore failed to
+filter its descendant scenes when the hierarchy crossed through a Scene.
+The shared owner-scope query now traverses both edge kinds with cycle-safe
+deduplication; the Book owner path remains project-wide.
+
+The production Outline PTY creates a saved Section Theme query and filters a
+Scene → Section → Chapter → Scene branch. It verifies the nested rows are
+visible, the matching count is correct, unrelated branches are excluded, and
+the query still returns the nested Scene after reopening. The new test first
+failed against current source, showing three matches and omitting the nested
+match; it now passes (1/1). `story-storage` T3 passes 187/187; strict
+warnings-denied Clippy for storage/terminal, formatting, Python syntax and
+diff checks pass. Human acceptance and full T4 remain open.
+
+Alpha UAT 122 is checksum-verified at
+`test-builds/alpha-uat-122-70f09c4`, built from `70f09c4`; it predates this
+fix. `current-test` points to Alpha 122. The exact UAT 108 populated-Part
+movement regression is pushed as `0176f18`; it passes the production PTY but
+also postdates Alpha 122. #105/#102/#114/#111/#109/#112/#115/#53/#93 were
+checked on 14 December. #119 and #116 remain deferred to V2.0. The author
+must retest nested metadata filtering and cross-parent movement in a later
+UAT package; do not claim human acceptance.
+
 ## Current checkpoint — Alpha UAT 122 and populated cross-parent movement
 
 Latest pushed source before this test-only increment is `70f09c4`

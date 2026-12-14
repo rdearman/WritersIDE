@@ -1,3 +1,13 @@
+## 14 December 2026 — recursive custom-metadata filters
+
+Pushed `2123332` fixes saved owner-scoped metadata queries through nested
+Scene/structural hierarchies. The production Outline PTY first reproduced the
+omitted nested match, then passed with the mixed-parent ancestry query and
+save/reopen checks. Storage T3: 187/187; targeted production PTY: 1/1; strict
+storage/terminal Clippy, formatting and diff checks pass. Human retest and T4
+remain open. Alpha UAT 122 is verified from `70f09c4` and predates this fix;
+it remains the latest package and `current-test` target.
+
 ## 14 December 2026 — Alpha 122 and populated-Part movement regression
 
 Alpha UAT 122 is built from pushed commit `70f09c4` and verified at

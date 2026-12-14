@@ -1,3 +1,15 @@
+# 14 December 2026 — #112/#114 recursive custom-metadata filter correction
+
+Pushed `2123332` fixes owner-scoped custom-metadata queries for Scenes beneath
+mixed Scene/structural ancestry. The CTE previously stopped at
+`structural_node.parent_scene_id`, omitting enclosing Section/Chapter values
+for descendants. It now traverses structural-parent and Scene-parent edges.
+The production saved-query workflow displays the complete nested filtered
+hierarchy and returns the nested Scene after reopening; storage T3 passes
+187/187 and the targeted PTY passes 1/1. Human UAT and full T4 remain open.
+This does not complete custom-metadata filtering/analytics scope or the other
+recursive hierarchy consumers.
+
 # 14 December 2026 — #111 populated cross-parent acceptance regression
 
 Added `uat108_chapter_moves_between_populated_parts_and_reveals_destination`,
