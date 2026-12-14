@@ -685,6 +685,102 @@ fn outline_duplicate_preserves_structural_parent_scene_through_the_production_pt
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_duplicate_copies_mixed_descendants_through_scene_parents_in_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Recursive Outline Duplicate Project");
+    let mut app = WriterApp::create_project(&project, "Recursive Outline Duplicate").unwrap();
+    let source = app
+        .create_structural_node(None, story_core::NodeKind::Section, "Source Section", 0)
+        .unwrap();
+    let first = app.create_scene(source, "First Scene", 0).unwrap();
+    let nested = app
+        .create_scene_under_scene(first, "Nested Scene", 0)
+        .unwrap();
+    let nested_section = app
+        .create_structural_node_under_scene(
+            nested,
+            story_core::NodeKind::Section,
+            "Nested Section",
+            0,
+        )
+        .unwrap();
+    let final_scene = app.create_scene(nested_section, "Final Scene", 0).unwrap();
+    for (scene, prose) in [
+        (first, "Text in the first scene."),
+        (nested, "Text in the nested scene."),
+        (final_scene, "Text in the final scene."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), prose).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("duplicate-outline-branch-recursive")
+        .output()
+        .expect("duplicate a mixed structural branch through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "recursive outline duplicate PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let duplicate_root = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.title == "Source Section (copy)")
+        .expect("duplicated Section is present after close and reopen");
+    let scenes = reopened.list_scenes(false).unwrap();
+    let copied_first = scenes
+        .iter()
+        .find(|record| {
+            record.scene.title == "First Scene" && record.chapter_id == Some(duplicate_root.id)
+        })
+        .expect("direct Scene child was copied");
+    let copied_nested = scenes
+        .iter()
+        .find(|record| {
+            record.scene.title == "Nested Scene"
+                && record.parent_scene_id == Some(copied_first.scene.id)
+        })
+        .expect("nested Scene child was copied");
+    let copied_section = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| {
+            node.title == "Nested Section" && node.parent_scene_id == Some(copied_nested.scene.id)
+        })
+        .expect("structural child beneath nested Scene was copied");
+    let copied_final = scenes
+        .iter()
+        .find(|record| {
+            record.scene.title == "Final Scene" && record.chapter_id == Some(copied_section.id)
+        })
+        .expect("deep Scene child was copied");
+    assert_ne!(copied_first.scene.id, first);
+    assert_ne!(copied_nested.scene.id, nested);
+    assert_ne!(copied_final.scene.id, final_scene);
+    assert_eq!(
+        reopened.load_scene_text(copied_final.scene.id).unwrap().0,
+        "Text in the final scene."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn inspect_unicode_normalises_only_the_explicit_occurrence_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

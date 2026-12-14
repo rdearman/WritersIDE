@@ -3658,57 +3658,86 @@ impl ProjectStore {
                 |row| row.get(0),
             )?;
 
+            #[derive(Clone, Debug, Eq, Hash, PartialEq)]
+            enum CopyParent {
+                Structural(String),
+                Scene(String),
+            }
+            #[derive(Clone, Debug)]
+            enum CopyItem {
+                Structural(String),
+                Scene(String),
+            }
             let mut nodes = vec![root.clone()];
             let mut node_ids = HashMap::from([(root.0.clone(), NodeId::new().to_string())]);
-            let mut cursor = 0;
-            while cursor < nodes.len() {
-                let parent = nodes[cursor].0.clone();
-                let mut statement = self.conn.prepare(
-                    "SELECT id,parent_id,kind,title,position,target_words FROM structural_node WHERE parent_id=?1 AND archived=0 ORDER BY position,id",
-                )?;
-                let children = statement
-                    .query_map([&parent], |row| {
-                        Ok((
-                            row.get(0)?,
-                            row.get(1)?,
-                            row.get(2)?,
-                            row.get(3)?,
-                            row.get(4)?,
-                            row.get(5)?,
-                        ))
-                    })?
-                    .collect::<std::result::Result<Vec<NodeRow>, _>>()?;
-                for child in children {
-                    node_ids.insert(child.0.clone(), NodeId::new().to_string());
-                    nodes.push(child);
-                }
-                cursor += 1;
-            }
-
+            let mut node_parent_scenes =
+                HashMap::from([(root.0.clone(), root_parent_scene.clone())]);
+            let mut scene_ids = HashMap::<String, String>::new();
+            let mut scene_parentage = HashMap::<String, (Option<String>, Option<String>)>::new();
             let mut scene_sources = Vec::<(String, String, i64, String, Vec<u8>)>::new();
-            for (chapter, _, _, _, _, _) in &nodes {
-                let mut statement = self.conn.prepare(
-                    "SELECT s.id,p.position,c.relative_path FROM scene s JOIN scene_placement p ON p.scene_id=s.id JOIN scene_content c ON c.scene_id=s.id WHERE p.chapter_id=?1 AND s.archived=0 ORDER BY p.position,s.id",
-                )?;
-                let rows = statement
-                    .query_map([chapter], |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, i64>(1)?,
-                            row.get::<_, String>(2)?,
-                        ))
-                    })?
-                    .collect::<std::result::Result<Vec<_>, _>>()?;
-                for (source_id, position, relative_path) in rows {
-                    let source_path = self.safe_path(Path::new(&relative_path))?;
-                    let bytes = fs::read(source_path)?;
-                    scene_sources.push((
-                        source_id.clone(),
-                        SceneId::new().to_string(),
-                        position,
-                        relative_path,
-                        bytes,
-                    ));
+            let mut copy_order = vec![CopyItem::Structural(root.0.clone())];
+            let mut pending = vec![CopyParent::Structural(root.0.clone())];
+            let mut visited = std::collections::HashSet::new();
+            while let Some(parent) = pending.pop() {
+                if !visited.insert(parent.clone()) {
+                    continue;
+                }
+                let parent_key = match &parent {
+                    CopyParent::Structural(id) => Some(id.clone()),
+                    CopyParent::Scene(id) => Some(format!("scene:{id}")),
+                };
+                for child in query_mixed_outline_siblings(&self.conn, parent_key.as_deref())? {
+                    match child {
+                        MixedOutlineItem::Structural(child_id) => {
+                            if node_ids.contains_key(&child_id) {
+                                continue;
+                            }
+                            let child_row: NodeRow = self.conn.query_row(
+                                "SELECT id,parent_id,kind,title,position,target_words FROM structural_node WHERE id=?1 AND archived=0",
+                                [&child_id],
+                                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+                            )?;
+                            let parent_scene: Option<String> = self.conn.query_row(
+                                "SELECT parent_scene_id FROM structural_node WHERE id=?1 AND archived=0",
+                                [&child_id],
+                                |row| row.get(0),
+                            )?;
+                            node_ids.insert(child_id.clone(), NodeId::new().to_string());
+                            node_parent_scenes.insert(child_id.clone(), parent_scene);
+                            nodes.push(child_row);
+                            copy_order.push(CopyItem::Structural(child_id.clone()));
+                            pending.push(CopyParent::Structural(child_id));
+                        }
+                        MixedOutlineItem::Scene(child_id) => {
+                            if scene_ids.contains_key(&child_id) {
+                                continue;
+                            }
+                            let (chapter, parent_scene, position, relative_path): (
+                                Option<String>,
+                                Option<String>,
+                                i64,
+                                String,
+                            ) = self.conn.query_row(
+                                "SELECT p.chapter_id,p.parent_scene_id,p.position,c.relative_path FROM scene s JOIN scene_placement p ON p.scene_id=s.id JOIN scene_content c ON c.scene_id=s.id WHERE s.id=?1 AND s.archived=0",
+                                [&child_id],
+                                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                            )?;
+                            let source_path = self.safe_path(Path::new(&relative_path))?;
+                            let bytes = fs::read(source_path)?;
+                            let duplicate_id = SceneId::new().to_string();
+                            scene_ids.insert(child_id.clone(), duplicate_id.clone());
+                            scene_parentage.insert(child_id.clone(), (chapter, parent_scene));
+                            scene_sources.push((
+                                child_id.clone(),
+                                duplicate_id,
+                                position,
+                                relative_path,
+                                bytes,
+                            ));
+                            copy_order.push(CopyItem::Scene(child_id.clone()));
+                            pending.push(CopyParent::Scene(child_id));
+                        }
+                    }
                 }
             }
 
@@ -3742,8 +3771,6 @@ impl ProjectStore {
             }
 
             for (_source_id, duplicate_id, _, source_relative, bytes) in &mut scene_sources {
-                let parsed = SceneId::new();
-                *duplicate_id = parsed.to_string();
                 let relative = PathBuf::from(format!("manuscript/{duplicate_id}.md"));
                 let destination = self.safe_path(&relative)?;
                 if destination.exists() {
@@ -3809,77 +3836,105 @@ impl ProjectStore {
                 MixedOutlineItem::Structural(node_ids[&root.0].clone()),
             );
             let timestamp = now();
-            for node in &nodes {
-                let new_id = &node_ids[&node.0];
-                let parent = node
-                    .1
-                    .as_deref()
-                    .and_then(|parent| node_ids.get(parent).map(String::as_str))
-                    .or(node.1.as_deref());
-                let parent_scene = if node.0 == root.0 {
-                    root_parent_scene.as_deref()
-                } else {
-                    None
-                };
-                let position = if node.0 == root.0 {
-                    staged_end
-                } else {
-                    i64::from(node.4)
-                };
-                tx.execute(
-                    "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,position,target_words,created_at,updated_at,archived) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,0)",
-                    params![
-                        new_id,
-                        parent,
-                        parent_scene,
-                        node.2,
-                        if node.0 == root.0 { format!("{} (copy)", node.3) } else { node.3.clone() },
-                        position,
-                        node.5,
-                        timestamp
-                    ],
-                )?;
-                let synopsis: String = tx.query_row(
-                    "SELECT synopsis FROM structural_node WHERE id=?1",
-                    [&node.0],
-                    |row| row.get(0),
-                )?;
-                tx.execute(
-                    "UPDATE structural_node SET synopsis=?2 WHERE id=?1",
-                    params![new_id, synopsis],
-                )?;
+            let scene_columns = table_column_names(&tx, "scene")?;
+            for item in &copy_order {
+                match item {
+                    CopyItem::Structural(source_id) => {
+                        let node = nodes
+                            .iter()
+                            .find(|node| node.0 == *source_id)
+                            .expect("collected structural item has its source row");
+                        let new_id = &node_ids[source_id];
+                        let parent = node
+                            .1
+                            .as_deref()
+                            .and_then(|parent| node_ids.get(parent).map(String::as_str))
+                            .or(node.1.as_deref());
+                        let source_parent_scene =
+                            node_parent_scenes.get(source_id).and_then(Option::as_deref);
+                        let parent_scene = source_parent_scene
+                            .and_then(|parent| scene_ids.get(parent).map(String::as_str))
+                            .or(source_parent_scene);
+                        let position = if source_id == &root.0 {
+                            staged_end
+                        } else {
+                            i64::from(node.4)
+                        };
+                        tx.execute(
+                            "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,position,target_words,created_at,updated_at,archived) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,0)",
+                            params![
+                                new_id,
+                                parent,
+                                parent_scene,
+                                node.2,
+                                if source_id == &root.0 { format!("{} (copy)", node.3) } else { node.3.clone() },
+                                position,
+                                node.5,
+                                timestamp
+                            ],
+                        )?;
+                        let synopsis: String = tx.query_row(
+                            "SELECT synopsis FROM structural_node WHERE id=?1",
+                            [source_id],
+                            |row| row.get(0),
+                        )?;
+                        tx.execute(
+                            "UPDATE structural_node SET synopsis=?2 WHERE id=?1",
+                            params![new_id, synopsis],
+                        )?;
+                        tx.execute(
+                            "INSERT INTO custom_field_owner_value(owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs) SELECT owner_kind,?1,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value WHERE owner_kind IN('section','chapter') AND owner_id=?2",
+                            params![new_id, source_id],
+                        )?;
+                    }
+                    CopyItem::Scene(source_id) => {
+                        let (source_id, duplicate_id, position, relative_path, bytes) =
+                            scene_sources
+                                .iter()
+                                .find(|(source, ..)| source == source_id)
+                                .expect("collected Scene has its source record");
+                        let columns = scene_columns.join(",");
+                        let values = scene_columns
+                            .iter()
+                            .map(|column| match column.as_str() {
+                                "id" => "?1".to_owned(),
+                                "created_at" | "updated_at" => "?2".to_owned(),
+                                "archived" => "0".to_owned(),
+                                _ => column.clone(),
+                            })
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        let sql = format!(
+                            "INSERT INTO scene ({columns}) SELECT {values} FROM scene WHERE id=?3"
+                        );
+                        tx.execute(&sql, params![duplicate_id, timestamp, source_id])?;
+                        let relative = PathBuf::from(relative_path);
+                        let digest = hash_bytes(bytes);
+                        tx.execute(
+                            "INSERT INTO scene_content(scene_id,relative_path,sha256,byte_length,generation) VALUES(?1,?2,?3,?4,0)",
+                            params![duplicate_id, relative.to_string_lossy(), digest, bytes.len() as i64],
+                        )?;
+                        let (source_chapter, source_parent_scene) = &scene_parentage[source_id];
+                        let chapter_id = source_chapter
+                            .as_deref()
+                            .and_then(|parent| node_ids.get(parent).map(String::as_str))
+                            .or(source_chapter.as_deref());
+                        let parent_scene_id = source_parent_scene
+                            .as_deref()
+                            .and_then(|parent| scene_ids.get(parent).map(String::as_str))
+                            .or(source_parent_scene.as_deref());
+                        tx.execute(
+                            "INSERT INTO scene_placement(scene_id,chapter_id,parent_scene_id,position) VALUES(?1,?2,?3,?4)",
+                            params![duplicate_id, chapter_id, parent_scene_id, position],
+                        )?;
+                    }
+                }
             }
 
-            let scene_columns = table_column_names(&tx, "scene")?;
-            for (source_id, duplicate_id, position, relative_path, bytes) in &scene_sources {
-                let columns = scene_columns.join(",");
-                let values = scene_columns
-                    .iter()
-                    .map(|column| match column.as_str() {
-                        "id" => "?1".to_owned(),
-                        "created_at" | "updated_at" => "?2".to_owned(),
-                        "archived" => "0".to_owned(),
-                        _ => column.clone(),
-                    })
-                    .collect::<Vec<_>>()
-                    .join(",");
-                let sql =
-                    format!("INSERT INTO scene ({columns}) SELECT {values} FROM scene WHERE id=?3");
-                tx.execute(&sql, params![duplicate_id, timestamp, source_id])?;
-                let relative = PathBuf::from(relative_path);
-                let digest = hash_bytes(bytes);
+            for (source_id, duplicate_id, _, _, _) in &scene_sources {
                 tx.execute(
-                    "INSERT INTO scene_content(scene_id,relative_path,sha256,byte_length,generation) VALUES(?1,?2,?3,?4,0)",
-                    params![duplicate_id, relative.to_string_lossy(), digest, bytes.len() as i64],
-                )?;
-                let source_chapter = tx.query_row(
-                    "SELECT chapter_id FROM scene_placement WHERE scene_id=?1",
-                    [source_id],
-                    |row| row.get::<_, String>(0),
-                )?;
-                tx.execute(
-                    "INSERT INTO scene_placement(scene_id,chapter_id,position) VALUES(?1,?2,?3)",
-                    params![duplicate_id, node_ids[&source_chapter], position],
+                    "INSERT INTO custom_field_owner_value(owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs) SELECT owner_kind,?1,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value WHERE owner_kind='scene' AND owner_id=?2",
+                    params![duplicate_id, source_id],
                 )?;
                 for table in [
                     "scene_character",
@@ -22321,6 +22376,108 @@ mod tests {
                 .iter()
                 .any(|node| node.id == duplicate && node.parent_scene_id == Some(parent))
         );
+    }
+
+    #[test]
+    fn duplicate_structural_node_copies_descendants_through_nested_scene_parents() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let root = store
+            .create_node(None, NodeKind::Section, "Source Section", 0)
+            .unwrap();
+        let first_scene = store.create_scene(root, 0, "First Scene").unwrap();
+        let nested_scene = store
+            .create_scene_under_scene(first_scene, 0, "Nested Scene")
+            .unwrap();
+        let nested_section = store
+            .create_node_under_scene(nested_scene, NodeKind::Section, "Nested Section", 0)
+            .unwrap();
+        let final_scene = store
+            .create_scene(nested_section, 0, "Final Scene")
+            .unwrap();
+        let metadata = CustomFieldDefinition {
+            id: FieldId::new(),
+            name: "branch-note".into(),
+            field_type: FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: vec![],
+            reference_kind: None,
+        };
+        store
+            .define_custom_field_for_owners(&metadata, &[CustomFieldOwnerKind::Section])
+            .unwrap();
+        store
+            .set_custom_field_for_owner(
+                CustomFieldOwner::Section(root),
+                metadata.id,
+                &FieldValue::Text("root note".into()),
+            )
+            .unwrap();
+        store
+            .set_custom_field_for_owner(
+                CustomFieldOwner::Section(nested_section),
+                metadata.id,
+                &FieldValue::Text("nested note".into()),
+            )
+            .unwrap();
+
+        let duplicate_root = store.duplicate_structural_node(root).unwrap();
+        assert_eq!(
+            store
+                .custom_field_values_for_owner(CustomFieldOwner::Section(duplicate_root))
+                .unwrap(),
+            vec![(metadata.clone(), Some(FieldValue::Text("root note".into())))]
+        );
+        let copied_first = store
+            .list_scenes(false)
+            .unwrap()
+            .into_iter()
+            .find(|scene| {
+                scene.scene.title == "First Scene" && scene.chapter_id == Some(duplicate_root)
+            })
+            .expect("direct Scene child is duplicated");
+        let copied_nested = store
+            .list_scenes(false)
+            .unwrap()
+            .into_iter()
+            .find(|scene| {
+                scene.scene.title == "Nested Scene"
+                    && scene.parent_scene_id == Some(copied_first.scene.id)
+            })
+            .expect("Scene descendant is duplicated");
+        let copied_section = store
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| {
+                node.title == "Nested Section"
+                    && node.parent_scene_id == Some(copied_nested.scene.id)
+            })
+            .expect("structural descendant below a Scene is duplicated");
+        assert_eq!(
+            store
+                .custom_field_values_for_owner(CustomFieldOwner::Section(copied_section.id))
+                .unwrap(),
+            vec![(metadata, Some(FieldValue::Text("nested note".into())))]
+        );
+        let copied_final = store
+            .list_scenes(false)
+            .unwrap()
+            .into_iter()
+            .find(|scene| {
+                scene.scene.title == "Final Scene" && scene.chapter_id == Some(copied_section.id)
+            })
+            .expect("deep structural descendant Scene is duplicated");
+        assert_ne!(copied_first.scene.id, first_scene);
+        assert_ne!(copied_nested.scene.id, nested_scene);
+        assert_ne!(copied_final.scene.id, final_scene);
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        reopened.validate().unwrap();
+        assert!(reopened.get_scene(copied_final.scene.id).is_ok());
     }
 
     #[test]

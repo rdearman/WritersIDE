@@ -293,7 +293,12 @@ def main():
     duplicate_outline_scene_recursive = modes == ["duplicate-outline-scene-recursive"]
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
     duplicate_outline_branch_scene_parent = modes == ["duplicate-outline-branch-scene-parent"]
-    duplicate_outline_branch = modes == ["duplicate-outline-branch"] or duplicate_outline_branch_scene_parent
+    duplicate_outline_branch_recursive = modes == ["duplicate-outline-branch-recursive"]
+    duplicate_outline_branch = (
+        modes == ["duplicate-outline-branch"]
+        or duplicate_outline_branch_scene_parent
+        or duplicate_outline_branch_recursive
+    )
     inspect_unicode = modes in (["inspect-unicode"], ["inspect-unicode-all"], ["activity-escape"])
     inspect_unicode_all = modes == ["inspect-unicode-all"]
     activity_escape = modes == ["activity-escape"]
@@ -11068,7 +11073,13 @@ def main():
 
         if duplicate_outline_branch:
             show_outline_tree_presentation()
-            target_title = "Nested Section" if duplicate_outline_branch_scene_parent else "Part One"
+            target_title = (
+                "Nested Section"
+                if duplicate_outline_branch_scene_parent
+                else "Source Section"
+                if duplicate_outline_branch_recursive
+                else "Part One"
+            )
             direction = "down" if duplicate_outline_branch_scene_parent else "up"
             if not move_outline_selection_until(lambda row: target_title in row, direction):
                 raise AssertionError(
