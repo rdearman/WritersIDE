@@ -1050,13 +1050,17 @@ impl ScrivenerImportPlan {
                 }
                 let valid_parent = match decision.destination_kind {
                     ScrivenerDestinationKind::Section | ScrivenerDestinationKind::Chapter => {
-                        parent.destination_kind == ScrivenerDestinationKind::Section
-                            || (decision.destination_kind == ScrivenerDestinationKind::Section
-                                && parent.destination_kind == ScrivenerDestinationKind::Chapter)
+                        matches!(
+                            parent.destination_kind,
+                            ScrivenerDestinationKind::Section
+                                | ScrivenerDestinationKind::Chapter
+                                | ScrivenerDestinationKind::Scene
+                        )
                     }
                     ScrivenerDestinationKind::Scene => {
                         parent.destination_kind == ScrivenerDestinationKind::Chapter
                             || parent.destination_kind == ScrivenerDestinationKind::Section
+                            || parent.destination_kind == ScrivenerDestinationKind::Scene
                     }
                     ScrivenerDestinationKind::Research => {
                         parent.destination_kind == ScrivenerDestinationKind::Research
@@ -1079,11 +1083,6 @@ impl ScrivenerImportPlan {
                         item.source_document_id
                     )));
                 }
-            } else if decision.destination_kind == ScrivenerDestinationKind::Scene {
-                return Err(ImportError::InvalidMapping(format!(
-                    "scene {} needs an explicitly mapped section or chapter parent",
-                    item.source_document_id
-                )));
             }
         }
         Ok(())

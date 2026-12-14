@@ -6314,16 +6314,10 @@ impl WriterApp {
             &provenance_source,
             &inventory.source_fingerprint,
         )?;
-        let mut structural_ids = std::collections::BTreeMap::<String, (NodeId, Target)>::new();
-        let mut structural_positions = std::collections::BTreeMap::<Option<NodeId>, u32>::new();
-        for existing in self.list_structural_nodes()? {
-            let next = existing.position.checked_add(1).ok_or_else(|| {
-                AppError::Domain("structural ordering has no available position".into())
-            })?;
-            let position = structural_positions.entry(existing.parent_id).or_default();
-            *position = (*position).max(next);
-        }
-        let mut scene_positions = std::collections::BTreeMap::<NodeId, u32>::new();
+        let mut outline_parents =
+            std::collections::BTreeMap::<String, story_storage::OutlineParent>::new();
+        let mut outline_positions =
+            std::collections::HashMap::<story_storage::OutlineParent, u32>::new();
         let mut front_matter_position = 0u32;
         let mut back_matter_position = 0u32;
         let mut imported_scenes = Vec::new();
@@ -6352,28 +6346,42 @@ impl WriterApp {
                 Target::Unmapped => unreachable!("preview rejected unresolved mappings"),
                 Target::Section => {
                     let parent = match item.parent_source_id.as_deref() {
-                        None => None,
-                        Some(source_parent) => Some(
-                            structural_ids
-                                .get(source_parent)
-                                .filter(|(_, kind)| {
-                                    matches!(kind, Target::Section | Target::Chapter)
-                                })
-                                .map(|(id, _)| *id)
-                                .ok_or_else(|| {
-                                    AppError::Domain(format!(
-                                        "section {} must be nested under a mapped section or chapter",
-                                        item.source_document_id
-                                    ))
-                                })?,
-                        ),
+                        None => story_storage::OutlineParent::Book,
+                        Some(source_parent) => {
+                            *outline_parents.get(source_parent).ok_or_else(|| {
+                                AppError::Domain(format!(
+                                    "section {} must be nested under a mapped outline item",
+                                    item.source_document_id
+                                ))
+                            })?
+                        }
                     };
-                    let position = *structural_positions.get(&parent).unwrap_or(&0);
-                    let node =
-                        self.store
-                            .create_node(parent, NodeKind::Section, title, position)?;
-                    structural_positions.insert(parent, position.saturating_add(1));
-                    structural_ids.insert(item.source_document_id.clone(), (node, Target::Section));
+                    let position = match outline_positions.get(&parent) {
+                        Some(position) => *position,
+                        None => self.store.next_outline_item_position(parent)?,
+                    };
+                    outline_positions.insert(
+                        parent,
+                        position.checked_add(1).ok_or_else(|| {
+                            AppError::Domain("outline ordering position overflow".into())
+                        })?,
+                    );
+                    let node = self
+                        .create_structural_nodes_batch_under_outline(
+                            parent,
+                            NodeKind::Section,
+                            &[title.to_owned()],
+                            position,
+                        )?
+                        .into_iter()
+                        .next()
+                        .ok_or_else(|| {
+                            AppError::Domain("Section import did not create an outline item".into())
+                        })?;
+                    outline_parents.insert(
+                        item.source_document_id.clone(),
+                        story_storage::OutlineParent::Structural(node),
+                    );
                     destinations.push(("structural_node", node.to_string(), "section"));
                     if let Some(text) = item.content_markdown.as_deref()
                         && !text.is_empty()
@@ -6409,26 +6417,42 @@ impl WriterApp {
                 }
                 Target::Chapter => {
                     let parent = match item.parent_source_id.as_deref() {
-                        None => None,
-                        Some(source_parent) => Some(
-                            structural_ids
-                                .get(source_parent)
-                                .filter(|(_, kind)| {
-                                    matches!(kind, Target::Section | Target::Chapter)
-                                })
-                                .map(|(id, _)| *id)
-                                .ok_or_else(|| {
-                                    AppError::Domain(format!(
-                                        "chapter {} must be nested under a mapped outline item",
-                                        item.source_document_id
-                                    ))
-                                })?,
-                        ),
+                        None => story_storage::OutlineParent::Book,
+                        Some(source_parent) => {
+                            *outline_parents.get(source_parent).ok_or_else(|| {
+                                AppError::Domain(format!(
+                                    "chapter {} must be nested under a mapped outline item",
+                                    item.source_document_id
+                                ))
+                            })?
+                        }
                     };
-                    let position = *structural_positions.get(&parent).unwrap_or(&0);
-                    let node = self.create_chapter(parent, title, position)?;
-                    structural_positions.insert(parent, position.saturating_add(1));
-                    structural_ids.insert(item.source_document_id.clone(), (node, Target::Chapter));
+                    let position = match outline_positions.get(&parent) {
+                        Some(position) => *position,
+                        None => self.store.next_outline_item_position(parent)?,
+                    };
+                    outline_positions.insert(
+                        parent,
+                        position.checked_add(1).ok_or_else(|| {
+                            AppError::Domain("outline ordering position overflow".into())
+                        })?,
+                    );
+                    let node = self
+                        .create_structural_nodes_batch_under_outline(
+                            parent,
+                            NodeKind::Chapter,
+                            &[title.to_owned()],
+                            position,
+                        )?
+                        .into_iter()
+                        .next()
+                        .ok_or_else(|| {
+                            AppError::Domain("Chapter import did not create an outline item".into())
+                        })?;
+                    outline_parents.insert(
+                        item.source_document_id.clone(),
+                        story_storage::OutlineParent::Structural(node),
+                    );
                     if let Some(text) = item.content_markdown.as_deref()
                         && !text.is_empty()
                     {
@@ -6463,21 +6487,41 @@ impl WriterApp {
                     destinations.push(("structural_node", node.to_string(), "chapter"));
                 }
                 Target::Scene => {
-                    let chapter = item
-                        .parent_source_id
-                        .as_deref()
-                        .and_then(|parent| structural_ids.get(parent))
-                        .filter(|(_, kind)| matches!(kind, Target::Chapter | Target::Section))
-                        .map(|(id, _)| *id)
+                    let parent = match item.parent_source_id.as_deref() {
+                        None => story_storage::OutlineParent::Book,
+                        Some(source_parent) => {
+                            *outline_parents.get(source_parent).ok_or_else(|| {
+                                AppError::Domain(format!(
+                                    "scene {} must have an explicitly mapped outline parent",
+                                    item.source_document_id
+                                ))
+                            })?
+                        }
+                    };
+                    let position = match outline_positions.get(&parent) {
+                        Some(position) => *position,
+                        None => self.store.next_outline_item_position(parent)?,
+                    };
+                    outline_positions.insert(
+                        parent,
+                        position.checked_add(1).ok_or_else(|| {
+                            AppError::Domain("outline ordering position overflow".into())
+                        })?,
+                    );
+                    let scene = self
+                        .create_scenes_batch_at_outline_parent(
+                            Some((parent, position)),
+                            &[title.to_owned()],
+                        )?
+                        .into_iter()
+                        .next()
                         .ok_or_else(|| {
-                            AppError::Domain(format!(
-                                "scene {} must have an explicitly mapped structural parent",
-                                item.source_document_id
-                            ))
+                            AppError::Domain("Scene import did not create an outline item".into())
                         })?;
-                    let position = *scene_positions.get(&chapter).unwrap_or(&0);
-                    let scene = self.create_scene(chapter, title, position)?;
-                    scene_positions.insert(chapter, position.saturating_add(1));
+                    outline_parents.insert(
+                        item.source_document_id.clone(),
+                        story_storage::OutlineParent::Scene(scene),
+                    );
                     if item.include_in_compile == Some(false) {
                         // Scrivener compile exclusion is not a request to drop
                         // the binder item from the imported project. Keep its
@@ -12724,6 +12768,161 @@ unexpected_prose = "must not be silently discarded"
             reopened.list_scenes(false).unwrap()[0].chapter_id,
             Some(nested_section.id)
         );
+    }
+
+    #[test]
+    fn scrivener_import_preserves_mixed_hierarchy_through_scene_parents() {
+        use story_import::{
+            ScrivenerBinderItem, ScrivenerDestinationKind as Destination, ScrivenerImportMode,
+            ScrivenerImportPlan, ScrivenerProjectInventory,
+        };
+
+        let item = |id: &str, parent: Option<&str>, kind: &str, text: &str| ScrivenerBinderItem {
+            source_document_id: id.into(),
+            parent_source_id: parent.map(str::to_owned),
+            position: 0,
+            title: id.into(),
+            type_code: Some(kind.into()),
+            area: "manuscript".into(),
+            include_in_compile: Some(true),
+            section_type_id: None,
+            synopsis: None,
+            notes_markdown: None,
+            content_markdown: Some(text.into()),
+            embedded_assets: Vec::new(),
+            fields: std::collections::BTreeMap::new(),
+            unsupported: Vec::new(),
+        };
+        let inventory = ScrivenerProjectInventory {
+            source_path: "synthetic nested hierarchy.scriv".into(),
+            source_fingerprint: "synthetic-fingerprint".into(),
+            title: "Nested import".into(),
+            format_version: Some("2.0".into()),
+            creator: None,
+            project_metadata: std::collections::BTreeMap::new(),
+            compile_settings: None,
+            section_types: std::collections::BTreeMap::new(),
+            level_types: std::collections::BTreeMap::new(),
+            status_labels: std::collections::BTreeMap::new(),
+            items: vec![
+                item("root-scene", None, "Text", "ROOT SCENE PROSE"),
+                item(
+                    "nested-section",
+                    Some("root-scene"),
+                    "Folder",
+                    "NESTED SECTION PROSE",
+                ),
+                item(
+                    "nested-chapter",
+                    Some("nested-section"),
+                    "Folder",
+                    "NESTED CHAPTER PROSE",
+                ),
+                item(
+                    "nested-scene",
+                    Some("nested-chapter"),
+                    "Text",
+                    "NESTED SCENE PROSE",
+                ),
+                item(
+                    "scene-child",
+                    Some("root-scene"),
+                    "Text",
+                    "SCENE CHILD PROSE",
+                ),
+            ],
+            warnings: Vec::new(),
+            unsupported: Vec::new(),
+        };
+        let mut plan = ScrivenerImportPlan::proposed(&inventory);
+        for (id, kind) in [
+            ("root-scene", Destination::Scene),
+            ("nested-section", Destination::Section),
+            ("nested-chapter", Destination::Chapter),
+            ("nested-scene", Destination::Scene),
+            ("scene-child", Destination::Scene),
+        ] {
+            plan.decisions
+                .iter_mut()
+                .find(|decision| decision.source_document_id == id)
+                .unwrap()
+                .destination_kind = kind;
+        }
+        plan.validate_for_import(&inventory).unwrap();
+
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Imported Nested Hierarchy");
+        let mut app = WriterApp::create_project(&project, "Imported Nested Hierarchy").unwrap();
+        let (_, imported_scenes) = app
+            .import_scrivener_inventory(&inventory, &plan, ScrivenerImportMode::Editable)
+            .unwrap();
+        assert_eq!(imported_scenes.len(), 3);
+        let scene_by_source: std::collections::BTreeMap<_, _> =
+            ["root-scene", "nested-scene", "scene-child"]
+                .into_iter()
+                .zip(imported_scenes.iter().copied())
+                .collect();
+        let structural = app.list_structural_nodes().unwrap();
+        let nested_section = structural
+            .iter()
+            .find(|node| node.title == "nested-section")
+            .unwrap();
+        let nested_chapter = structural
+            .iter()
+            .find(|node| node.title == "nested-chapter")
+            .unwrap();
+        assert_eq!(
+            nested_section.parent_scene_id,
+            Some(scene_by_source["root-scene"])
+        );
+        assert_eq!(nested_chapter.parent_id, Some(nested_section.id));
+        assert_eq!(
+            app.get_scene(scene_by_source["nested-scene"])
+                .unwrap()
+                .chapter_id,
+            Some(nested_chapter.id)
+        );
+        assert_eq!(
+            app.get_scene(scene_by_source["scene-child"])
+                .unwrap()
+                .parent_scene_id,
+            Some(scene_by_source["root-scene"])
+        );
+        let compiled = String::from_utf8(
+            app.compile_artifact(story_document::CompileFormat::Markdown, false)
+                .unwrap()
+                .bytes,
+        )
+        .unwrap();
+        let order = [
+            "ROOT SCENE PROSE",
+            "NESTED SECTION PROSE",
+            "NESTED CHAPTER PROSE",
+            "NESTED SCENE PROSE",
+            "SCENE CHILD PROSE",
+        ]
+        .map(|text| compiled.find(text).expect("all imported prose compiles"));
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1]));
+        drop(app);
+
+        let reopened = WriterApp::open_project(&project).unwrap();
+        reopened.validate_project().unwrap();
+        assert_eq!(reopened.list_scenes(false).unwrap().len(), 3);
+        assert_eq!(
+            reopened
+                .get_scene(scene_by_source["scene-child"])
+                .unwrap()
+                .parent_scene_id,
+            Some(scene_by_source["root-scene"])
+        );
+        let reopened_output = String::from_utf8(
+            reopened
+                .compile_artifact(story_document::CompileFormat::Markdown, false)
+                .unwrap()
+                .bytes,
+        )
+        .unwrap();
+        assert!(reopened_output.contains("SCENE CHILD PROSE"));
     }
 
     #[test]
