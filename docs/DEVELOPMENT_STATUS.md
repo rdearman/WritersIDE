@@ -1,4 +1,4 @@
-## 14 December 2026 — structural budget lifecycle fix; T3 171/171
+## 14 December 2026 — pushed structural budget lifecycle fix `715ef97`
 
 Extended the #105 word-budget lifecycle fix to recoverable empty Section/
 Chapter removal and restoration. The parent budget is recalculated within the

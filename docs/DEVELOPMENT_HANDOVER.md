@@ -1,6 +1,6 @@
 ## 14 December 2026 — current implementation checkpoint
 
-Latest local word-budget correction: recoverable empty Section/Chapter removal and restoration now recalculate the parent allocation transactionally. Editing a Scene target through the full Scene update marks a changed target Manual, retains its existing mode for unrelated edits, and redistributes eligible siblings. Storage T3 passes 171/171 after a focused failure exposed the stale allocation mode; strict storage Clippy, formatting and diff checks pass. This follow-up is not yet committed at the time of this note. The prior pushed Scene lifecycle fix is `2dfba07`; no full T4 or UAT package claimed.
+Latest pushed implementation: `715ef97` (`fix(budgets): recalculate structural recovery allocations`). Recoverable Scene and empty Section/Chapter archive/restore recalculate parent allocations transactionally. Scene target edits mark changed values Manual or Unallocated when cleared, while unrelated edits preserve their mode. Full `story-storage` T3 passes 171/171 following correction of the stale-mode defect uncovered by the first run. Strict storage Clippy, formatting and diff checks pass. No full workspace T4 or UAT package claimed.
 
 The prior pushed hierarchy checkpoint also offers all active structural destinations in Move To, expands collapsed destinations and appends moved branches after the full mixed sibling list. Human acceptance remains open.
 
@@ -5599,7 +5599,7 @@ calculated distribution and the original projection test all pass. Full
 `cargo test --offline --locked -p story-storage` passes 171/171 (111.03 s),
 and warnings-denied storage Clippy, formatting and diff checks pass. No full
 workspace T4 or human acceptance is claimed. This local follow-up still needs
-its implementation commit/push.
+it is pushed in `715ef97`.
 
 ## 14 December 2026 — #114 recursive structural container increment
 
