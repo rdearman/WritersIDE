@@ -3760,6 +3760,21 @@ fn production_pty_filters_outline_by_structural_custom_metadata() {
         .unwrap();
     let section_scene = app.create_scene(section_one, "Section clue", 0).unwrap();
     let chapter_scene = app.create_scene(chapter_one, "Chapter clue", 0).unwrap();
+    let scene_container = app.create_scene(chapter_one, "Scene parent", 1).unwrap();
+    let nested_section = app
+        .create_structural_node_under_scene(
+            scene_container,
+            story_core::NodeKind::Section,
+            "Nested Section",
+            0,
+        )
+        .unwrap();
+    let nested_chapter = app
+        .create_chapter(Some(nested_section), "Nested Chapter", 0)
+        .unwrap();
+    let nested_scene = app
+        .create_scene(nested_chapter, "Nested betrayal clue", 0)
+        .unwrap();
     let unrelated_scene = app.create_scene(chapter_two, "Nonmatching", 0).unwrap();
     let field = FieldId::new();
     app.define_custom_field_for_owners(
@@ -3809,6 +3824,10 @@ fn production_pty_filters_outline_by_structural_custom_metadata() {
     let matches = reopened.run_scene_query(query.id).unwrap();
     assert!(matches.contains(&section_scene));
     assert!(matches.contains(&chapter_scene));
+    assert!(
+        matches.contains(&nested_scene),
+        "Section-owned metadata must be inherited through a Scene → Section → Chapter chain"
+    );
     assert!(!matches.contains(&unrelated_scene));
 }
 

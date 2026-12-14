@@ -3249,11 +3249,20 @@ def main():
                 raise AssertionError("the saved metadata query was unavailable to the Outliner")
             os.write(master, b"\x1b[B\r")
             if not wait_for_screen_fragments(
-                (b"2 matching scenes", b"Part One", b"Chapter One", b"Section clue", b"Chapter clue"),
+                (
+                    b"4 matching scenes",
+                    b"Part One",
+                    b"Chapter One",
+                    b"Section clue",
+                    b"Chapter clue",
+                    b"Nested Section",
+                    b"Nested Chapter",
+                    b"Nested betrayal clue",
+                ),
                 timeout=3.0,
             ):
                 raise AssertionError(
-                    "applying Section metadata did not show its descendant hierarchy; screen: "
+                    "applying Section metadata did not show descendants through nested Scene ancestry; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             filtered_rows = terminal_snapshot(output, screen_rows, screen_columns)

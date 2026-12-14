@@ -254,11 +254,11 @@ fn validate_custom_metadata_filter(conn: &Connection, filter: &SceneQueryFilter)
 
 /// Custom metadata queries match a Scene's own value or an applicable value
 /// on its containing Book, Section, or Chapter. The recursive walk follows
-/// the authoritative structural hierarchy, so nested Sections work without
-/// duplicating ancestry in the metadata tables.
+/// both structural-parent and Scene-parent edges. This matters when a nested
+/// Scene sits beneath a Section/Chapter that is itself beneath another Scene.
 fn custom_metadata_owner_scope_sql(alias: &str) -> String {
     format!(
-        "(({alias}.owner_kind='book' AND {alias}.owner_id=(SELECT id FROM project WHERE singleton=1)) OR ({alias}.owner_kind IN ('section','chapter') AND {alias}.owner_id IN (WITH RECURSIVE metadata_ancestors(id,parent_id) AS (SELECT node.id,node.parent_id FROM structural_node node JOIN scene_placement placement ON placement.chapter_id=node.id WHERE placement.scene_id=s.id UNION ALL SELECT parent.id,parent.parent_id FROM structural_node parent JOIN metadata_ancestors child ON parent.id=child.parent_id) SELECT id FROM metadata_ancestors)))"
+        "(({alias}.owner_kind='book' AND {alias}.owner_id=(SELECT id FROM project WHERE singleton=1)) OR ({alias}.owner_kind IN ('section','chapter') AND {alias}.owner_id IN (WITH RECURSIVE metadata_ancestors(kind,id) AS (SELECT 'structural',placement.chapter_id FROM scene_placement placement WHERE placement.scene_id=s.id AND placement.chapter_id IS NOT NULL UNION SELECT 'scene',placement.parent_scene_id FROM scene_placement placement WHERE placement.scene_id=s.id AND placement.parent_scene_id IS NOT NULL UNION SELECT 'structural',parent.parent_id FROM structural_node parent JOIN metadata_ancestors child ON child.kind='structural' AND parent.id=child.id WHERE parent.parent_id IS NOT NULL UNION SELECT 'scene',parent.parent_scene_id FROM structural_node parent JOIN metadata_ancestors child ON child.kind='structural' AND parent.id=child.id WHERE parent.parent_scene_id IS NOT NULL UNION SELECT 'structural',placement.chapter_id FROM scene_placement placement JOIN metadata_ancestors child ON child.kind='scene' AND placement.scene_id=child.id WHERE placement.chapter_id IS NOT NULL UNION SELECT 'scene',placement.parent_scene_id FROM scene_placement placement JOIN metadata_ancestors child ON child.kind='scene' AND placement.scene_id=child.id WHERE placement.parent_scene_id IS NOT NULL) SELECT id FROM metadata_ancestors WHERE kind='structural')))"
     )
 }
 
@@ -21412,6 +21412,16 @@ mod tests {
             .unwrap();
         let section_scene = store.create_scene(section_one, 0, "Section scene").unwrap();
         let chapter_scene = store.create_scene(chapter_one, 0, "Chapter scene").unwrap();
+        let scene_parent = store.create_scene(chapter_one, 1, "Scene parent").unwrap();
+        let nested_section = store
+            .create_node_under_scene(scene_parent, NodeKind::Section, "Nested section", 0)
+            .unwrap();
+        let nested_chapter = store
+            .create_node(Some(nested_section), NodeKind::Chapter, "Nested chapter", 0)
+            .unwrap();
+        let nested_scene = store
+            .create_scene(nested_chapter, 0, "Nested scene")
+            .unwrap();
         let other_chapter_scene = store.create_scene(chapter_two, 0, "Other chapter").unwrap();
         let book_scene = store.create_book_scene(0, "Book scene").unwrap();
         let book_id = store.get_project().unwrap().id;
@@ -21526,17 +21536,23 @@ mod tests {
         };
         assert_eq!(
             as_set(store.run_scene_query(section_query.id).unwrap()),
-            [section_scene, chapter_scene].into_iter().collect()
+            [section_scene, chapter_scene, scene_parent, nested_scene]
+                .into_iter()
+                .collect()
         );
         assert_eq!(
             as_set(store.run_scene_query(chapter_query.id).unwrap()),
-            [chapter_scene].into_iter().collect()
+            [chapter_scene, scene_parent, nested_scene]
+                .into_iter()
+                .collect()
         );
         assert_eq!(
             as_set(store.run_scene_query(book_query.id).unwrap()),
             [
                 section_scene,
                 chapter_scene,
+                scene_parent,
+                nested_scene,
                 other_chapter_scene,
                 book_scene
             ]
@@ -21548,7 +21564,9 @@ mod tests {
         let reopened = ProjectStore::open(&project_path).unwrap();
         assert_eq!(
             as_set(reopened.run_scene_query(section_query.id).unwrap()),
-            [section_scene, chapter_scene].into_iter().collect()
+            [section_scene, chapter_scene, scene_parent, nested_scene]
+                .into_iter()
+                .collect()
         );
     }
 
