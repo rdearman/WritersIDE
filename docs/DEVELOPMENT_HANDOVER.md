@@ -13,6 +13,12 @@ production PTY (1/1), strict terminal Clippy and formatting/diff checks pass.
 No full T4 or human retest is claimed. Latest #105 comments also record
 Underline/Strikethrough UI availability and Org block-quote conversion as
 separate follow-up requirements; they are not addressed by this default fix.
+The correction is packaged as exploratory Alpha UAT 126 from exact pushed
+revision `e92ea01288649a0ff909e9a86a5a0a8936da599a` at
+`test-builds/alpha-uat-126-e92ea01`; `current-test` points to it. Package
+integrity, clean-worktree release build, sample DB integrity, launch/exit,
+pane and diagnostic smoke checks pass. Full T4 remains unrun; human
+formatting retest is required.
 
 # Current checkpoint — Beta 1 hierarchy conversion safety, 14 December 2026
 

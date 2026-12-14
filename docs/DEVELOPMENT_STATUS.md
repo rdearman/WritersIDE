@@ -1,3 +1,16 @@
+# 14 December 2026 — Alpha 126 formatting correction
+
+Pushed `e92ea01288649a0ff909e9a86a5a0a8936da599a` corrects legacy editor
+preference files that omitted `rendered_markdown`: formatted Word Processor
+view now defaults to enabled, while explicitly saved Source view remains
+available. Focused unit/UI tests verify hidden delimiters and rendered Bold /
+Italic terminal attributes; a production PTY verifies the old preference-file
+shape. Strict terminal Clippy and formatting pass. Exploratory Alpha UAT 126
+is packaged from that exact revision; `current-test` points to it. Package
+smokes and integrity checks pass; full T4 and human retesting remain open.
+Latest #105 follow-ups on Underline/Strikethrough menu availability and Org
+block quotes remain outstanding.
+
 # 14 December 2026 — Beta 1 scope #120 checkpoint
 
 Issue #120 now controls Beta 1 implementation: deferred requirements are not
