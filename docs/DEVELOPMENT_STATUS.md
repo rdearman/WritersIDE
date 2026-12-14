@@ -1,3 +1,15 @@
+## 14 December 2026 — structural items follow mixed sibling order
+
+Section/Chapter Move Earlier/Later now uses the same stored mixed-sibling
+sequence as Scene movement. A structural item can move past an adjacent Scene
+without changing parentage; existing cross-parent movement is used only when
+there is no sibling in that direction. The command availability check includes
+these mixed siblings, so a valid move is not disabled because no same-type
+structural neighbor exists. Production PTYs pass for direct Book Scene/Section
+reordering, mixed Section/Chapter ordering, and existing cross-parent Scene,
+Section and Chapter moves. Warnings-denied terminal Clippy, formatting, PTY
+harness syntax and diff checks pass. No full T4; human acceptance remains open.
+
 ## 14 December 2026 — mixed sibling movement and root placement
 
 Extended the #114/#111 hierarchy correction. Move Earlier/Later for a placed

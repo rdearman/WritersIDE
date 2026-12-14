@@ -10427,6 +10427,21 @@ def main():
             os.write(master, b"\x1b[1;2A" if not moving_up else b"\x1b[1;2B")
             if not wait_for_screen_fragments((b"Moved Scene",), start, timeout=3.0):
                 raise AssertionError("reverse mixed sibling movement did not complete")
+            if not move_outline_selection_until(lambda row: "Part One" in row, "down"):
+                raise AssertionError("the Book-level Section could not be selected for mixed movement")
+            start = len(output)
+            os.write(master, b"\x1b[1;2A")
+            if not wait_for_screen_fragments((b"Moved outline item earlier among mixed siblings",), start, timeout=3.0):
+                raise AssertionError("Shift+Up did not move the Book-level Section before its Scene sibling")
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            section_row = next(i for i, row in enumerate(rows) if "Part One" in row[:65])
+            scene_row = next(i for i, row in enumerate(rows) if "Book Opening" in row[:65])
+            if section_row >= scene_row:
+                raise AssertionError(f"Section did not move before its Scene sibling: {rows!r}")
+            start = len(output)
+            os.write(master, b"\x1b[1;2B")
+            if not wait_for_screen_fragments((b"Moved outline item later among mixed siblings",), start, timeout=3.0):
+                raise AssertionError("Shift+Down did not restore the mixed Book-level order")
             if not request_saved_quit():
                 raise AssertionError("Save and Quit was unavailable after Book-root authoring")
             quit_deadline = time.monotonic() + 5.0
@@ -10453,9 +10468,9 @@ def main():
                 )
             down_start = len(output)
             os.write(master, b"\x1b[1;2B")
-            if not wait_for_screen_fragments((b"Outline item moved down",), down_start, timeout=4.0):
+            if not wait_for_screen_fragments((b"Moved outline item later among mixed siblings",), down_start, timeout=4.0):
                 raise AssertionError(
-                    "Shift+Down did not move a Chapter across the adjacent Section; screen: "
+                    "Shift+Down did not move a Chapter after its adjacent Section sibling; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             rows = terminal_snapshot(output, 24, 80)
@@ -10466,9 +10481,9 @@ def main():
 
             up_start = len(output)
             os.write(master, b"\x1b[1;2A")
-            if not wait_for_screen_fragments((b"Outline item moved up",), up_start, timeout=4.0):
+            if not wait_for_screen_fragments((b"Moved outline item earlier among mixed siblings",), up_start, timeout=4.0):
                 raise AssertionError(
-                    "Shift+Up did not reverse the mixed-type move; screen: "
+                    "Shift+Up did not reverse the mixed-type sibling order; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             rows = terminal_snapshot(output, 24, 80)

@@ -1,20 +1,8 @@
 ## 14 December 2026 — current implementation checkpoint
 
-Latest pushed commit: `f81b190` (`fix(outline): preserve mixed sibling ordering`),
-following `4bf64ee` (`fix(outline): expose recursive move destinations`). The
-mixed-hierarchy increment extends behavior: placed Scene
-Move Earlier/Later uses shared stored ordering across Scene and structural
-siblings, including direct Book-root scenes; existing cross-parent movement is
-used at container boundaries. Structural Move To now appends after the
-destination's complete mixed sibling list and expands collapsed destination
-ancestors in Outline. Four production PTYs pass for recursive Chapter Move To,
-Book-root insertion and mixed root order, and Scene movement between mixed
-siblings/parents; focused scene-move and structural-move units pass. Warnings-
-denied terminal Clippy, formatting, harness syntax and diff checks pass. A
-stale PTY assumption that one Shift+Down skips an adjacent Section was updated:
-the approved mixed-order operation first reorders sibling items, then crosses
-the parent boundary at its edge. Both coherent increments are committed and
-pushed. No full T4/UAT package claimed.
+Latest pushed commit: `806d038` (handover for `f81b190`, `fix(outline): preserve mixed sibling ordering`). Current uncommitted increment makes Section/Chapter Move Earlier/Later use the same stored mixed-sibling order as Scenes, so structural items can move across an adjacent Scene within the same parent before existing cross-parent behavior applies at a branch edge. The command availability check also recognizes a mixed-type neighbor. Five production PTYs pass for mixed direct Book ordering, Section/Chapter reordering, and existing cross-parent Scene/Section/Chapter moves; warnings-denied terminal Clippy, formatting, harness syntax and diff checks pass. This increment is not yet committed; no full T4/UAT package claimed.
+
+The prior pushed hierarchy checkpoint also offers all active structural destinations in Move To, expands collapsed destinations and appends moved branches after the full mixed sibling list. Human acceptance remains open.
 
 Latest author comments were checked on #105, #111, #112, #113, #114, #117,
 #79, #108, #115 and #61. #114 remains incomplete because Scenes cannot yet

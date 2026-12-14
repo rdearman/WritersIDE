@@ -274,6 +274,12 @@ enum OutlineRow {
     ContentUnit(story_core::ContentUnitId),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum MixedOutlineSibling {
+    Scene(SceneId),
+    Structural(story_core::NodeId),
+}
+
 #[derive(Clone, Debug)]
 struct ReadingRemovalDialog {
     id: story_core::ReadingId,
@@ -13792,6 +13798,38 @@ impl AppState {
         Ok(())
     }
 
+    fn mixed_outline_siblings(
+        &self,
+        parent: Option<NodeId>,
+    ) -> Result<Vec<(u32, MixedOutlineSibling)>, Box<dyn std::error::Error>> {
+        let mut siblings = self
+            .app
+            .list_structural_nodes()?
+            .into_iter()
+            .filter(|node| node.parent_id == parent)
+            .map(|node| (node.position, MixedOutlineSibling::Structural(node.id)))
+            .chain(
+                self.app
+                    .list_scenes(false)?
+                    .into_iter()
+                    .filter(|scene| scene.chapter_id == parent)
+                    .filter_map(|scene| {
+                        scene
+                            .position
+                            .map(|position| (position, MixedOutlineSibling::Scene(scene.scene.id)))
+                    }),
+            )
+            .collect::<Vec<_>>();
+        siblings.sort_by_key(|(position, item)| {
+            let identity = match item {
+                MixedOutlineSibling::Scene(id) => id.to_string(),
+                MixedOutlineSibling::Structural(id) => id.to_string(),
+            };
+            (*position, identity)
+        });
+        Ok(siblings)
+    }
+
     fn move_scene_card(&mut self, direction: isize) -> Result<(), Box<dyn std::error::Error>> {
         if self.removed_scenes_list {
             self.message = "Restore the scene before changing its manuscript position".into();
@@ -13800,40 +13838,12 @@ impl AppState {
         let scene = selected_scene_for_workspace(self).ok_or("select a scene first")?;
         let record = self.app.get_scene(scene)?;
         if record.position.is_some() {
-            #[derive(Clone, Copy)]
-            enum Sibling {
-                Scene(SceneId),
-                Structural(NodeId),
-            }
-
-            let mut siblings = self
-                .app
-                .list_structural_nodes()?
-                .into_iter()
-                .filter(|node| node.parent_id == record.chapter_id)
-                .map(|node| (node.position, Sibling::Structural(node.id)))
-                .chain(
-                    self.app
-                        .list_scenes(false)?
-                        .into_iter()
-                        .filter(|candidate| candidate.chapter_id == record.chapter_id)
-                        .filter_map(|candidate| {
-                            candidate
-                                .position
-                                .map(|position| (position, Sibling::Scene(candidate.scene.id)))
-                        }),
-                )
-                .collect::<Vec<_>>();
-            siblings.sort_by_key(|(position, item)| {
-                let identity = match item {
-                    Sibling::Scene(id) => id.to_string(),
-                    Sibling::Structural(id) => id.to_string(),
-                };
-                (*position, identity)
-            });
+            let siblings = self.mixed_outline_siblings(record.chapter_id)?;
             let current = siblings
                 .iter()
-                .position(|(_, item)| matches!(item, Sibling::Scene(id) if *id == scene))
+                .position(
+                    |(_, item)| matches!(item, MixedOutlineSibling::Scene(id) if *id == scene),
+                )
                 .ok_or("selected Scene is missing from its mixed outline siblings")?;
             let target_index = if direction < 0 {
                 current.checked_sub(1)
@@ -23965,11 +23975,60 @@ impl AppState {
         match focused_outline_row(self).as_ref() {
             Some(OutlineRow::Scene(_)) => true,
             Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => {
-                self.outline_move_destination(move_down).is_some()
+                self.mixed_structural_move_destination(move_down).is_some()
+                    || self.outline_move_destination(move_down).is_some()
             }
             _ => false,
         }
     }
+
+    fn mixed_structural_move_destination(
+        &self,
+        move_down: bool,
+    ) -> Option<(NodeId, Option<NodeId>, u32)> {
+        let node_id = match outline_rows(self).get(self.selected)? {
+            OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => *id,
+            _ => return None,
+        };
+        let nodes = self.app.list_structural_nodes().ok()?;
+        let node = nodes.iter().find(|node| node.id == node_id)?;
+        let siblings = self.mixed_outline_siblings(node.parent_id).ok()?;
+        let current = siblings.iter().position(
+            |(_, item)| matches!(item, MixedOutlineSibling::Structural(id) if *id == node_id),
+        )?;
+        let target_index = if move_down {
+            (current + 1 < siblings.len()).then_some(current + 1)
+        } else {
+            current.checked_sub(1)
+        }?;
+        Some((node_id, node.parent_id, siblings[target_index].0))
+    }
+
+    fn move_selected_structural_mixed_sibling(
+        &mut self,
+        move_down: bool,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let Some((node, parent, position)) = self.mixed_structural_move_destination(move_down)
+        else {
+            return Ok(false);
+        };
+        self.app.move_structural_node(node, parent, position)?;
+        self.refresh()?;
+        self.reveal_outline_ancestors(parent)?;
+        self.selected = outline_rows(self)
+            .iter()
+            .position(|row| {
+                matches!(row, OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } if *id == node)
+            })
+            .unwrap_or(0);
+        self.message = if move_down {
+            "Moved outline item later among mixed siblings · selection kept with this item".into()
+        } else {
+            "Moved outline item earlier among mixed siblings · selection kept with this item".into()
+        };
+        Ok(true)
+    }
+
     fn move_selected_outline_entry(
         &mut self,
         move_down: bool,
@@ -23987,7 +24046,11 @@ impl AppState {
         match outline_rows(self).get(self.selected) {
             Some(OutlineRow::Scene(_)) => self.move_scene_card(if move_down { 1 } else { -1 }),
             Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => {
-                self.move_selected_outline_item(move_down)
+                if self.move_selected_structural_mixed_sibling(move_down)? {
+                    Ok(())
+                } else {
+                    self.move_selected_outline_item(move_down)
+                }
             }
             _ => {
                 self.message = "Select a scene, chapter or section to move it".into();
