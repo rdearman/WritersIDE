@@ -3652,6 +3652,11 @@ impl ProjectStore {
             let Some(root) = root else {
                 return Err(StorageError::NotFound(format!("structural node {id}")));
             };
+            let root_parent_scene: Option<String> = self.conn.query_row(
+                "SELECT parent_scene_id FROM structural_node WHERE id=?1 AND archived=0",
+                [&root.0],
+                |row| row.get(0),
+            )?;
 
             let mut nodes = vec![root.clone()];
             let mut node_ids = HashMap::from([(root.0.clone(), NodeId::new().to_string())]);
@@ -3786,47 +3791,23 @@ impl ProjectStore {
             }
 
             let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-            let siblings = {
-                let mut statement = if root.1.is_some() {
-                    tx.prepare(
-                        "SELECT id FROM structural_node WHERE parent_id=?1 ORDER BY position,id",
-                    )?
-                } else {
-                    tx.prepare("SELECT id FROM structural_node WHERE parent_id IS NULL ORDER BY position,id")?
-                };
-                if let Some(parent) = root.1.as_deref() {
-                    statement
-                        .query_map([parent], |row| row.get::<_, String>(0))?
-                        .collect::<std::result::Result<Vec<_>, _>>()?
-                } else {
-                    statement
-                        .query_map([], |row| row.get::<_, String>(0))?
-                        .collect::<std::result::Result<Vec<_>, _>>()?
-                }
-            };
+            let parent_key = root.1.clone().or_else(|| {
+                root_parent_scene
+                    .as_ref()
+                    .map(|parent| format!("scene:{parent}"))
+            });
+            let staged_end = stage_mixed_outline_siblings(&tx, parent_key.as_deref())?;
+            let siblings = query_mixed_outline_siblings(&tx, parent_key.as_deref())?;
             let insertion = siblings
                 .iter()
-                .position(|sibling| sibling == &root.0)
+                .position(|sibling| sibling == &MixedOutlineItem::Structural(root.0.clone()))
                 .map(|position| position + 1)
                 .ok_or_else(|| StorageError::NotFound(format!("structural node {id}")))?;
             let mut ordered = siblings.clone();
-            ordered.insert(insertion, node_ids[&root.0].clone());
-            let maximum: i64 = tx.query_row(
-                "SELECT COALESCE(MAX(position),-1) FROM structural_node",
-                [],
-                |row| row.get(0),
-            )?;
-            let offset = maximum
-                .checked_add(ordered.len() as i64)
-                .and_then(|value| value.checked_add(100))
-                .ok_or_else(|| StorageError::Invalid("outline position space exhausted".into()))?;
-            for sibling in &siblings {
-                tx.execute(
-                    "UPDATE structural_node SET position=position+?2 WHERE id=?1",
-                    params![sibling, offset],
-                )?;
-            }
-
+            ordered.insert(
+                insertion,
+                MixedOutlineItem::Structural(node_ids[&root.0].clone()),
+            );
             let timestamp = now();
             for node in &nodes {
                 let new_id = &node_ids[&node.0];
@@ -3835,16 +3816,22 @@ impl ProjectStore {
                     .as_deref()
                     .and_then(|parent| node_ids.get(parent).map(String::as_str))
                     .or(node.1.as_deref());
+                let parent_scene = if node.0 == root.0 {
+                    root_parent_scene.as_deref()
+                } else {
+                    None
+                };
                 let position = if node.0 == root.0 {
-                    offset + maximum + 100
+                    staged_end
                 } else {
                     i64::from(node.4)
                 };
                 tx.execute(
-                    "INSERT INTO structural_node(id,parent_id,kind,title,position,target_words,created_at,updated_at,archived) VALUES(?1,?2,?3,?4,?5,?6,?7,?7,0)",
+                    "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,position,target_words,created_at,updated_at,archived) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,0)",
                     params![
                         new_id,
                         parent,
+                        parent_scene,
                         node.2,
                         if node.0 == root.0 { format!("{} (copy)", node.3) } else { node.3.clone() },
                         position,
@@ -3992,12 +3979,7 @@ impl ProjectStore {
                 }
                 let _ = kind;
             }
-            for (index, sibling) in ordered.iter().enumerate() {
-                tx.execute(
-                    "UPDATE structural_node SET position=?2 WHERE id=?1",
-                    params![sibling, index as i64],
-                )?;
-            }
+            write_mixed_outline_order(&tx, parent_key.as_deref(), &ordered)?;
             tx.commit()?;
             committed = true;
             self.rebuild_scene_index()?;
@@ -22297,6 +22279,48 @@ mod tests {
             Some(parent)
         );
         assert!(!reopened.get_scene(book_duplicate).unwrap().is_unplaced());
+    }
+
+    #[test]
+    fn duplicate_structural_node_preserves_scene_parent_and_mixed_order() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let parent = store.create_book_scene(0, "Parent Scene").unwrap();
+        let source = store
+            .create_node_under_scene(parent, NodeKind::Section, "Nested Section", 0)
+            .unwrap();
+        let following = store
+            .create_scene_under_scene(parent, 1, "Following Scene")
+            .unwrap();
+
+        let duplicate = store.duplicate_structural_node(source).unwrap();
+        let duplicate_record = store
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == duplicate)
+            .unwrap();
+        assert_eq!(duplicate_record.parent_scene_id, Some(parent));
+        assert_eq!(
+            query_mixed_outline_siblings(&store.conn, Some(&format!("scene:{parent}"))).unwrap(),
+            [
+                MixedOutlineItem::Structural(source.to_string()),
+                MixedOutlineItem::Structural(duplicate.to_string()),
+                MixedOutlineItem::Scene(following.to_string()),
+            ]
+        );
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        reopened.validate().unwrap();
+        assert!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| node.id == duplicate && node.parent_scene_id == Some(parent))
+        );
     }
 
     #[test]

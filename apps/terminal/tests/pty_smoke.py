@@ -292,7 +292,8 @@ def main():
     )
     duplicate_outline_scene_recursive = modes == ["duplicate-outline-scene-recursive"]
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
-    duplicate_outline_branch = modes == ["duplicate-outline-branch"]
+    duplicate_outline_branch_scene_parent = modes == ["duplicate-outline-branch-scene-parent"]
+    duplicate_outline_branch = modes == ["duplicate-outline-branch"] or duplicate_outline_branch_scene_parent
     inspect_unicode = modes in (["inspect-unicode"], ["inspect-unicode-all"], ["activity-escape"])
     inspect_unicode_all = modes == ["inspect-unicode-all"]
     activity_escape = modes == ["activity-escape"]
@@ -11067,9 +11068,11 @@ def main():
 
         if duplicate_outline_branch:
             show_outline_tree_presentation()
-            if not move_outline_selection_until(lambda row: "Part One" in row, "up"):
+            target_title = "Nested Section" if duplicate_outline_branch_scene_parent else "Part One"
+            direction = "down" if duplicate_outline_branch_scene_parent else "up"
+            if not move_outline_selection_until(lambda row: target_title in row, direction):
                 raise AssertionError(
-                    "the structural branch was not selectable in Outline; screen: "
+                    f"the structural branch {target_title!r} was not selectable in Outline; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             start = open_outline_menu()
@@ -11081,7 +11084,8 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             screen = "\n".join(terminal_snapshot(output, 24, 80))
-            if "Part One (copy)" not in screen:
+            copied_title = f"{target_title} (copy)"
+            if copied_title not in screen:
                 raise AssertionError("the copied structural branch was not selected and visible: " + repr(screen))
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0

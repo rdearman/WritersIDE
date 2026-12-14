@@ -607,6 +607,84 @@ fn outline_duplicate_copies_a_structural_branch_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_duplicate_preserves_structural_parent_scene_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root
+        .path()
+        .join("Outline Scene-Parent Branch Duplicate Project");
+    let mut app = WriterApp::create_project(&project, "Scene-Parent Branch Duplicate").unwrap();
+    let parent = app.create_book_scene("Parent Scene", 0).unwrap();
+    let source = app
+        .create_structural_node_under_scene(
+            parent,
+            story_core::NodeKind::Section,
+            "Nested Section",
+            0,
+        )
+        .unwrap();
+    let following = app
+        .create_scene_under_scene(parent, "Following Scene", 1)
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("duplicate-outline-branch-scene-parent")
+        .output()
+        .expect("duplicate a Section beneath a Scene through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Scene-parent structural duplicate PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let duplicate = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.title == "Nested Section (copy)")
+        .expect("duplicated Section is persisted after close and reopen");
+    assert_eq!(duplicate.parent_scene_id, Some(parent));
+    let placements = reopened.list_scene_placement_summaries(false).unwrap();
+    let mut mixed_order = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .filter(|node| node.parent_scene_id == Some(parent))
+        .map(|node| (node.position, node.id.to_string()))
+        .chain(
+            placements
+                .into_iter()
+                .filter(|placement| placement.parent_scene_id == Some(parent))
+                .map(|placement| (placement.position, placement.scene_id.to_string())),
+        )
+        .collect::<Vec<_>>();
+    mixed_order.sort_by_key(|(position, _)| *position);
+    assert_eq!(
+        mixed_order
+            .into_iter()
+            .map(|(_, id)| id)
+            .collect::<Vec<_>>(),
+        [
+            source.to_string(),
+            duplicate.id.to_string(),
+            following.to_string()
+        ]
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn inspect_unicode_normalises_only_the_explicit_occurrence_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

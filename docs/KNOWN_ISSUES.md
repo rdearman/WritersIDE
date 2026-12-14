@@ -30,6 +30,20 @@ PTY tests verify nested and Book-level placement after reopen. The operation
 still duplicates only the selected Scene; copying its descendants and
 structural branch descendants under Scenes remain outstanding.
 
+# 14 December 2026 — #114 structural duplicate placement under Scene
+
+The structural-branch duplicate path had a parallel primary-parent
+assumption: it selected siblings only from `parent_id`, inserted clones with
+`parent_scene_id=NULL`, and compacted structural rows without Scene siblings.
+A storage regression reproduced loss of the Scene parent. The working fix
+retains the root parent identity and uses shared mixed-sibling staging and
+ordering. Storage T3 passes 179/179, including the new case; production PTY
+duplicates a selected Section under a Scene, saves, exits and reopens to verify
+parent identity and mixed order. The existing structural-branch PTY also
+passes. This corrects root placement only: recursively copying all Scene and
+structural descendants under Scene parents remains incomplete. No T4 or human
+acceptance is claimed.
+
 # 14 December 2026 — #114 compiler propagation for recursive Scene parents
 
 After pushed `0f99af0` added nested Scene and structural insertion, source
