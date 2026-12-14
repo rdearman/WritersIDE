@@ -279,6 +279,7 @@ def main():
     collapsed_outline_scene_move = modes == ["collapsed-outline-scene-move"]
     cross_parent_scene_container_move = modes == ["cross-parent-scene-container-move"]
     cross_parent_outline_move = modes == ["cross-parent-outline-move"]
+    uat108_populated_cross_parent_move = modes == ["uat108-populated-cross-parent-move"]
     mixed_structural_outline_move = modes == ["mixed-structural-outline-move"]
     book_root_hierarchy = modes == ["book-root-hierarchy"]
     cross_parent_section_move = modes == ["cross-parent-section-move"]
@@ -10633,6 +10634,74 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after cross-parent scene movement")
             print("PTY scene movement passed: Shift+Down/Up moves between Chapter and Section parents.")
+            return
+
+        if uat108_populated_cross_parent_move:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("the manuscript Outline did not open")
+            if not move_outline_selection_until(lambda row: "Chapter Thirteen" in row, "up"):
+                raise AssertionError("Chapter Thirteen was not selectable in Part One")
+
+            start = len(output)
+            os.write(master, b"\x1b[1;2B")
+            if not wait_for_screen_fragments((b"Outline item moved down",), start, timeout=4.0):
+                raise AssertionError(
+                    "Shift+Down did not move Chapter Thirteen into populated Part Two; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            order = {
+                name: next((index for index, row in enumerate(rows) if name in row), None)
+                for name in ("Part Two", "Chapter Thirteen", "Scene Thirteen", "Chapter 14")
+            }
+            if any(value is None for value in order.values()) or not (
+                order["Part Two"] < order["Chapter Thirteen"]
+                < order["Scene Thirteen"] < order["Chapter 14"]
+            ):
+                raise AssertionError(
+                    "the moved subtree was not revealed before the existing first Chapter: "
+                    + repr(rows)
+                )
+            selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
+            if "Chapter Thirteen" not in selected:
+                raise AssertionError(f"moved Chapter was not left selected in Part Two: {rows!r}")
+
+            start = len(output)
+            os.write(master, b"\x1b[1;2A")
+            if not wait_for_screen_fragments((b"Outline item moved up",), start, timeout=4.0):
+                raise AssertionError(
+                    "Shift+Up did not return Chapter Thirteen to Part One; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            order = {
+                name: next((index for index, row in enumerate(rows) if name in row), None)
+                for name in ("Part One", "Chapter Twelve", "Chapter Thirteen", "Part Two")
+            }
+            if any(value is None for value in order.values()) or not (
+                order["Part One"] < order["Chapter Twelve"]
+                < order["Chapter Thirteen"] < order["Part Two"]
+            ):
+                raise AssertionError("reverse cross-parent move rendered the wrong hierarchy: " + repr(rows))
+            selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
+            if "Chapter Thirteen" not in selected:
+                raise AssertionError(f"returned Chapter was not left selected in Part One: {rows!r}")
+            if not request_saved_quit():
+                raise AssertionError("Save and Quit was unavailable after cross-parent movement")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after populated cross-parent movement")
+            print(
+                "PTY UAT 108 cross-parent movement passed: Chapter Thirteen moved between populated Parts, remained selected/revealed, and reversed."
+            )
             return
 
         if cross_parent_outline_move:

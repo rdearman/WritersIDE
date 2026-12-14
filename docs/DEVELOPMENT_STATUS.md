@@ -1,3 +1,22 @@
+## 14 December 2026 — Alpha 122 and populated-Part movement regression
+
+Alpha UAT 122 is built from pushed commit `70f09c4` and verified at
+`test-builds/alpha-uat-122-70f09c4`; it is an exploratory package, not a full
+T4 release candidate. Build, synthetic sample integrity, startup/open/clean
+exit, diagnostic and pane-prefix package smokes passed; `current-test` points
+to this package. The latest relevant GitHub issue comments were checked.
+
+A new production PTY now reproduces the #111 UAT layout exactly: move a
+populated Chapter Thirteen from Part One to the beginning of populated Part
+Two (Chapters Fourteen through Twenty), verify the visible subtree and
+selection, reverse the move, save/quit/reopen, and verify persisted parentage,
+ordering and prose. It passes 1/1. Terminal all-target Clippy with warnings
+denied, formatting, PTY harness syntax and diff checks pass. Human acceptance
+and full T4 remain open. Alpha 89's incomplete residual bundle was removed
+only after confirming its sole LibreOffice profile matched the separately
+preserved SHA-256 copy; other unmanaged/historical UAT evidence was not
+deleted.
+
 ## 14 December 2026 — recursive word budgets and Scene-level author workflow
 
 Pushed `68492ba` fixes allocation recursion through Scene owners and keeps

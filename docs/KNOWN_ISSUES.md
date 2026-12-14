@@ -1,3 +1,14 @@
+# 14 December 2026 — #111 populated cross-parent acceptance regression
+
+Added `uat108_chapter_moves_between_populated_parts_and_reveals_destination`,
+a production terminal PTY for the reported Chapter Thirteen move between a
+populated Part One and Part Two containing Chapters Fourteen through Twenty.
+The author-facing Shift+Down operation reveals the destination with the moved
+subtree before Chapter Fourteen; Shift+Up returns it. Explicit Save/Quit and
+reopen verify identity, parent, order and child prose. The targeted PTY passes
+1/1 on current source. This is automated Linux evidence only: #111 remains
+open for human retest in the author's terminal, and no full T4 is claimed.
+
 # Current #114 / #53 recursive import checkpoint — 14 December 2026
 
 Pushed as `0436dc8`, Scrivener import now retains explicitly mapped Book,

@@ -1,3 +1,33 @@
+## Current checkpoint — Alpha UAT 122 and populated cross-parent movement
+
+Latest pushed source before this test-only increment is `70f09c4`
+(`test(budgets): cover recursive scene author workflow`). Alpha UAT 122 was
+built from that exact commit in a detached worktree and checksum-verified at
+`test-builds/alpha-uat-122-70f09c4`. The release build, freshly generated
+synthetic sample projects, sample database integrity checks, chooser/open/clean
+exit smoke, diagnostic PTYs, and pane-prefix create/restore journeys passed.
+`current-test` points to Alpha 122. No full T4 was run; the package is a
+targeted-verification snapshot, not a release candidate.
+
+The latest issue comments on #105/#102/#114/#111/#109/#112/#115/#53/#93 were
+checked on 14 December. The cross-parent author report (#111: Chapter Thirteen
+between populated Parts One and Two containing Chapters Fourteen–Twenty) is
+now reproduced by a new production PTY workflow. It moves the populated
+Chapter subtree into the visible first position of Part Two, reverses the
+move, saves/quits/reopens, and verifies hierarchy, all existing destination
+chapter order, scene identity and prose. The targeted PTY passes 1/1; terminal
+all-target warnings-denied Clippy, formatting, Python syntax and diff checks
+pass. This confirms this exact Linux PTY workflow on the tested source; human
+terminal acceptance remains open. Next: commit/push the regression and update
+#111, then continue an independently actionable v1.0 implementation item.
+
+Alpha 89's leftover incomplete directory contained only the LibreOffice
+profile file whose SHA-256 matched its separately preserved copy. Following
+the author's explicit cleanup instruction, the leftover fragment was removed;
+the preserved profile and all other UAT evidence remain untouched. The
+packager retained the three latest verified managed builds and deferred
+cleanup of incomplete or missing historical registrations.
+
 ## Current checkpoint — recursive word budgets, 14 December 2026
 
 Latest pushed implementation is `68492ba`. Storage recalculation now descends
