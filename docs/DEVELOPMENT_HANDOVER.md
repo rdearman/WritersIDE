@@ -1,3 +1,19 @@
+# Current checkpoint — Markdown formatting regression, 14 December 2026
+
+Corrected the deserialization default for `editor.rendered_markdown`. The
+preferences struct defaults to formatted editing, but this field previously
+used a bare Serde boolean default, which is `false` when older project
+preference files omit the field. That put such projects into Markdown source
+view, so Bold/Italic delimiters appeared in normal authoring. Explicit `false`
+still selects the author's Source view. A legacy-config production PTY now
+checks that headings/bold/italic render without Markdown delimiters. A focused
+terminal UI test also checks the actual Ratatui bold and italic cell modifiers
+after applying formatting, plus undo/save behavior. Focused unit tests (2/2),
+production PTY (1/1), strict terminal Clippy and formatting/diff checks pass.
+No full T4 or human retest is claimed. Latest #105 comments also record
+Underline/Strikethrough UI availability and Org block-quote conversion as
+separate follow-up requirements; they are not addressed by this default fix.
+
 # Current checkpoint — Beta 1 hierarchy conversion safety, 14 December 2026
 
 Section-to-Chapter conversion now rejects a direct Chapter child before

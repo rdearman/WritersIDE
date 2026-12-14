@@ -4246,6 +4246,7 @@ fn rendered_empty_lines_and_caret_survive_production_edit_and_reopen() {
 #[test]
 fn new_manuscripts_open_in_the_semantically_rendered_word_processor_view() {
     let _guard = lock_pty_test();
+    use std::fs;
     use std::process::Command;
     use story_app::WriterApp;
 
@@ -4258,6 +4259,12 @@ fn new_manuscripts_open_in_the_semantically_rendered_word_processor_view() {
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), source).unwrap();
     drop(app);
+    fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nline_ending = 'lf'\nindentation = 'tabs'\nindent_width = 4\ncontextual_help = true\n",
+    )
+    .unwrap();
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")

@@ -2674,7 +2674,7 @@ struct EditorPreferences {
     indent_width: usize,
     #[serde(default)]
     show_formatting_marks: bool,
-    #[serde(default)]
+    #[serde(default = "default_rendered_markdown")]
     rendered_markdown: bool,
     contextual_help: bool,
     #[serde(default)]
@@ -2694,6 +2694,9 @@ fn default_date_format() -> String {
 }
 fn default_custom_date_format() -> String {
     "dd/MM/yyyy".into()
+}
+fn default_rendered_markdown() -> bool {
+    true
 }
 fn default_time_format() -> String {
     "auto".into()
@@ -107201,6 +107204,32 @@ mod tests {
     }
 
     #[test]
+    fn older_editor_preferences_default_to_rendered_manuscript_view() {
+        let directory = tempfile::tempdir().unwrap();
+        let config_dir = directory.path().join(".writers-ide");
+        fs::create_dir_all(&config_dir).unwrap();
+        fs::write(
+            config_dir.join("editor-preferences.toml"),
+            "[editor]\nline_ending = 'lf'\nindentation = 'tabs'\nindent_width = 4\ncontextual_help = true\n",
+        )
+        .unwrap();
+
+        let loaded = load_editor_preferences(directory.path()).unwrap();
+        assert!(loaded.rendered_markdown);
+
+        fs::write(
+            config_dir.join("editor-preferences.toml"),
+            "[editor]\nline_ending = 'lf'\nindentation = 'tabs'\nindent_width = 4\ncontextual_help = true\nrendered_markdown = false\n",
+        )
+        .unwrap();
+        assert!(
+            !load_editor_preferences(directory.path())
+                .unwrap()
+                .rendered_markdown
+        );
+    }
+
+    #[test]
     fn formatting_marks_are_display_only_toggle_and_persist() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -107707,6 +107736,7 @@ mod tests {
             .unwrap();
         assert_eq!(state.editor.join("\n"), "A ***bold*** and *italic* line.");
         assert_eq!(state.selection_bounds(), Some(((0, 5), (0, 9))));
+        state.editor_selection = None;
 
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
@@ -107720,6 +107750,15 @@ mod tests {
             .collect::<String>();
         assert!(screen.contains("bold"));
         assert!(!screen.contains("***"));
+        let cells = terminal.backend().buffer().content();
+        let rendered_bold = cells
+            .windows(4)
+            .find(|window| window.iter().map(|cell| cell.symbol()).collect::<String>() == "bold");
+        let rendered_bold = rendered_bold.expect("formatted text is rendered in the editor");
+        assert!(rendered_bold[0].modifier.contains(Modifier::BOLD));
+        assert!(rendered_bold[0].modifier.contains(Modifier::ITALIC));
+        state.editor_selection =
+            Some(editor_position_from_byte(&state.editor.join("\n"), 5).unwrap());
 
         state.undo_edit();
         assert_eq!(state.editor.join("\n"), source);
