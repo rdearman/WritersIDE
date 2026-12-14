@@ -1738,16 +1738,19 @@ allocation, then saves, quits and reopens to verify targets and modes. The
 focused PTY passes 1/1 (44.47 s); strict terminal Clippy, formatting, Python
 syntax and diff checks pass. This follow-up test/docs increment is not yet
 committed. Human budget acceptance remains open.
-# 14 December 2026 — Alpha 125 rendered-formatting regression (#105)
+# 14 December 2026 — Alpha 125/126 rendered-formatting regression (#105)
 
-Human UAT found Bold and Italic delimiters visible in the manuscript editor.
-The preferences loader used a bare Serde default for `rendered_markdown`, so
-older project preference files lacking that key loaded as `false` despite the
-application's formatted-view default being `true`. The loader now defaults
-missing values to formatted editing while preserving an explicitly stored
-`false` Source-view choice. Focused UI tests verify rendered Bold/Italic style
-attributes and hidden delimiters; a production PTY opens a project with the
-older preference-file shape and verifies formatted manuscript output. These
-automated checks pass; human retesting remains open. This does not address the
-separately reported missing Underline/Strikethrough menu entries or Org block
-quote import/rendering.
+Two causes were established. First, legacy preference files omitting
+`rendered_markdown` loaded as Source view because the boolean field's bare
+Serde default overrode the struct default; Alpha 126 fixes that while
+preserving an explicitly selected Source view. Second, pasted/imported content
+with unsupported constructs (for example an HTML entity or table) forced a
+whole-document raw-source fallback, exposing otherwise supported Bold/Italic
+Markdown delimiters. The current working correction preserves those unsupported
+source constructs while projecting supported inline formatting and source
+ranges. The document crate passes 46/46; production PTYs verify Bold and Italic
+commands on separate pasted-source fixtures, actual SGR 1/3, hidden delimiters
+and saved Markdown. Strict Clippy, formatting and diff checks pass. This
+correction is not yet committed or packaged; human retest and full T4 remain
+open. Underline/Strikethrough menu availability and Org block-quote
+import/rendering remain separate outstanding items.

@@ -107386,6 +107386,39 @@ mod tests {
     }
 
     #[test]
+    fn pasted_text_with_unsupported_syntax_keeps_inline_formatting_in_rendered_editor() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Pasted text", 0).unwrap();
+        let source = "Pasted &amp; Org text with **bold** and *italic* formatting.";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor.dirty = false;
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let cells = terminal.backend().buffer().content();
+        let screen = cells.iter().map(|cell| cell.symbol()).collect::<String>();
+        assert!(screen.contains("Pasted &amp; Org text with bold and italic formatting."));
+        assert!(!screen.contains("**bold**"));
+        assert!(!screen.contains("*italic*"));
+        let styled_word = |word: &str| {
+            cells
+                .windows(word.len())
+                .find(|window| window.iter().map(|cell| cell.symbol()).collect::<String>() == word)
+                .unwrap_or_else(|| panic!("rendered terminal did not contain {word:?}"))
+        };
+        assert!(styled_word("bold")[0].modifier.contains(Modifier::BOLD));
+        assert!(styled_word("italic")[0].modifier.contains(Modifier::ITALIC));
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, source);
+    }
+
+    #[test]
     fn editor_status_uses_the_focused_buffer_instead_of_the_active_facade() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();

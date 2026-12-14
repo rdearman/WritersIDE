@@ -1,3 +1,16 @@
+# 14 December 2026 — Pasted-source formatting correction (working tree)
+
+The latest Alpha 125 report concerns pasted/imported prose with other
+unsupported syntax. In addition to Alpha 126's legacy-preference default
+correction, the document projection now retains unsupported source syntax while
+rendering supported inline Bold/Italic spans and preserving source mappings.
+`story-document` passes 46/46, focused terminal formatting tests pass, and the
+production PTY verifies both commands emit SGR styling, hide Markdown
+delimiters and save the expected canonical Markdown. Strict Clippy, formatting,
+Python syntax and diff checks pass. This increment remains uncommitted and is
+not included in Alpha 126; no T4 or human acceptance is claimed. Latest #105
+connector data still ends with the Alpha 126 retest request at 16:54 UTC.
+
 # 14 December 2026 — Alpha 126 formatting correction
 
 Pushed `e92ea01288649a0ff909e9a86a5a0a8936da599a` corrects legacy editor

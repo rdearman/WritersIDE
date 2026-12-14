@@ -1,3 +1,22 @@
+# Current checkpoint — pasted-text inline formatting correction, 14 December 2026
+
+The Alpha 126 fix only corrected old editor preferences that omitted
+`rendered_markdown`. It did not cover pasted or imported documents containing
+syntax the renderer cannot fully project: the whole document then fell back to
+raw Markdown, exposing Bold/Italic delimiters. The working correction keeps
+unsupported entity/table syntax unchanged while projecting supported inline
+formatting with grapheme-accurate source ranges. Production PTYs exercise the
+Bold and Italic menu commands independently on pasted-source fixtures, assert
+terminal SGR 1/3 and hidden delimiters, then save and verify canonical Markdown
+without changing the unsupported table. `story-document` passes 46/46;
+targeted production PTY and prior rendered-view PTY pass; strict Clippy,
+formatting, Python syntax and diff checks pass. Full T4 and human retest are
+not claimed. Alpha 126 predates this uncommitted correction. Next: commit and
+push, package a new exploratory UAT candidate, then resume retained Beta 1
+work, including mandatory B33 subtree type conversion. Latest GitHub fetch of
+#105 currently ends at the Alpha 126 retest request (16:54 UTC); no later
+comments were returned by the connector in this session.
+
 # Current checkpoint — Markdown formatting regression, 14 December 2026
 
 Corrected the deserialization default for `editor.rendered_markdown`. The

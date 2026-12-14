@@ -4255,7 +4255,7 @@ fn new_manuscripts_open_in_the_semantically_rendered_word_processor_view() {
     let mut app = WriterApp::create_project(&project, "Rendered Editor").unwrap();
     let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
     let scene = app.create_scene(chapter, "Opening", 0).unwrap();
-    let source = "# Chapter One\nA **bold** and *italic* sentence.";
+    let source = "Pasted &amp; Org text with **bold** and *italic* formatting.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |";
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), source).unwrap();
     drop(app);
@@ -4289,6 +4289,70 @@ fn new_manuscripts_open_in_the_semantically_rendered_word_processor_view() {
             .0,
         source,
         "rendering the prose must not rewrite canonical Markdown"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn bold_and_italic_commands_stay_rendered_for_pasted_text_with_unsupported_source_syntax() {
+    use std::fs;
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    fn exercise_pasted_format(command: &str, word: &str, expected_markdown: &str) {
+        let _guard = lock_pty_test();
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Pasted Formatting Project");
+        let mut app = WriterApp::create_project(&project, "Pasted Formatting").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Pasted text", 0).unwrap();
+        let source =
+            format!("{word} remains plain.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |");
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), &source).unwrap();
+        drop(app);
+        fs::create_dir_all(project.join(".writers-ide")).unwrap();
+        fs::write(
+            project.join(".writers-ide/editor-preferences.toml"),
+            "[editor]\nline_ending = 'lf'\nindentation = 'tabs'\nindent_width = 4\ncontextual_help = true\n",
+        )
+        .unwrap();
+
+        let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(format!("rendered-fallback-{command}"))
+            .output()
+            .expect("exercise formatting in the production PTY");
+        assert!(
+            result.status.success(),
+            "rendered fallback {command} PTY failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            WriterApp::open_project(&project)
+                .unwrap()
+                .load_scene_text(scene)
+                .unwrap()
+                .0,
+            expected_markdown,
+            "formatting must persist without changing unsupported table source"
+        );
+    }
+
+    exercise_pasted_format(
+        "bold",
+        "BOLD",
+        "**BOLD** remains plain.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |",
+    );
+    exercise_pasted_format(
+        "italic",
+        "ITALIC",
+        "*ITALIC* remains plain.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |",
     );
 }
 

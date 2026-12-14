@@ -262,23 +262,7 @@ impl SemanticDocument {
                 .collect(),
         };
         if requires_source_fallback {
-            projection.text = self.source.clone();
-            for (source_start, grapheme) in self.source.grapheme_indices(true) {
-                let display_start = source_start;
-                let display_end = display_start + grapheme.len();
-                projection.graphemes.push(ProjectionGrapheme {
-                    display: SourceRange {
-                        start: display_start,
-                        end: display_end,
-                    },
-                    source: SourceRange {
-                        start: source_start,
-                        end: source_start + grapheme.len(),
-                    },
-                    style: ProjectionStyle::default(),
-                });
-            }
-            return projection;
+            return self.render_inline_fallback(projection);
         }
         let mut frames = Vec::<Frame>::new();
         let mut style = ProjectionStyle::default();
@@ -506,6 +490,125 @@ impl SemanticDocument {
                 break;
             }
         }
+        projection
+    }
+
+    /// Preserve unsupported block/source syntax while still presenting the
+    /// inline formatting the editor understands. A single table, entity, or
+    /// other fallback construct must not make Bold/Italic delimiters appear
+    /// throughout an otherwise formatted manuscript.
+    fn render_inline_fallback(&self, mut projection: RenderedProjection) -> RenderedProjection {
+        use std::ops::Range;
+
+        let mut hidden = Vec::<Range<usize>>::new();
+        let mut styled = Vec::<(Range<usize>, ProjectionStyle)>::new();
+        let mut descendant_text = vec![None::<Range<usize>>; self.nodes.len()];
+        for (index, node) in self.nodes.iter().enumerate() {
+            if matches!(node.kind, SemanticKind::Text { .. }) {
+                descendant_text[index] = Some(node.source.start..node.source.end);
+            }
+        }
+        for index in (0..self.nodes.len()).rev() {
+            let (Some(parent), Some(range)) =
+                (self.nodes[index].parent, descendant_text[index].clone())
+            else {
+                continue;
+            };
+            descendant_text[parent] =
+                Some(descendant_text[parent].take().map_or(range.clone(), |old| {
+                    old.start.min(range.start)..old.end.max(range.end)
+                }));
+        }
+
+        for (index, node) in self.nodes.iter().enumerate() {
+            let mut style = ProjectionStyle::default();
+            let mut parent = node.parent;
+            while let Some(ancestor) = parent {
+                if let Some(parent_node) = self.nodes.get(ancestor) {
+                    match &parent_node.kind {
+                        SemanticKind::Strong => style.bold = true,
+                        SemanticKind::Emphasis => style.italic = true,
+                        SemanticKind::Underline => style.underline = true,
+                        SemanticKind::Strikethrough => style.strikethrough = true,
+                        SemanticKind::Link { .. } => style.link = true,
+                        _ => {}
+                    }
+                    parent = parent_node.parent;
+                } else {
+                    break;
+                }
+            }
+            if matches!(node.kind, SemanticKind::Text { .. }) && style != ProjectionStyle::default()
+            {
+                styled.push((node.source.start..node.source.end, style));
+            }
+
+            if !matches!(
+                node.kind,
+                SemanticKind::Strong
+                    | SemanticKind::Emphasis
+                    | SemanticKind::Underline
+                    | SemanticKind::Strikethrough
+                    | SemanticKind::Link { .. }
+            ) {
+                continue;
+            }
+            let Some(content) = descendant_text[index].as_ref() else {
+                continue;
+            };
+            if node.source.start < content.start && content.end < node.source.end {
+                hidden.push(node.source.start..content.start);
+                hidden.push(content.end..node.source.end);
+            }
+        }
+        hidden.sort_by_key(|range| range.start);
+        styled.sort_by_key(|(range, _)| range.start);
+
+        let mut hidden_index = 0;
+        let mut styled_index = 0;
+        let mut active_styles = Vec::<(Range<usize>, ProjectionStyle)>::new();
+        for (source_start, grapheme) in self.source.grapheme_indices(true) {
+            let source_end = source_start + grapheme.len();
+            while hidden_index < hidden.len() && hidden[hidden_index].end <= source_start {
+                hidden_index += 1;
+            }
+            if hidden_index < hidden.len()
+                && hidden[hidden_index].start <= source_start
+                && source_end <= hidden[hidden_index].end
+            {
+                continue;
+            }
+            while styled_index < styled.len() && styled[styled_index].0.start <= source_start {
+                active_styles.push(styled[styled_index].clone());
+                styled_index += 1;
+            }
+            active_styles.retain(|(range, _)| range.end > source_start);
+            let style =
+                active_styles
+                    .iter()
+                    .fold(ProjectionStyle::default(), |mut result, (_, next)| {
+                        result.bold |= next.bold;
+                        result.italic |= next.italic;
+                        result.underline |= next.underline;
+                        result.strikethrough |= next.strikethrough;
+                        result.link |= next.link;
+                        result
+                    });
+            let display_start = projection.text.len();
+            projection.text.push_str(grapheme);
+            projection.graphemes.push(ProjectionGrapheme {
+                display: SourceRange {
+                    start: display_start,
+                    end: projection.text.len(),
+                },
+                source: SourceRange {
+                    start: source_start,
+                    end: source_end,
+                },
+                style,
+            });
+        }
+        projection.mode = ProjectionMode::Rendered;
         projection
     }
 }
@@ -3896,7 +3999,7 @@ output = "exports/old.md"
     }
 
     #[test]
-    fn rendered_projection_falls_back_for_constructs_without_safe_source_mapping() {
+    fn rendered_projection_preserves_unsupported_syntax_and_exact_source_mapping() {
         for source in [
             "An &amp; entity and \\*escaped stars\\*.\n",
             "| Name | Value |\n| --- | --- |\n| Ada | 42 |\n",
@@ -3904,13 +4007,44 @@ output = "exports/old.md"
             "1. first\n2. second\n",
         ] {
             let projection = SemanticDocument::parse(source).rendered_projection();
-            assert_eq!(projection.mode, ProjectionMode::SourceFallback);
+            assert_eq!(projection.mode, ProjectionMode::Rendered);
             assert_eq!(projection.text, source);
             assert!(projection.graphemes.iter().all(|item| {
                 source[item.source.start..item.source.end]
                     == projection.text[item.display.start..item.display.end]
             }));
         }
+    }
+
+    #[test]
+    fn inline_formatting_remains_rendered_when_other_source_syntax_requires_fallback() {
+        let source = "An &amp; entity, **bold**, and *italic*.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |\n";
+        let projection = SemanticDocument::parse(source).rendered_projection();
+
+        assert_eq!(projection.mode, ProjectionMode::Rendered);
+        assert_eq!(
+            projection.text,
+            "An &amp; entity, bold, and italic.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |\n"
+        );
+        assert!(!projection.text.contains("**"));
+        assert!(!projection.text.contains("*italic*"));
+        let bold = projection.text.find("bold").unwrap();
+        let bold_grapheme = projection
+            .graphemes
+            .iter()
+            .find(|item| item.display.start == bold)
+            .unwrap();
+        assert!(bold_grapheme.style.bold);
+        let italic = projection.text.find("italic").unwrap();
+        let italic_grapheme = projection
+            .graphemes
+            .iter()
+            .find(|item| item.display.start == italic)
+            .unwrap();
+        assert!(italic_grapheme.style.italic);
+        assert!(projection.graphemes.iter().all(|item| {
+            source.is_char_boundary(item.source.start) && source.is_char_boundary(item.source.end)
+        }));
     }
 
     #[test]

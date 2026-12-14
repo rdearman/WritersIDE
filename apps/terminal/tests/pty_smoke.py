@@ -140,6 +140,30 @@ def assert_visible_sentence(data, rows, columns, sentence, context):
         )
 
 
+def assert_sgr_style_before(data, text, style_code, context):
+    """Check the actual SGR state emitted before a rendered word in the PTY."""
+    encoded = text.encode("utf-8")
+    offset = data.rfind(encoded)
+    if offset < 0:
+        raise AssertionError(f"{context}: {text!r} was absent from PTY output")
+    active = False
+    for match in re.finditer(rb"\x1b\[([0-9;]*)m", data[:offset]):
+        codes = [int(value) for value in match.group(1).split(b";") if value]
+        if not codes or 0 in codes:
+            active = False
+        if style_code in codes:
+            active = True
+        elif style_code == 1 and 22 in codes:
+            active = False
+        elif style_code == 3 and 23 in codes:
+            active = False
+    if not active:
+        raise AssertionError(
+            f"{context}: terminal did not emit SGR {style_code} for {text!r}; "
+            f"nearby output: {data[max(0, offset - 100):offset + len(encoded) + 40]!r}"
+        )
+
+
 def assert_sample_prose_visible(data, rows, columns, context):
     for sentence in (
         "The opening paragraph remains readable.",
@@ -385,6 +409,8 @@ def main():
     rendered_tabs_off = modes == ["rendered-tabs-off"]
     rendered_tabs_on = modes == ["rendered-tabs-on"]
     rendered_markdown_default = modes == ["rendered-markdown-default"]
+    rendered_fallback_format = modes in (["rendered-fallback-bold"], ["rendered-fallback-italic"])
+    rendered_fallback_bold = modes == ["rendered-fallback-bold"]
     rendered_newlines = modes == ["rendered-newlines"]
     startup_chooser = modes == ["startup-chooser"]
     startup_auto_resume = modes == ["startup-auto-resume"]
@@ -6592,10 +6618,13 @@ def main():
             if not wait_for_workspace_title("Editor", timeout=5.0):
                 raise AssertionError("semantic-rendering fixture did not open in the manuscript editor")
             visible = "\n".join(terminal_snapshot(output, 24, 80))
-            if "A bold and italic sentence." not in visible:
+            expected = "Pasted &amp; Org text with bold and italic formatting."
+            if expected not in visible:
                 raise AssertionError("new-project editor did not show rendered prose: " + repr(terminal_snapshot(output, 24, 80)))
-            if "**bold**" in visible or "*italic*" in visible or "# Chapter One" in visible:
+            if "**bold**" in visible or "*italic*" in visible:
                 raise AssertionError("Markdown source delimiters leaked into the default writing view: " + repr(terminal_snapshot(output, 24, 80)))
+            assert_sgr_style_before(output, "bold", 1, "rendered Bold in pasted/fallback manuscript")
+            assert_sgr_style_before(output, "italic", 3, "rendered Italic in pasted/fallback manuscript")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -6605,7 +6634,47 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after semantic-rendering verification")
-            print("PTY semantic editor default passed: formatted prose is visible without Markdown delimiters.")
+            print("PTY semantic editor fallback passed: pasted text hides Bold/Italic delimiters and emits terminal SGR styles.")
+            return
+
+        if rendered_fallback_format:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                raise AssertionError("pasted/fallback formatting fixture did not open in Editor")
+            word = "BOLD" if rendered_fallback_bold else "ITALIC"
+            command = "bold" if rendered_fallback_bold else "italic"
+            style_code = 1 if rendered_fallback_bold else 3
+            os.write(master, b"\x1b[1;2C" * len(word))  # Select the word at the document start.
+            read_for(0.2)
+            os.write(master, b"\x10")
+            palette_start = len(output)
+            if not wait_for_screen_fragments((b"Command Palette",), palette_start, timeout=3.0):
+                raise AssertionError("command palette did not open for the formatting workflow")
+            os.write(master, command.encode("ascii") + b"\r")
+            if not wait_for_screen_absence(b"Command Palette", timeout=3.0):
+                raise AssertionError(f"{command.title()} command did not leave the command palette")
+            os.write(master, b"\x1b[C")  # Clear the selection without editing.
+            read_for(0.3)
+            rows = terminal_snapshot(output, 24, 80)
+            visible = "\n".join(rows)
+            delimiters = f"**{word}**" if rendered_fallback_bold else f"*{word}*"
+            if word not in visible or delimiters in visible:
+                raise AssertionError(f"{command.title()} command did not render selected pasted text: " + repr(rows))
+            assert_sgr_style_before(output, word, style_code, f"{command.title()} command in pasted/fallback manuscript")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"[SAVED]",), timeout=8.0):
+                raise AssertionError("formatted pasted manuscript did not save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after formatting workflow")
+            print(f"PTY formatting workflow passed: pasted-source {command.title()} renders with terminal style and saves canonical Markdown.")
             return
 
         if rendered_tabs_off or rendered_tabs_on:
