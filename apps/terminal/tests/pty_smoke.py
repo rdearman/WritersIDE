@@ -3177,6 +3177,13 @@ def main():
                     "Chapter One was not moved to the Book root; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            positions = {title: next((i for i, row in enumerate(rows) if title in row[:65]), None)
+                         for title in ("Part One", "Prologue", "Chapter One")}
+            if any(value is None for value in positions.values()) or not (
+                positions["Part One"] < positions["Prologue"] < positions["Chapter One"]
+            ):
+                raise AssertionError(f"Move To Book root did not append after existing mixed siblings: {rows!r}")
 
             if not move_outline_selection_until_in_pane(
                 1, lambda row: "Book Root Journey" in row, "up", attempts=20
@@ -10270,8 +10277,12 @@ def main():
                 raise AssertionError("the source Chapter scene was not selectable")
             down_start = len(output)
             os.write(master, b"\x1b[1;2B")
+            if not wait_for_screen_fragments((b"Moved Scene later among mixed outline siblings",), down_start, timeout=4.0):
+                raise AssertionError("Shift+Down did not first reorder the Scene after its Section sibling")
+            down_start = len(output)
+            os.write(master, b"\x1b[1;2B")
             if not wait_for_screen_fragments((b"Moved scene", b"Nested Section"), down_start, timeout=4.0):
-                raise AssertionError("Shift+Down did not move the scene into its adjacent Section")
+                raise AssertionError("a second Shift+Down did not move the Scene into the adjacent Section")
             visible = terminal_snapshot(output, 24, 80)
             section_row = next((i for i, row in enumerate(visible) if "Nested Section" in row), None)
             scene_row = next((i for i, row in enumerate(visible) if "Moving scene" in row), None)
@@ -10280,7 +10291,7 @@ def main():
             up_start = len(output)
             os.write(master, b"\x1b[1;2A")
             if not wait_for_screen_fragments((b"Moved scene", b"Chapter One"), up_start, timeout=4.0):
-                raise AssertionError("Shift+Up did not return the scene to its Chapter")
+                raise AssertionError("Shift+Up did not return the Scene to its Chapter")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -10395,6 +10406,27 @@ def main():
                 < positions["Chapter One"] < positions["Chapter Opening"]
             ):
                 raise AssertionError(f"mixed Book/Section/Chapter hierarchy rendered incorrectly: {rows!r}")
+            if not move_outline_selection_until(lambda row: "Book Opening" in row, "up"):
+                raise AssertionError("the direct Book Scene could not be selected for mixed sibling movement")
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            before = {title: next(i for i, row in enumerate(rows) if title in row)
+                      for title in ("Book Opening", "Part One")}
+            moving_up = before["Book Opening"] > before["Part One"]
+            movement_key = b"\x1b[1;2A" if moving_up else b"\x1b[1;2B"
+            movement_label = b"Moved Scene earlier" if moving_up else b"Moved Scene later"
+            start = len(output)
+            os.write(master, movement_key)
+            if not wait_for_screen_fragments((movement_label,), start, timeout=3.0):
+                raise AssertionError("Shift+Arrow did not reorder the direct Book Scene among mixed siblings")
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            after = {title: next(i for i, row in enumerate(rows) if title in row)
+                     for title in ("Book Opening", "Part One")}
+            if (after["Book Opening"] < after["Part One"]) == (before["Book Opening"] < before["Part One"]):
+                raise AssertionError(f"the direct Book Scene did not cross its Section sibling: {rows!r}")
+            start = len(output)
+            os.write(master, b"\x1b[1;2A" if not moving_up else b"\x1b[1;2B")
+            if not wait_for_screen_fragments((b"Moved Scene",), start, timeout=3.0):
+                raise AssertionError("reverse mixed sibling movement did not complete")
             if not request_saved_quit():
                 raise AssertionError("Save and Quit was unavailable after Book-root authoring")
             quit_deadline = time.monotonic() + 5.0

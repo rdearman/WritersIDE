@@ -1372,15 +1372,29 @@ fn book_root_outline_workflow_inserts_moves_and_collapses_containers_through_the
     assert_eq!(section_node.parent_id, None);
     assert_eq!(chapter_one_node.parent_id, None);
     assert_eq!(chapter_two_node.parent_id, Some(section));
-    let prologues = reopened
+    let prologue = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .find(|scene| scene.scene.title == "Prologue")
+        .unwrap();
+    assert_eq!(section_node.position, 0);
+    assert_eq!(prologue.position, Some(1));
+    assert_eq!(chapter_one_node.position, 2);
+    let book_prologues = reopened
         .list_scenes(false)
         .unwrap()
         .into_iter()
         .filter(|scene| scene.scene.title == "Prologue" && scene.chapter_id.is_none())
-        .count();
+        .collect::<Vec<_>>();
     assert_eq!(
-        prologues, 1,
+        book_prologues.len(),
+        1,
         "direct insertion creates exactly one Book scene"
+    );
+    assert!(
+        book_prologues[0].position.unwrap() > section_node.position,
+        "the direct Book Scene retains its stored mixed sibling order"
     );
 }
 

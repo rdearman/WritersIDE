@@ -1,3 +1,17 @@
+## 14 December 2026 — mixed sibling movement and root placement
+
+Extended the #114/#111 hierarchy correction. Move Earlier/Later for a placed
+Scene now reorders against the shared stored positions of Scene and structural
+siblings, including direct Book-root Scenes, instead of separate Scene or
+structural counts. At sibling boundaries, existing cross-parent movement is
+retained. Move To now appends a moved structural branch after the destination's
+full mixed sibling list, and expands a collapsed destination in Outline so the
+selected branch remains visible. Production PTYs verify direct Book Scene ↔
+Section ordering, Chapter Move To after existing mixed Book siblings, and
+cross-parent scene movement into a collapsed destination; focused movement
+unit passes. Warnings-denied terminal Clippy, formatting, Python harness syntax
+and diff checks pass. Human acceptance and full T4 remain open.
+
 ## 14 December 2026 — Move To offers recursive structural destinations
 
 Extended Outline > Move To for Section/Chapter branches to offer every active

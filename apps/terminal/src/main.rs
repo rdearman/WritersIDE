@@ -13799,6 +13799,77 @@ impl AppState {
         }
         let scene = selected_scene_for_workspace(self).ok_or("select a scene first")?;
         let record = self.app.get_scene(scene)?;
+        if record.position.is_some() {
+            #[derive(Clone, Copy)]
+            enum Sibling {
+                Scene(SceneId),
+                Structural(NodeId),
+            }
+
+            let mut siblings = self
+                .app
+                .list_structural_nodes()?
+                .into_iter()
+                .filter(|node| node.parent_id == record.chapter_id)
+                .map(|node| (node.position, Sibling::Structural(node.id)))
+                .chain(
+                    self.app
+                        .list_scenes(false)?
+                        .into_iter()
+                        .filter(|candidate| candidate.chapter_id == record.chapter_id)
+                        .filter_map(|candidate| {
+                            candidate
+                                .position
+                                .map(|position| (position, Sibling::Scene(candidate.scene.id)))
+                        }),
+                )
+                .collect::<Vec<_>>();
+            siblings.sort_by_key(|(position, item)| {
+                let identity = match item {
+                    Sibling::Scene(id) => id.to_string(),
+                    Sibling::Structural(id) => id.to_string(),
+                };
+                (*position, identity)
+            });
+            let current = siblings
+                .iter()
+                .position(|(_, item)| matches!(item, Sibling::Scene(id) if *id == scene))
+                .ok_or("selected Scene is missing from its mixed outline siblings")?;
+            let target_index = if direction < 0 {
+                current.checked_sub(1)
+            } else {
+                (current + 1 < siblings.len()).then_some(current + 1)
+            };
+            if let Some(target_index) = target_index {
+                let destination_position = siblings[target_index].0;
+                if let Some(parent) = record.chapter_id {
+                    self.app.move_scene(scene, parent, destination_position)?;
+                } else {
+                    self.app.move_scene_to_book(scene, destination_position)?;
+                }
+                self.refresh()?;
+                if self.workspace == Workspace::Outline {
+                    self.reveal_outline_ancestors(record.chapter_id)?;
+                }
+                self.select_scene_in_current_outliner(scene);
+                self.message = if direction < 0 {
+                    "Moved Scene earlier among mixed outline siblings · selection kept with this Scene"
+                        .into()
+                } else {
+                    "Moved Scene later among mixed outline siblings · selection kept with this Scene"
+                        .into()
+                };
+                return Ok(());
+            }
+            if record.chapter_id.is_none() {
+                self.message = if direction < 0 {
+                    "Already first in the Book outline · no change made".into()
+                } else {
+                    "Already last in the Book outline · no change made".into()
+                };
+                return Ok(());
+            }
+        }
         let included = self.app.scene_is_included(scene)?;
         let candidates = self
             .app
@@ -13812,32 +13883,6 @@ impl AppState {
             })
             .collect::<Vec<_>>();
         let Some(parent) = record.chapter_id else {
-            if let Some(position) = record.position {
-                let sibling_count = self.app.next_structural_node_position(None)?;
-                let destination = if direction < 0 && position > 0 {
-                    Some(position - 1)
-                } else if direction > 0 && position + 1 < sibling_count {
-                    Some(position + 1)
-                } else {
-                    None
-                };
-                let Some(destination) = destination else {
-                    self.message = if direction < 0 {
-                        "Already first in the Book outline · no change made".into()
-                    } else {
-                        "Already last in the Book outline · no change made".into()
-                    };
-                    return Ok(());
-                };
-                self.app.move_scene_to_book(scene, destination)?;
-                self.refresh()?;
-                self.select_scene_in_current_outliner(scene);
-                self.message = format!(
-                    "Moved scene to Book outline position {} · selection kept with this scene",
-                    destination + 1
-                );
-                return Ok(());
-            }
             let unplaced = candidates
                 .iter()
                 .filter(|candidate| candidate.chapter_id.is_none())
@@ -27691,10 +27736,10 @@ impl AppState {
             .selected_card_chapter
             .map(|(_, included)| included)
             .unwrap_or(true);
-        let position = nodes
-            .iter()
-            .filter(|node| node.parent_id == parent && node.id != moving)
-            .count() as u32;
+        let position = self
+            .app
+            .next_structural_node_position(parent)?
+            .saturating_sub(u32::from(source.parent_id == parent));
         self.app.move_structural_node(moving, parent, position)?;
         self.refresh()?;
         if let Some(parent) = parent {

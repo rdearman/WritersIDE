@@ -1,15 +1,24 @@
-## 14 December 2026 — cross-container Move To
+## 14 December 2026 — current implementation checkpoint
 
-Pushed checkpoint `6198796` remains the prior base. Current uncommitted
-increment broadens Outline > Move To for Section/Chapter branches to list all
-active structural containers in hierarchy order, including those hidden under
-collapsed branches; self/descendant destinations remain excluded. After a
-successful move, the focused Outline expands destination ancestors and keeps
-the moved node selected. Production PTY and focused unit cover moving a
-populated Chapter under another Chapter inside a collapsed Section, preserving
-the child Scene and its prose through save/reopen. Both tests pass; strict
-terminal Clippy, formatting, PTY harness syntax and diff checks pass. The
-increment is not yet committed/pushed, and no full T4 or UAT package is claimed.
+Latest pushed commit: `4bf64ee` (`fix(outline): expose recursive move destinations`).
+Current uncommitted increment extends mixed hierarchy behavior: placed Scene
+Move Earlier/Later uses shared stored ordering across Scene and structural
+siblings, including direct Book-root scenes; existing cross-parent movement is
+used at container boundaries. Structural Move To now appends after the
+destination's complete mixed sibling list and expands collapsed destination
+ancestors in Outline. Four production PTYs pass for recursive Chapter Move To,
+Book-root insertion and mixed root order, and Scene movement between mixed
+siblings/parents; focused scene-move and structural-move units pass. Warnings-
+denied terminal Clippy, formatting, harness syntax and diff checks pass. A
+stale PTY assumption that one Shift+Down skips an adjacent Section was updated:
+the approved mixed-order operation first reorders sibling items, then crosses
+the parent boundary at its edge. This increment is not yet committed; no full
+T4/UAT package claimed.
+
+Latest author comments were checked on #105, #111, #112, #113, #114, #117,
+#79, #108, #115 and #61. #114 remains incomplete because Scenes cannot yet
+parent other manuscript items. Human UAT remains open. Do not stage local
+environment data (`.serena/`, `UAT/`, Python cache directories).
 
 Latest author comments were checked on #105, #111, #112, #113, #114, #117,
 #79 and #108. #114 explicitly remains incomplete because Scenes are still leaf
