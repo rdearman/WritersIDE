@@ -307,6 +307,12 @@ enum OutlineRow {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OutlineClipboardItem {
+    Structural(NodeId),
+    Scene(SceneId),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum MixedOutlineSibling {
     Scene(SceneId),
     Structural(story_core::NodeId),
@@ -656,6 +662,7 @@ struct AppState {
     pending_command_sequence: Option<PendingCommandSequence>,
     keybinding_manager: Option<KeybindingManagerState>,
     clipboard: String,
+    outline_clipboard: Option<OutlineClipboardItem>,
     pending_terminal_clipboard: Option<String>,
     snippets: BTreeMap<String, String>,
     user_snippets: BTreeMap<String, String>,
@@ -2874,6 +2881,8 @@ enum CommandAction {
     SelectWord,
     SelectSentence,
     SelectParagraph,
+    MoveDocumentStart,
+    MoveDocumentEnd,
     FindNextMatch,
     FindPreviousMatch,
     ToggleSceneInclusion,
@@ -3823,7 +3832,7 @@ fn command_registry() -> Vec<CommandSpec> {
             id: "project.book-metadata",
             label: "Book Metadata…",
             description: "Open the selectable Book root and focus its publication metadata inspector",
-            category: "Tools",
+            category: "Outline",
             default_shortcuts: &[],
             mnemonic: None,
             palette_aliases: &["book metadata", "publication metadata", "book details"],
@@ -4233,6 +4242,36 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 10,
             advanced: false,
             action: CommandAction::SelectAllText,
+        },
+        CommandSpec {
+            id: "edit.document-start",
+            label: "Go to Document Beginning",
+            description: "Move the manuscript caret to the beginning of the current document",
+            category: "Edit",
+            default_shortcuts: &["Ctrl+Home"],
+            mnemonic: None,
+            palette_aliases: &["document start", "beginning of document", "go to start"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Editor Navigation",
+            menu_priority: 15,
+            advanced: false,
+            action: CommandAction::MoveDocumentStart,
+        },
+        CommandSpec {
+            id: "edit.document-end",
+            label: "Go to Document End",
+            description: "Move the manuscript caret to the end of the current document",
+            category: "Edit",
+            default_shortcuts: &["Ctrl+End"],
+            mnemonic: None,
+            palette_aliases: &["document end", "end of document", "go to end"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Editor Navigation",
+            menu_priority: 16,
+            advanced: false,
+            action: CommandAction::MoveDocumentEnd,
         },
         CommandSpec {
             id: "edit.duplicate-selection",
@@ -4747,11 +4786,11 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "document.insert-multiple",
             label: "Insert Multiple Items…",
-            description: "Add a numbered run of chapters or sections in outline order",
-            category: "Edit",
+            description: "Generate a numbered run of chapters or sections, with optional scenes under each chapter",
+            category: "Outline",
             default_shortcuts: &[],
             mnemonic: None,
-            palette_aliases: &["bulk insert", "insert multiple chapters", "insert multiple sections"],
+            palette_aliases: &["bulk insert", "insert multiple chapters", "insert multiple sections", "bulk outline", "generate chapters", "chapters and scenes"],
             palette_prefix: None,
             takes_arguments: false,
             action: CommandAction::InsertMultipleStructuralNodes,
@@ -11002,6 +11041,7 @@ impl AppState {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: tools.snippets,
             user_snippets,
@@ -12965,6 +13005,7 @@ impl AppState {
                     analytics_expanded_categories: saved_view
                         .map(|pane| pane.analytics_expanded_categories.iter().cloned().collect())
                         .unwrap_or_default(),
+                    analytics_results_focused: false,
                     analytics_selected_result: None,
                     analytics_selection_snapshot: None,
                     selection_key,
@@ -18809,6 +18850,7 @@ impl AppState {
             workspace: Workspace::Outline,
             selected,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_results_focused: false,
             analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: selected_key,
@@ -18931,6 +18973,7 @@ impl AppState {
             workspace: Workspace::Editor,
             selected: focused_selected,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_results_focused: false,
             analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: None,
@@ -21463,6 +21506,7 @@ impl AppState {
                     workspace: Workspace::Editor,
                     selected,
                     analytics_expanded_categories,
+                    analytics_results_focused: false,
                     analytics_selected_result: None,
                     analytics_selection_snapshot: None,
                     selection_key: None,
@@ -21601,6 +21645,7 @@ impl AppState {
                     workspace: Workspace::Editor,
                     selected,
                     analytics_expanded_categories,
+                    analytics_results_focused: false,
                     analytics_selected_result: None,
                     analytics_selection_snapshot: None,
                     selection_key: None,
@@ -21692,6 +21737,7 @@ impl AppState {
                 workspace: Workspace::Editor,
                 selected: self.selected,
                 analytics_expanded_categories: BTreeSet::new(),
+                analytics_results_focused: false,
                 analytics_selected_result: None,
                 analytics_selection_snapshot: None,
                 selection_key: None,
@@ -32230,6 +32276,13 @@ impl AppState {
                 return Ok(());
             }
         };
+        if !destination.is_file() {
+            self.message = format!(
+                "Quick Compile did not create the requested output file: {}",
+                destination.display()
+            );
+            return Ok(());
+        }
         let hash = story_storage::sha256_bytes(&fs::read(&destination)?);
         let record = format!("{}\n{hash}", destination.display());
         if let Err(error) = self
@@ -32243,7 +32296,7 @@ impl AppState {
             return Ok(());
         }
         self.message = format!(
-            "Quick Compile created {} · {} output file(s)",
+            "Quick Compile succeeded · {} · {} output file(s)",
             destination.display(),
             files.len()
         );
@@ -32339,9 +32392,13 @@ impl AppState {
                 }
             }
             CommandAction::CompileWorkflow => {
-                if let Err(error) = self.start_file_browser(FileBrowserPurpose::Compile(
-                    story_document::CompileFormat::Docx,
-                )) {
+                let format = self
+                    .app
+                    .get_project_setting("quick_compile_format")?
+                    .as_deref()
+                    .and_then(story_document::CompileFormat::parse)
+                    .unwrap_or(story_document::CompileFormat::Epub);
+                if let Err(error) = self.start_file_browser(FileBrowserPurpose::Compile(format)) {
                     self.message = format!("Could not open the Compile browser: {error}");
                 }
             }
@@ -32454,6 +32511,8 @@ impl AppState {
             CommandAction::DeleteParagraph => self.delete_paragraph_at_cursor(),
             CommandAction::JoinParagraphs => self.join_adjacent_paragraphs(),
             CommandAction::SelectAllText => self.select_all_text(),
+            CommandAction::MoveDocumentStart => self.move_to_document_edge(false, false),
+            CommandAction::MoveDocumentEnd => self.move_to_document_edge(true, false),
             CommandAction::DuplicateSelection => self.duplicate_selection_or_paragraph(),
             CommandAction::SelectWord => self.select_word_at_cursor(),
             CommandAction::SelectSentence => self.select_sentence_at_cursor(),
@@ -42851,6 +42910,29 @@ impl AppState {
         }
         self.cursor = target;
     }
+    fn move_to_document_edge(&mut self, end: bool, selecting: bool) {
+        if self.workspace != Workspace::Editor || !self.focused_pane_is_editable_manuscript_buffer()
+        {
+            self.message =
+                "Focus an editable manuscript document to use document navigation".into();
+            return;
+        }
+        let Some(lines) = self
+            .focused_registered_buffer()
+            .map(|buffer| buffer.lines().to_vec())
+        else {
+            self.message = "The focused document buffer is unavailable".into();
+            return;
+        };
+        let position = if end {
+            let row = lines.len().saturating_sub(1);
+            (row, lines.get(row).map_or(0, |line| grapheme_count(line)))
+        } else {
+            (0, 0)
+        };
+        self.move_cursor(position.0, position.1, selecting);
+        self.ensure_editor_cursor_visible();
+    }
     fn move_editor_cursors(&mut self, motion: CursorMotion, selecting: bool) {
         self.last_yank = None;
         if !selecting
@@ -45405,6 +45487,27 @@ fn word_budget_label(app: &WriterApp, owner: story_core::WordBudgetOwner) -> Str
         .unwrap_or_else(|_| "— · unallocated".into())
 }
 
+fn outline_word_budget_badge(
+    app: &WriterApp,
+    owner: story_core::WordBudgetOwner,
+    actual: u64,
+) -> String {
+    let planned = app.word_budget_allocation(owner).ok();
+    let target = planned
+        .and_then(|allocation| {
+            allocation.target_words.map(|words| {
+                let prefix = if allocation.mode == story_core::WordBudgetMode::Calculated {
+                    "~"
+                } else {
+                    ""
+                };
+                format!("{prefix}{words}")
+            })
+        })
+        .unwrap_or_else(|| "—".into());
+    format!("[{actual} / {target}]")
+}
+
 fn custom_field_display_value(
     state: &AppState,
     definition: &story_core::CustomFieldDefinition,
@@ -46713,6 +46816,9 @@ fn terminal_projection_style(style: story_document::ProjectionStyle) -> Style {
     if style.italic || style.block_quote {
         result = result.add_modifier(Modifier::ITALIC);
     }
+    if style.block_quote {
+        result = result.fg(Color::Cyan);
+    }
     if style.strikethrough {
         result = result.add_modifier(Modifier::CROSSED_OUT);
     }
@@ -46802,10 +46908,20 @@ fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
             continue;
         }
         let spelling_line = options.spelling.is_some_and(|(r, _, _)| r == row);
+        let line_end = line_start.saturating_add(line.len());
+        let quote_line = options.projection.is_some_and(|projection| {
+            projection.graphemes.iter().any(|grapheme| {
+                grapheme.style.block_quote
+                    && grapheme.source.start < line_end
+                    && grapheme.source.end > line_start
+            })
+        });
         let prefix = if spelling_line {
             "! "
         } else if options.line_marker && row == options.cursor.0 {
-            "> "
+            if quote_line { ">│ " } else { "> " }
+        } else if quote_line {
+            "  │ "
         } else {
             "  "
         };
@@ -47412,20 +47528,27 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         active_workspace_area = pane_block.inner(pane_area);
         f.render_widget(pane_block, pane_area);
     }
+    let content_ratio = if s.workspace == Workspace::Analytics {
+        100
+    } else if pane_direction(active_workspace_area.width as usize) == Direction::Vertical {
+        s.vertical_split_ratio
+    } else {
+        s.horizontal_split_ratio
+    };
     let body = if pane_direction(active_workspace_area.width as usize) == Direction::Vertical {
         Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Percentage(s.vertical_split_ratio),
-                Constraint::Percentage(100 - s.vertical_split_ratio),
+                Constraint::Percentage(content_ratio),
+                Constraint::Percentage(100 - content_ratio),
             ])
             .split(active_workspace_area)
     } else {
         Layout::default()
             .direction(Direction::Horizontal)
             .constraints([
-                Constraint::Percentage(s.horizontal_split_ratio),
-                Constraint::Percentage(100 - s.horizontal_split_ratio),
+                Constraint::Percentage(content_ratio),
+                Constraint::Percentage(100 - content_ratio),
             ])
             .split(active_workspace_area)
     };
@@ -47891,9 +48014,13 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 body[0],
                 &workspace_rows,
                 s.selected,
-                s.scroll,
                 s.analytics_selected_result.as_deref(),
                 &expanded,
+                (
+                    s.scroll,
+                    s.focused_registered_pane()
+                        .is_some_and(|pane| pane.analytics_results_focused),
+                ),
             );
         } else {
             let items = workspace_rows
@@ -48211,12 +48338,8 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             ]
         };
         let options = format!(
-            "Case {} · whole words {} · accents {}",
-            if panel.case_sensitive {
-                "sensitive"
-            } else {
-                "ignored"
-            },
+            "Case-sensitive matching: [{}] · whole words {} · accents {} · Alt+C toggles case",
+            if panel.case_sensitive { "x" } else { " " },
             if panel.whole_word { "on" } else { "off" },
             if panel.accent_sensitive {
                 "sensitive"
@@ -52054,24 +52177,6 @@ fn draw_menu_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     } else {
         Some(menu.selected.min(entries.len() - 1))
     };
-    let selected_reason = s
-        .editor_preferences
-        .contextual_help
-        .then(|| {
-            entries
-                .get(menu.selected.min(entries.len().saturating_sub(1)))
-                .and_then(|command| s.command_disabled_reason(*command))
-        })
-        .flatten();
-    let (command_list_area, description_area) = if selected_reason.is_some() && inner.height >= 6 {
-        let split = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Min(3), Constraint::Length(2)])
-            .split(inner);
-        (split[0], Some(split[1]))
-    } else {
-        (inner, None)
-    };
     f.render_stateful_widget(
         List::new(items)
             .highlight_symbol("▸ ")
@@ -52085,17 +52190,9 @@ fn draw_menu_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
                     })
                     .borders(Borders::NONE),
             ),
-        command_list_area,
+        inner,
         &mut ListState::default().with_selected(selected),
     );
-    if let Some(description_area) = description_area {
-        let detail =
-            selected_reason.map_or_else(String::new, |reason| format!("Unavailable: {reason}"));
-        f.render_widget(
-            Paragraph::new(detail).wrap(Wrap { trim: true }),
-            description_area,
-        );
-    }
 }
 
 fn menu_command_row(state: &AppState, command: CommandSpec, width: usize) -> String {
@@ -52324,12 +52421,7 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
                 } else {
                     format!(" · {}", shortcut.join(", "))
                 };
-                let availability = if s.editor_preferences.contextual_help {
-                    disabled.map_or(String::new(), |reason| format!(" · unavailable: {reason}"))
-                } else {
-                    String::new()
-                };
-                ListItem::new(format!("{}{}{}", command.label, shortcut, availability)).style(
+                ListItem::new(format!("{}{}", command.label, shortcut)).style(
                     if disabled.is_some() {
                         Style::default().fg(Color::DarkGray)
                     } else {
@@ -52357,10 +52449,7 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             },
             |command| {
                 if s.editor_preferences.contextual_help {
-                    s.command_disabled_reason(*command)
-                        .map_or(command.description.to_owned(), |reason| {
-                            format!("Unavailable: {reason} · {}", command.description)
-                        })
+                    command.description.to_owned()
                 } else {
                     String::new()
                 }
@@ -54802,7 +54891,17 @@ fn analytics_selected_rows(
             );
         }
     }
-    (category.clone(), rows.clone())
+    let report_count = analytics_subsections(category, rows).len();
+    if report_count > 0 {
+        (
+            category.clone(),
+            vec![format!(
+                "{report_count} reports · expand the category and select a report"
+            )],
+        )
+    } else {
+        (category.clone(), rows.clone())
+    }
 }
 
 fn refresh_analytics_result_selection(state: &mut AppState) {
@@ -55728,10 +55827,11 @@ fn draw_analytics_browser(
     area: Rect,
     report_rows: &[String],
     selected_category: usize,
-    scroll: usize,
     selected_result: Option<&str>,
     expanded_categories: &BTreeSet<String>,
+    interaction: (usize, bool),
 ) {
+    let (scroll, results_focused) = interaction;
     let sections = analytics_sections(report_rows);
     let navigation = analytics_navigation_entries(&sections, expanded_categories);
     let selected_category = selected_category.min(navigation.len().saturating_sub(1));
@@ -55763,7 +55863,11 @@ fn draw_analytics_browser(
                 )
                 .block(
                     Block::default()
-                        .title("Analysis · ↑/↓ move · → expand · ← collapse")
+                        .title(if results_focused {
+                            "Analysis · Tab tree"
+                        } else {
+                            "Analysis · ↑/↓ · → expand · Tab results"
+                        })
                         .borders(Borders::ALL),
                 ),
             panes[0],
@@ -55786,7 +55890,7 @@ fn draw_analytics_browser(
                 .block(
                     Block::default()
                         .title(format!(
-                            "{result_title} · {} results · PgUp/PgDn · Enter",
+                            "{result_title} · {} results · Tab tree · ↑/↓ · Enter opens",
                             rows.len()
                         ))
                         .borders(Borders::ALL),
@@ -55819,7 +55923,11 @@ fn draw_analytics_browser(
             )
             .block(
                 Block::default()
-                    .title("Analysis · ↑/↓ · → expand · ← collapse")
+                    .title(if results_focused {
+                        "Analysis · Tab tree"
+                    } else {
+                        "Analysis · ↑/↓ · → expand · Tab results"
+                    })
                     .borders(Borders::ALL),
             ),
         panes[0],
@@ -55842,7 +55950,7 @@ fn draw_analytics_browser(
             .block(
                 Block::default()
                     .title(format!(
-                        "{result_title} · {} results · PgUp/PgDn · Enter",
+                        "{result_title} · {} results · Tab tree · ↑/↓ · Enter opens",
                         rows.len()
                     ))
                     .borders(Borders::ALL),
@@ -60218,13 +60326,27 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     .get_project()
                     .map(|project| project.title)
                     .unwrap_or_else(|_| "Book".into());
+                let actual = s
+                    .scenes
+                    .iter()
+                    .map(|scene| u64::from(s.displayed_scene_words(scene.0, scene.3)))
+                    .sum::<u64>()
+                    + content_units
+                        .iter()
+                        .map(|unit| u64::from(s.displayed_content_unit_words(unit)))
+                        .sum::<u64>();
                 let mut line = format!(
-                    "{} {title} · Book",
+                    "{} {title} · Book {}",
                     if pane.outline_book_collapsed {
                         "▸"
                     } else {
                         "▾"
-                    }
+                    },
+                    outline_word_budget_badge(
+                        &s.app,
+                        story_core::WordBudgetOwner::Book(id),
+                        actual
+                    )
                 );
                 line.push_str(&outline_book_column_suffix(
                     s,
@@ -60245,7 +60367,7 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                         && unit.parent_id == Some(id)
                 });
                 let mut line = format!(
-                    "{} {}{}{} · {} words",
+                    "{} {}{}{} · {}",
                     if collapsed { "▸" } else { "▾" },
                     title,
                     if own_prose.is_some_and(|unit| !unit.included) {
@@ -60258,7 +60380,11 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     } else {
                         ""
                     },
-                    node_words.get(&id).copied().unwrap_or(0),
+                    outline_word_budget_badge(
+                        &s.app,
+                        story_core::WordBudgetOwner::Section(id),
+                        node_words.get(&id).copied().unwrap_or(0)
+                    ),
                 );
                 if let Some(metadata) = metadata {
                     line.push_str(&outline_structural_column_suffix(
@@ -60284,7 +60410,7 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                         && unit.parent_id == Some(id)
                 });
                 let mut line = format!(
-                    "  {} {}{}{} · {} scene(s) · {words} words",
+                    "  {} {}{}{} · {} scene(s) · {}",
                     if collapsed { "▸" } else { "▾" },
                     title,
                     if own_prose.is_some_and(|unit| !unit.included) {
@@ -60298,6 +60424,11 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                         ""
                     },
                     scene_count,
+                    outline_word_budget_badge(
+                        &s.app,
+                        story_core::WordBudgetOwner::Chapter(id),
+                        words
+                    ),
                 );
                 if let Some(metadata) = metadata {
                     line.push_str(&outline_structural_column_suffix(
@@ -60351,8 +60482,14 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     } else {
                         " "
                     };
+                    let actual = u64::from(s.displayed_scene_words(id, scene.3));
+                    let budget = outline_word_budget_badge(
+                        &s.app,
+                        story_core::WordBudgetOwner::Scene(id),
+                        actual,
+                    );
                     let mut line = format!(
-                        "  {scene_expansion} {}{}",
+                        "  {scene_expansion} {}{} {budget}",
                         if pane.selected_scenes.contains(&id) {
                             "[x] "
                         } else {
@@ -63656,6 +63793,69 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             .any(|(event, _)| same_keycode(event.code, k.code) && event.modifiers == k.modifiers)
         && handle_wordstar_editor_key(s, k)?
     {
+        return Ok(false);
+    }
+    if s.workspace == Workspace::Outline
+        && s.menu.is_none()
+        && s.command_palette.is_none()
+        && s.mode.is_none()
+        && s.help_panel.is_none()
+        && k.modifiers == KeyModifiers::CONTROL
+        && matches!(k.code, KeyCode::Char('c' | 'v'))
+    {
+        if k.code == KeyCode::Char('c') {
+            s.outline_clipboard = match focused_outline_row(s) {
+                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => {
+                    Some(OutlineClipboardItem::Structural(id))
+                }
+                Some(OutlineRow::Scene(id)) => Some(OutlineClipboardItem::Scene(id)),
+                _ => None,
+            };
+            s.message = if s.outline_clipboard.is_some() {
+                "Outline subtree copied · Ctrl+V pastes a new independent copy".into()
+            } else {
+                "Select a Section, Chapter or Scene to copy its outline subtree".into()
+            };
+            return Ok(false);
+        }
+        let Some(source) = s.outline_clipboard else {
+            s.message = "Copy a Section, Chapter or Scene in the Outline before pasting".into();
+            return Ok(false);
+        };
+        let duplicate = match source {
+            OutlineClipboardItem::Structural(id) => {
+                let title = s
+                    .app
+                    .list_structural_nodes()?
+                    .into_iter()
+                    .find(|node| node.id == id)
+                    .map(|node| node.title)
+                    .ok_or("copied outline item no longer exists")?;
+                let duplicate = s.app.duplicate_structural_node(id)?;
+                (OutlineClipboardItem::Structural(duplicate), title)
+            }
+            OutlineClipboardItem::Scene(id) => {
+                let title = s.app.get_scene(id)?.scene.title;
+                let duplicate = s.app.duplicate_scene(id)?;
+                (OutlineClipboardItem::Scene(duplicate), title)
+            }
+        };
+        s.refresh()?;
+        s.selected = outline_rows(s)
+            .iter()
+            .position(|row| match (row, duplicate.0) {
+                (
+                    OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. },
+                    OutlineClipboardItem::Structural(copy),
+                ) => *id == copy,
+                (OutlineRow::Scene(id), OutlineClipboardItem::Scene(copy)) => *id == copy,
+                _ => false,
+            })
+            .unwrap_or(s.selected);
+        s.message = format!(
+            "Pasted ‘{}’ with fresh identities · copied subtree selected",
+            duplicate.1
+        );
         return Ok(false);
     }
     if let Some(command) = registered_global_command_for_key(s, k) {
@@ -67228,6 +67428,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             s.message = "Outline tree focused · Enter opens the selected item".into();
         }
+        KeyCode::Tab if s.workspace == Workspace::Analytics => {
+            if let Some(pane) = s.focused_registered_pane_mut() {
+                pane.analytics_results_focused = !pane.analytics_results_focused;
+            }
+            s.message = if s
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.analytics_results_focused)
+            {
+                "Analysis results focused · ↑/↓ select a result · Enter opens its source · Tab returns to reports".into()
+            } else {
+                "Analysis report tree focused · ↑/↓ categories · → expand · Tab focuses results"
+                    .into()
+            };
+        }
+        KeyCode::BackTab if s.workspace == Workspace::Analytics => {
+            if let Some(pane) = s.focused_registered_pane_mut() {
+                pane.analytics_results_focused = false;
+            }
+            s.message =
+                "Analysis report tree focused · ↑/↓ categories · → expand · Tab focuses results"
+                    .into();
+        }
         // Tab remains local to editors, controls, and dialogue field navigation.
         // Global pane focus uses the approved Ctrl+Backslash prefix instead.
         KeyCode::Tab | KeyCode::BackTab => {}
@@ -67249,20 +67471,41 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             change_analytics_expansion(s, false);
         }
         KeyCode::Up | KeyCode::Char('k') if s.workspace == Workspace::Analytics => {
-            s.selected = s.selected.saturating_sub(1);
-            s.scroll = 0;
-            refresh_analytics_result_selection(s);
+            if s.focused_registered_pane()
+                .is_some_and(|pane| pane.analytics_results_focused)
+            {
+                s.scroll = s.scroll.saturating_sub(1);
+                refresh_analytics_result_selection(s);
+            } else {
+                s.selected = s.selected.saturating_sub(1);
+                s.scroll = 0;
+                refresh_analytics_result_selection(s);
+            }
         }
         KeyCode::Down | KeyCode::Char('j') if s.workspace == Workspace::Analytics => {
-            let sections = analytics_sections(&workspace_items(s));
-            let expanded = s
-                .focused_registered_pane()
-                .map(|pane| pane.analytics_expanded_categories.clone())
-                .unwrap_or_default();
-            let count = analytics_navigation_entries(&sections, &expanded).len();
-            s.selected = next_list_selection(s.selected, count);
-            s.scroll = 0;
-            refresh_analytics_result_selection(s);
+            if s.focused_registered_pane()
+                .is_some_and(|pane| pane.analytics_results_focused)
+            {
+                let sections = analytics_sections(&workspace_items(s));
+                let expanded = s
+                    .focused_registered_pane()
+                    .map(|pane| pane.analytics_expanded_categories.clone())
+                    .unwrap_or_default();
+                let navigation = analytics_navigation_entries(&sections, &expanded);
+                let (_, rows) = analytics_selected_rows(&sections, navigation.get(s.selected));
+                s.scroll = (s.scroll + 1).min(rows.len().saturating_sub(1));
+                refresh_analytics_result_selection(s);
+            } else {
+                let sections = analytics_sections(&workspace_items(s));
+                let expanded = s
+                    .focused_registered_pane()
+                    .map(|pane| pane.analytics_expanded_categories.clone())
+                    .unwrap_or_default();
+                let count = analytics_navigation_entries(&sections, &expanded).len();
+                s.selected = next_list_selection(s.selected, count);
+                s.scroll = 0;
+                refresh_analytics_result_selection(s);
+            }
         }
         KeyCode::PageUp if s.workspace == Workspace::Analytics => {
             s.scroll = s.scroll.saturating_sub(1);
@@ -67317,6 +67560,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.resume_tutorial()?;
         }
         KeyCode::Enter if s.workspace == Workspace::Research && s.proposal_review_active => {}
+        KeyCode::Enter
+            if s.workspace == Workspace::Analytics
+                && !s
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.analytics_results_focused) =>
+        {
+            if let Some(pane) = s.focused_registered_pane_mut() {
+                pane.analytics_results_focused = true;
+            }
+            s.message = "Analysis results focused · ↑/↓ select · Enter opens source · Tab returns to reports".into();
+        }
         KeyCode::Enter if s.workspace == Workspace::Analytics => {
             let sections = analytics_sections(&workspace_items(s));
             let expanded = s
@@ -68499,7 +68753,7 @@ mod tests {
         assert!(detail.contains("Locations: Harbour → —"), "{detail}");
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..7 {
+        for _ in 0..9 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -73194,6 +73448,25 @@ mod tests {
     #[test]
     fn command_registry_has_stable_unique_ids_and_compile_taxonomy() {
         let registry = command_registry();
+        let bulk = command_by_id("document.insert-multiple").unwrap();
+        assert_eq!(bulk.category, "Outline");
+        assert!(bulk.palette_aliases.contains(&"generate chapters"));
+        assert_eq!(
+            command_by_id("project.book-metadata").unwrap().category,
+            "Outline"
+        );
+        assert_eq!(
+            command_by_id("edit.document-start")
+                .unwrap()
+                .default_shortcuts,
+            &["Ctrl+Home"]
+        );
+        assert_eq!(
+            command_by_id("edit.document-end")
+                .unwrap()
+                .default_shortcuts,
+            &["Ctrl+End"]
+        );
         assert_eq!(
             command_by_id("menu.main").unwrap().default_shortcuts,
             &["Ctrl+/", "Alt+M", "F10"]
@@ -78350,7 +78623,7 @@ mod tests {
                 .content
                 .contains("U+200B")
         );
-        state.editor_preferences.contextual_help = true;
+        state.editor_preferences.contextual_help = false;
         let review_index = state
             .pane_states
             .panes
@@ -81602,6 +81875,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -90841,6 +91115,113 @@ mod tests {
     }
 
     #[test]
+    fn find_replace_case_toggle_is_visible_and_changes_search_options() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "First", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        open_find_panel(&mut state, false);
+
+        let render = |state: &mut AppState| {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+            terminal.draw(|frame| draw(frame, state)).unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+        };
+        let before = state.find_panel.as_ref().unwrap().case_sensitive;
+        assert!(render(&mut state).contains("Case-sensitive matching:"));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT),
+        )
+        .unwrap();
+        assert_eq!(state.find_panel.as_ref().unwrap().case_sensitive, !before);
+        let after = render(&mut state);
+        assert!(after.contains("Case-sensitive matching:"));
+        assert!(after.contains(if before { "[ ]" } else { "[x]" }));
+    }
+
+    #[test]
+    fn ctrl_home_and_ctrl_end_navigate_to_document_boundaries() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "First", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "First line\nLast line")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (1, 4);
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.cursor, (0, 0));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.cursor, (1, 9));
+    }
+
+    #[test]
+    fn quick_compile_uses_book_default_and_confirms_the_created_output_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Ready for the reader.")
+            .unwrap();
+        app.set_project_setting("quick_compile_format", "txt")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+
+        state.quick_compile().unwrap();
+
+        let output = project_path.join("Novel.txt");
+        assert!(output.is_file());
+        assert!(state.message.contains("Quick Compile succeeded"));
+        assert!(state.message.contains(output.to_str().unwrap()));
+    }
+
+    #[test]
+    fn outline_word_budget_badges_distinguish_calculated_and_manual_targets() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        app.set_word_budget_target(
+            story_core::WordBudgetOwner::Book(app.get_project().unwrap().id),
+            Some(1500),
+        )
+        .unwrap();
+        app.recalculate_word_budgets().unwrap();
+        assert_eq!(
+            outline_word_budget_badge(&app, story_core::WordBudgetOwner::Chapter(chapter), 599),
+            "[599 / ~1500]"
+        );
+        app.set_word_budget_target(story_core::WordBudgetOwner::Chapter(chapter), Some(1500))
+            .unwrap();
+        assert_eq!(
+            outline_word_budget_badge(&app, story_core::WordBudgetOwner::Chapter(chapter), 599),
+            "[599 / 1500]"
+        );
+    }
+
+    #[test]
     fn find_replace_shows_a_visible_caret_and_moves_it_by_unicode_grapheme() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -93659,6 +94040,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -93812,6 +94194,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -94085,6 +94468,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -94242,6 +94626,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -94553,6 +94938,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -94710,6 +95096,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -95528,7 +95915,7 @@ mod tests {
                 .default_shortcuts
                 .is_empty()
         );
-        state.editor_preferences.contextual_help = false;
+        state.editor_preferences.contextual_help = true;
         state.message = "Important status".into();
         for top in visible_menu_category_indices(&state) {
             state.open_menu_category(top);
@@ -95549,8 +95936,6 @@ mod tests {
                     .map(|cell| cell.symbol())
                     .collect::<String>();
                 assert!(!screen.contains("Unavailable:"), "{top}: {screen}");
-                assert!(!screen.contains("choose · Enter run"), "{top}: {screen}");
-                assert!(screen.contains("Important status"), "{top}: {screen}");
             }
         }
         state.open_menu_category(buffer_menu);
@@ -96979,6 +97364,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -97353,6 +97739,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -101753,6 +102140,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -101920,6 +102308,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -102139,6 +102528,7 @@ mod tests {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
             user_snippets: BTreeMap::new(),
@@ -104156,7 +104546,7 @@ mod tests {
     }
 
     #[test]
-    fn compile_format_command_opens_save_as_and_creates_docx() {
+    fn compile_format_command_uses_book_default_and_can_create_docx() {
         let directory = tempfile::tempdir().unwrap();
         let project_path = directory.path().join("Novel");
         let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
@@ -104185,18 +104575,18 @@ mod tests {
         .unwrap();
         assert!(matches!(
             state.file_browser.as_ref().unwrap().purpose,
-            FileBrowserPurpose::Compile(story_document::CompileFormat::Docx)
+            FileBrowserPurpose::Compile(story_document::CompileFormat::Epub)
         ));
-        assert_eq!(state.file_browser.as_ref().unwrap().name, "Novel.docx");
+        assert_eq!(state.file_browser.as_ref().unwrap().name, "Novel.epub");
         state
             .handle_file_browser_key(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE))
             .unwrap();
         assert!(matches!(
             state.file_browser.as_ref().unwrap().purpose,
-            FileBrowserPurpose::Compile(story_document::CompileFormat::Pdf)
+            FileBrowserPurpose::Compile(story_document::CompileFormat::Docx)
         ));
-        assert_eq!(state.file_browser.as_ref().unwrap().name, "Novel.pdf");
-        for _ in 0..8 {
+        assert_eq!(state.file_browser.as_ref().unwrap().name, "Novel.docx");
+        for _ in 0..9 {
             state
                 .handle_file_browser_key(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE))
                 .unwrap();
@@ -108067,6 +108457,15 @@ mod tests {
         assert!(styled("under").contains(Modifier::UNDERLINED));
         assert!(styled("strike").contains(Modifier::CROSSED_OUT));
         assert!(styled("quote line").contains(Modifier::ITALIC));
+        let quote_marker = cells
+            .iter()
+            .enumerate()
+            .find(|(_, cell)| cell.symbol() == "│")
+            .expect("block quote has a visible, displaced left rule");
+        assert!(
+            quote_marker.0 % 100 >= 2,
+            "quote text is horizontally indented"
+        );
 
         state.save().unwrap();
         let reopened = WriterApp::open_project(&project).unwrap();
@@ -108129,6 +108528,7 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_results_focused: false,
             analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: None,
@@ -108306,6 +108706,7 @@ mod tests {
             workspace: Workspace::Outline,
             selected: 2,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_results_focused: false,
             analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: Some(format!("scene:{later}")),
@@ -108454,6 +108855,7 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_results_focused: false,
             analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: None,
@@ -108601,6 +109003,7 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_results_focused: false,
             analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: None,

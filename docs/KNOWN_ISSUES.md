@@ -1,3 +1,7 @@
+# Alpha 129 bounded UAT findings (14 December 2026)
+
+The exact Alpha 128 findings and implementation disposition are tracked in `tools/ALPHA_129_UAT_CHECKLIST.md`. Alpha 129 does not close human acceptance. Outstanding blockers for this corrective set: 128-004/#120 B33 bidirectional subtree transformation; 128-009/#89 selection-based document split/merge. Partial retest remains for 128-001 recursive duplicate failure (not reproduced in targeted storage regression), 128-007 visible active-match highlight/skip behavior, and 128-012 analytics keyboard drill-down/layout. Full T4 is not part of this exploratory Alpha package.
+
 # 14 December 2026 — #111/#114 recursive Scene movement
 
 The working tree extends `311de7c` to allow Shift+Up/Down across an outline
@@ -1150,9 +1154,11 @@ pending. Global bulk selection,
 removed-scene/filter projections and other inactive-view parity are not fixed
 by this increment. Neither frozen package is changed.
 
-Alpha 89 is now separately frozen at `test-builds/alpha-uat-89-d627096`
-(exact source `d6270968d9c3aa0a204328625fae622e1f2742f2`).
-Use `./test-builds/alpha-uat-89-d627096/run.sh --debug` for diagnostics.
+Alpha 89 was separately frozen at `test-builds/alpha-uat-89-d627096`
+(exact source `d6270968d9c3aa0a204328625fae622e1f2742f2`). This historical
+package was retired on 14 December 2026; the launch path below is no longer
+available. Do not recreate it. Preserve its separate archived diagnostic
+evidence and LibreOffice profile.
 Isolated clean-source release packaging, fresh sample databases, pre/post
 relocation launcher/pane checks, production diagnostics and published checksums
 pass. All 28 files have a retained frozen inventory. Alpha 87 remains the next

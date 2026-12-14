@@ -1,4 +1,22 @@
+# Current checkpoint — Alpha UAT 129 bounded correction (14 December 2026)
+
+This checkpoint is limited to Alpha 128 findings. Alpha 129 will contain focused improvements and explicit residuals; it is not Beta 1 and no full T4 suite is being run. Corrected/implemented paths: Outline menu/palette access to existing 25×3 bulk generation, contextual Outline Ctrl+C/Ctrl+V recursive copy using fresh identities, visible Block Quote rendering, Ctrl+Home/Ctrl+End, explicit Find/Replace case toggle, actual/planned outline budget badges, analytics category/result focus changes, Quick Compile output existence/path confirmation, Book-default compile format, and removal of Tools > Book Metadata duplication. Existing heading/TOC controls and match navigation are retained.
+
+Verified focused runs: terminal tests for formatting, command registry, compile/export defaults, disabled-menu rendering, case toggle, document edges, Quick Compile and budget labels; publication heading/TOC test; storage recursive branch duplication test; production PTY for 25 Chapters × 3 Scenes and Outline subtree copy/paste with persisted reopen checks. `cargo check -p writers-ide-terminal` passed. Full T4 is intentionally not run for this Alpha checkpoint.
+
+Outstanding within this cycle: 128-004/#120 B33 bidirectional descendant kind conversion and 128-009/#89 selection-based split/merge remain unimplemented; they require safe content/identity-preserving operations. 128-001's reported uniqueness failure did not reproduce in the targeted recursive branch-copy test. 128-007 and 128-012 need stronger visible acceptance and human retest. See `tools/ALPHA_129_UAT_CHECKLIST.md` and the package checklist for all 16 dispositions. Human acceptance remains open.
+
 # Current checkpoint — Alpha UAT 128 formatting controls, 14 December 2026
+
+**Alpha 89 retirement:** The obsolete `test-builds/alpha-uat-89-d627096`
+directory was removed again on 14 December. Inspection found only a
+LibreOffice registry profile, no open process, and no operational source-code
+reference capable of allocating/building Alpha 89; numbering is durably at
+128, so the next package is 129 or higher. The registry-only copy under
+`preserved-uat-data` is retained as the only preserved copy of that LibreOffice
+preference. The separate archived UAT diagnostics and reports also remain
+untouched. The exact external process that recreated the profile is not
+established; if it returns, capture the writer process before deleting it.
 
 Alpha 128 adds author-facing Format-menu operations for Underline,
 Strikethrough and multiline Block Quote. Formatting edits preserve canonical
@@ -572,8 +590,10 @@ Format-menu PTY (1/1, 6.04 s), warnings-denied terminal Clippy, workspace
 format check, PTY Python syntax, and `git diff --check`. T4 has not been rerun
 after this bounded increment; human acceptance remains open. Latest author
 clarifications were reviewed through #105/#106/#112/#114 and the relevant
-editor requirements in #81; Alpha 89 cleanup remains deferred until the next
-package operation.
+editor requirements in #81. **The Alpha 89 cleanup deferral below is
+superseded:** its profile-only package remnant was removed on 14 December
+2026. Do not restore or rebuild that historical package; keep the separate
+archived UAT evidence and preserved LibreOffice profile.
 
 The current outstanding work should be selected from current code and the
 latest accepted requirements rather than copied from older UAT snapshots;
@@ -581,8 +601,9 @@ several issues in the investigation plan have since been implemented (for
 example, New Folder now has a cancellable name dialogue, and typed custom
 metadata supports structural owners). The initial sandboxed GitHub request
 failed, but issue-list/comment retrieval succeeded with authorized access.
-Do not modify or prune Alpha 89 until the next UAT packaging operation; the
-author authorized its removal then.
+Historical instruction, superseded 14 December 2026: Alpha 89 was retired and
+its profile-only package remnant removed. See the current checkpoint at the
+top of this handover.
 
 Follow-up: latest #105 comment (Alpha 121) raised a hypothesis that a pristine
 scratch pane may falsely mark a project unsaved. The production PTY journey

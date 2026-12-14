@@ -4671,7 +4671,7 @@ fn bulk_outline_insertion_uses_the_production_menu_and_persists_through_reopen()
 
 #[cfg(target_os = "linux")]
 #[test]
-fn bulk_hierarchical_outline_generation_creates_twenty_chapters_and_sixty_scenes() {
+fn bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy_five_scenes() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
@@ -4697,9 +4697,9 @@ fn bulk_hierarchical_outline_generation_creates_twenty_chapters_and_sixty_scenes
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let nodes = reopened.list_structural_nodes().unwrap();
-    assert_eq!(nodes.len(), 20);
+    assert_eq!(nodes.len(), 25);
     let scenes = reopened.list_scenes(false).unwrap();
-    assert_eq!(scenes.len(), 60);
+    assert_eq!(scenes.len(), 75);
     for (number, chapter) in nodes.iter().enumerate() {
         assert_eq!(chapter.title, format!("Chapter {}", number + 1));
         let chapter_scenes = scenes
@@ -4715,6 +4715,68 @@ fn bulk_hierarchical_outline_generation_creates_twenty_chapters_and_sixty_scenes
             ["Scene 1", "Scene 2", "Scene 3"]
         );
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Outline Clipboard Project");
+    let mut app = WriterApp::create_project(&project, "Outline Clipboard").unwrap();
+    let part = app.create_section("Part Three", 0).unwrap();
+    let chapter = app.create_chapter(Some(part), "Chapter 7", 0).unwrap();
+    app.update_structural_node_synopsis(chapter, "A preserved chapter synopsis.")
+        .unwrap();
+    let scene = app.create_scene(chapter, "Scene 1", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Prose in the copied subtree.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("outline-subtree-copy-paste")
+        .output()
+        .expect("copy and paste a subtree through the production terminal UI");
+    assert!(
+        result.status.success(),
+        "outline copy/paste PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    let duplicate = nodes
+        .iter()
+        .find(|node| node.title == "Part Three (copy)")
+        .expect("pasted subtree is persisted after reopen");
+    assert_ne!(duplicate.id, part);
+    let copied_chapter = nodes
+        .iter()
+        .find(|node| node.parent_id == Some(duplicate.id))
+        .expect("chapter parentage is preserved");
+    assert_ne!(copied_chapter.id, chapter);
+    assert_eq!(copied_chapter.synopsis, "A preserved chapter synopsis.");
+    let copied_scene = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .find(|record| record.chapter_id == Some(copied_chapter.id))
+        .expect("scene descendant is copied");
+    assert_ne!(copied_scene.scene.id, scene);
+    assert_eq!(
+        reopened.load_scene_text(copied_scene.scene.id).unwrap().0,
+        "Prose in the copied subtree."
+    );
 }
 
 #[cfg(target_os = "linux")]

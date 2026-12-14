@@ -213,6 +213,7 @@ def main():
     cross_document_clipboard = modes == ["cross-document-clipboard"]
     bulk_outline_insert = modes == ["bulk-outline-insert"]
     bulk_hierarchical_outline = modes == ["bulk-hierarchical-outline"]
+    outline_subtree_copy_paste = modes == ["outline-subtree-copy-paste"]
     bulk_recursive_outline = modes == ["bulk-recursive-outline"]
     scene_status_picker = modes == ["scene-status-picker"]
     bulk_scene_status = modes == ["bulk-scene-status"]
@@ -458,6 +459,7 @@ def main():
         or cross_document_clipboard
         or bulk_outline_insert
         or bulk_hierarchical_outline
+        or outline_subtree_copy_paste
         or bulk_recursive_outline
         or scene_status_picker
         or bulk_scene_status
@@ -12400,12 +12402,12 @@ def main():
                 timeout=3.0,
             ):
                 raise AssertionError("hierarchical bulk creation controls were not visible")
-            # Quantity 5 -> 20, then Tab through pattern and starting number
+            # Quantity 5 -> 25, then Tab through pattern and starting number
             # to the nested Scene count. Set 0 -> 3; Enter performs one batch.
-            os.write(master, b"\t\x7f20\t\t\t\x7f3\t\r")
-            if not wait_for_screen_fragments((b"Inserted 20 chapters and 60 scenes",), dialog_start, timeout=8.0):
+            os.write(master, b"\t\x7f25\t\t\t\x7f3\t\r")
+            if not wait_for_screen_fragments((b"Inserted 25 chapters and 75 scenes",), dialog_start, timeout=8.0):
                 raise AssertionError(
-                    "20 chapter / 60 scene generation did not complete atomically; screen: "
+                    "25 chapter / 75 scene generation did not complete atomically; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             request_saved_quit()
@@ -12417,7 +12419,32 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after hierarchical bulk creation")
-            print("PTY hierarchical bulk creation passed: the Outline dialogue created 20 numbered Chapters with three Scenes each in one operation.")
+            print("PTY hierarchical bulk creation passed: the Outline dialogue created 25 numbered Chapters with three Scenes each in one operation.")
+            return
+
+        if outline_subtree_copy_paste:
+            choose_pane_view(1, "Outline")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("Switch View did not open the Outline")
+            if not move_outline_selection_to_title("Part Three"):
+                raise AssertionError("the seeded subtree was not selectable in the Outline")
+            copy_start = len(output)
+            os.write(master, b"\x03")
+            if not wait_for_screen_fragments((b"Outline subtree copied",), copy_start, timeout=3.0):
+                raise AssertionError("Ctrl+C did not copy the focused Outline subtree")
+            os.write(master, b"\x16")
+            if not wait_for_screen_fragments((b"Pasted",), copy_start, timeout=5.0):
+                raise AssertionError("Ctrl+V did not paste a fresh Outline subtree")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 6.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after outline subtree paste")
+            print("PTY outline subtree copy/paste passed through Ctrl+C/Ctrl+V with persistence on exit.")
             return
 
         if bulk_recursive_outline:

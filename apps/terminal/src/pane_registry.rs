@@ -916,6 +916,8 @@ pub(super) struct PaneState {
     pub(super) selected: usize,
     /// Expanded report branches in this pane's hierarchical Analysis browser.
     pub(super) analytics_expanded_categories: BTreeSet<String>,
+    /// Keyboard focus between the Analysis tree and its result list.
+    pub(super) analytics_results_focused: bool,
     /// Result identity currently selected in this pane's Analysis browser.
     /// The report is rebuilt while drawing; retaining the row identity keeps
     /// Enter routed to the result the author actually saw selected.
@@ -1072,6 +1074,7 @@ impl PaneState {
             scene_search_ids: None,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_results_focused: false,
             analytics_selected_result: None,
             analytics_selection_snapshot: None,
             outline_detail_focused: false,

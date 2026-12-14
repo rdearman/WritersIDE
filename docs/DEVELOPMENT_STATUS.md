@@ -1,3 +1,7 @@
+# 14 December 2026 — Alpha UAT 129 bounded corrective checkpoint
+
+Alpha 129's bounded changes and targeted evidence are summarized in `docs/DEVELOPMENT_HANDOVER.md` and `tools/ALPHA_129_UAT_CHECKLIST.md`. The production PTY created 25 Chapters with three Scenes apiece from the Outline bulk dialogue and copied a populated outline subtree through Ctrl+C/Ctrl+V, then verified persisted structure/prose after reopening. Focused tests cover the current editor/publication/UI changes; full T4 was not run. Known incomplete acceptance: P0 128-004 subtree type conversion, P1 128-009 selection split/merge, partial rendered match-highlight and analytics interactions, and human UAT. This is an exploratory package only.
+
 # 14 December 2026 — Alpha UAT 128 semantic formatting controls
 
 The Format menu now exposes Underline, Strikethrough and Block Quote commands.
@@ -4464,14 +4468,12 @@ other inactive workspaces and legacy reference controls remain outstanding;
 this is not completion of #79 or human acceptance. Frozen Alpha 87/88 packages
 are unchanged.
 
-### Immutable Alpha 89 development package
+### Historical Alpha 89 development package — retired 14 December 2026
 
-Alpha 89 is separately frozen at `test-builds/alpha-uat-89-d627096`, from exact
-source `d6270968d9c3aa0a204328625fae622e1f2742f2`. Launch with diagnostics:
-
-```bash
-./test-builds/alpha-uat-89-d627096/run.sh --debug
-```
+Alpha 89 was frozen at `test-builds/alpha-uat-89-d627096`, from exact source
+`d6270968d9c3aa0a204328625fae622e1f2742f2`. The package was retired on 14
+December 2026 and must not be restored or rebuilt. Its archived diagnostic
+evidence and separately preserved LibreOffice profile remain available.
 
 The established packager built a clean Git archive with a private release
 target, generated fresh synthetic projects using the bundled CLI, and verified

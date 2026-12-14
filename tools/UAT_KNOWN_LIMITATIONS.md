@@ -1,3 +1,23 @@
+## Alpha 129 corrective checkpoint — 14 December 2026
+
+Alpha 129 is an exploratory corrective package for the 16 Alpha 128 findings.
+It must not be treated as a Beta candidate. Focused tests cover the new Outline
+bulk-generation discoverability, independent subtree copy/paste clipboard,
+block-quote rendering, document-boundary navigation, Find/Replace case toggle,
+outline budget badges, analytics result focus, Quick Compile output verification,
+Compile format defaults, and existing publication heading controls. Production
+PTY tests create 25 Chapters × 3 Scenes and copy a populated structural subtree
+through the real application, then verify persisted state after reopen.
+
+Known unresolved findings: 128-004 B33 bidirectional subtree type conversion
+is not implemented; 128-009 selection-based manuscript document split/merge is
+not implemented. 128-001's reported recursive UNIQUE failure was not reproduced
+in the targeted recursive-copy storage regression. 128-007's existing active
+match selection/navigation was not given a new rendered end-to-end regression.
+128-012 received UI corrections but requires human keyboard/drill-down retest.
+Full T4 was not run. Exact evidence and all 16 dispositions are in
+UAT-CHECKLIST.md. Human acceptance is pending.
+
 # Current Alpha UAT limitations
 
 ## Alpha 124 checkpoint — verification limitations and new #105 findings

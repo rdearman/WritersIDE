@@ -271,6 +271,18 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Retest #105 per-Book Quick Compile defaults from Book metadata, including format persistence after reopen, project-name output in the project folder, repeat compilation and no silent overwrite of unrelated files.
 EOF
 
+# Alpha 129 is an explicitly scoped corrective checkpoint. Keep its detailed
+# finding-by-finding disposition with the immutable bundle without carrying
+# that cycle's checklist into later Alpha builds.
+if [[ "$NUMBER" == "129" ]]; then
+  CHECKLIST="$WORK/source/tools/ALPHA_129_UAT_CHECKLIST.md"
+  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
+    echo "Alpha 129 requires its committed finding-by-finding UAT checklist" >&2
+    exit 1
+  fi
+  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
+fi
+
 if ! grep -Fq 'launch diagnostic mode with ./run.sh --debug' "$BUNDLE_STAGE/UAT-CHECKLIST.md" \
   || grep -Fq 'run ,' "$BUNDLE_STAGE/UAT-CHECKLIST.md"; then
   echo "Generated UAT checklist contains invalid diagnostic instructions." >&2
