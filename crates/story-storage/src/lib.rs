@@ -3482,10 +3482,10 @@ impl ProjectStore {
         tx.commit()?;
         Ok(summaries)
     }
-    /// Change a structural node's descriptive kind without replacing its
-    /// stable identity, title, parent, sibling position, descendants, placed
-    /// scenes, or attached metadata. Own prose remains tied to its compatible
-    /// SectionBody/ChapterBody type and must be resolved before conversion.
+    /// Change a structural node's kind without replacing its stable identity,
+    /// title, parent, sibling position, descendants, placed scenes, or attached
+    /// metadata. Direct prose documents retain their identity and bytes while
+    /// their semantic body kind follows the converted structural owner.
     pub fn convert_structural_node(&mut self, id: NodeId, target: NodeKind) -> Result<()> {
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let (source, archived): (String, bool) = tx
@@ -3504,33 +3504,73 @@ impl ProjectStore {
             return Ok(());
         }
 
-        let has_chapter_prose: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM content_unit WHERE parent_node_id=?1 AND kind='chapter_body')",
-            [id.to_string()],
-            |row| row.get(0),
-        )?;
-        if source == NodeKind::Chapter.as_str() && target != NodeKind::Chapter && has_chapter_prose
-        {
-            return Err(StorageError::Invalid(
-                "this chapter has direct prose; move or remove that prose document before converting it".into(),
-            ));
-        }
+        let body_kind: Option<String> = tx
+            .query_row(
+                "SELECT kind FROM content_unit WHERE parent_node_id=?1 AND kind IN('section_body','chapter_body') AND archived=0",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let converted_body_kind = match (body_kind.as_deref(), target) {
+            (Some("section_body"), NodeKind::Chapter) => Some("chapter_body"),
+            (Some("chapter_body"), NodeKind::Section) => Some("section_body"),
+            (Some(_), _) => {
+                return Err(StorageError::Invalid(
+                    "this outline type cannot retain its direct prose document after conversion"
+                        .into(),
+                ));
+            }
+            (None, _) => None,
+        };
 
-        let has_section_prose: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM content_unit WHERE parent_node_id=?1 AND kind='section_body')",
-            [id.to_string()],
-            |row| row.get(0),
+        // A typed value is keyed by (owner kind, stable owner ID, field ID).
+        // Make the existing definitions applicable to the new owner kind
+        // before changing the tagged value rows; no values are copied or lost.
+        let target_owner_kind = target.as_str();
+        tx.execute(
+            "INSERT OR IGNORE INTO custom_field_applicability(field_id,owner_kind)
+             SELECT field_id,?2 FROM custom_field_owner_value WHERE owner_id=?1 AND owner_kind=?3",
+            params![id.to_string(), target_owner_kind, source],
         )?;
-        if source == NodeKind::Section.as_str() && target != NodeKind::Section && has_section_prose
-        {
-            return Err(StorageError::Invalid(
-                "this section has direct prose; move or remove that prose document before converting it".into(),
-            ));
-        }
 
+        // These guards normally prevent a kind change that temporarily
+        // mismatches a direct prose unit. The transaction changes the owner
+        // kind and body kind together, then reinstates the schema guards before
+        // commit. SQLite DDL is transactional, so every error rolls back all
+        // three changes and leaves the original constraints in place.
+        tx.execute_batch(
+            "DROP TRIGGER structural_node_kind_conversion_guard;
+             DROP TRIGGER structural_node_kind_not_content_unit;",
+        )?;
         tx.execute(
             "UPDATE structural_node SET kind=?2,updated_at=?3 WHERE id=?1 AND archived=0",
             params![id.to_string(), target.as_str(), now()],
+        )?;
+        if let Some(body_kind) = converted_body_kind {
+            tx.execute(
+                "UPDATE content_unit SET kind=?2,updated_at=?3 WHERE parent_node_id=?1 AND archived=0 AND kind IN('section_body','chapter_body')",
+                params![id.to_string(), body_kind, now()],
+            )?;
+        }
+        tx.execute(
+            "UPDATE custom_field_owner_value SET owner_kind=?2 WHERE owner_id=?1 AND owner_kind=?3",
+            params![id.to_string(), target_owner_kind, source],
+        )?;
+        tx.execute_batch(
+            "CREATE TRIGGER structural_node_kind_not_content_unit BEFORE UPDATE OF kind ON structural_node BEGIN
+               SELECT CASE WHEN EXISTS(SELECT 1 FROM content_unit WHERE parent_node_id=OLD.id AND
+                 ((kind='chapter_body' AND NEW.kind<>'chapter') OR (kind='section_body' AND NEW.kind<>'section')))
+                 THEN RAISE(ABORT,'structural kind conflicts with existing direct prose') END;
+             END;
+             CREATE TRIGGER structural_node_kind_conversion_guard
+             BEFORE UPDATE OF kind ON structural_node WHEN NEW.kind<>OLD.kind BEGIN
+               SELECT CASE WHEN NEW.kind<>'chapter' AND EXISTS(
+                 SELECT 1 FROM content_unit WHERE parent_node_id=OLD.id AND kind='chapter_body'
+               ) THEN RAISE(ABORT,'move or preserve the chapter prose before converting it') END;
+               SELECT CASE WHEN NEW.kind<>'section' AND EXISTS(
+                 SELECT 1 FROM content_unit WHERE parent_node_id=OLD.id AND kind='section_body'
+               ) THEN RAISE(ABORT,'move or preserve the section prose before converting it') END;
+             END;",
         )?;
         tx.commit()?;
         Ok(())
@@ -19170,6 +19210,147 @@ mod tests {
         assert_eq!(reopened_nodes.len(), 2);
         assert!(reopened_nodes.iter().any(|node| node.id == section));
         assert!(reopened_nodes.iter().any(|node| node.id == child));
+    }
+
+    #[test]
+    fn structural_conversion_keeps_prose_budget_and_typed_metadata_attached() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let body = store
+            .create_content_unit(
+                ContentUnitKind::SectionBody,
+                "Part One prose",
+                Some(section),
+                0,
+                Some(12_000),
+            )
+            .unwrap();
+        let (_, original_hash) = store.load_content_unit_text(body).unwrap();
+        store
+            .save_content_unit_text(body, Some(&original_hash), "A section-level passage.\n")
+            .unwrap();
+        let field = CustomFieldDefinition {
+            id: FieldId::new(),
+            name: "planning-note".into(),
+            field_type: FieldType::LongText,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        };
+        store
+            .define_custom_field_for_owners(
+                &field,
+                &[CustomFieldOwnerKind::Section, CustomFieldOwnerKind::Chapter],
+            )
+            .unwrap();
+        store
+            .set_custom_field_for_owner(
+                CustomFieldOwner::Section(section),
+                field.id,
+                &FieldValue::Text("Keep this typed value".into()),
+            )
+            .unwrap();
+        store
+            .conn
+            .execute(
+                "UPDATE structural_node SET target_words=52000 WHERE id=?1",
+                [section.to_string()],
+            )
+            .unwrap();
+
+        store
+            .convert_structural_node(section, NodeKind::Chapter)
+            .unwrap();
+        assert_eq!(
+            store.load_content_unit_text(body).unwrap().0,
+            "A section-level passage.\n"
+        );
+        assert_eq!(
+            store
+                .conn
+                .query_row(
+                    "SELECT kind FROM content_unit WHERE id=?1",
+                    [body.to_string()],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+            "chapter_body"
+        );
+        assert_eq!(
+            store
+                .custom_field_values_for_owner(CustomFieldOwner::Chapter(section))
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field.id)
+                .unwrap()
+                .1,
+            Some(FieldValue::Text("Keep this typed value".into()))
+        );
+        assert_eq!(
+            store
+                .conn
+                .query_row(
+                    "SELECT target_words FROM structural_node WHERE id=?1",
+                    [section.to_string()],
+                    |row| row.get::<_, Option<u64>>(0),
+                )
+                .unwrap(),
+            Some(52_000)
+        );
+
+        store
+            .convert_structural_node(section, NodeKind::Section)
+            .unwrap();
+        assert_eq!(
+            store.load_content_unit_text(body).unwrap().0,
+            "A section-level passage.\n"
+        );
+        assert_eq!(
+            store
+                .conn
+                .query_row(
+                    "SELECT kind FROM content_unit WHERE id=?1",
+                    [body.to_string()],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+            "section_body"
+        );
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened.load_content_unit_text(body).unwrap().0,
+            "A section-level passage.\n"
+        );
+        assert_eq!(
+            reopened
+                .custom_field_values_for_owner(CustomFieldOwner::Section(section))
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field.id)
+                .unwrap()
+                .1,
+            Some(FieldValue::Text("Keep this typed value".into()))
+        );
+        assert_eq!(
+            reopened
+                .conn
+                .query_row(
+                    "SELECT target_words FROM structural_node WHERE id=?1",
+                    [section.to_string()],
+                    |row| row.get::<_, Option<u64>>(0),
+                )
+                .unwrap(),
+            Some(52_000)
+        );
+        assert_ne!(original_hash, "");
+        reopened.validate().unwrap();
     }
 
     #[test]

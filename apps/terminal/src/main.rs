@@ -70682,6 +70682,22 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
         let section = app.create_section("Part One", 0).unwrap();
+        let section_body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::SectionBody,
+                "Part One prose",
+                Some(section),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, body_hash) = app.load_content_unit_text(section_body).unwrap();
+        app.save_content_unit_text(
+            section_body,
+            Some(&body_hash),
+            "The same prose document follows the heading conversion.\n",
+        )
+        .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.workspace = Workspace::Outline;
         state.selected = outline_rows(&state)
@@ -70712,6 +70728,14 @@ mod tests {
         assert_eq!(node.id, section);
         assert_eq!(node.kind, "chapter");
         assert_eq!(node.title, "Part One");
+        assert_eq!(
+            state.app.get_content_unit(section_body).unwrap().kind,
+            story_core::ContentUnitKind::ChapterBody
+        );
+        assert_eq!(
+            state.app.load_content_unit_text(section_body).unwrap().0,
+            "The same prose document follows the heading conversion.\n"
+        );
         assert!(state.structural_conversion.is_none());
         assert!(state.message.contains("identity and position preserved"));
     }

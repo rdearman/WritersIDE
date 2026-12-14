@@ -1,5 +1,16 @@
 # Current checkpoint — Alpha UAT 125 and Beta 1 scope #120, 14 December 2026
 
+Follow-on B33 increment: Section↔Chapter conversion now changes an owned
+SectionBody/ChapterBody kind in the same SQLite transaction as the node kind,
+while preserving the content-unit ID, text bytes, target budget, stable node ID
+and typed custom-field value. It reinstates the schema conversion guards before
+commit, and rollback protects failed conversions. Targeted storage conversion
+tests (4/4), the Outline conversion-menu journey (1/1), terminal/storage/app
+strict Clippy, and formatting pass. This is a partial B33 correction, not
+subtree or Scene conversion completion. The existing conversion path still
+does not perform the required descendant type mapping; safe rejection and
+full Section/Chapter/Scene subtree transformations remain outstanding.
+
 Issue #120 is the controlling Beta 1 scope. Deferred items are excluded from
 implementation priority; B33 subtree promotion/demotion with descendant type
 conversion remains mandatory. The current code increment makes new Scratch
