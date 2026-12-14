@@ -11077,6 +11077,82 @@ fn populated_chapter_subtree_deletion_is_recoverable_through_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn nested_scene_subtree_removal_and_restore_work_through_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scene Subtree Removal Project");
+    let mut app = WriterApp::create_project(&project, "Scene Subtree Removal Project").unwrap();
+    let root_scene = app.create_book_scene("Root Scene", 0).unwrap();
+    let section = app
+        .create_structural_node_under_scene(
+            root_scene,
+            story_core::NodeKind::Section,
+            "Nested Section",
+            0,
+        )
+        .unwrap();
+    let nested_scene = app.create_scene(section, "Nested Scene", 0).unwrap();
+    for (scene, text) in [
+        (root_scene, "Root passage survives."),
+        (nested_scene, "Nested passage survives."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+    drop(app);
+
+    if Command::new("python3").arg("--version").output().is_err() {
+        eprintln!("skipping Linux PTY recursive Scene removal workflow: python3 is unavailable");
+        return;
+    }
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("scene-subtree-removal")
+        .output()
+        .expect("run the Linux PTY recursive Scene removal workflow");
+    assert!(
+        result.status.success(),
+        "recursive Scene removal PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);
+    assert_eq!(
+        reopened.get_scene(nested_scene).unwrap().parent_scene_id,
+        None
+    );
+    assert_eq!(
+        reopened.get_scene(nested_scene).unwrap().chapter_id,
+        Some(section)
+    );
+    assert_eq!(
+        reopened.load_scene_text(root_scene).unwrap().0,
+        "Root passage survives."
+    );
+    assert_eq!(
+        reopened.load_scene_text(nested_scene).unwrap().0,
+        "Nested passage survives."
+    );
+    assert!(
+        reopened
+            .list_structural_nodes()
+            .unwrap()
+            .iter()
+            .any(|node| node.id == section && node.parent_scene_id == Some(root_scene))
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn nonfiction_section_subtree_deletion_preserves_owned_prose_for_recovery_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

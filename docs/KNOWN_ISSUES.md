@@ -1,3 +1,17 @@
+# Current #114 recursive removal checkpoint — 14 December 2026
+
+Working tree based on pushed `6c064cd` adds migration 67 and recoverable
+archive/restore for selected Scene roots with mixed Scene/Section/Chapter
+descendants. A Scene-root delete previously failed when child outline items
+existed. The new lifecycle records subtree membership and prior states,
+archives bottom-up, restores top-down, includes owned prose documents, checks
+for changed descendants, and recalculates parent budgets. The production
+terminal delete/restore/reopen PTY passed 1/1 (50.99 s). Storage T3 passes
+186/186 (146.39 s); an initial run exposed a stale schema-66 test expectation,
+corrected to 67 before the clean run. Do not claim T4, UAT, or human
+acceptance. Remaining #114 work includes downstream import,
+compiler, analytics and budget parity plus author retest.
+
 # 14 December 2026 — #114 selected-Scene recursive duplication
 
 Duplicate on a selected Scene now copies a mixed recursive subtree, including

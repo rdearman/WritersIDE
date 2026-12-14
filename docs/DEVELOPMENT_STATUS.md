@@ -1,21 +1,26 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision: `f182617`. The #114 correction makes Duplicate on a
-selected Scene copy its complete mixed
-recursive subtree. It remaps Scene/structural parent identities and copies
-prose, inclusion, Scene associations, typed metadata, synopsis, planned words,
-and ordering. Both Scene-root and structural-root subtree duplication now
-retain manual/calculated structural budget mode; a failing regression exposed
-that mode reset.
+Latest pushed revision: `6c064cd`. The current uncommitted #114 increment
+extends recoverable subtree removal to a Scene root with mixed Scene/Section/
+Chapter descendants. It records descendant identities and previous archive /
+Scene-status state, archives deepest-first, restores top-down, and rejects
+recovery when the descendant set changed. Scene-owned prose documents are
+included. Recovery recalculates the parent word budget transactionally. Schema
+migration 67 creates the recovery records and receives a verified pre-upgrade
+backup.
 
-Verification: affected storage T3 passes 181/181; focused recursive Scene and
-structural duplicate storage tests pass; production PTY journeys for each
-subtree kind pass, including save/reopen. Existing Scene content/metadata/
-exclusion PTY passes. Warnings-denied Clippy for storage/app/terminal,
-formatting, PTY Python syntax, and diff checks pass. No T4, UAT package, or
-human acceptance is claimed. Remaining #114 items include recursive
-archive/restore and parity in import, compilation, analytics, budgeting, and
-recovery.
+Verification: `cargo test --offline --locked -p story-storage` passes 186/186
+(146.39 s); the first run exposed a stale schema-66 expectation, corrected to
+67 and confirmed in the clean rerun. Strict warnings-denied Clippy for
+storage/terminal, formatting, PTY Python syntax and diff checks pass. The
+production PTY for menu-driven Scene subtree delete, reopen, compile omission,
+restore and reopen passes 1/1 (50.99 s). No full T4, new UAT package, or human
+acceptance is claimed.
+
+GitHub was refreshed: no newer author findings were found on #105, #109, #111,
+#112, #114, #115 or #102 than the current recorded comments. #114 still needs
+recursive import/compiler/analytics/budget consumer parity and human
+acceptance. Preserve `.serena/`, `UAT/`, and Python cache directories.
 
 On `8b8d101`, storage T3 passes 178/178. The focused regression proves nested Scene duplicates preserve
 their Scene parent, mixed order, Book-level placement and reopen integrity;

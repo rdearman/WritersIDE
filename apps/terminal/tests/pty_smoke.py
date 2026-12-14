@@ -164,6 +164,7 @@ def main():
     no_function_authoring = modes == ["no-function-authoring"]
     dirty_find_navigation = modes == ["dirty-find-navigation"]
     scene_rename = modes == ["scene-rename"]
+    scene_subtree_removal = modes == ["scene-subtree-removal"]
     heading_rename = modes == ["heading-rename"]
     card_chapter_rename = modes == ["card-chapter-rename"]
     previous_position = modes == ["previous-position"]
@@ -8276,6 +8277,52 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after the scene rename")
             print("PTY scene rename passed: Outline menu opened a prefilled editable title and saved it.")
+            return
+        if scene_subtree_removal:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"Root passage survives.",), timeout=10.0):
+                raise AssertionError("the populated root Scene did not open in the editor")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("the root Scene could not be shown in the Outline")
+            if not wait_for_screen_fragments((b"Scene: Root Scene",), timeout=3.0):
+                raise AssertionError(
+                    "the root Scene was not selected in the Outline; visible tail: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_outline_menu()
+            select_visible_menu_item("Delete")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Remove Scene", b"Root Scene"), timeout=3.0):
+                raise AssertionError("Delete did not open the root Scene removal confirmation")
+            os.write(master, b"\r")
+            read_for(0.25)
+            open_outline_menu()
+            select_visible_menu_item("Show Removed Scenes")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Removed Scenes", b"Root Scene", b"Nested Scene"), timeout=3.0
+            ):
+                raise AssertionError("the removed Scene subtree was not visible for restoration")
+            open_outline_menu()
+            select_visible_menu_item("Restore Selected Scene")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Restore Scene",), timeout=3.0):
+                raise AssertionError("Restore Selected Scene did not open its confirmation")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Root Scene",), timeout=3.0):
+                raise AssertionError("restored Scene hierarchy was not visible in the manuscript")
+            request_saved_quit()
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while not finished_pid and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status):
+                raise AssertionError("application did not exit after Scene subtree recovery")
+            print("PTY Scene subtree removal passed through visible Outline and Restore commands.")
             return
         if heading_rename:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):

@@ -1,31 +1,29 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed implementation is `f182617`. The #114 increment extends
-recursive duplication to a selected Scene root, copying its
-mixed Scene/Section/Chapter descendants, owned prose, inclusion, character and
-other Scene associations, typed metadata, synopsis, planned words, and mixed
-order. New stable identities are mapped to the copied parent tree. A storage
-test exposed that both Scene-root and structural-root duplication copied a
-numeric structural word target but reset its manual/calculated mode; both copy
-paths now preserve `word_budget_mode`.
+Latest pushed implementation is `6c064cd`. The verified, uncommitted #114
+correction extends recoverable removal to a Scene that owns a mixed recursive hierarchy.
+The prior `archive_scene` path handled the selected Scene only, so the storage
+guard rejected deletion when that Scene had child Scenes or structural
+descendants. Migration 67 records the removed root and complete descendant
+membership, previous Scene statuses and owned prose-document archive states.
+It archives deepest-first and restores parent-first in one transaction,
+rejecting recovery if the descendant identities changed. The parent word
+budget is recalculated on both removal and restore. Existing leaf Scene
+recovery is unchanged.
 
-Verification on this source: `cargo test --offline --locked -p story-storage`
-passed 181/181 (135.89 s); focused storage checks also passed for manual budget
-mode, scene metadata/association/inclusion, structural prose inclusion,
-mixed ordering, and reopen integrity. Production PTY journeys for a selected
-Scene mixed subtree and a mixed structural subtree each passed (1/1); existing
-Scene duplication with content/metadata/exclusion passed (1/1). Warnings-denied
-Clippy for storage/app/terminal, formatting, PTY Python syntax and diff checks
-pass. An initial recursive PTY attempt exposed that its selection helper read
-the tree marker rather than the selected-item title; it now checks the
-rendered inspector title and the exact author workflow passes. No full T4 or
-human acceptance is claimed.
+Verification: production PTY for Outline > Delete on a populated Scene root,
+compile omission, Removed Scenes > Restore, and persisted identities/prose
+after reopen passed 1/1 (50.99 s). `cargo test --offline --locked -p story-storage`
+passes 186/186 (146.39 s), including migration-67 backup,
+mixed subtree archive/restore/redo, changed-descendant conflict and existing
+structural-promotion recovery. The first T3 run caught a stale assertion
+expecting schema 66; that test now expects 67 and the clean full T3 passes.
+Warnings-denied Clippy for storage/terminal, formatting, PTY Python syntax and
+diff checks pass. No full T4, UAT package or human acceptance is claimed.
 
-Latest issue checks found no newer author comments than the reviewed entries
-on #114 (05:22Z), #111 (03:05Z), #109 (04:39Z), #105 (01:45Z), #112
-(02:58Z), and #102 (04:21Z). Remaining #114 work includes recursive
-archive/restore, full import/compile/analytics/budget consumer parity and
-author acceptance. Continue the approved backlog. Preserve
+GitHub was refreshed for #105, #109, #111, #112, #114, #115 and #102; no newer
+author comments were found beyond the entries already reflected below. #114
+downstream import/compiler/analytics/budget parity remains open. Preserve
 `.serena/`, `UAT/`, and Python cache directories.
 
 Verification on `884ac55`: focused recursive bulk storage and production PTY

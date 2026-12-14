@@ -88,6 +88,7 @@ const MIGRATION_63: &str = include_str!("../migrations/0063_hierarchical_word_bu
 const MIGRATION_64: &str = include_str!("../migrations/0064_recursive_structural_containers.sql");
 const MIGRATION_65: &str = include_str!("../migrations/0065_scene_parented_outline_items.sql");
 const MIGRATION_66: &str = include_str!("../migrations/0066_scope_root_structural_order.sql");
+const MIGRATION_67: &str = include_str!("../migrations/0067_scene_subtree_recovery.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -1829,7 +1830,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
-        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\n{MIGRATION_65}\nINSERT INTO schema_migrations(version,applied_at) VALUES(65,'{}');\n{MIGRATION_66}\nINSERT INTO schema_migrations(version,applied_at) VALUES(66,'{}');\nCOMMIT;", now(), now(), now(), now(), now(), now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\n{MIGRATION_65}\nINSERT INTO schema_migrations(version,applied_at) VALUES(65,'{}');\n{MIGRATION_66}\nINSERT INTO schema_migrations(version,applied_at) VALUES(66,'{}');\n{MIGRATION_67}\nINSERT INTO schema_migrations(version,applied_at) VALUES(67,'{}');\nCOMMIT;", now(), now(), now(), now(), now(), now(), now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy,word_budget_mode) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13,?14)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str(),if cfg.target_words.is_some() { "manual" } else { "unallocated" }])?;
         let observed_database_version =
@@ -1857,7 +1858,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..66).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..67).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -1903,7 +1904,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 66 {
+        if version > 67 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2168,6 +2169,10 @@ impl ProjectStore {
         }
         if current_version == 65 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_66}\nINSERT INTO schema_migrations(version,applied_at) VALUES(66,'{}');\nCOMMIT;", now()))?;
+            current_version = 66;
+        }
+        if current_version == 66 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_67}\nINSERT INTO schema_migrations(version,applied_at) VALUES(67,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -6676,6 +6681,76 @@ impl ProjectStore {
         }
         let parent_budget = word_budget_parent_owner(&tx, WordBudgetOwner::Scene(id))?
             .ok_or_else(|| StorageError::Invalid("scene has no word-budget owner".into()))?;
+        let mut members = query_mixed_scene_subtree(&tx, &id.to_string())?;
+        if members.len() > 1 {
+            members.sort_by(|left, right| right.2.cmp(&left.2).then_with(|| left.0.cmp(&right.0)));
+            let removal_id = Uuid::new_v4();
+            tx.execute(
+                "INSERT INTO scene_subtree_removal(id,root_scene_id,created_at) VALUES(?1,?2,?3)",
+                params![removal_id.to_string(), id.to_string(), now()],
+            )?;
+            let mut node_ids = std::collections::HashSet::new();
+            for (kind, member, _, was_archived) in &members {
+                let previous_status: Option<String> = if kind == "scene" {
+                    Some(tx.query_row(
+                        "SELECT COALESCE(status_before_archive,status) FROM scene WHERE id=?1",
+                        [member],
+                        |row| row.get(0),
+                    )?)
+                } else {
+                    node_ids.insert(member.clone());
+                    None
+                };
+                tx.execute(
+                    "INSERT INTO scene_subtree_removal_member(removal_id,member_kind,member_id,was_archived,previous_status) VALUES(?1,?2,?3,?4,?5)",
+                    params![removal_id.to_string(), kind, member, was_archived, previous_status],
+                )?;
+            }
+            let mut units = Vec::<(String, bool)>::new();
+            let mut ordered_node_ids = node_ids.into_iter().collect::<Vec<_>>();
+            ordered_node_ids.sort();
+            for node in ordered_node_ids {
+                let mut statement = tx.prepare(
+                    "SELECT id,archived FROM content_unit WHERE parent_node_id=?1 ORDER BY position,id",
+                )?;
+                units.extend(
+                    statement
+                        .query_map([&node], |row| Ok((row.get(0)?, row.get(1)?)))?
+                        .collect::<std::result::Result<Vec<_>, _>>()?,
+                );
+            }
+            for (unit, was_archived) in units {
+                tx.execute(
+                    "INSERT INTO scene_subtree_removal_content_unit(removal_id,content_unit_id,was_archived) VALUES(?1,?2,?3)",
+                    params![removal_id.to_string(), unit, was_archived],
+                )?;
+                if !was_archived {
+                    tx.execute(
+                        "UPDATE content_unit SET archived=1,updated_at=?2 WHERE id=?1",
+                        params![unit, now()],
+                    )?;
+                }
+            }
+            for (kind, member, _, was_archived) in members {
+                if was_archived {
+                    continue;
+                }
+                if kind == "node" {
+                    tx.execute(
+                        "UPDATE structural_node SET archived=1,updated_at=?2 WHERE id=?1",
+                        params![member, now()],
+                    )?;
+                } else {
+                    tx.execute(
+                        "UPDATE scene SET status_before_archive=status,status='archived',archived=1,updated_at=?2 WHERE id=?1",
+                        params![member, now()],
+                    )?;
+                }
+            }
+            recalculate_word_budget_tree(&tx, parent_budget)?;
+            tx.commit()?;
+            return Ok(());
+        }
         tx.execute(
             "UPDATE scene SET archived=1,status_before_archive=?2,status='archived',updated_at=?3 WHERE id=?1",
             params![id.to_string(), status, now()],
@@ -6685,6 +6760,80 @@ impl ProjectStore {
         Ok(())
     }
     pub fn restore_archived_scene(&mut self, id: SceneId) -> Result<()> {
+        let removal: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT removal.id,removal.root_scene_id FROM scene_subtree_removal removal
+                 JOIN scene_subtree_removal_member member ON member.removal_id=removal.id
+                 WHERE removal.restored_at IS NULL AND member.member_kind='scene' AND member.member_id=?1
+                 ORDER BY removal.created_at DESC LIMIT 1",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((removal_id, root_scene)) = removal {
+            let root_scene = SceneId(
+                Uuid::parse_str(&root_scene)
+                    .map_err(|error| StorageError::Invalid(error.to_string()))?,
+            );
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+            let members = query_mixed_scene_subtree(&tx, &root_scene.to_string())?;
+            validate_scene_subtree_removal_membership(&tx, &removal_id, &members)?;
+            for (kind, member, _, currently_archived) in &members {
+                if !currently_archived {
+                    continue;
+                }
+                let (was_archived, previous_status): (bool, Option<String>) = tx.query_row(
+                    "SELECT was_archived,previous_status FROM scene_subtree_removal_member WHERE removal_id=?1 AND member_kind=?2 AND member_id=?3",
+                    params![removal_id, kind, member],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                if was_archived {
+                    continue;
+                }
+                if kind == "node" {
+                    tx.execute(
+                        "UPDATE structural_node SET archived=0,updated_at=?2 WHERE id=?1",
+                        params![member, now()],
+                    )?;
+                } else {
+                    let previous_status = previous_status.ok_or_else(|| {
+                        StorageError::Invalid(format!(
+                            "missing previous status for removed Scene {member}"
+                        ))
+                    })?;
+                    tx.execute(
+                        "UPDATE scene SET archived=0,status=?2,status_before_archive=NULL,updated_at=?3 WHERE id=?1",
+                        params![member, previous_status, now()],
+                    )?;
+                }
+            }
+            let units: Vec<(String, bool)> = {
+                let mut statement = tx.prepare(
+                    "SELECT content_unit_id,was_archived FROM scene_subtree_removal_content_unit WHERE removal_id=?1",
+                )?;
+                statement
+                    .query_map([&removal_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<std::result::Result<_, _>>()?
+            };
+            for (unit, was_archived) in units {
+                if !was_archived {
+                    tx.execute(
+                        "UPDATE content_unit SET archived=0,updated_at=?2 WHERE id=?1",
+                        params![unit, now()],
+                    )?;
+                }
+            }
+            let parent_budget = word_budget_parent_owner(&tx, WordBudgetOwner::Scene(root_scene))?
+                .ok_or_else(|| StorageError::Invalid("scene has no word-budget owner".into()))?;
+            recalculate_word_budget_tree(&tx, parent_budget)?;
+            tx.execute(
+                "UPDATE scene_subtree_removal SET restored_at=?2 WHERE id=?1",
+                params![removal_id, now()],
+            )?;
+            tx.commit()?;
+            return Ok(());
+        }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let archived: Option<(bool, Option<String>)> = tx
             .query_row(
@@ -7913,7 +8062,13 @@ impl ProjectStore {
         let root_id = NodeId(
             Uuid::parse_str(&root).map_err(|error| StorageError::Invalid(error.to_string()))?,
         );
-        if mode == "delete_subtree" {
+        let is_full_subtree_removal = mode == "delete_subtree"
+            && !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_removal_node WHERE removal_id=?1 AND applied_position IS NOT NULL)",
+                [removal_id.to_string()],
+                |row| row.get::<_, bool>(0),
+            )?;
+        if is_full_subtree_removal {
             let members = query_mixed_structural_subtree(&tx, &root)?;
             validate_structural_removal_membership(&tx, removal_id, &members)?;
             for (kind, member, _, currently_archived) in members {
@@ -8029,7 +8184,7 @@ impl ProjectStore {
                 .collect::<std::result::Result<_, _>>()?
         };
         for scene in scenes {
-            if mode == "delete_subtree" {
+            if is_full_subtree_removal {
                 continue;
             }
             let current: (Option<String>, Option<u32>, Option<i64>, bool) = tx.query_row(
@@ -8447,7 +8602,13 @@ impl ProjectStore {
                 params![node, applied_parent, applied_position, now()],
             )?;
         }
-        if mode == "delete_subtree" {
+        let is_full_subtree_removal = mode == "delete_subtree"
+            && !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_removal_node WHERE removal_id=?1 AND applied_position IS NOT NULL)",
+                [removal_id.to_string()],
+                |row| row.get::<_, bool>(0),
+            )?;
+        if is_full_subtree_removal {
             let mut members = query_mixed_structural_subtree(&tx, &root)?;
             validate_structural_removal_membership(&tx, removal_id, &members)?;
             members.sort_by(|left, right| right.2.cmp(&left.2).then_with(|| left.0.cmp(&right.0)));
@@ -16772,9 +16933,26 @@ fn query_mixed_structural_subtree(
     conn: &Connection,
     root: &str,
 ) -> Result<Vec<(String, String, i64, bool)>> {
+    query_mixed_outline_subtree(conn, "node", root)
+}
+
+fn query_mixed_scene_subtree(
+    conn: &Connection,
+    root: &str,
+) -> Result<Vec<(String, String, i64, bool)>> {
+    query_mixed_outline_subtree(conn, "scene", root)
+}
+
+fn query_mixed_outline_subtree(
+    conn: &Connection,
+    root_kind: &str,
+    root: &str,
+) -> Result<Vec<(String, String, i64, bool)>> {
     let mut statement = conn.prepare(
         "WITH RECURSIVE tree(kind,id,depth) AS (
-            SELECT 'node',id,0 FROM structural_node WHERE id=?1
+            SELECT 'node',id,0 FROM structural_node WHERE ?1='node' AND id=?2
+            UNION
+            SELECT 'scene',id,0 FROM scene WHERE ?1='scene' AND id=?2
             UNION
             SELECT 'node',child.id,tree.depth+1 FROM structural_node child JOIN tree
               ON (tree.kind='node' AND child.parent_id=tree.id)
@@ -16791,7 +16969,7 @@ fn query_mixed_structural_subtree(
          LEFT JOIN scene ON tree.kind='scene' AND scene.id=tree.id
          ORDER BY tree.depth,tree.kind,tree.id",
     )?;
-    let rows = statement.query_map([root], |row| {
+    let rows = statement.query_map(params![root_kind, root], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
@@ -16825,6 +17003,29 @@ fn validate_structural_removal_membership(
     if current != recorded {
         return Err(StorageError::RecoveryConflict(format!(
             "cannot restore or redo structural removal {removal_id} because its descendant hierarchy changed"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_scene_subtree_removal_membership(
+    conn: &Connection,
+    removal_id: &str,
+    members: &[(String, String, i64, bool)],
+) -> Result<()> {
+    let mut statement = conn.prepare(
+        "SELECT member_kind,member_id FROM scene_subtree_removal_member WHERE removal_id=?1",
+    )?;
+    let recorded: std::collections::HashSet<(String, String)> = statement
+        .query_map([removal_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let current: std::collections::HashSet<(String, String)> = members
+        .iter()
+        .map(|(kind, id, _, _)| (kind.clone(), id.clone()))
+        .collect();
+    if current != recorded {
+        return Err(StorageError::RecoveryConflict(format!(
+            "cannot restore Scene subtree removal {removal_id} because its descendant hierarchy changed"
         )));
     }
     Ok(())
@@ -17200,6 +17401,9 @@ mod tests {
              DROP INDEX IF EXISTS structural_node_scene_parent_order;
              DROP INDEX IF EXISTS scene_placement_scene_parent_order;
              DROP INDEX IF EXISTS structural_root_position;
+             DROP TABLE IF EXISTS scene_subtree_removal_content_unit;
+             DROP TABLE IF EXISTS scene_subtree_removal_member;
+             DROP TABLE IF EXISTS scene_subtree_removal;
              ALTER TABLE structural_node DROP COLUMN parent_scene_id;
              ALTER TABLE scene_placement DROP COLUMN parent_scene_id;
              CREATE UNIQUE INDEX structural_root_position ON structural_node(position) WHERE parent_id IS NULL;
@@ -17390,7 +17594,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            66
+            67
         );
     }
 
@@ -18009,7 +18213,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 66);
+        assert_eq!(version, 67);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -18068,7 +18272,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 66);
+        assert_eq!(schema_version, 67);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -19302,7 +19506,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 66);
+        assert_eq!(version, 67);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -19602,7 +19806,10 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position
                    ON structural_node(position) WHERE parent_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version=66;",
+                 DROP TABLE scene_subtree_removal_content_unit;
+                 DROP TABLE scene_subtree_removal_member;
+                 DROP TABLE scene_subtree_removal;
+                 DELETE FROM schema_migrations WHERE version>=66;",
             )
             .unwrap();
         drop(database);
@@ -19625,7 +19832,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 66);
+        assert_eq!(schema_version, 67);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -19650,6 +19857,53 @@ mod tests {
                 .parent_scene_id,
             None
         );
+    }
+
+    #[test]
+    fn migration_67_creates_scene_subtree_recovery_after_verified_backup() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Existing Schema 66");
+        let store = ProjectStore::create(&project, "Existing Schema 66").unwrap();
+        drop(store);
+        let database = Connection::open(project.join("story.db")).unwrap();
+        database
+            .execute_batch(
+                "DROP TABLE scene_subtree_removal_content_unit;
+                 DROP TABLE scene_subtree_removal_member;
+                 DROP TABLE scene_subtree_removal;
+                 DELETE FROM schema_migrations WHERE version=67;",
+            )
+            .unwrap();
+        drop(database);
+
+        let store = ProjectStore::open(&project).unwrap();
+        let backup = store
+            .pre_upgrade_backup
+            .as_ref()
+            .expect("schema 66 projects receive a verified pre-upgrade backup");
+        let backup_database = Connection::open(backup.join("story.db")).unwrap();
+        let backup_schema_version: i64 = backup_database
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(backup_schema_version, 66);
+        let schema_version: i64 = store
+            .conn
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(schema_version, 67);
+        let tables: i64 = store
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN('scene_subtree_removal','scene_subtree_removal_member','scene_subtree_removal_content_unit')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 3);
     }
 
     #[test]
@@ -21853,7 +22107,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 66))
+            .map(|version| assert_eq!(version, 67))
             .unwrap();
     }
 
@@ -22275,7 +22529,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 66);
+        assert_eq!(version, 67);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -24693,7 +24947,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 66);
+        assert_eq!(version, 67);
     }
 
     #[test]
@@ -25929,7 +26183,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 66);
+        assert_eq!(version, 67);
     }
 
     #[test]
@@ -26289,6 +26543,51 @@ mod tests {
                 .target_words,
             Some(50)
         );
+    }
+
+    #[test]
+    fn removing_scene_with_mixed_descendants_is_recoverable() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let root_scene = store.create_book_scene(0, "Root Scene").unwrap();
+        let section = store
+            .create_node_under_scene(root_scene, NodeKind::Section, "Nested Section", 0)
+            .unwrap();
+        let nested_scene = store.create_scene(section, 0, "Nested Scene").unwrap();
+        let (_, hash) = store.load_text(nested_scene).unwrap();
+        store
+            .save_text(nested_scene, Some(&hash), "Nested text survives removal.")
+            .unwrap();
+
+        store.archive_scene(root_scene).unwrap();
+        assert!(store.get_scene(root_scene).unwrap().scene.archived);
+        assert!(store.get_scene(nested_scene).unwrap().scene.archived);
+        assert!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .all(|node| node.id != section)
+        );
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        reopened.restore_archived_scene(root_scene).unwrap();
+        assert!(!reopened.get_scene(root_scene).unwrap().scene.archived);
+        assert!(!reopened.get_scene(nested_scene).unwrap().scene.archived);
+        assert!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| node.id == section && node.parent_scene_id == Some(root_scene))
+        );
+        assert_eq!(
+            reopened.load_text(nested_scene).unwrap().0,
+            "Nested text survives removal."
+        );
+        reopened.validate().unwrap();
     }
 
     #[test]
@@ -26715,7 +27014,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 66);
+        assert_eq!(version, 67);
     }
 
     #[test]
