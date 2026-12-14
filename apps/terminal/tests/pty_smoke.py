@@ -3925,6 +3925,11 @@ def main():
             os.write(master, b"\x1b[200~" + marker + b"\x1b[201~")
             if not wait_for_screen_fragments((marker,), timeout=3.0):
                 raise AssertionError("new scratch editing did not render")
+            palette("buffer.new-scratch")
+            if not wait_for_screen_fragments((marker,), timeout=3.0):
+                raise AssertionError(
+                    "opening Scratch again created/replaced a buffer instead of reusing the shared document"
+                )
             palette("view.editor")
             if not wait_for_screen_fragments((marker,), timeout=3.0):
                 raise AssertionError("Show Editor replaced the current scratch buffer")

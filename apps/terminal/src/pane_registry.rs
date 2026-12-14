@@ -443,14 +443,48 @@ impl DocumentBuffers {
     }
 
     pub(super) fn create_scratch_buffer(&mut self) -> String {
+        // Scratch is one shared author document. Panes may reference it
+        // independently, but opening Scratch or replacing a closed document
+        // must never manufacture another buffer or erase its current text.
+        // Older sessions can still contain UUID-keyed scratch recovery
+        // buffers; leave those untouched so their unsaved text remains
+        // available while new scratch requests converge on this identity.
+        if let Some(id) = self.documents.iter().find_map(|(id, buffer)| {
+            (id.starts_with("scratch-buffer:singleton") && buffer.named_path.is_none())
+                .then(|| id.clone())
+        }) {
+            return id;
+        }
+        let mut suffix = 1usize;
         let id = loop {
-            let id = format!("scratch-buffer:{}", uuid::Uuid::new_v4());
+            let id = if suffix == 1 {
+                "scratch-buffer:singleton".to_owned()
+            } else {
+                format!("scratch-buffer:singleton:{suffix}")
+            };
             if !self.documents.contains_key(&id) {
                 break id;
             }
+            suffix += 1;
         };
         self.seed_loaded_buffer(id.clone(), vec![String::new()]);
         id
+    }
+
+    pub(super) fn clear_scratch_buffer(&mut self, id: &str) -> bool {
+        let Some(buffer) = self.documents.get_mut(id) else {
+            return false;
+        };
+        if !id.starts_with("scratch-buffer:") || buffer.named_path.is_some() {
+            return false;
+        }
+        buffer.replace_lines(vec![String::new()]);
+        buffer.saved_hash.clear();
+        buffer.dirty = false;
+        buffer.named_path = None;
+        buffer.undo_stack.clear();
+        buffer.redo_stack.clear();
+        true
     }
 
     #[cfg(test)]

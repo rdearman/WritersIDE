@@ -1,3 +1,15 @@
+# 14 December 2026 — Beta 1 scope #120 checkpoint
+
+Issue #120 now controls Beta 1 implementation: deferred requirements are not
+active work, while subtree promotion/demotion with descendant type conversion
+is mandatory. New Scratch requests reuse one shared unnamed buffer identity;
+closing it clears in place after explicit discard, preserving any pane that
+shares that identity. Targeted tests pass (2 unit, 1 production PTY); formatting,
+PTY harness syntax and diff checks pass. Legacy UUID recovery buffers remain
+preserved. Human acceptance and full T4 are outstanding; Alpha 124 remains the
+latest package. Continue retained Beta 1 workflows, prioritising B33 and other
+current authoring defects.
+
 # 14 December 2026 — Alpha UAT 124 delivery checkpoint
 
 Alpha 124 is packaged from pushed commit

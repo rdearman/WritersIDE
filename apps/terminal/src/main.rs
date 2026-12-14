@@ -19129,6 +19129,47 @@ impl AppState {
         if buffer.dirty && !discard_dirty {
             return Err("save or explicitly discard this buffer before closing it".into());
         }
+        let retain_scratch =
+            buffer_id.starts_with("scratch-buffer:") && buffer.named_path.is_none();
+        if retain_scratch {
+            // The singleton Scratch document is never retired. Closing it
+            // means clearing it after the existing discard confirmation,
+            // while every pane sharing it keeps the same buffer identity.
+            self.editor.clear_scratch_buffer(&buffer_id);
+            for pane in self
+                .pane_states
+                .panes
+                .iter_mut()
+                .filter(|pane| pane.source_key == buffer_id)
+            {
+                pane.title = "Scratch buffer".into();
+                pane.cursor = (0, 0);
+                pane.scroll = 0;
+                pane.editor_selection = None;
+                pane.narrowed_passage = None;
+                pane.extra_cursors.clear();
+                pane.selection_anchor = None;
+                pane.text_selection_anchor = None;
+                pane.selection_key = None;
+            }
+            #[cfg(test)]
+            self.editor.activate(buffer_id);
+            self.cursor = (0, 0);
+            self.scroll = 0;
+            self.editor_selection = None;
+            self.narrowed_passage = None;
+            self.extra_cursors.clear();
+            self.mode = None;
+            self.prompt.clear();
+            if close_pane {
+                self.close_focused_window()?;
+            } else {
+                self.message =
+                    "Scratch cleared · the shared Scratch buffer remains available".into();
+                self.save_session()?;
+            }
+            return Ok(());
+        }
         let affected_panes = self
             .pane_states
             .panes
@@ -95020,7 +95061,7 @@ mod tests {
     }
 
     #[test]
-    fn new_scratch_keeps_existing_buffer_and_close_offers_save() {
+    fn scratch_open_reuses_one_dirty_buffer_and_close_offers_save() {
         let directory = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
         let mut state = AppState::new(app, default_bindings());
@@ -95047,8 +95088,9 @@ mod tests {
             .focused_registered_buffer_identity()
             .unwrap()
             .to_owned();
-        assert_ne!(first, second);
+        assert_eq!(first, second, "Scratch has one shared buffer identity");
         assert_eq!(state.editor.get_buffer(&first).unwrap().join("\n"), "keep");
+        assert!(state.editor.get_buffer(&first).unwrap().dirty);
         state
             .editor
             .get_buffer_mut(&second)
@@ -95067,6 +95109,43 @@ mod tests {
             Some(false)
         );
         assert!(state.editor.get_buffer(&second).unwrap().dirty);
+    }
+
+    #[test]
+    fn discarding_singleton_scratch_clears_it_without_retiring_its_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .switch_view_in_focused_window(Workspace::Editor)
+            .unwrap();
+        let id = state
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+        state
+            .editor
+            .get_buffer_mut(&id)
+            .unwrap()
+            .replace_lines(vec!["unsaved note".into()]);
+        state.editor.get_buffer_mut(&id).unwrap().dirty = true;
+
+        state.finish_close_buffer(false, true).unwrap();
+
+        assert_eq!(
+            state.focused_registered_buffer_identity(),
+            Some(id.as_str())
+        );
+        assert_eq!(state.editor.get_buffer(&id).unwrap().join("\n"), "");
+        assert!(!state.editor.get_buffer(&id).unwrap().dirty);
+        assert_eq!(
+            state
+                .loaded_buffer_choices()
+                .iter()
+                .filter(|choice| { choice.kind == "Scratch" && choice.id == id })
+                .count(),
+            1
+        );
     }
 
     #[test]

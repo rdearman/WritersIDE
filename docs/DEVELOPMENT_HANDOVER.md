@@ -1,3 +1,17 @@
+# Current checkpoint — Beta 1 scope #120, 14 December 2026
+
+Issue #120 is the controlling Beta 1 scope. Deferred items are excluded from
+implementation priority; B33 subtree promotion/demotion with descendant type
+conversion remains mandatory. The current code increment makes new Scratch
+requests reuse one stable unnamed buffer identity, preserves its text when
+reopened, and clears it in place only after the existing discard flow. Old
+UUID-keyed recovery buffers are left intact. Targeted unit tests (2/2) and the
+production scratch/editor PTY journey (1/1) pass, along with formatting,
+Python syntax and diff checks. This is implementation/automation evidence,
+not human acceptance. Alpha 124 remains the latest UAT build; no full T4 was
+run for it. Next: continue retained Beta 1 authoring defects, with B33 subtree
+conversion still outstanding.
+
 # Current checkpoint — Alpha UAT 124 delivery, 14 December 2026
 
 Author priority for this checkpoint: stop feature work and deliver Alpha 124;
