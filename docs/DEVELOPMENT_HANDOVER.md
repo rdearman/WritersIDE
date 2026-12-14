@@ -1,30 +1,25 @@
 ## Current checkpoint — 14 December 2026
 
-Commit `47f0ef5` corrects structural duplication placement
-when the source Section is beneath a Scene. The prior implementation copied
-only `parent_id`, so the duplicate lost its `parent_scene_id`; its ordering
-also considered structural siblings only. The correction preserves the root
-Scene parent and stages/writes the complete mixed sibling sequence through the
-shared outline-order helpers. A storage regression and production Outline PTY
-verify Duplicate, save/exit/reopen, parent identity, and mixed order.
+Latest pushed implementation is `fd07f81`. Structural Duplicate now traverses
+mixed Section/Chapter/Scene descendants parent-first, remaps copied parent
+identities, and preserves manuscript files, Scene associations, synopsis,
+targets, custom metadata, and mixed order. The root copy is inserted beside
+the source; descendant positions remain intact. This extends the placement
+correction in `47f0ef5`.
 
-Verification for this increment: `cargo test --offline --locked -p
-story-storage` passes 179/179 (122.73 s); the Scene-parent structural duplicate
-PTY and existing structural-branch duplication PTY pass; warnings-denied
-Clippy for storage/app/terminal, formatting, PTY Python syntax, and diff checks
-pass. No full T4 or human acceptance is claimed.
+Verification: `cargo test --offline --locked -p story-storage` passes 180/180
+(122.77 s); production PTY duplicates a mixed Section/Scene/Scene/Section/Scene
+branch, saves, exits, reopens, and verifies copied IDs, parent links, and prose;
+the Section-under-Scene placement PTY also passes. Warnings-denied Clippy for
+storage/app/terminal, formatting, PTY Python syntax, and diff checks pass. No
+full T4 or human acceptance is claimed. Remaining #114 duplication work:
+duplicate a selected Scene together with all of its descendants; archive,
+restore, import, and downstream consumer parity also remain open.
 
-Latest pushed revision is `47f0ef5`. Earlier commits include `031ae36`, documenting
-`8b8d101`, which corrects duplicate placement for nested and Book-level
-Scenes. `884ac55` extends transactional bulk insertion to any
-`OutlineParent`; `dcd22a8` adds Scene-parent plot-progression grouping to
-#102.
-
-Latest author comments were checked on #105, #106, #109, #111, #112, #113,
-#114, #115, #117, #79 and #102. Existing #109 coverage still verifies 20
-Chapters × 3 Scenes in one operation. #114 remains open for recursive
-duplicate/archive/restore, import, metadata, budget, analytics, human UAT and
-its full consumer matrix.
+Issue comments were checked on #105, #106, #109, #111, #112, #113, #114,
+#115, #117, #79, and #102. The latest #114 comment reports the previous
+structural root-placement fix; no newer author clarification appeared during
+this increment. Preserve `.serena/`, `UAT/`, and Python cache directories.
 
 Verification on `884ac55`: focused recursive bulk storage and production PTY
 passes, existing 20 Chapters × 3 Scenes PTY passes, and affected T3 passes

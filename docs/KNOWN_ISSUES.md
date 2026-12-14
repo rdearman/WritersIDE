@@ -44,6 +44,21 @@ passes. This corrects root placement only: recursively copying all Scene and
 structural descendants under Scene parents remains incomplete. No T4 or human
 acceptance is claimed.
 
+# 14 December 2026 — #114 recursive structural branch duplication
+
+Commit `fd07f81` extends structural Duplicate to traverse mixed descendants
+through structural and Scene parents. It remaps the cloned hierarchy, copies
+Scene files and existing Scene associations, and preserves structural synopsis,
+word targets and typed custom metadata. New storage coverage duplicates a
+Section → Scene → Scene → Section → Scene branch and verifies IDs, parent
+links, metadata, prose and reopen integrity. A production PTY drives Outline >
+Duplicate for the same kind of mixed branch and confirms persisted content
+after reopening. `story-storage` T3 passes 180/180; strict Clippy, formatting,
+PTY syntax and diff checks pass. This closes the structural-root recursive
+copy gap; duplicating a selected Scene with all descendants and recursive
+archive/restore and other consumer parity remain open. No T4 or human
+acceptance is claimed.
+
 # 14 December 2026 — #114 compiler propagation for recursive Scene parents
 
 After pushed `0f99af0` added nested Scene and structural insertion, source
