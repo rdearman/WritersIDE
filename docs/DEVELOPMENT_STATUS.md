@@ -1,4 +1,16 @@
-# 14 December 2026 — Alpha UAT 127 pasted-source formatting correction
+# 14 December 2026 — Alpha UAT 128 semantic formatting controls
+
+The Format menu now exposes Underline, Strikethrough and Block Quote commands.
+Underline and Strikethrough toggle semantic inline formatting; Block Quote
+toggles quoted paragraph prefixes while retaining line content. A focused
+terminal application UI test verifies underline, crossed-out and italic Ratatui
+attributes, menu exposure, toggling off, and persistence through save/reopen.
+It includes unsupported HTML source to verify fallback rendering. Targeted
+story-document projection and existing semantic-format tests pass. No new PTY
+test or full T4 was run. Human acceptance remains outstanding; Alpha 128 is
+exploratory.
+
+# Previous checkpoint — Alpha UAT 127 pasted-source formatting correction
 
 The latest Alpha 125 report concerns pasted/imported prose with other
 unsupported syntax. In addition to Alpha 126's legacy-preference default

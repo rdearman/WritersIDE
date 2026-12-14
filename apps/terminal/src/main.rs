@@ -1668,6 +1668,9 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
     &[
         "edit.bold-selection",
         "edit.italic-selection",
+        "edit.underline-selection",
+        "edit.strikethrough-selection",
+        "edit.block-quote-selection",
         "edit.indent",
         "edit.unindent",
         "edit.reflow-paragraph",
@@ -2842,6 +2845,9 @@ enum CommandAction {
     ToggleRenderedMarkdown,
     ToggleBoldSelection,
     ToggleItalicSelection,
+    ToggleUnderlineSelection,
+    ToggleStrikethroughSelection,
+    ToggleBlockQuoteSelection,
     IndentSelection,
     UnindentSelection,
     UnwrapParagraph,
@@ -4016,6 +4022,51 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::ToggleItalicSelection,
             task_group: "Editor Formatting",
             menu_priority: 13,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "edit.underline-selection",
+            label: "Underline Selection",
+            description: "Apply or remove underline formatting on the selected prose",
+            category: "Format",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["underline"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::ToggleUnderlineSelection,
+            task_group: "Editor Formatting",
+            menu_priority: 14,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "edit.strikethrough-selection",
+            label: "Strikethrough Selection",
+            description: "Apply or remove strikethrough formatting on the selected prose",
+            category: "Format",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["strikethrough", "strike through"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::ToggleStrikethroughSelection,
+            task_group: "Editor Formatting",
+            menu_priority: 15,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "edit.block-quote-selection",
+            label: "Block Quote Selection",
+            description: "Toggle block quote formatting for the selected paragraphs",
+            category: "Format",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["blockquote", "quote selection"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::ToggleBlockQuoteSelection,
+            task_group: "Editor Formatting",
+            menu_priority: 16,
             advanced: false,
         },
         CommandSpec {
@@ -7155,6 +7206,9 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
         id,
         "edit.bold-selection"
             | "edit.italic-selection"
+            | "edit.underline-selection"
+            | "edit.strikethrough-selection"
+            | "edit.block-quote-selection"
             | "edit.indent"
             | "edit.unindent"
             | "edit.reflow-paragraph"
@@ -32360,6 +32414,13 @@ impl AppState {
             }
             CommandAction::ToggleBoldSelection => self.toggle_inline_format("**", "bold")?,
             CommandAction::ToggleItalicSelection => self.toggle_inline_format("*", "italic")?,
+            CommandAction::ToggleUnderlineSelection => {
+                self.toggle_inline_format_with_delimiters("[", "]{.underline}", "underline")?
+            }
+            CommandAction::ToggleStrikethroughSelection => {
+                self.toggle_inline_format("~~", "strikethrough")?
+            }
+            CommandAction::ToggleBlockQuoteSelection => self.toggle_block_quote_selection()?,
             CommandAction::IndentSelection => self.adjust_paragraph_indentation(true),
             CommandAction::UnindentSelection => self.adjust_paragraph_indentation(false),
             CommandAction::UnwrapParagraph => self.unwrap_selected_paragraphs(),
@@ -40687,6 +40748,15 @@ impl AppState {
         marker: &str,
         label: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        self.toggle_inline_format_with_delimiters(marker, marker, label)
+    }
+
+    fn toggle_inline_format_with_delimiters(
+        &mut self,
+        opening: &str,
+        closing: &str,
+        label: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let Some((start_position, end_position)) = self.selection_bounds() else {
             self.message = format!("Select prose to apply {label} formatting");
             return Ok(());
@@ -40719,47 +40789,60 @@ impl AppState {
 
         let mut updated = source.clone();
         let selected_text = &source[start..end];
+        let delimiter_char = opening.chars().next();
         let delimiter_run_matches = |before: usize, after: usize| {
-            if marker == "*" {
+            if opening == closing && opening == "*" {
                 before % 2 == 1 && after % 2 == 1
             } else {
-                before >= marker.len() && after >= marker.len()
+                before >= opening.len() && after >= closing.len()
             }
         };
-        let selected_leading_run = selected_text.chars().take_while(|ch| *ch == '*').count();
+        let selected_leading_run = selected_text
+            .chars()
+            .take_while(|ch| Some(*ch) == delimiter_char)
+            .count();
         let selected_trailing_run = selected_text
             .chars()
             .rev()
-            .take_while(|ch| *ch == '*')
+            .take_while(|ch| Some(*ch) == delimiter_char)
             .count();
-        let remove_selected_wrapper =
+        let remove_selected_wrapper = if opening == closing {
             delimiter_run_matches(selected_leading_run, selected_trailing_run)
-                && selected_leading_run >= marker.len()
-                && selected_trailing_run >= marker.len();
+                && selected_leading_run >= opening.len()
+                && selected_trailing_run >= closing.len()
+        } else {
+            selected_text.starts_with(opening) && selected_text.ends_with(closing)
+        };
         let adjacent_leading_run = source[..start]
             .chars()
             .rev()
-            .take_while(|ch| *ch == '*')
+            .take_while(|ch| Some(*ch) == delimiter_char)
             .count();
-        let adjacent_trailing_run = source[end..].chars().take_while(|ch| *ch == '*').count();
-        let remove_adjacent_wrapper =
+        let adjacent_trailing_run = source[end..]
+            .chars()
+            .take_while(|ch| Some(*ch) == delimiter_char)
+            .count();
+        let remove_adjacent_wrapper = if opening == closing {
             delimiter_run_matches(adjacent_leading_run, adjacent_trailing_run)
-                && adjacent_leading_run >= marker.len()
-                && adjacent_trailing_run >= marker.len();
-        if remove_selected_wrapper {
-            updated.replace_range(end - marker.len()..end, "");
-            updated.replace_range(start..start + marker.len(), "");
-            end -= marker.len() * 2;
-        } else if remove_adjacent_wrapper {
-            updated.replace_range(end..end + marker.len(), "");
-            updated.replace_range(start - marker.len()..start, "");
-            start -= marker.len();
-            end -= marker.len();
+                && adjacent_leading_run >= opening.len()
+                && adjacent_trailing_run >= closing.len()
         } else {
-            updated.insert_str(end, marker);
-            updated.insert_str(start, marker);
-            start += marker.len();
-            end += marker.len();
+            source[..start].ends_with(opening) && source[end..].starts_with(closing)
+        };
+        if remove_selected_wrapper {
+            updated.replace_range(end - closing.len()..end, "");
+            updated.replace_range(start..start + opening.len(), "");
+            end -= opening.len() + closing.len();
+        } else if remove_adjacent_wrapper {
+            updated.replace_range(end..end + closing.len(), "");
+            updated.replace_range(start - opening.len()..start, "");
+            start -= opening.len();
+            end -= opening.len();
+        } else {
+            updated.insert_str(end, closing);
+            updated.insert_str(start, opening);
+            start += opening.len();
+            end += opening.len();
         }
 
         self.push_undo();
@@ -40780,7 +40863,80 @@ impl AppState {
         self.editor_selection = Some(selection_start);
         self.cursor = selection_end;
         self.update_narrowed_passage_with_text(&source, &updated);
-        self.message = format!("{label} formatting updated · manuscript stored as Markdown");
+        self.message = format!("{label} formatting updated");
+        Ok(())
+    }
+
+    fn toggle_block_quote_selection(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some((start_position, end_position)) = self.selection_bounds() else {
+            self.message = "Select one or more paragraphs to apply block quote formatting".into();
+            return Ok(());
+        };
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return Ok(());
+        };
+        let Some(buffer) = self.editor.get_buffer(&buffer_id) else {
+            self.message = "Focused document buffer is unavailable".into();
+            return Ok(());
+        };
+        let source = buffer.lines().join("\n");
+        let selection_start =
+            editor_position_byte(buffer.lines(), start_position.0, start_position.1);
+        let selection_end = editor_position_byte(buffer.lines(), end_position.0, end_position.1);
+        if selection_start >= selection_end || selection_end > source.len() {
+            self.message = "Select one or more paragraphs to apply block quote formatting".into();
+            return Ok(());
+        }
+        let start = source[..selection_start]
+            .rfind('\n')
+            .map_or(0, |index| index + 1);
+        let end = source[selection_end..]
+            .find('\n')
+            .map_or(source.len(), |index| selection_end + index);
+        let selected = &source[start..end];
+        let lines = selected.split('\n').collect::<Vec<_>>();
+        let remove = lines
+            .iter()
+            .filter(|line| !line.trim().is_empty())
+            .all(|line| line.starts_with("> ") || *line == ">");
+        let replacement = lines
+            .iter()
+            .map(|line| {
+                if line.trim().is_empty() {
+                    (*line).to_owned()
+                } else if remove {
+                    line.strip_prefix("> ")
+                        .or_else(|| line.strip_prefix('>'))
+                        .unwrap_or(line)
+                        .to_owned()
+                } else {
+                    format!("> {line}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        if replacement == selected {
+            self.message = "Select non-empty prose to apply block quote formatting".into();
+            return Ok(());
+        }
+        let mut updated = source.clone();
+        updated.replace_range(start..end, &replacement);
+        self.push_undo();
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("focused document buffer is unavailable")?;
+        buffer.replace_lines(updated.split('\n').map(str::to_owned).collect());
+        buffer.dirty = true;
+        self.editor_selection = Some(
+            editor_position_from_byte(&updated, start)
+                .ok_or("quote selection start is not a grapheme boundary")?,
+        );
+        self.cursor = editor_position_from_byte(&updated, start + replacement.len())
+            .ok_or("quote selection end is not a grapheme boundary")?;
+        self.update_narrowed_passage_with_text(&source, &updated);
+        self.message = "Block quote formatting updated".into();
         Ok(())
     }
     fn current_paragraph_byte_range(&self, source: &str) -> (usize, usize) {
@@ -107826,6 +107982,109 @@ mod tests {
             reopened.load_scene_text(scene).unwrap().0,
             "A bold and *italic* line."
         );
+    }
+
+    #[test]
+    fn underline_strikethrough_and_block_quote_are_menu_accessible_rendered_and_persistent() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let source = "under strike\n\nquote line\nsecond quote\n\n| A | B |\n|---|---|\n| 1 | 2 |";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor.dirty = false;
+        state.editor_preferences.rendered_markdown = true;
+
+        let format_menu = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "Format")
+            .unwrap();
+        for id in [
+            "edit.underline-selection",
+            "edit.strikethrough-selection",
+            "edit.block-quote-selection",
+        ] {
+            let command = command_by_id(id).expect("formatting command is registered");
+            assert!(MENU_COMMON_COMMANDS[format_menu].contains(&command.id));
+            assert_eq!(command.category, "Format");
+            assert!(command.default_shortcuts.is_empty());
+        }
+
+        let select = |state: &mut AppState, text: &str| {
+            let source = state.editor.join("\n");
+            let start = source.find(text).expect("selected test text exists");
+            let end = start + text.len();
+            state.editor_selection = Some(editor_position_from_byte(&source, start).unwrap());
+            state.cursor = editor_position_from_byte(&source, end).unwrap();
+        };
+        select(&mut state, "under");
+        state
+            .dispatch_registered(CommandAction::ToggleUnderlineSelection)
+            .unwrap();
+        assert!(state.editor.join("\n").contains("[under]{.underline}"));
+
+        select(&mut state, "strike");
+        state
+            .dispatch_registered(CommandAction::ToggleStrikethroughSelection)
+            .unwrap();
+        assert!(state.editor.join("\n").contains("~~strike~~"));
+
+        select(&mut state, "quote line\nsecond quote");
+        state
+            .dispatch_registered(CommandAction::ToggleBlockQuoteSelection)
+            .unwrap();
+        let expected = "[under]{.underline} ~~strike~~\n\n> quote line\n> second quote\n\n| A | B |\n|---|---|\n| 1 | 2 |";
+        assert_eq!(state.editor.join("\n"), expected);
+        let projection = story_document::SemanticDocument::parse(expected).rendered_projection();
+        assert!(projection.text.contains("| A | B |"));
+        let quote_offset = projection.text.find("quote line").unwrap();
+        assert!(
+            projection
+                .graphemes
+                .iter()
+                .find(|item| item.display.start == quote_offset)
+                .unwrap()
+                .style
+                .block_quote
+        );
+        state.editor_selection = None;
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let cells = terminal.backend().buffer().content();
+        let styled = |text: &str| {
+            cells
+                .windows(text.chars().count())
+                .find(|window| window.iter().map(|cell| cell.symbol()).collect::<String>() == text)
+                .map(|window| window[0].modifier)
+                .unwrap_or_else(|| panic!("{text:?} is visible in the rendered editor"))
+        };
+        assert!(styled("under").contains(Modifier::UNDERLINED));
+        assert!(styled("strike").contains(Modifier::CROSSED_OUT));
+        assert!(styled("quote line").contains(Modifier::ITALIC));
+
+        state.save().unwrap();
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, expected);
+
+        select(&mut state, "under");
+        state
+            .dispatch_registered(CommandAction::ToggleUnderlineSelection)
+            .unwrap();
+        select(&mut state, "strike");
+        state
+            .dispatch_registered(CommandAction::ToggleStrikethroughSelection)
+            .unwrap();
+        select(&mut state, "> quote line\n> second quote");
+        state
+            .dispatch_registered(CommandAction::ToggleBlockQuoteSelection)
+            .unwrap();
+        assert_eq!(state.editor.join("\n"), source);
     }
 
     #[test]

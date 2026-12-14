@@ -1758,3 +1758,12 @@ pushed as `bdf9378` and packaged in Alpha UAT 127 at
 sample integrity and launch/pane/diagnostic smokes pass; human retest and full
 T4 remain open. Underline/Strikethrough menu availability and Org block-quote
 import/rendering remain separate outstanding items.
+# Alpha UAT 128 — formatting controls to retest (14 December 2026)
+
+The Format menu now provides Underline, Strikethrough and Block Quote for
+selected manuscript text. Targeted tests verify semantic display attributes,
+toggle-off behavior, unsupported-source fallback, and save/reopen. Human UAT is
+still required for actual terminal appearance, selection/caret behavior,
+multiline quoting, compilation output and use in existing Org-imported content.
+This candidate is not T4-verified; the complete workspace regression remains
+outstanding.

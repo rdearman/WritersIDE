@@ -526,6 +526,7 @@ impl SemanticDocument {
             while let Some(ancestor) = parent {
                 if let Some(parent_node) = self.nodes.get(ancestor) {
                     match &parent_node.kind {
+                        SemanticKind::BlockQuote => style.block_quote = true,
                         SemanticKind::Strong => style.bold = true,
                         SemanticKind::Emphasis => style.italic = true,
                         SemanticKind::Underline => style.underline = true,
@@ -589,6 +590,7 @@ impl SemanticDocument {
                     .fold(ProjectionStyle::default(), |mut result, (_, next)| {
                         result.bold |= next.bold;
                         result.italic |= next.italic;
+                        result.block_quote |= next.block_quote;
                         result.underline |= next.underline;
                         result.strikethrough |= next.strikethrough;
                         result.link |= next.link;

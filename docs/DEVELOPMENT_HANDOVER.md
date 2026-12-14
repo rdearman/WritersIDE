@@ -1,4 +1,21 @@
-# Current checkpoint — Alpha UAT 127 formatting correction, 14 December 2026
+# Current checkpoint — Alpha UAT 128 formatting controls, 14 December 2026
+
+Alpha 128 adds author-facing Format-menu operations for Underline,
+Strikethrough and multiline Block Quote. Formatting edits preserve canonical
+Markdown source and are toggleable; the production editor renderer displays
+the semantic styles, including inside a document that contains unsupported
+source syntax. A terminal application UI test verifies menu registration,
+rendered cell attributes, undo/toggle-off, save and reopen. A projection test
+checks quote styling in source fallback. No new PTY test or full T4 was run;
+Alpha 128 is exploratory, not a fully regression-verified release.
+Human retesting should focus on selection behavior and visual results in the
+author's terminal/font setup, then verify save/reopen and compilation.
+
+The Alpha 127 Bold/Italic correction remains documented below. Unrelated
+uncommitted user data (`.serena/`, `UAT/`, and Python cache directories) is
+preserved.
+
+# Previous checkpoint — Alpha UAT 127 formatting correction, 14 December 2026
 
 Pushed `bdf937889b974d9653ca4d90d00a4053d024b06c` fixes the pasted/imported
 formatting case missed by Alpha 126. Unsupported entity/table syntax remains
