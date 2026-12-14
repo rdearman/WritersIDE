@@ -1,3 +1,19 @@
+## Current implementation checkpoint — budget redo lifecycle
+
+The working increment completes #105 recovery-budget handling: redo of a
+recoverable structural subtree deletion recalculates the former parent budget
+transactionally. Focused regression confirms archive/restore/redo allocation
+changes and preservation of the Scene prose. Verification: focused storage
+test 1/1, warnings-denied storage Clippy, `cargo fmt --all -- --check`, and
+`git diff --check` pass. This is not a full storage T3/T4 or author acceptance.
+Latest #105/#111/#114 comments were checked; #114 arbitrary Scene parenting
+and human hierarchy acceptance remain open.
+
+Next: commit and push this bounded correction, then continue the next
+independently actionable authoring defect from the open issue backlog. Keep
+the T4 failures from the 5db75b4 baseline accurately recorded; do not claim
+full release regression.
+
 ## 14 December 2026 — current implementation checkpoint
 
 Latest pushed implementation: `b6a5d58` (`fix(budgets): recalculate on subtree recovery`). Recoverable Scene, empty structural, and populated structural subtree archive/restore recalculate parent allocations transactionally. Changed Scene targets become Manual/Unallocated as appropriate and unrelated edits retain allocation mode. The affected storage T3 passed 171/171 on `715ef97`; the populated-subtree follow-up passed focused storage recovery tests, strict storage Clippy, formatting and diff checks. No full workspace T4 or UAT package claimed.

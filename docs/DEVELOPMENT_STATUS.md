@@ -1,3 +1,14 @@
+## 14 December 2026 — budget recalculation on redo
+
+Completed the recoverable subtree budget lifecycle in #105: redoing an
+archive now recalculates the former parent's allocation in the same
+transaction, restoring the remaining active siblings' budget. The regression
+archives, restores, then redoes a populated Section subtree and checks the
+sibling allocation changes 100 → 50 → 100 while the subtree prose remains
+available. Focused storage test passes (1/1), strict storage Clippy,
+formatting and diff checks pass. Human budget acceptance and full T4 remain
+open.
+
 ## 14 December 2026 — pushed subtree budget recovery `b6a5d58`
 
 Extended #105 budget recalculation to populated structural subtree archive and

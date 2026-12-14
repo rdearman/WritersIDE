@@ -7669,6 +7669,12 @@ impl ProjectStore {
         let root_id = NodeId(
             Uuid::parse_str(&root).map_err(|error| StorageError::Invalid(error.to_string()))?,
         );
+        let root_parent: Option<String> = tx.query_row(
+            "SELECT parent_id FROM structural_node WHERE id=?1",
+            [root.clone()],
+            |row| row.get(0),
+        )?;
+        let parent_budget = word_budget_owner_for_parent_id(&tx, root_parent.as_deref())?;
 
         let scenes: Vec<StructuralRemovalScene> = {
             let mut statement = tx.prepare(
@@ -7921,6 +7927,7 @@ impl ProjectStore {
             "UPDATE structural_removal SET restored_at=NULL WHERE id=?1",
             [removal_id.to_string()],
         )?;
+        recalculate_word_budget_tree(&tx, parent_budget)?;
         tx.commit()?;
         Ok(root_id)
     }
@@ -25306,6 +25313,15 @@ mod tests {
                 .unwrap()
                 .target_words,
             Some(50)
+        );
+        store.redo_structural_removal(removal).unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(second))
+                .unwrap()
+                .target_words,
+            Some(100),
+            "redoing the archive must restore the sibling's full allocation"
         );
         assert_eq!(
             store.load_text(scene).unwrap().0,

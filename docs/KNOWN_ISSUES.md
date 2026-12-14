@@ -1528,6 +1528,14 @@ before saving. This confirms the renderer's existing `POV` label and guards
 against the confusing `[P]` abbreviation reported in UAT 104-008. Focused
 production PTY passes 1/1. Human retest remains open; no product change was
 needed for this verification increment.
+## 14 December 2026 — subtree budget redo
+
+The #105 recoverable structural-removal redo path now recalculates the
+previous parent's hierarchical word budget in the same transaction. Focused
+archive/restore/redo regression passes and verifies the sibling target follows
+100 → 50 → 100 while preserving subtree prose. Full hierarchical-budget UAT
+and human acceptance remain outstanding; no full T4 was run for this change.
+
 ## 14 December 2026 — hierarchical budget recovery follow-up
 
 Current pushed corrections `2dfba07`/`715ef97`/`b6a5d58` recalculate parent
