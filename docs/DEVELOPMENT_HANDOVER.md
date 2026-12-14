@@ -19,11 +19,7 @@ The last full T4 on `78c8e0b` failed in production PTY (175 passed, 18 failed,
 1 ignored). No T4 is run for this alpha by author instruction; focused passes
 do not imply a complete T4.
 
-Package from the resulting pushed commit with
-`tools/package_uat.sh --number 124 --commit <commit>`. Verify checksums,
-launcher/sample-open/clean-exit smoke and `current-test`; preserve author data.
-Alpha 89 is unmanaged and will not be removed by managed retention. Human
-acceptance remains open.
+Alpha UAT 124 is built from pushed commit `5e0605447dbb81bd0c2323edb89cb5621232f99f` at `test-builds/alpha-uat-124-5e06054`. Release build, sample DB integrity, checksums, chooser/sample-open/clean-exit, prefix and diagnostic-sidebar package smokes passed; `current-test` points to Alpha 124. No T4 was run; the manifest records this. Managed retention removed Alpha 121 only after preserving its mutable project/preferences data under `test-builds/preserved-uat-data/alpha-uat-121-15ef061`; Alpha 122–124 remain. Alpha 89 is incomplete/unmanaged and was left untouched. Human acceptance remains open.
 
 # Prior checkpoint — cross-parent Scene movement, 14 December 2026
 

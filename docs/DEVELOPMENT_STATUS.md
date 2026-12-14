@@ -1,6 +1,8 @@
 # 14 December 2026 — Alpha UAT 124 delivery checkpoint
 
-Alpha 124 is being packaged from the current coherent working tree. GitHub
+Alpha 124 is packaged from pushed commit
+`5e0605447dbb81bd0c2323edb89cb5621232f99f` at
+`test-builds/alpha-uat-124-5e06054`; `current-test` points to it. GitHub
 connector review confirms today's #105 findings: Chapter→Scene conversion
 cancellation, multiple/hidden scratch buffers instead of one shared scratch,
 and missing per-Book Quick Compile defaults/output. They remain outstanding
@@ -10,8 +12,8 @@ The three previously outstanding targeted PTY failures were rerun after
 correcting Scene movement to select the first adjacent valid container; all
 three pass. Full T4 is intentionally not being rerun for this alpha. The last
 T4 on `78c8e0b` remains failed: 175 passed, 18 failed, 1 ignored. Alpha 124
-must record this limitation, pass package integrity and launch smoke checks,
-and leave human acceptance open. See the latest Alpha 124 section in
+records this limitation; package integrity and launch smoke checks passed.
+Human acceptance remains open. See the latest Alpha 124 section in
 `DEVELOPMENT_HANDOVER.md` and package `KNOWN-LIMITATIONS.md`.
 
 # Earlier 14 December 2026 — Alpha UAT 124 T4 preflight corrections
