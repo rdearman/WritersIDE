@@ -32,6 +32,9 @@ pub struct PipelineCharacter {
 pub struct PipelineScene {
     pub id: String,
     pub chapter_id: Option<String>,
+    /// Scene parent for recursive outline placement. `chapter_id` remains the
+    /// legacy structural-container parent field.
+    pub parent_scene_id: Option<String>,
     pub position: Option<u32>,
     pub title: String,
     pub language_code: Option<String>,
@@ -55,6 +58,8 @@ pub struct PipelineScene {
 pub struct PipelineGroup {
     pub id: String,
     pub parent_id: Option<String>,
+    /// Scene parent for structural containers placed beneath a Scene.
+    pub parent_scene_id: Option<String>,
     pub position: u32,
     pub kind: story_document::StructuralKind,
     pub title: String,
@@ -64,6 +69,7 @@ pub struct PipelineGroup {
 pub struct PipelineContentUnit {
     pub id: String,
     pub parent_id: Option<String>,
+    pub parent_scene_id: Option<String>,
     pub kind: story_document::ContentUnitKind,
     pub title: String,
     pub language_code: Option<String>,
@@ -984,7 +990,10 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
     for group in &input.groups {
         ir.push_group(story_document::CompileGroup {
             id: group.id.clone(),
-            parent_id: group.parent_id.clone(),
+            parent_id: group
+                .parent_id
+                .clone()
+                .or_else(|| group.parent_scene_id.clone()),
             kind: group.kind,
             title: group.title.clone(),
         });
@@ -1037,7 +1046,10 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
             scene.position.unwrap_or(u32::MAX),
             story_document::CompileUnit {
                 id: scene.id.clone(),
-                parent_id: scene.chapter_id.clone(),
+                parent_id: scene
+                    .chapter_id
+                    .clone()
+                    .or_else(|| scene.parent_scene_id.clone()),
                 kind: story_document::ContentUnitKind::Scene,
                 title: scene.title.clone(),
                 language_code: scene.language_code.clone(),
@@ -1045,7 +1057,6 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
             },
         ));
     }
-    let mut used_scenes = std::collections::BTreeSet::new();
     let mut used_content = std::collections::BTreeSet::new();
     for content in input
         .content_units
@@ -1055,116 +1066,114 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
         push_content(&mut ir, content);
         used_content.insert(content.id.clone());
     }
-    enum OutlineChild<'a> {
-        Scene(&'a story_document::CompileUnit),
-        Group(&'a PipelineGroup),
+    #[derive(Clone, Copy)]
+    enum OutlineChild {
+        Scene(usize),
+        Group,
     }
-    fn emit_group(
-        id: &str,
+    type OrderedChild = (u32, u8, String, OutlineChild);
+    type OutlineChildren = std::collections::BTreeMap<Option<String>, Vec<OrderedChild>>;
+    fn emit_content_owned_by(
+        parent: Option<&str>,
         input: &PipelineInput,
-        scenes: &[(u32, story_document::CompileUnit)],
         ir: &mut story_document::CompileIr,
-        used_scenes: &mut std::collections::BTreeSet<String>,
         used_content: &mut std::collections::BTreeSet<String>,
     ) {
-        for content in input
-            .content_units
-            .iter()
-            .filter(|unit| unit.included && unit.parent_id.as_deref() == Some(id))
-        {
+        for content in input.content_units.iter().filter(|unit| {
+            unit.included
+                && unit.kind != story_document::ContentUnitKind::FrontMatter
+                && unit.kind != story_document::ContentUnitKind::BackMatter
+                && unit
+                    .parent_id
+                    .as_deref()
+                    .or(unit.parent_scene_id.as_deref())
+                    == parent
+        }) {
             push_content(ir, content);
             used_content.insert(content.id.clone());
         }
-        let mut children = scenes
-            .iter()
-            .filter(|(_, scene)| scene.parent_id.as_deref() == Some(id))
-            .map(|(position, scene)| {
-                (
-                    *position,
-                    0u8,
-                    scene.id.as_str(),
-                    OutlineChild::Scene(scene),
-                )
-            })
-            .chain(
-                input
-                    .groups
-                    .iter()
-                    .filter(|group| group.parent_id.as_deref() == Some(id))
-                    .map(|group| {
-                        (
-                            group.position,
-                            1u8,
-                            group.id.as_str(),
-                            OutlineChild::Group(group),
-                        )
-                    }),
-            )
-            .collect::<Vec<_>>();
-        children.sort_by(|left, right| {
+    }
+    fn emit_children(
+        parent: Option<&str>,
+        input: &PipelineInput,
+        scenes: &[(u32, story_document::CompileUnit)],
+        children: &OutlineChildren,
+        ir: &mut story_document::CompileIr,
+        used_content: &mut std::collections::BTreeSet<String>,
+        active: &mut std::collections::BTreeSet<String>,
+    ) {
+        let parent_key = parent.map(str::to_owned);
+        let Some(items) = children.get(&parent_key) else {
+            return;
+        };
+        for (_, _, id, child) in items {
+            if !active.insert(id.clone()) {
+                // Invalid cyclic input is not allowed to recurse indefinitely.
+                continue;
+            }
+            match *child {
+                OutlineChild::Group => {
+                    emit_content_owned_by(Some(id), input, ir, used_content);
+                    emit_children(Some(id), input, scenes, children, ir, used_content, active);
+                }
+                OutlineChild::Scene(index) => {
+                    let Some((_, scene)) = scenes.get(index) else {
+                        active.remove(id);
+                        continue;
+                    };
+                    ir.push(scene.clone());
+                    emit_content_owned_by(Some(id), input, ir, used_content);
+                    emit_children(Some(id), input, scenes, children, ir, used_content, active);
+                }
+            }
+            active.remove(id);
+        }
+    }
+    let mut children = OutlineChildren::new();
+    for group in &input.groups {
+        let parent = group
+            .parent_id
+            .clone()
+            .or_else(|| group.parent_scene_id.clone());
+        children.entry(parent).or_default().push((
+            group.position,
+            1,
+            group.id.clone(),
+            OutlineChild::Group,
+        ));
+    }
+    for (index, (position, scene)) in scenes.iter().enumerate() {
+        let source = input.scenes.iter().find(|item| item.id == scene.id);
+        let parent = source.and_then(|item| {
+            item.chapter_id
+                .clone()
+                .or_else(|| item.parent_scene_id.clone())
+        });
+        children.entry(parent).or_default().push((
+            *position,
+            0,
+            scene.id.clone(),
+            OutlineChild::Scene(index),
+        ));
+    }
+    for items in children.values_mut() {
+        items.sort_by(|left, right| {
             (&left.0, &left.1, &left.2).cmp(&(&right.0, &right.1, &right.2))
         });
-        for (_, _, _, child) in children {
-            match child {
-                OutlineChild::Scene(scene) => {
-                    ir.push(scene.clone());
-                    used_scenes.insert(scene.id.clone());
-                }
-                OutlineChild::Group(group) => {
-                    emit_group(&group.id, input, scenes, ir, used_scenes, used_content)
-                }
-            }
-        }
     }
-    let mut root_children = scenes
-        .iter()
-        .filter(|(_, scene)| scene.parent_id.is_none())
-        .map(|(position, scene)| {
-            (
-                *position,
-                0u8,
-                scene.id.as_str(),
-                OutlineChild::Scene(scene),
-            )
-        })
-        .chain(
-            input
-                .groups
-                .iter()
-                .filter(|group| group.parent_id.is_none())
-                .map(|group| {
-                    (
-                        group.position,
-                        1u8,
-                        group.id.as_str(),
-                        OutlineChild::Group(group),
-                    )
-                }),
-        )
-        .collect::<Vec<_>>();
-    root_children
-        .sort_by(|left, right| (&left.0, &left.1, &left.2).cmp(&(&right.0, &right.1, &right.2)));
-    for (_, _, _, child) in root_children {
-        match child {
-            OutlineChild::Scene(scene) => {
-                ir.push(scene.clone());
-                used_scenes.insert(scene.id.clone());
-            }
-            OutlineChild::Group(group) => emit_group(
-                &group.id,
-                input,
-                &scenes,
-                &mut ir,
-                &mut used_scenes,
-                &mut used_content,
-            ),
-        }
-    }
-    for scene in &scenes {
-        if !used_scenes.contains(&scene.1.id) {
-            ir.push(scene.1.clone());
-        }
-    }
+    // Root-owned non-matter prose precedes manuscript children, matching the
+    // same container-prose-first rule used for nested Sections and Chapters.
+    emit_content_owned_by(None, input, &mut ir, &mut used_content);
+    let mut active = std::collections::BTreeSet::new();
+    emit_children(
+        None,
+        input,
+        &scenes,
+        &children,
+        &mut ir,
+        &mut used_content,
+        &mut active,
+    );
     for content in input
         .content_units
         .iter()
@@ -1184,7 +1193,10 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
 fn push_content(ir: &mut story_document::CompileIr, content: &PipelineContentUnit) {
     ir.push(story_document::CompileUnit {
         id: content.id.clone(),
-        parent_id: content.parent_id.clone(),
+        parent_id: content
+            .parent_id
+            .clone()
+            .or_else(|| content.parent_scene_id.clone()),
         kind: content.kind,
         title: content.title.clone(),
         language_code: content.language_code.clone(),
@@ -1275,6 +1287,7 @@ mod tests {
             groups: vec![PipelineGroup {
                 id: "chapter-1".into(),
                 parent_id: None,
+                parent_scene_id: None,
                 position: 0,
                 kind: story_document::StructuralKind::Chapter,
                 title: "Opening".into(),
@@ -1283,6 +1296,7 @@ mod tests {
             scenes: vec![PipelineScene {
                 id: "scene-1".into(),
                 chapter_id: Some("chapter-1".into()),
+                parent_scene_id: None,
                 position: Some(0),
                 title: "Opening".into(),
                 language_code: None,
@@ -1465,6 +1479,7 @@ mod tests {
         novel.content_units.push(PipelineContentUnit {
             id: "chapter-body".into(),
             parent_id: Some("chapter-1".into()),
+            parent_scene_id: None,
             kind: story_document::ContentUnitKind::ChapterBody,
             title: "Chapter".into(),
             language_code: None,
@@ -1479,6 +1494,60 @@ mod tests {
         nonfiction.scenes.clear();
         let (compiled, _) = compile_ir(&nonfiction).render_markdown();
         assert_eq!(compiled, "## Opening\n\nChapter-level introduction.\n\n");
+    }
+
+    #[test]
+    fn recursive_scene_and_structural_children_compile_in_outline_order() {
+        let mut novel = input("Parent scene prose.");
+        novel.groups.push(PipelineGroup {
+            id: "section-under-scene".into(),
+            parent_id: None,
+            parent_scene_id: Some("scene-1".into()),
+            position: 0,
+            kind: story_document::StructuralKind::Section,
+            title: "Nested section".into(),
+        });
+        novel.content_units.push(PipelineContentUnit {
+            id: "section-prose".into(),
+            parent_id: Some("section-under-scene".into()),
+            parent_scene_id: None,
+            kind: story_document::ContentUnitKind::SectionBody,
+            title: "Nested section".into(),
+            language_code: None,
+            text: "Section introduction.".into(),
+            included: true,
+        });
+        let mut child_scene = novel.scenes[0].clone();
+        child_scene.id = "scene-child".into();
+        child_scene.chapter_id = None;
+        child_scene.parent_scene_id = Some("scene-1".into());
+        child_scene.position = Some(1);
+        child_scene.title = "Nested scene".into();
+        child_scene.text = "Nested scene prose.".into();
+        novel.scenes.push(child_scene);
+
+        let ir = compile_ir(&novel);
+        assert!(
+            ir.validate(),
+            "recursive compile IR must retain valid parent identities"
+        );
+        let (compiled, _) = ir.render_markdown();
+        let expected = [
+            "## Opening",
+            "### Opening",
+            "Parent scene prose.",
+            "# Nested section",
+            "Section introduction.",
+            "## Nested scene",
+            "Nested scene prose.",
+        ];
+        let mut prior = 0;
+        for fragment in expected {
+            let offset = compiled[prior..]
+                .find(fragment)
+                .unwrap_or_else(|| panic!("missing or misordered `{fragment}` in:\n{compiled}"));
+            prior += offset + fragment.len();
+        }
     }
 
     #[test]

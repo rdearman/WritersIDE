@@ -1,16 +1,17 @@
 ## Current checkpoint — 14 December 2026
 
-The working tree extends `f0332b0` with #114 recursive creation and a schema
-66 root-position fix. Outline insertion now targets the focused pane identity
-and permits nested Scene, Section and Chapter placement. Migration 66 makes
-root-position uniqueness apply only when both structural parent fields are
-null; schema-65 upgrades retain a verified backup. Exact production PTYs for
-nested creation/save/reopen, mixed movement, and Book-root operations pass.
+Latest pushed revision `0f99af0` fixes recursive outline insertion and the
+schema-65 structural-position index. The current working increment carries
+Scene-parent identity through app/pipeline compile snapshots, emits recursive
+Scene and structural descendants in manuscript order, and preserves TOC depth
+through Scene ancestors. This resolves a compiler propagation gap under #114.
 
-Focused migration/backup tests and warnings-denied storage/terminal Clippy
-pass. `story-storage` T3 completed 175/176; the one stale version assertion
-was fixed and its focused test passes. Full T3 rerun, workspace T4, and human
-acceptance remain open. No new UAT package is claimed.
+Affected crate T3 passes: story-app 91/91, story-document 45/45, and
+story-pipeline 20/20. Focused production hierarchy PTYs/storage T3 pass on
+`0f99af0`; current compile change passes focused app, pipeline and document
+tests, strict Clippy for all affected crates, formatting, and diff checks.
+Full workspace T4 and human acceptance remain open. No package is claimed for
+the current working compile increment.
 
 ## 14 December 2026 — word-budget recovery author workflow
 

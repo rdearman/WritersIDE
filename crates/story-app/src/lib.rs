@@ -4958,6 +4958,7 @@ impl WriterApp {
             .map(|node| story_pipeline::PipelineGroup {
                 id: node.id.to_string(),
                 parent_id: node.parent_id.map(|id| id.to_string()),
+                parent_scene_id: node.parent_scene_id.map(|id| id.to_string()),
                 position: node.position,
                 kind: match node.kind.as_str() {
                     "section" => story_document::StructuralKind::Section,
@@ -4975,6 +4976,7 @@ impl WriterApp {
             content_units.push(story_pipeline::PipelineContentUnit {
                 id: unit.id.to_string(),
                 parent_id: unit.parent_id.map(|id| id.to_string()),
+                parent_scene_id: None,
                 kind: match unit.kind {
                     ContentUnitKind::FrontMatter => story_document::ContentUnitKind::FrontMatter,
                     ContentUnitKind::SectionBody => story_document::ContentUnitKind::SectionBody,
@@ -5053,6 +5055,7 @@ impl WriterApp {
             scenes.push(story_pipeline::PipelineScene {
                 id: row.scene.id.to_string(),
                 chapter_id: row.chapter_id.map(|id| id.to_string()),
+                parent_scene_id: row.parent_scene_id.map(|id| id.to_string()),
                 position: row.position,
                 title: row.scene.title,
                 language_code,
@@ -9006,6 +9009,15 @@ unexpected_prose = "must not be silently discarded"
                 None,
             )
             .unwrap();
+        for (document, text) in [
+            (section_body, "Section prose"),
+            (chapter_body, "Chapter prose"),
+        ] {
+            let (_, hash) = app.store.load_content_unit_text(document).unwrap();
+            app.store
+                .save_content_unit_text(document, Some(&hash), text)
+                .unwrap();
+        }
         let chapter_scene = app.create_scene(chapter, "Chapter scene", 0).unwrap();
         for (scene, text) in [
             (root_scene, "Root scene prose"),
@@ -9047,6 +9059,42 @@ unexpected_prose = "must not be silently discarded"
 
         let reopened = WriterApp::open_project(&project).unwrap();
         assert_eq!(reopened.list_manuscript_documents(None).unwrap(), expected);
+        let compile_input = reopened.processing_input().unwrap();
+        assert_eq!(
+            compile_input
+                .scenes
+                .iter()
+                .find(|scene| scene.id == child_scene.to_string())
+                .unwrap()
+                .parent_scene_id,
+            Some(root_scene.to_string()),
+            "the pipeline snapshot retains Scene parent identity"
+        );
+        assert_eq!(
+            compile_input
+                .groups
+                .iter()
+                .find(|node| node.id == section.to_string())
+                .unwrap()
+                .parent_scene_id,
+            Some(root_scene.to_string()),
+            "the pipeline snapshot retains structural children of a Scene"
+        );
+        let (compiled, _) = story_pipeline::compile_ir(&compile_input).render_markdown();
+        let ordered_prose = [
+            "Root scene prose",
+            "Child scene prose",
+            "Section prose",
+            "Chapter prose",
+            "Chapter scene prose",
+        ];
+        let mut offset = 0;
+        for text in ordered_prose {
+            let found = compiled[offset..]
+                .find(text)
+                .unwrap_or_else(|| panic!("missing or misordered `{text}` in:\n{compiled}"));
+            offset += found + text.len();
+        }
     }
 
     #[test]

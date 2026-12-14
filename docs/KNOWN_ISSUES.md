@@ -1,3 +1,17 @@
+# 14 December 2026 — #114 compiler propagation for recursive Scene parents
+
+After pushed `0f99af0` added nested Scene and structural insertion, source
+inspection found the compiler input still carried only structural parent IDs.
+This made a valid nested outline compile as though its children were
+Book-level content. The working correction passes Scene-parent identity into
+the compile snapshot, recursively orders Scenes/groups, emits container-owned
+prose before descendants, and calculates TOC depth through Scene ancestors.
+Affected crate T3 passes (story-app 91/91, story-document 45/45,
+story-pipeline 20/20), focused recursive compile/app/TOC tests pass, and strict
+Clippy, formatting and diff checks pass. The fix is not yet pushed. Broader
+import, analytics, budgeting, recovery and human acceptance for #114 remain
+open; no full T4 is claimed.
+
 ## 13 December 2026 — external reference close discoverability
 
 File > Close External Reference now exposes the existing safe close-buffer

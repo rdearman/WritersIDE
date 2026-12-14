@@ -1,23 +1,27 @@
 ## Current checkpoint — 14 December 2026
 
-Current working tree extends pushed `f0332b0`; the hierarchy/position and
-focused-selection correction is not yet committed. Latest author comments
-were checked on #105, #111, #112, #114, #115 and #102. #114 still requires
-arbitrary recursive hierarchy; human acceptance remains open.
+Latest pushed revision is `0f99af0`, adding recursive Scene/structural child
+creation and migration 66 to repair position uniqueness for existing schema
+65 projects. The subsequent working increment extends the compiler snapshot
+and Compile IR so Scene-parent identity is retained, nested Scene and
+structural descendants compile in recursive outline order, and their TOC
+entries retain hierarchy depth. This fixes a propagation gap found by checking
+the approved #114 acceptance across downstream consumers.
 
-Outline creates Scenes, Sections and Chapters directly under a selected
-Scene. These commands use the focused pane's selected identity. Migration 66
-scopes root structural positions to Book-level rows and keeps v65 upgrades
-backed up before migration. Mixed insertion chooses max sibling position + 1.
-The production PTY verifies hierarchy creation, save/reopen identities,
-cross-parent movement, mixed reordering and Book-root insertion.
+Latest author comments were checked on #105, #106, #109, #111, #112, #113,
+#114, #115, and #102. #109's requested 20 Chapters × 3 Scenes workflow is
+already implemented and production-PTY verified on `c911ffa`; it does not
+require duplicate work. #114 remains open for its full consumer matrix and
+human acceptance.
 
-Verification on this tree: nested hierarchy PTY 1/1, mixed movement PTY 1/1,
-Book-root PTY 1/1; strict storage/terminal Clippy and focused migration/backup
-tests pass. `story-storage` T3 passes 176/176 (138.94 seconds). No workspace
-T4 or human UAT is claimed. Continue with recursive bulk insertion and
-remaining #114 consumers. Do not stage `.serena/`, `UAT/` or Python cache
-directories.
+Verification: hierarchy PTYs and storage T3 pass on `0f99af0`; this working
+compile increment passes `story-app` 91/91, `story-document` 45/45, and
+`story-pipeline` 20/20. Focused recursive pipeline, app snapshot/reopen, and
+TOC-depth tests pass. Strict Clippy for the three affected crates, formatting,
+and diff checks pass. No full T4 or human acceptance is claimed. Next continue
+with recursive hierarchy downstream consumers (notably analytics/budget
+ownership and import/recovery parity). Do not stage `.serena/`, `UAT/`, or
+Python cache directories.
 
 ## Author-facing word-budget verification
 

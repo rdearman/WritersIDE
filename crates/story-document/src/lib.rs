@@ -1006,60 +1006,97 @@ impl CompileIr {
             .iter()
             .map(|group| (group.id.as_str(), group))
             .collect::<std::collections::BTreeMap<_, _>>();
+        let units = self
+            .units
+            .iter()
+            .map(|unit| (unit.id.as_str(), unit))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        enum Ancestor<'a> {
+            Group(&'a CompileGroup),
+            Unit(&'a CompileUnit),
+        }
         let mut entries = Vec::new();
         let mut seen_groups = std::collections::BTreeSet::new();
+        let mut seen_units = std::collections::BTreeSet::new();
         let mut chapter_numbers = std::collections::BTreeMap::<String, u64>::new();
         let mut next_chapter_number = 1u64;
         for unit in &self.units {
             let mut path = Vec::new();
             let mut parent = unit.parent_id.as_deref();
+            let mut visited = std::collections::BTreeSet::new();
             while let Some(id) = parent {
-                let Some(group) = groups.get(id) else {
+                if !visited.insert(id) {
                     break;
-                };
-                path.push(group);
-                parent = group.parent_id.as_deref();
+                }
+                if let Some(group) = groups.get(id) {
+                    path.push(Ancestor::Group(group));
+                    parent = group.parent_id.as_deref();
+                } else if let Some(parent_unit) = units.get(id) {
+                    path.push(Ancestor::Unit(parent_unit));
+                    parent = parent_unit.parent_id.as_deref();
+                } else {
+                    break;
+                }
             }
             path.reverse();
             let unit_depth = path.len();
-            for (depth, group) in path.into_iter().enumerate() {
-                if group.kind == StructuralKind::Chapter {
-                    chapter_numbers.entry(group.id.clone()).or_insert_with(|| {
-                        let number = next_chapter_number;
-                        next_chapter_number = next_chapter_number.saturating_add(1);
-                        number
-                    });
+            for (depth, ancestor) in path.into_iter().enumerate() {
+                match ancestor {
+                    Ancestor::Group(group) => {
+                        if group.kind == StructuralKind::Chapter {
+                            chapter_numbers.entry(group.id.clone()).or_insert_with(|| {
+                                let number = next_chapter_number;
+                                next_chapter_number = next_chapter_number.saturating_add(1);
+                                number
+                            });
+                        }
+                        let identity = format!("group:{}", group.id);
+                        if !seen_groups.insert(group.id.as_str())
+                            || !self.presentation.included_in_toc(&identity)
+                        {
+                            continue;
+                        }
+                        let title = if group.kind == StructuralKind::Chapter {
+                            let number = chapter_numbers.get(&group.id).copied().unwrap_or(1);
+                            self.presentation
+                                .chapter_title_template
+                                .as_ref()
+                                .map_or_else(
+                                    || group.title.clone(),
+                                    |template| {
+                                        template
+                                            .replace("{number}", &number.to_string())
+                                            .replace("{title}", &group.title)
+                                    },
+                                )
+                        } else {
+                            group.title.clone()
+                        };
+                        entries.push(CompileContentsEntry {
+                            title,
+                            anchor: compile_heading_id("group", &group.id),
+                            depth,
+                        });
+                    }
+                    Ancestor::Unit(parent_unit) => {
+                        let identity = format!("unit:{}", parent_unit.id);
+                        if !seen_units.insert(parent_unit.id.as_str())
+                            || !self.presentation.included_in_toc(&identity)
+                            || parent_unit.kind != ContentUnitKind::Scene
+                        {
+                            continue;
+                        }
+                        entries.push(CompileContentsEntry {
+                            title: parent_unit.title.clone(),
+                            anchor: compile_heading_id("unit", &parent_unit.id),
+                            depth,
+                        });
+                    }
                 }
-                let identity = format!("group:{}", group.id);
-                if !seen_groups.insert(group.id.as_str())
-                    || !self.presentation.included_in_toc(&identity)
-                {
-                    continue;
-                }
-                let title = if group.kind == StructuralKind::Chapter {
-                    let number = chapter_numbers.get(&group.id).copied().unwrap_or(1);
-                    self.presentation
-                        .chapter_title_template
-                        .as_ref()
-                        .map_or_else(
-                            || group.title.clone(),
-                            |template| {
-                                template
-                                    .replace("{number}", &number.to_string())
-                                    .replace("{title}", &group.title)
-                            },
-                        )
-                } else {
-                    group.title.clone()
-                };
-                entries.push(CompileContentsEntry {
-                    title,
-                    anchor: compile_heading_id("group", &group.id),
-                    depth,
-                });
             }
             let identity = format!("unit:{}", unit.id);
-            if self.presentation.included_in_toc(&identity)
+            if seen_units.insert(unit.id.as_str())
+                && self.presentation.included_in_toc(&identity)
                 && matches!(
                     unit.kind,
                     ContentUnitKind::Scene
@@ -4123,6 +4160,53 @@ output = "exports/old.md"
             compile_heading_id("unit", "scene-hidden")
         )));
         assert!(ir.validate());
+    }
+
+    #[test]
+    fn recursive_scene_children_keep_hierarchical_table_of_contents_depth() {
+        let mut ir = CompileIr::new("Novel");
+        ir.push_group(CompileGroup {
+            id: "chapter".into(),
+            parent_id: None,
+            kind: StructuralKind::Chapter,
+            title: "Chapter One".into(),
+        });
+        ir.push(CompileUnit {
+            id: "parent-scene".into(),
+            parent_id: Some("chapter".into()),
+            kind: ContentUnitKind::Scene,
+            title: "Parent Scene".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("parent-scene", "Parent prose.")],
+        });
+        ir.push_group(CompileGroup {
+            id: "nested-section".into(),
+            parent_id: Some("parent-scene".into()),
+            kind: StructuralKind::Section,
+            title: "Nested Section".into(),
+        });
+        ir.push(CompileUnit {
+            id: "child-scene".into(),
+            parent_id: Some("nested-section".into()),
+            kind: ContentUnitKind::Scene,
+            title: "Child Scene".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("child-scene", "Child prose.")],
+        });
+        ir.presentation.include_table_of_contents = true;
+
+        let (compiled, _) = ir.render_markdown();
+        let contents = compiled
+            .split("# Contents\n\n")
+            .nth(1)
+            .unwrap()
+            .split("\n\n")
+            .next()
+            .unwrap();
+        assert!(contents.contains("- [Chapter One]"), "{contents}");
+        assert!(contents.contains("  - [Parent Scene]"), "{contents}");
+        assert!(contents.contains("    - [Nested Section]"), "{contents}");
+        assert!(contents.contains("      - [Child Scene]"), "{contents}");
     }
 
     #[test]
