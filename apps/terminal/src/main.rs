@@ -13673,41 +13673,76 @@ impl AppState {
         title: &str,
     ) -> Result<story_core::NodeId, Box<dyn std::error::Error>> {
         let nodes = self.app.list_structural_nodes()?;
-        let outline_node = if self.workspace == Workspace::Outline {
-            match outline_rows(self).get(self.selected) {
+        let selection_workspace = self
+            .focused_registered_pane()
+            .map(|pane| pane.workspace)
+            .unwrap_or(self.workspace);
+        let focused_card_chapter = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.selected_card_chapter)
+            .or(self.selected_card_chapter);
+        let outline_row = if selection_workspace == Workspace::Outline {
+            focused_outline_row(self).or_else(|| outline_rows(self).get(self.selected).cloned())
+        } else {
+            None
+        };
+        let outline_node = if selection_workspace == Workspace::Outline {
+            match outline_row.as_ref() {
                 Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Some(*id),
                 Some(OutlineRow::ContentUnit(id)) => self.app.get_content_unit(*id)?.parent_id,
-                Some(OutlineRow::Scene(id)) => self.app.get_scene(*id)?.chapter_id,
-                Some(OutlineRow::Book(_)) => None,
+                Some(OutlineRow::Scene(_)) | Some(OutlineRow::Book(_)) => None,
                 None => None,
             }
         } else {
             None
         };
-        let selected_node = match self.workspace {
-            Workspace::Cards => self.selected_card_chapter.map(|(chapter, _)| chapter),
+        let selected_node = match selection_workspace {
+            Workspace::Cards => focused_card_chapter.map(|(chapter, _)| chapter),
             Workspace::Outline => outline_node,
             _ => selected_scene_for_workspace(self)
                 .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
         };
-        let anchor = selected_node.and_then(|id| nodes.iter().find(|node| node.id == id));
-        let (parent, insertion) = match anchor {
-            Some(node) => (
-                Some(node.id),
-                self.app.next_structural_node_position(Some(node.id))?,
-            ),
-            None => (None, self.app.next_structural_node_position(None)?),
+        let parent_scene = match outline_row {
+            Some(OutlineRow::Scene(id)) => Some(id),
+            _ => None,
         };
-        let chapter = self.app.create_chapter(parent, title.trim(), insertion)?;
+        let anchor = selected_node.and_then(|id| nodes.iter().find(|node| node.id == id));
+        let chapter = if let Some(parent_scene) = parent_scene {
+            let insertion = self.outline_destination_insertion_position(
+                OutlineDestination::Scene(parent_scene),
+                None,
+                None,
+            )?;
+            self.app.create_structural_node_under_scene(
+                parent_scene,
+                story_core::NodeKind::Chapter,
+                title.trim(),
+                insertion,
+            )?
+        } else {
+            let (parent, insertion) = match anchor {
+                Some(node) => (
+                    Some(node.id),
+                    self.app.next_structural_node_position(Some(node.id))?,
+                ),
+                None => (None, self.app.next_structural_node_position(None)?),
+            };
+            self.app.create_chapter(parent, title.trim(), insertion)?
+        };
         self.refresh()?;
-        if self.workspace == Workspace::Cards {
+        if let Some(parent_scene) = parent_scene {
+            self.reveal_outline_destination(OutlineDestination::Scene(parent_scene))?;
+        }
+        if selection_workspace == Workspace::Cards {
             self.selected_card_chapter = Some((chapter, true));
         } else {
             self.workspace = Workspace::Outline;
-            self.selected = outline_rows(self)
-                .iter()
-                .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
-                .unwrap_or(0);
+            self.select_outline_item(OutlineRow::Chapter {
+                id: chapter,
+                title: title.trim().to_owned(),
+                scene_count: 0,
+                collapsed: false,
+            });
         }
         self.message = format!("Created empty chapter “{}”", title.trim());
         Ok(chapter)
@@ -13718,43 +13753,77 @@ impl AppState {
         title: &str,
     ) -> Result<story_core::NodeId, Box<dyn std::error::Error>> {
         let nodes = self.app.list_structural_nodes()?;
-        let outline_node = if self.workspace == Workspace::Outline {
-            match outline_rows(self).get(self.selected) {
+        let selection_workspace = self
+            .focused_registered_pane()
+            .map(|pane| pane.workspace)
+            .unwrap_or(self.workspace);
+        let focused_card_chapter = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.selected_card_chapter)
+            .or(self.selected_card_chapter);
+        let outline_row = if selection_workspace == Workspace::Outline {
+            focused_outline_row(self).or_else(|| outline_rows(self).get(self.selected).cloned())
+        } else {
+            None
+        };
+        let outline_node = if selection_workspace == Workspace::Outline {
+            match outline_row.as_ref() {
                 Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Some(*id),
                 Some(OutlineRow::ContentUnit(id)) => self.app.get_content_unit(*id)?.parent_id,
-                Some(OutlineRow::Scene(id)) => self.app.get_scene(*id)?.chapter_id,
-                Some(OutlineRow::Book(_)) => None,
+                Some(OutlineRow::Scene(_)) | Some(OutlineRow::Book(_)) => None,
                 None => None,
             }
         } else {
             None
         };
-        let selected_node = match self.workspace {
-            Workspace::Cards => self.selected_card_chapter.map(|(chapter, _)| chapter),
+        let selected_node = match selection_workspace {
+            Workspace::Cards => focused_card_chapter.map(|(chapter, _)| chapter),
             Workspace::Outline => outline_node,
             _ => selected_scene_for_workspace(self)
                 .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
         };
         let parent = selected_node.filter(|id| nodes.iter().any(|node| node.id == *id));
-        let position = self.app.next_structural_node_position(parent)?;
-        let section = self.app.create_structural_node(
-            parent,
-            story_core::NodeKind::Section,
-            title.trim(),
-            position,
-        )?;
+        let parent_scene = match outline_row {
+            Some(OutlineRow::Scene(id)) => Some(id),
+            _ => None,
+        };
+        let section = if let Some(parent_scene) = parent_scene {
+            let position = self.outline_destination_insertion_position(
+                OutlineDestination::Scene(parent_scene),
+                None,
+                None,
+            )?;
+            self.app.create_structural_node_under_scene(
+                parent_scene,
+                story_core::NodeKind::Section,
+                title.trim(),
+                position,
+            )?
+        } else {
+            let position = self.app.next_structural_node_position(parent)?;
+            self.app.create_structural_node(
+                parent,
+                story_core::NodeKind::Section,
+                title.trim(),
+                position,
+            )?
+        };
         self.refresh()?;
-        if self.workspace == Workspace::Cards {
+        if let Some(parent_scene) = parent_scene {
+            self.reveal_outline_destination(OutlineDestination::Scene(parent_scene))?;
+        }
+        if selection_workspace == Workspace::Cards {
             // Sections are structural headings in the shared outline; switch
             // to its tree presentation so the newly created child is visible.
             self.workspace = Workspace::Outline;
             self.selected_card_chapter = None;
         }
         self.workspace = Workspace::Outline;
-        self.selected = outline_rows(self)
-            .iter()
-            .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
-            .unwrap_or(0);
+        self.select_outline_item(OutlineRow::Section {
+            id: section,
+            title: title.trim().to_owned(),
+            collapsed: false,
+        });
         self.message = format!("Created section ‘{}’", title.trim());
         Ok(section)
     }
@@ -13781,17 +13850,68 @@ impl AppState {
         Ok(())
     }
     fn select_scene_in_current_outliner(&mut self, scene: SceneId) {
-        self.selected = if self.workspace == Workspace::Outline {
-            outline_rows(self)
-                .iter()
-                .position(|row| *row == OutlineRow::Scene(scene))
-                .unwrap_or(self.selected)
+        let pane_id = self.pane_states.focused_id();
+        let pane_workspace = self
+            .pane_states
+            .get(pane_id)
+            .map(|pane| pane.workspace)
+            .unwrap_or(self.workspace);
+        match if self.workspace == Workspace::Outline {
+            Workspace::Outline
         } else {
-            scene_card_ids(self)
-                .iter()
-                .position(|candidate| *candidate == scene)
-                .unwrap_or(0)
+            pane_workspace
+        } {
+            Workspace::Outline => self.select_outline_item(OutlineRow::Scene(scene)),
+            Workspace::Cards => {
+                let Some(pane) = self.pane_states.get(pane_id) else {
+                    self.selected = scene_card_ids(self)
+                        .iter()
+                        .position(|candidate| *candidate == scene)
+                        .unwrap_or(self.selected);
+                    return;
+                };
+                let selected = scene_card_ids_for_pane(self, pane)
+                    .iter()
+                    .position(|candidate| *candidate == scene);
+                if let Some(selected) = selected {
+                    self.selected = selected;
+                    if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                        pane.selected = selected;
+                        pane.selection_key = Some(format!("scene:{scene}"));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn select_outline_item(&mut self, item: OutlineRow) {
+        let pane_id = self.pane_states.focused_id();
+        let rows = match self.pane_states.get(pane_id) {
+            Some(pane) => outline_rows_for_pane(self, pane),
+            None if self.workspace == Workspace::Outline => outline_rows(self),
+            None => return,
         };
+        let row_matches = |row: &OutlineRow| match (&item, row) {
+            (OutlineRow::Book(left), OutlineRow::Book(right)) => left == right,
+            (OutlineRow::Section { id: left, .. }, OutlineRow::Section { id: right, .. })
+            | (OutlineRow::Chapter { id: left, .. }, OutlineRow::Chapter { id: right, .. }) => {
+                left == right
+            }
+            (OutlineRow::Scene(left), OutlineRow::Scene(right)) => left == right,
+            (OutlineRow::ContentUnit(left), OutlineRow::ContentUnit(right)) => left == right,
+            _ => false,
+        };
+        let Some(selected) = rows.iter().position(row_matches) else {
+            return;
+        };
+        let selection_key = rows.get(selected).map(outline_row_selection_key);
+        self.selected = selected;
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            pane.selected = selected;
+            pane.selection_key = selection_key;
+            pane.scroll = selected;
+        }
     }
 
     /// Expand the ancestry of an outline destination in the focused Outliner
@@ -27765,6 +27885,13 @@ impl AppState {
                 Some(OutlineRow::Book(_))
             ) {
             "New Scene directly in the Book · enter a title or Esc to cancel".into()
+        } else if self.workspace == Workspace::Outline
+            && matches!(
+                outline_rows(self).get(self.selected),
+                Some(OutlineRow::Scene(_))
+            )
+        {
+            "New Scene under the selected Scene · enter a title or Esc to cancel".into()
         } else if self.selected_card_chapter.is_some()
             || (self.workspace == Workspace::Outline
                 && matches!(
@@ -28041,13 +28168,13 @@ impl AppState {
         Ok(destinations)
     }
 
-    fn outline_destination_child_count(
+    fn outline_destination_insertion_position(
         &self,
         destination: OutlineDestination,
         excluded_node: Option<NodeId>,
         excluded_scene: Option<SceneId>,
     ) -> Result<u32, Box<dyn std::error::Error>> {
-        let node_count = self
+        let node_position = self
             .app
             .list_structural_nodes()?
             .iter()
@@ -28063,8 +28190,10 @@ impl AppState {
                     node.parent_scene_id == Some(id) && node.parent_id.is_none()
                 }
             })
-            .count();
-        let scene_count = self
+            .map(|node| node.position.saturating_add(1))
+            .max()
+            .unwrap_or(0);
+        let scene_position = self
             .app
             .list_scene_placement_summaries(false)?
             .iter()
@@ -28080,9 +28209,10 @@ impl AppState {
                     placement.parent_scene_id == Some(id) && placement.parent_id.is_none()
                 }
             })
-            .count();
-        u32::try_from(node_count + scene_count)
-            .map_err(|_| "outline destination contains too many items".into())
+            .map(|placement| placement.position.saturating_add(1))
+            .max()
+            .unwrap_or(0);
+        Ok(node_position.max(scene_position))
     }
 
     fn content_unit_move_destinations(
@@ -28157,7 +28287,7 @@ impl AppState {
             .selected_card_chapter
             .map(|(_, included)| included)
             .unwrap_or(true);
-        let position = self.outline_destination_child_count(parent, Some(moving), None)?;
+        let position = self.outline_destination_insertion_position(parent, Some(moving), None)?;
         match parent {
             OutlineDestination::Book => self.app.move_structural_node(moving, None, position)?,
             OutlineDestination::Structural(parent) => {
@@ -32979,22 +33109,53 @@ impl AppState {
                 if cmd.is_empty() {
                     return Err("Chapter not created · enter a title or press Esc to cancel".into());
                 }
-                let Some(
-                    OutlineRow::Section { id: parent, .. } | OutlineRow::Chapter { id: parent, .. },
-                ) = outline_rows(self).get(self.selected).cloned()
+                let Some(selected_row) = focused_outline_row(self)
+                    .or_else(|| outline_rows(self).get(self.selected).cloned())
                 else {
-                    return Err(
-                        "Select a section or chapter in Outline before adding a chapter".into(),
-                    );
+                    return Err("Select an outline item before adding a chapter".into());
                 };
-                let position = self.app.next_structural_node_position(Some(parent))?;
-                let chapter = self.app.create_chapter(Some(parent), &cmd, position)?;
+                let chapter =
+                    match selected_row {
+                        OutlineRow::Section { id: parent, .. }
+                        | OutlineRow::Chapter { id: parent, .. } => {
+                            let position = self.app.next_structural_node_position(Some(parent))?;
+                            self.app.create_chapter(Some(parent), &cmd, position)?
+                        }
+                        OutlineRow::Scene(parent) => {
+                            let position = self.outline_destination_insertion_position(
+                                OutlineDestination::Scene(parent),
+                                None,
+                                None,
+                            )?;
+                            self.app.create_structural_node_under_scene(
+                                parent,
+                                story_core::NodeKind::Chapter,
+                                &cmd,
+                                position,
+                            )?
+                        }
+                        _ => return Err(
+                            "Select a section, chapter or scene in Outline before adding a chapter"
+                                .into(),
+                        ),
+                    };
                 self.refresh()?;
-                self.workspace = Workspace::Outline;
-                self.selected = outline_rows(self)
+                if let Some(parent) = self
+                    .app
+                    .list_structural_nodes()?
                     .iter()
-                    .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
-                    .unwrap_or(0);
+                    .find(|node| node.id == chapter)
+                    .and_then(|node| node.parent_scene_id)
+                {
+                    self.reveal_outline_destination(OutlineDestination::Scene(parent))?;
+                }
+                self.workspace = Workspace::Outline;
+                self.select_outline_item(OutlineRow::Chapter {
+                    id: chapter,
+                    title: cmd.clone(),
+                    scene_count: 0,
+                    collapsed: false,
+                });
                 self.message = format!("Created chapter “{cmd}” under the selected item");
                 Ok(())
             })();
@@ -33037,24 +33198,9 @@ impl AppState {
                     .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
             };
             let selected_scene_parent = match selected_outline_row.as_ref() {
-                Some(OutlineRow::Scene(id)) => self.app.get_scene(*id)?.parent_scene_id,
-                _ if return_workspace != Workspace::Outline => {
-                    selected_scene_for_focused_pane(self)
-                        .and_then(|scene| self.app.get_scene(scene).ok()?.parent_scene_id)
-                }
+                Some(OutlineRow::Scene(id)) => Some(*id),
                 _ => None,
             };
-            let selected_scene_id = selected_outline_row
-                .as_ref()
-                .and_then(|row| match row {
-                    OutlineRow::Scene(id) => Some(*id),
-                    _ => None,
-                })
-                .or_else(|| {
-                    (return_workspace != Workspace::Outline)
-                        .then(|| selected_scene_for_focused_pane(self))
-                        .flatten()
-                });
             let selected_root_position = match selected_outline_row.as_ref() {
                 Some(OutlineRow::Book(_)) => Some(self.app.next_structural_node_position(None)?),
                 Some(OutlineRow::Scene(id)) => {
@@ -33065,34 +33211,11 @@ impl AppState {
                 _ => None,
             };
             let created = if let Some(parent_scene) = selected_scene_parent {
-                let position = if let Some(scene) = selected_scene_id {
-                    self.app
-                        .get_scene(scene)?
-                        .position
-                        .unwrap_or(0)
-                        .saturating_add(1)
-                } else {
-                    let scene_position = self
-                        .app
-                        .list_scenes(false)?
-                        .iter()
-                        .filter(|scene| scene.parent_scene_id == Some(parent_scene))
-                        .filter_map(|scene| scene.position)
-                        .max();
-                    let structural_position = self
-                        .app
-                        .list_structural_nodes()?
-                        .iter()
-                        .filter(|node| node.parent_scene_id == Some(parent_scene))
-                        .map(|node| node.position)
-                        .max();
-                    scene_position
-                        .into_iter()
-                        .chain(structural_position)
-                        .max()
-                        .unwrap_or(0)
-                        .saturating_add(1)
-                };
+                let position = self.outline_destination_insertion_position(
+                    OutlineDestination::Scene(parent_scene),
+                    None,
+                    None,
+                )?;
                 self.app
                     .create_scene_under_scene(parent_scene, &cmd, position)
             } else if let Some(parent) = selected_parent {
@@ -33123,6 +33246,15 @@ impl AppState {
                     } else {
                         Workspace::Cards
                     };
+                    if return_workspace == Workspace::Outline {
+                        if let Some(parent) = selected_scene_parent {
+                            self.reveal_outline_destination(OutlineDestination::Scene(parent))?;
+                        } else if let Some(parent) = selected_parent {
+                            self.reveal_outline_destination(OutlineDestination::Structural(
+                                parent,
+                            ))?;
+                        }
+                    }
                     self.select_scene_in_current_outliner(scene);
                     self.message = if let Some(parent) = selected_parent {
                         let parent_title = self
@@ -64673,7 +64805,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             .ok_or("no destination outline item selected")?;
                         let parent = destination.0;
                         let position =
-                            s.outline_destination_child_count(parent, None, Some(scene))?;
+                            s.outline_destination_insertion_position(parent, None, Some(scene))?;
                         match parent {
                             OutlineDestination::Book => {
                                 s.app.move_scene_to_book(scene, position)?
@@ -68222,7 +68354,7 @@ mod tests {
     }
 
     #[test]
-    fn creating_scene_after_selected_nested_scene_keeps_its_parent_identity() {
+    fn creating_scene_under_selected_nested_scene_keeps_its_parent_identity() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
         let opening = app.create_book_scene("Opening", 0).unwrap();
@@ -68248,8 +68380,8 @@ mod tests {
             .into_iter()
             .find(|record| record.scene.title == "Second subscene")
             .unwrap();
-        assert_eq!(created.parent_scene_id, Some(opening));
-        assert_eq!(created.position, Some(1));
+        assert_eq!(created.parent_scene_id, Some(first));
+        assert_eq!(created.position, Some(0));
         assert_eq!(selected_scene_for_workspace(&state), Some(created.scene.id));
     }
 

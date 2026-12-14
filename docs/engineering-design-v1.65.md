@@ -3,6 +3,25 @@
 **Status:** Active implementation design  
 **Baseline:** Engineering Design v1.64
 
+## #114 — approved arbitrary recursive manuscript hierarchy
+
+The 8 December approved #105 clarification defines structural hierarchy as
+recursive: Book, Section, Chapter and Scene may contain valid combinations of
+Sections, Chapters and Scenes; Scenes are no longer treated as leaves. A
+single selectable Book root remains. Each structural container or Scene may
+own prose, which precedes its descendants in manuscript traversal. Sibling
+order is one mixed order shared by structural items and Scenes. Creation,
+movement, duplication, import, compilation, budgeting, analytics, metadata and
+recovery must use this same recursive identity graph and reject cycles before
+mutation.
+
+Schema migration 66 scopes the legacy root structural-position index to
+Book-level structural items. Without this, Scene-parented nodes (which also
+have a null structural `parent_id`) collide with Book-root positions. Upgrade
+from schema 65 must create a verified project backup before applying the
+index correction. Implementation and end-to-end acceptance remain in
+progress; see #114 and `docs/DEVELOPMENT_HANDOVER.md`.
+
 ## Issue #13 — Reordering open reference panes
 
 The View command registry now provides `window.move-reference-earlier` and

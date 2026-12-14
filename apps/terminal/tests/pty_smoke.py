@@ -3266,12 +3266,54 @@ def main():
                 raise AssertionError("Insert menu did not offer New Scene")
             select_visible_menu_item("New Scene")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"New scene",), timeout=3.0):
+            if not wait_for_screen_fragments((b"New Scene under the selected Scene",), timeout=3.0):
                 raise AssertionError("New Scene did not open its title prompt")
             os.write(master, b"Inserted subscene")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Inserted subscene",), timeout=3.0):
                 raise AssertionError("new nested Scene was not shown after insertion")
+            selected_row = next(
+                (row for row in terminal_snapshot(output, screen_rows, screen_columns)
+                 if row.strip("│║ ").startswith("▸")),
+                "",
+            )
+            if "Inserted subscene" not in selected_row:
+                raise AssertionError(
+                    "new Scene was created but the focused Outliner did not select it: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            menu_start = open_outline_menu()
+            select_visible_menu_item("New Chapter")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), menu_start, timeout=3.0):
+                raise AssertionError("New Chapter did not open its title prompt for the selected Scene")
+            os.write(master, b"Scene Child Chapter\r")
+            if not wait_for_screen_fragments((b"Scene Child Chapter",), timeout=3.0):
+                raise AssertionError("New Chapter was not inserted beneath the selected Scene")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Inserted subscene" in row, "up", attempts=8
+            ):
+                raise AssertionError(
+                    "the Scene parent could not be reselected for Section insertion: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            menu_start = open_outline_menu()
+            select_visible_menu_item("New Section")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New section", b"Enter creates"), menu_start, timeout=3.0):
+                raise AssertionError("New Section did not open its title prompt for the selected Scene")
+            section_start = len(output)
+            os.write(master, b"Scene Child Section\r")
+            if not wait_for_screen_fragments((b"Scene Child Section",), timeout=3.0):
+                raise AssertionError(
+                    "New Section was not inserted beneath the selected Scene: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_screen_fragments((b"Created section",), section_start, timeout=3.0):
+                raise AssertionError(
+                    "New Section title appeared but creation did not complete: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             if not move_outline_selection_until_in_pane(
                 1, lambda row: "Final Scene" in row, "down", attempts=12
             ):

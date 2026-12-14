@@ -1,3 +1,24 @@
+## Current checkpoint — 14 December 2026
+
+Current working tree extends pushed `f0332b0`; the hierarchy/position and
+focused-selection correction is not yet committed. Latest author comments
+were checked on #105, #111, #112, #114, #115 and #102. #114 still requires
+arbitrary recursive hierarchy; human acceptance remains open.
+
+Outline creates Scenes, Sections and Chapters directly under a selected
+Scene. These commands use the focused pane's selected identity. Migration 66
+scopes root structural positions to Book-level rows and keeps v65 upgrades
+backed up before migration. Mixed insertion chooses max sibling position + 1.
+The production PTY verifies hierarchy creation, save/reopen identities,
+cross-parent movement, mixed reordering and Book-root insertion.
+
+Verification on this tree: nested hierarchy PTY 1/1, mixed movement PTY 1/1,
+Book-root PTY 1/1; strict storage/terminal Clippy and focused migration/backup
+tests pass. `story-storage` T3 passes 176/176 (138.94 seconds). No workspace
+T4 or human UAT is claimed. Continue with recursive bulk insertion and
+remaining #114 consumers. Do not stage `.serena/`, `UAT/` or Python cache
+directories.
+
 ## Author-facing word-budget verification
 
 On the current source, production PTY
@@ -5745,3 +5766,24 @@ restore/import/compile/analytics/metadata and word-budget behavior, full T4,
 and human UAT. Do not describe #114 as complete.
 
 Untracked `.serena/`, `UAT/`, and Python cache directories remain protected.
+
+## 14 December 2026 — focused recursive creation and schema 66 correction
+
+The current uncommitted follow-up adds storage migration 66 to scope the legacy
+root structural-position index to the Book root. The old index treated
+Scene-parented structural nodes (also `parent_id = NULL`) as Book-level nodes,
+causing valid insertions under distinct Scenes to collide. Outline creation
+now reads the focused pane's selected row and supports adding Sections and
+Chapters directly beneath a selected Scene. New mixed-sibling positions use
+the maximum stored sibling position plus one, not sibling count. Creation
+reveals destination ancestry and selects the new item. The production PTY
+exercises the menu workflow and save/reopen parent identities.
+
+Current verification: production PTYs pass for recursive Scene/Section/Chapter
+creation plus save/reopen (1/1), mixed structural movement (1/1), and the
+Book-root workflow (1/1). The full `story-storage` T3 run passes 176/176 in
+138.94 seconds. Warnings-denied Clippy for `story-storage` and
+`writers-ide-terminal` passes. No workspace T4 or human UAT is claimed.
+Remaining #114 work includes recursive bulk creation,
+duplicate/delete/archive/restore/import/compile/analytics/metadata and
+word-budget behavior.

@@ -1464,8 +1464,8 @@ fn nested_scene_outline_is_visible_and_collapsible_through_the_production_pty() 
         .into_iter()
         .find(|record| record.scene.title == "Inserted subscene")
         .expect("the production Insert menu created a persisted nested Scene");
-    assert_eq!(inserted.parent_scene_id, Some(opening));
-    assert_eq!(inserted.position, Some(1));
+    assert_eq!(inserted.parent_scene_id, Some(subscene));
+    assert_eq!(inserted.position, Some(0));
     let final_record = reopened.get_scene(final_scene).unwrap();
     assert_eq!(final_record.chapter_id, None);
     assert_eq!(final_record.parent_scene_id, Some(opening));
@@ -1476,6 +1476,18 @@ fn nested_scene_outline_is_visible_and_collapsible_through_the_production_pty() 
         .find(|node| node.id == section)
         .unwrap();
     assert_eq!(section_record.parent_scene_id, Some(inserted.scene.id));
+    let structural_nodes = reopened.list_structural_nodes().unwrap();
+    for (title, kind) in [
+        ("Scene Child Chapter", "chapter"),
+        ("Scene Child Section", "section"),
+    ] {
+        let created = structural_nodes
+            .iter()
+            .find(|node| node.title == title)
+            .unwrap_or_else(|| panic!("production Outliner did not persist {title}"));
+        assert_eq!(created.kind, kind);
+        assert_eq!(created.parent_scene_id, Some(inserted.scene.id));
+    }
 }
 
 #[cfg(target_os = "linux")]

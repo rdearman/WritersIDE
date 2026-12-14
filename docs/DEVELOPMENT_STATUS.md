@@ -1,3 +1,17 @@
+## Current checkpoint — 14 December 2026
+
+The working tree extends `f0332b0` with #114 recursive creation and a schema
+66 root-position fix. Outline insertion now targets the focused pane identity
+and permits nested Scene, Section and Chapter placement. Migration 66 makes
+root-position uniqueness apply only when both structural parent fields are
+null; schema-65 upgrades retain a verified backup. Exact production PTYs for
+nested creation/save/reopen, mixed movement, and Book-root operations pass.
+
+Focused migration/backup tests and warnings-denied storage/terminal Clippy
+pass. `story-storage` T3 completed 175/176; the one stale version assertion
+was fixed and its focused test passes. Full T3 rerun, workspace T4, and human
+acceptance remain open. No new UAT package is claimed.
+
 ## 14 December 2026 — word-budget recovery author workflow
 
 The existing production terminal word-budget workflow passes against the
@@ -12475,3 +12489,18 @@ creates a nested Scene, moves another Scene under it, moves a Section/Chapter
 branch beneath a Scene, saves and verifies persisted identities after reopen.
 Bulk creation under Scene parents, remaining recursive consumers, full T4 and
 human acceptance remain outstanding. Full T4 and UAT are not claimed.
+
+## 14 December 2026 — focused recursive creation and schema 66 correction
+
+Production Outline creation now supports Scene, Chapter and Section children
+under a selected Scene. Commands resolve the focused pane's selected identity,
+reveal the new branch and select the created item. Mixed sibling insertion
+uses the next stored position after the highest existing sibling. Migration 66
+scopes the legacy root structural-position index to the Book root; opening a
+schema-65 project creates a verified pre-upgrade backup before migration.
+
+Verification: nested hierarchy create/save/reopen PTY, mixed movement PTY and
+Book-root workflow PTY pass. The affected storage suite passes 176/176 after
+correcting the stale schema-version assertion and v65 upgrade backup
+threshold. Strict storage/terminal Clippy passes. Workspace T4 and human
+acceptance remain open.
