@@ -1,3 +1,16 @@
+## 14 December 2026 — cross-parent moves into empty containers
+
+Extended #111 boundary movement: when the selected structural item is at the
+edge of its current parent, Move Earlier/Later can now enter an adjacent empty
+Section/Chapter container. Moving down inserts as its first child; moving up
+from an empty container returns the item to the previous container's end. A
+production PTY starts with a Chapter and child Scene, moves the Chapter from a
+populated Part into an empty Part, reverses it, then verifies final persisted
+parent identities and unchanged prose after save/reopen. Focused movement PTYs
+(2/2), the chapter boundary unit (1/1), strict terminal Clippy, formatting,
+Python harness syntax and diff checks pass. Human acceptance, full T4 and the
+broader #114 arbitrary-parent matrix remain open.
+
 ## 14 December 2026 — structural items follow mixed sibling order
 
 Section/Chapter Move Earlier/Later now uses the same stored mixed-sibling

@@ -23924,6 +23924,9 @@ impl AppState {
         };
         let nodes = self.app.list_structural_nodes().ok()?;
         let node = nodes.iter().find(|node| node.id == node_id)?;
+        let parent_node = node
+            .parent_id
+            .and_then(|parent| nodes.iter().find(|candidate| candidate.id == parent));
         let ordered = structural_nodes_in_outline_order(&nodes).ok()?;
         let index = ordered
             .iter()
@@ -23931,15 +23934,34 @@ impl AppState {
         let target = if move_down {
             ordered.iter().skip(index + 1).find(|candidate| {
                 !structural_node_is_descendant(candidate.id, node_id, &nodes)
-                    && (candidate.kind == node.kind || candidate.parent_id == node.parent_id)
+                    && (candidate.kind == node.kind
+                        || candidate.parent_id == node.parent_id
+                        || parent_node.is_some_and(|parent| {
+                            candidate.parent_id == parent.parent_id && candidate.id != parent.id
+                        }))
             })
         } else {
             ordered[..index].iter().rev().find(|candidate| {
                 !structural_node_is_descendant(candidate.id, node_id, &nodes)
-                    && (candidate.kind == node.kind || candidate.parent_id == node.parent_id)
+                    && (candidate.kind == node.kind
+                        || candidate.parent_id == node.parent_id
+                        || parent_node.is_some_and(|parent| {
+                            candidate.parent_id == parent.parent_id && candidate.id != parent.id
+                        }))
             })
         };
         let target = target?;
+        let adjacent_container = parent_node
+            .is_some_and(|parent| target.parent_id == parent.parent_id && target.id != parent.id);
+        if adjacent_container {
+            let parent = Some(target.id);
+            let position = if move_down {
+                0
+            } else {
+                self.app.next_structural_node_position(parent).ok()?
+            };
+            return Some((node_id, parent, position));
+        }
         let position = if move_down || target.parent_id != node.parent_id {
             target.position.saturating_add(u32::from(!move_down))
         } else {

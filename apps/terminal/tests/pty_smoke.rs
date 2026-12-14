@@ -1180,6 +1180,7 @@ fn outline_move_earlier_later_crosses_sections_and_persists_through_the_pty() {
     let mut app = WriterApp::create_project(&project, "Cross Parent Outline Move").unwrap();
     let first_section = app.create_section("Part One", 0).unwrap();
     let second_section = app.create_section("Part Two", 1).unwrap();
+    let third_section = app.create_section("Part Three", 2).unwrap();
     app.create_chapter(Some(first_section), "Chapter Twelve", 0)
         .unwrap();
     let moving = app
@@ -1227,6 +1228,14 @@ fn outline_move_earlier_later_crosses_sections_and_persists_through_the_pty() {
             .unwrap()
             .parent_id,
         Some(second_section)
+    );
+    assert_eq!(
+        chapters
+            .iter()
+            .find(|node| node.id == third_section)
+            .unwrap()
+            .parent_id,
+        None
     );
     assert_eq!(reopened.get_scene(scene).unwrap().chapter_id, Some(moving));
     assert_eq!(

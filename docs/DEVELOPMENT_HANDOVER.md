@@ -5558,6 +5558,21 @@ passed. The first test run exposed a brittle expectation for the compiled
 heading anchor syntax; the assertion now checks the actual rendered heading.
 No full T4 run or human acceptance is claimed. Continue with ordinary author
 workflows and remaining v1.0 requirements; retain the frozen Alpha 121 package.
+## 14 December 2026 — empty-container cross-parent movement
+
+Latest local implementation extends #111's boundary movement so a Chapter at
+the end of a populated Section can move down into an adjacent empty Section,
+and move back up from that empty destination. The production PTY verifies the
+rendered transition and selected branch visibility, then saves/reopens and
+checks stable parent identities and the child Scene prose. Focused mixed and
+cross-parent movement PTYs pass (2/2), the corresponding chapter movement
+unit passes (1/1), and strict terminal Clippy, formatting, Python harness
+syntax and diff checks pass. This increment is not yet committed/pushed at the
+time of this note. Human acceptance and full T4 remain open. Next: review the
+focused diff, commit/push this change, then continue the approved #114/#111
+hierarchy corrections; Scenes remain leaves, so the arbitrary recursive
+hierarchy requirement is incomplete.
+
 ## 14 December 2026 — #114 recursive structural container increment
 
 Migration 64 removes Section/Chapter/Group type restrictions from structural

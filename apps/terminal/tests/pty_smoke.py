@@ -10330,6 +10330,38 @@ def main():
             ):
                 raise AssertionError(f"Chapter Thirteen was not visible before Chapter Fourteen with its scene: {rows!r}")
 
+            # Reaching the end of a populated Section must cross into the next
+            # empty Section; reversing from that empty destination must return
+            # the chapter to the preceding Section without losing its subtree.
+            down_start = len(output)
+            os.write(master, b"\x1b[1;2B")
+            if not wait_for_screen_fragments((b"Moved outline item later among mixed siblings",), down_start, timeout=4.0):
+                raise AssertionError("Chapter Thirteen did not move after Chapter Fourteen")
+            down_start = len(output)
+            os.write(master, b"\x1b[1;2B")
+            if not wait_for_screen_fragments((b"Outline item moved down",), down_start, timeout=4.0):
+                raise AssertionError("the final Chapter did not move into the empty Part Three")
+            rows = terminal_snapshot(output, 24, 80)
+            if not any("Part Three" in row for row in rows) or not any("Chapter Thirteen" in row for row in rows):
+                raise AssertionError(f"empty destination Section did not reveal the moved Chapter: {rows!r}")
+
+            up_start = len(output)
+            os.write(master, b"\x1b[1;2A")
+            if not wait_for_screen_fragments((b"Outline item moved up",), up_start, timeout=4.0):
+                raise AssertionError("Chapter Thirteen did not return from empty Part Three to Part Two")
+            rows = terminal_snapshot(output, 24, 80)
+            order = {name: next((i for i, row in enumerate(rows) if name in row), None)
+                     for name in ("Part Two", "Chapter Fourteen", "Chapter Thirteen")}
+            if any(value is None for value in order.values()) or not (
+                order["Part Two"] < order["Chapter Fourteen"] < order["Chapter Thirteen"]
+            ):
+                raise AssertionError(f"reverse move did not append the Chapter to Part Two: {rows!r}")
+
+            up_start = len(output)
+            os.write(master, b"\x1b[1;2A")
+            if not wait_for_screen_fragments((b"Moved outline item earlier among mixed siblings",), up_start, timeout=4.0):
+                raise AssertionError("Chapter Thirteen did not reorder before Chapter Fourteen")
+
             up_start = len(output)
             os.write(master, b"\x1b[1;2A")
             if not wait_for_screen_fragments((b"Outline item moved up",), up_start, timeout=4.0):
