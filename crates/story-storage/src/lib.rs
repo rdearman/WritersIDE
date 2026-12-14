@@ -2889,6 +2889,21 @@ impl ProjectStore {
         titles: &[String],
         position: u32,
     ) -> Result<Vec<NodeId>> {
+        self.create_nodes_batch_under_outline(
+            parent.map_or(OutlineParent::Book, OutlineParent::Structural),
+            kind,
+            titles,
+            position,
+        )
+    }
+
+    pub fn create_nodes_batch_under_outline(
+        &mut self,
+        parent: OutlineParent,
+        kind: NodeKind,
+        titles: &[String],
+        position: u32,
+    ) -> Result<Vec<NodeId>> {
         if titles.is_empty() {
             return Err(StorageError::Invalid(
                 "enter at least one outline item title".into(),
@@ -2902,33 +2917,44 @@ impl ProjectStore {
             }
         }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        if let Some(parent_id) = parent {
-            let parent_exists: bool = tx.query_row(
+        let parent_exists = match parent {
+            OutlineParent::Book => true,
+            OutlineParent::Structural(id) => tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
-                [parent_id.to_string()],
+                [id.to_string()],
                 |row| row.get(0),
-            )?;
-            if !parent_exists {
-                return Err(StorageError::NotFound(parent_id.to_string()));
-            }
+            )?,
+            OutlineParent::Scene(id) => tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1 AND archived=0)",
+                [id.to_string()],
+                |row| row.get(0),
+            )?,
+        };
+        if !parent_exists {
+            return Err(StorageError::NotFound(format!("{parent:?}")));
         }
-        let parent_id = parent.map(|id| id.to_string());
-        let siblings = query_mixed_outline_siblings(&tx, parent_id.as_deref())?;
+        let parent_key = outline_parent_key(parent);
+        let siblings = query_mixed_outline_siblings(&tx, parent_key.as_deref())?;
         if position as usize > siblings.len() {
             return Err(StorageError::Invalid(
                 "outline insertion position is beyond the sibling list".into(),
             ));
         }
-        let staging = stage_mixed_outline_siblings(&tx, parent_id.as_deref())?;
+        let staging = stage_mixed_outline_siblings(&tx, parent_key.as_deref())?;
         let ids = titles.iter().map(|_| NodeId::new()).collect::<Vec<_>>();
+        let (parent_id, parent_scene_id) = match parent {
+            OutlineParent::Book => (None, None),
+            OutlineParent::Structural(id) => (Some(id.to_string()), None),
+            OutlineParent::Scene(id) => (None, Some(id.to_string())),
+        };
         for (index, (id, title)) in ids.iter().zip(titles).enumerate() {
             let temporary_position = staging
                 .checked_add(index as i64 + 1)
                 .ok_or_else(|| StorageError::Invalid("outline position space exhausted".into()))?;
             let now = now();
             tx.execute(
-                "INSERT INTO structural_node(id,parent_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",
-                params![id.to_string(), parent.map(|value| value.to_string()), kind.as_str(), title.trim(), temporary_position, now],
+                "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",
+                params![id.to_string(), parent_id, parent_scene_id, kind.as_str(), title.trim(), temporary_position, now],
             )?;
             insert_structural_custom_field_defaults(&tx, *id, kind.as_str())?;
         }
@@ -2938,7 +2964,7 @@ impl ProjectStore {
             ids.iter()
                 .map(|id| MixedOutlineItem::Structural(id.to_string())),
         );
-        write_mixed_outline_order(&tx, parent_id.as_deref(), &ordered)?;
+        write_mixed_outline_order(&tx, parent_key.as_deref(), &ordered)?;
         tx.commit()?;
         Ok(ids)
     }
@@ -2950,6 +2976,21 @@ impl ProjectStore {
     pub fn create_chapters_with_scenes_batch(
         &mut self,
         parent: Option<NodeId>,
+        chapter_titles: &[String],
+        scene_titles: &[Vec<String>],
+        position: u32,
+    ) -> Result<Vec<(NodeId, Vec<SceneId>)>> {
+        self.create_chapters_with_scenes_batch_under_outline(
+            parent.map_or(OutlineParent::Book, OutlineParent::Structural),
+            chapter_titles,
+            scene_titles,
+            position,
+        )
+    }
+
+    pub fn create_chapters_with_scenes_batch_under_outline(
+        &mut self,
+        parent: OutlineParent,
         chapter_titles: &[String],
         scene_titles: &[Vec<String>],
         position: u32,
@@ -3010,31 +3051,43 @@ impl ProjectStore {
 
         let result = (|| -> Result<()> {
             let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-            if let Some(parent_id) = parent {
-                let parent_exists: bool = tx.query_row(
+            let parent_exists = match parent {
+                OutlineParent::Book => true,
+                OutlineParent::Structural(id) => tx.query_row(
                     "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
-                    [parent_id.to_string()],
+                    [id.to_string()],
                     |row| row.get(0),
-                )?;
-                if !parent_exists {
-                    return Err(StorageError::NotFound(parent_id.to_string()));
-                }
+                )?,
+                OutlineParent::Scene(id) => tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1 AND archived=0)",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )?,
+            };
+            if !parent_exists {
+                return Err(StorageError::NotFound(format!("{parent:?}")));
             }
-            let parent_id = parent.map(|id| id.to_string());
-            let mut siblings = query_mixed_outline_siblings(&tx, parent_id.as_deref())?;
+            let parent_key = outline_parent_key(parent);
+            let mut siblings = query_mixed_outline_siblings(&tx, parent_key.as_deref())?;
             if position as usize > siblings.len() {
                 return Err(StorageError::Invalid(
                     "outline insertion position is beyond the sibling list".into(),
                 ));
             }
-            let staging = stage_mixed_outline_siblings(&tx, parent_id.as_deref())?;
+            let staging = stage_mixed_outline_siblings(&tx, parent_key.as_deref())?;
+            let (parent_id, parent_scene_id) = match parent {
+                OutlineParent::Book => (None, None),
+                OutlineParent::Structural(id) => (Some(id.to_string()), None),
+                OutlineParent::Scene(id) => (None, Some(id.to_string())),
+            };
             for (index, (id, title)) in chapter_ids.iter().zip(chapter_titles).enumerate() {
                 let timestamp = now();
                 tx.execute(
-                    "INSERT INTO structural_node(id,parent_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,'chapter',?3,?4,?5,?5)",
+                    "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,?3,'chapter',?4,?5,?6,?6)",
                     params![
                         id.to_string(),
                         parent_id,
+                        parent_scene_id,
                         title.trim(),
                         staging.saturating_add(index as i64 + 1),
                         timestamp
@@ -3047,7 +3100,7 @@ impl ProjectStore {
                     .iter()
                     .map(|id| MixedOutlineItem::Structural(id.to_string())),
             );
-            write_mixed_outline_order(&tx, parent_id.as_deref(), &siblings)?;
+            write_mixed_outline_order(&tx, parent_key.as_deref(), &siblings)?;
 
             let defaults: Vec<CustomDefaultRow> = {
                 let mut query = tx.prepare("SELECT d.id,d.field_type,d.default_text,d.default_integer,d.default_decimal,d.default_boolean,d.reference_kind FROM custom_field_definition d JOIN custom_field_applicability scope ON scope.field_id=d.id AND scope.owner_kind='scene' WHERE (default_text IS NOT NULL OR default_integer IS NOT NULL OR default_decimal IS NOT NULL OR default_boolean IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM archived_custom_field a WHERE a.field_id=d.id)")?;
@@ -4133,6 +4186,20 @@ impl ProjectStore {
         placement: Option<(NodeId, u32)>,
         titles: &[String],
     ) -> Result<Vec<SceneId>> {
+        self.create_scenes_batch_at_outline_parent(
+            placement.map(|(parent, position)| (OutlineParent::Structural(parent), position)),
+            titles,
+        )
+    }
+
+    /// Create a contiguous batch of scenes under any outline parent. `None`
+    /// preserves the legacy unplaced-scene operation; `Some(Book)` explicitly
+    /// inserts scenes as Book-level outline children.
+    pub fn create_scenes_batch_at_outline_parent(
+        &mut self,
+        placement: Option<(OutlineParent, u32)>,
+        titles: &[String],
+    ) -> Result<Vec<SceneId>> {
         if titles.is_empty() {
             return Err(StorageError::Invalid(
                 "enter at least one scene title".into(),
@@ -4142,11 +4209,19 @@ impl ProjectStore {
             return Err(StorageError::Invalid("scene titles cannot be empty".into()));
         }
         if let Some((parent, _)) = placement {
-            let parent_exists: bool = self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
-                [parent.to_string()],
-                |row| row.get(0),
-            )?;
+            let parent_exists = match parent {
+                OutlineParent::Book => true,
+                OutlineParent::Structural(id) => self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )?,
+                OutlineParent::Scene(id) => self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1 AND archived=0)",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )?,
+            };
             if !parent_exists {
                 return Err(StorageError::Invalid(
                     "scene destination must be an active outline item".into(),
@@ -4180,15 +4255,16 @@ impl ProjectStore {
 
         let result = (|| -> Result<()> {
             let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-            let existing = if let Some((chapter, position)) = placement {
-                let siblings = query_mixed_outline_siblings(&tx, Some(&chapter.to_string()))?;
+            let existing = if let Some((parent, position)) = placement {
+                let parent_key = outline_parent_key(parent);
+                let siblings = query_mixed_outline_siblings(&tx, parent_key.as_deref())?;
                 if position as usize > siblings.len() {
                     return Err(StorageError::Invalid(
                         "scene insertion position is beyond the outline siblings".into(),
                     ));
                 }
-                let staging = stage_mixed_outline_siblings(&tx, Some(&chapter.to_string()))?;
-                Some((chapter, position, staging, siblings))
+                let staging = stage_mixed_outline_siblings(&tx, parent_key.as_deref())?;
+                Some((parent, position, staging, siblings, parent_key))
             } else {
                 None
             };
@@ -4217,10 +4293,15 @@ impl ProjectStore {
                     "INSERT INTO scene(id,title,created_at,updated_at) VALUES(?1,?2,?3,?3)",
                     params![id.to_string(), title.trim(), timestamp],
                 )?;
-                if let Some((chapter, _, staging, _)) = existing.as_ref() {
+                if let Some((parent, _, staging, _, _)) = existing.as_ref() {
+                    let (chapter_id, parent_scene_id) = match parent {
+                        OutlineParent::Book => (None, None),
+                        OutlineParent::Structural(id) => (Some(id.to_string()), None),
+                        OutlineParent::Scene(id) => (None, Some(id.to_string())),
+                    };
                     tx.execute(
-                        "INSERT INTO scene_placement(scene_id,chapter_id,position) VALUES(?1,?2,?3)",
-                        params![id.to_string(), chapter.to_string(), staging.saturating_add(index as i64 + 1)],
+                        "INSERT INTO scene_placement(scene_id,chapter_id,parent_scene_id,position) VALUES(?1,?2,?3,?4)",
+                        params![id.to_string(), chapter_id, parent_scene_id, staging.saturating_add(index as i64 + 1)],
                     )?;
                 } else {
                     let position: i64 = tx.query_row(
@@ -4287,13 +4368,13 @@ impl ProjectStore {
                     }
                 }
             }
-            if let Some((chapter, position, _, siblings)) = existing {
+            if let Some((_parent, position, _, siblings, parent_key)) = existing {
                 let mut ordered = siblings;
                 ordered.splice(
                     position as usize..position as usize,
                     ids.iter().map(|id| MixedOutlineItem::Scene(id.to_string())),
                 );
-                write_mixed_outline_order(&tx, Some(&chapter.to_string()), &ordered)?;
+                write_mixed_outline_order(&tx, parent_key.as_deref(), &ordered)?;
             }
             tx.commit()?;
             Ok(())
@@ -6922,6 +7003,12 @@ impl ProjectStore {
         };
         u32::try_from(position)
             .map_err(|_| StorageError::Invalid("structural position space exhausted".into()))
+    }
+    pub fn next_outline_item_position(&self, parent: OutlineParent) -> Result<u32> {
+        let parent = outline_parent_key(parent);
+        let position = query_mixed_outline_siblings(&self.conn, parent.as_deref())?.len();
+        u32::try_from(position)
+            .map_err(|_| StorageError::Invalid("outline position space exhausted".into()))
     }
     pub fn archive_empty_structural_node(&mut self, id: NodeId) -> Result<()> {
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
@@ -18437,6 +18524,122 @@ mod tests {
                     .is_file()
             }));
         }
+    }
+
+    #[test]
+    fn recursive_batch_generation_uses_scene_parent_and_preserves_mixed_order() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let parent_scene = store.create_book_scene(0, "Container Scene").unwrap();
+        let existing_scene = store
+            .create_scene_under_scene(parent_scene, 0, "Existing child")
+            .unwrap();
+        let existing_section = store
+            .create_node_under_scene(parent_scene, NodeKind::Section, "Existing section", 1)
+            .unwrap();
+        let chapters = ["Chapter 1".into(), "Chapter 2".into()];
+        let scenes = vec![
+            vec!["Scene 1".into()],
+            vec!["Scene 1".into(), "Scene 2".into()],
+        ];
+        let created = store
+            .create_chapters_with_scenes_batch_under_outline(
+                OutlineParent::Scene(parent_scene),
+                &chapters,
+                &scenes,
+                1,
+            )
+            .unwrap();
+
+        let nodes = store.list_structural_nodes().unwrap();
+        assert!(created.iter().all(|(chapter, _)| {
+            nodes
+                .iter()
+                .any(|node| node.id == *chapter && node.parent_scene_id == Some(parent_scene))
+        }));
+        assert_eq!(
+            nodes
+                .iter()
+                .filter(|node| node.parent_scene_id == Some(parent_scene))
+                .map(|node| (node.position, node.title.as_str()))
+                .collect::<Vec<_>>(),
+            [(1, "Chapter 1"), (2, "Chapter 2"), (3, "Existing section")]
+        );
+        let placements = store.list_scene_placement_summaries(false).unwrap();
+        assert!(placements.iter().any(|item| {
+            item.scene_id == existing_scene && item.parent_scene_id == Some(parent_scene)
+        }));
+        for (chapter, scene_ids) in &created {
+            assert_eq!(
+                scene_ids.len(),
+                if *chapter == created[0].0 { 1 } else { 2 }
+            );
+            assert!(scene_ids.iter().all(|id| {
+                placements
+                    .iter()
+                    .any(|item| item.scene_id == *id && item.parent_id == Some(*chapter))
+            }));
+        }
+        assert_eq!(
+            nodes
+                .iter()
+                .find(|node| node.id == existing_section)
+                .unwrap()
+                .position,
+            3
+        );
+        let extra_section = store
+            .create_nodes_batch_under_outline(
+                OutlineParent::Scene(parent_scene),
+                NodeKind::Section,
+                &["Additional section".into()],
+                4,
+            )
+            .unwrap()[0];
+        let extra_scene = store
+            .create_scenes_batch_at_outline_parent(
+                Some((OutlineParent::Scene(parent_scene), 5)),
+                &["Additional child".into()],
+            )
+            .unwrap()[0];
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        reopened.validate().unwrap();
+        assert!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| {
+                    node.id == created[0].0 && node.parent_scene_id == Some(parent_scene)
+                })
+        );
+        assert!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| {
+                    node.id == extra_section && node.parent_scene_id == Some(parent_scene)
+                })
+        );
+        assert!(
+            reopened
+                .list_scene_placement_summaries(false)
+                .unwrap()
+                .iter()
+                .any(|item| item.scene_id == extra_scene
+                    && item.parent_scene_id == Some(parent_scene))
+        );
+        assert_eq!(
+            reopened
+                .list_scene_placement_summaries(false)
+                .unwrap()
+                .len(),
+            6
+        );
     }
 
     #[test]

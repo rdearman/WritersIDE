@@ -208,60 +208,34 @@ fn structural_kind_label(kind: story_core::NodeKind) -> &'static str {
 fn bulk_node_location(
     state: &AppState,
     kind: BulkItemKind,
-) -> Result<(Option<story_core::NodeId>, u32), Box<dyn std::error::Error>> {
-    let nodes = state.app.list_structural_nodes()?;
+) -> Result<(Option<story_storage::OutlineParent>, u32), Box<dyn std::error::Error>> {
     let selected_row = outline_rows(state).get(state.selected).cloned();
-    if kind == BulkItemKind::Scene {
-        return match selected_row {
-            Some(OutlineRow::Scene(id)) => {
-                let scene = state.app.get_scene(id)?;
-                if let Some(chapter) = scene.chapter_id {
-                    Ok((Some(chapter), scene.position.unwrap_or(0).saturating_add(1)))
-                } else {
-                    Ok((
-                        None,
-                        state
-                            .app
-                            .list_scenes(false)?
-                            .iter()
-                            .filter(|item| item.chapter_id.is_none())
-                            .count() as u32,
-                    ))
-                }
-            }
-            Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => {
-                Ok((Some(id), state.app.next_structural_node_position(Some(id))?))
-            }
-            Some(OutlineRow::Book(_)) => Ok((None, state.app.next_structural_node_position(None)?)),
-            _ => Ok((
-                None,
-                state
-                    .app
-                    .list_scenes(false)?
-                    .iter()
-                    .filter(|item| item.chapter_id.is_none())
-                    .count() as u32,
-            )),
-        };
-    }
-    let selected_node = match selected_row.as_ref() {
-        Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Some(*id),
-        Some(OutlineRow::ContentUnit(id)) => state.app.get_content_unit(*id)?.parent_id,
-        Some(OutlineRow::Scene(id)) => state.app.get_scene(*id)?.chapter_id,
-        Some(OutlineRow::Book(_)) => None,
-        None => None,
-    }
-    .and_then(|id| nodes.iter().find(|node| node.id == id));
-    let sibling_count = |parent: Option<story_core::NodeId>| {
-        nodes.iter().filter(|node| node.parent_id == parent).count() as u32
-    };
-    match selected_node {
-        Some(node) if node.kind == "section" => {
-            let children = sibling_count(Some(node.id));
-            Ok((Some(node.id), children))
+    let parent = match selected_row {
+        Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => {
+            Some(story_storage::OutlineParent::Structural(id))
         }
-        Some(node) => Ok((node.parent_id, node.position.saturating_add(1))),
-        None => Ok((None, sibling_count(None))),
+        Some(OutlineRow::Scene(id)) => Some(story_storage::OutlineParent::Scene(id)),
+        Some(OutlineRow::Book(_)) => Some(story_storage::OutlineParent::Book),
+        Some(OutlineRow::ContentUnit(id)) => state
+            .app
+            .get_content_unit(id)?
+            .parent_id
+            .map(story_storage::OutlineParent::Structural),
+        None => None,
+    };
+    if let Some(parent) = parent {
+        Ok((Some(parent), state.app.next_outline_item_position(parent)?))
+    } else if kind == BulkItemKind::Scene {
+        let unplaced = state
+            .app
+            .list_scenes(false)?
+            .iter()
+            .filter(|item| item.is_unplaced())
+            .count() as u32;
+        Ok((None, unplaced))
+    } else {
+        let root = story_storage::OutlineParent::Book;
+        Ok((Some(root), state.app.next_outline_item_position(root)?))
     }
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -357,7 +331,7 @@ struct StructuralConversionDialog {
 #[derive(Clone, Debug)]
 struct BulkNodeInsertDialog {
     kind: BulkItemKind,
-    parent: Option<story_core::NodeId>,
+    parent: Option<story_storage::OutlineParent>,
     position: u32,
     count: String,
     first_number: String,
@@ -23170,8 +23144,8 @@ impl AppState {
                             .collect::<Vec<_>>()
                     })
                     .collect::<Vec<_>>();
-                match self.app.create_chapters_with_scenes_batch(
-                    dialog.parent,
+                match self.app.create_chapters_with_scenes_batch_under_outline(
+                    dialog.parent.unwrap_or(story_storage::OutlineParent::Book),
                     &titles,
                     &scene_groups,
                     dialog.position,
@@ -23200,8 +23174,8 @@ impl AppState {
             }
         }
         if dialog.kind == BulkItemKind::Scene {
-            match self.app.create_scenes_batch(
-                dialog.parent.map(|chapter| (chapter, dialog.position)),
+            match self.app.create_scenes_batch_at_outline_parent(
+                dialog.parent.map(|parent| (parent, dialog.position)),
                 &titles,
             ) {
                 Ok(ids) => {
@@ -23215,7 +23189,7 @@ impl AppState {
                         "Inserted {} scenes · first scene selected{}",
                         ids.len(),
                         if dialog.parent.is_some() {
-                            " in the selected chapter"
+                            " at the selected outline location"
                         } else {
                             " · unplaced"
                         }
@@ -23232,8 +23206,8 @@ impl AppState {
             BulkItemKind::Chapter => story_core::NodeKind::Chapter,
             BulkItemKind::Scene => unreachable!(),
         };
-        match self.app.create_structural_nodes_batch(
-            dialog.parent,
+        match self.app.create_structural_nodes_batch_under_outline(
+            dialog.parent.unwrap_or(story_storage::OutlineParent::Book),
             structural_kind,
             &titles,
             dialog.position,

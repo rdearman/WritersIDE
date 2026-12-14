@@ -188,6 +188,7 @@ def main():
     cross_document_clipboard = modes == ["cross-document-clipboard"]
     bulk_outline_insert = modes == ["bulk-outline-insert"]
     bulk_hierarchical_outline = modes == ["bulk-hierarchical-outline"]
+    bulk_recursive_outline = modes == ["bulk-recursive-outline"]
     scene_status_picker = modes == ["scene-status-picker"]
     bulk_scene_status = modes == ["bulk-scene-status"]
     bulk_scene_planned_words = modes == ["bulk-scene-planned-words"]
@@ -414,6 +415,7 @@ def main():
         or cross_document_clipboard
         or bulk_outline_insert
         or bulk_hierarchical_outline
+        or bulk_recursive_outline
         or scene_status_picker
         or bulk_scene_status
         or manuscript_status_settings
@@ -11878,6 +11880,44 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after hierarchical bulk creation")
             print("PTY hierarchical bulk creation passed: the Outline dialogue created 20 numbered Chapters with three Scenes each in one operation.")
+            return
+
+        if bulk_recursive_outline:
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Container Scene" in row, "down", attempts=8
+            ):
+                raise AssertionError(
+                    "the seeded parent Scene was not selectable in the Outline: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            dialog_start = open_outline_menu()
+            select_visible_menu_item("Insert Multiple Items…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                ("Insert Multiple Outline Items".encode("utf-8"), b"Scenes per chapter: 0"),
+                dialog_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("recursive bulk insertion dialog did not open")
+            os.write(master, b"\t\x7f2\t\t\t\x7f2\t\r")
+            if not wait_for_screen_fragments(
+                (b"Inserted 2 chapters and 4 scenes",), dialog_start, timeout=8.0
+            ):
+                raise AssertionError(
+                    "bulk child generation beneath the selected Scene did not complete: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 8.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the application did not exit cleanly after recursive bulk creation")
+            print("PTY recursive bulk creation passed: the Outline dialog created Chapters and Scenes beneath the selected Scene.")
             return
 
         if outliner_saved_view:

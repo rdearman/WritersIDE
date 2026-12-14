@@ -1,20 +1,17 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision is `e9cf2c1`, which carries Scene-parent identity
-through compile snapshots, emits recursive Scene/structural descendants in
-manuscript order, and preserves TOC depth through Scene ancestors. Current
-working follow-up fixes #102 plotline progression classification for arbitrary
-parent labels, including Scene and Section. Focused test plus recursive and
-existing comprehensive Analysis PTYs pass.
+Latest pushed revision is `dcd22a8`. Current working change extends
+transactional bulk insertion to arbitrary outline parents, including creating
+Chapters with Scenes beneath a selected Scene. It reuses the shared
+`OutlineParent` type and mixed sibling ordering.
 
-Affected crate T3 passes: story-app 91/91, story-document 45/45, and
-story-pipeline 20/20. Focused production hierarchy PTYs/storage T3 pass on
-`0f99af0`; compile integration tests pass on `e9cf2c1`. The working
-analytics correction passes the focused report test and production PTYs
-(recursive hierarchy, 3.07 s; comprehensive plot analysis, 111.75 s). Strict
-terminal Clippy, formatting, Python syntax, and diff checks pass. Full
-workspace T4 and human acceptance remain open; no package is claimed for this
-working correction.
+Verification: storage focused parent/order/reopen test passes; the production
+PTY creates nested Chapters/Scenes through the Outline menu and verifies
+reopened identities; existing 20 Chapters × 3 Scenes PTY and prior structural
+and scene batch tests pass. Affected T3 passes: `story-storage` 177/177 and
+`story-app` 91/91. Warnings-denied affected-crate Clippy, formatting, PTY
+Python syntax and diff checks pass. Full workspace T4 and human acceptance
+remain open.
 
 ## 14 December 2026 — word-budget recovery author workflow
 

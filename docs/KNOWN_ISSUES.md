@@ -6,8 +6,19 @@ progression. Matching Scene/Section rows were routed to Plotline coverage and
 their contributing Scene rows were separated. The classifier now recognizes
 all `Plotline in …` parents. A focused report test verifies a Scene parent;
 production PTY covers a nested Scene and Section, and the existing complete
-plot Analysis PTY passes (111.75 s). Remaining analytics requirements, T4,
-and human acceptance stay open.
+plot Analysis PTY passes (111.75 s). The Scene-parent extension is pushed as
+`dcd22a8`. Remaining analytics requirements, T4, and human acceptance stay
+open.
+
+# 14 December 2026 — #114 recursive bulk insertion
+
+Bulk insertion previously represented destinations only as optional
+structural-node IDs, so it could not create a batch beneath a Scene or
+distinguish Book-level placement from unplaced Scenes. The current change
+routes bulk insertion through `OutlineParent`, preserving unplaced Scene
+creation separately. Focused storage and production PTY coverage exercises
+mixed children and Chapter-with-Scenes creation beneath a Scene; full T4 and
+human acceptance remain open.
 
 # 14 December 2026 — #114 compiler propagation for recursive Scene parents
 

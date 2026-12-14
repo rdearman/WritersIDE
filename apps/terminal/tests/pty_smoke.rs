@@ -3986,6 +3986,75 @@ fn bulk_hierarchical_outline_generation_creates_twenty_chapters_and_sixty_scenes
 
 #[cfg(target_os = "linux")]
 #[test]
+fn bulk_outline_generation_creates_mixed_children_under_selected_scene() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Recursive Bulk Novel");
+    let mut app = WriterApp::create_project(&project, "Recursive Bulk Novel").unwrap();
+    let parent = app.create_book_scene("Container Scene", 0).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("bulk-recursive-outline")
+        .output()
+        .expect("run recursive bulk outline generation through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "recursive bulk creation PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    let nested_chapters = nodes
+        .iter()
+        .filter(|node| node.parent_scene_id == Some(parent))
+        .collect::<Vec<_>>();
+    assert_eq!(nested_chapters.len(), 2);
+    assert_eq!(
+        nested_chapters
+            .iter()
+            .map(|node| node.title.as_str())
+            .collect::<Vec<_>>(),
+        ["Chapter 1", "Chapter 2"]
+    );
+    let placements = reopened.list_scene_placement_summaries(false).unwrap();
+    let scenes = reopened.list_scenes(false).unwrap();
+    for chapter in nested_chapters {
+        let chapter_scenes = scenes
+            .iter()
+            .filter(|scene| scene.chapter_id == Some(chapter.id))
+            .collect::<Vec<_>>();
+        assert_eq!(chapter_scenes.len(), 2);
+        assert_eq!(
+            chapter_scenes
+                .iter()
+                .map(|scene| scene.scene.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Scene 1", "Scene 2"]
+        );
+        assert!(
+            chapter_scenes
+                .iter()
+                .all(|scene| placements.iter().any(|placement| {
+                    placement.scene_id == scene.scene.id && placement.parent_id == Some(chapter.id)
+                }))
+        );
+    }
+    assert_eq!(reopened.list_scenes(false).unwrap().len(), 5);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outliner_planning_columns_are_selectable_rendered_and_restored_in_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

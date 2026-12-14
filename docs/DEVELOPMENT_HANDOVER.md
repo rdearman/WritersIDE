@@ -1,29 +1,25 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision is `e9cf2c1`, adding recursive Scene/structural child
-creation, migration 66 to repair position uniqueness for existing schema 65
-projects, and compiler propagation of recursive Scene ancestry. The compiler
-increment extends the snapshot
-and Compile IR so Scene-parent identity is retained, nested Scene and
-structural descendants compile in recursive outline order, and their TOC
-entries retain hierarchy depth. This fixes a propagation gap found by checking
-the approved #114 acceptance across downstream consumers.
+Latest pushed revision is `dcd22a8`, fixing #102 plotline progression report
+classification for nested Scene-parent groups. Current implementation work
+extends the existing transactional bulk insertion workflow to accept any
+`OutlineParent` (Book, structural item or Scene), including Chapters with
+Scenes beneath a selected Scene. The single-insert, mixed sibling-order,
+identity and transactional file preparation paths are reused.
 
 Latest author comments were checked on #105, #106, #109, #111, #112, #113,
-#114, #115, and #102. #109's requested 20 Chapters × 3 Scenes workflow is
-already implemented and production-PTY verified on `c911ffa`; it does not
-require duplicate work. #114 remains open for its full consumer matrix and
-human acceptance.
+#114, #115, #117, #79 and #102. Existing #109 coverage still verifies 20
+Chapters × 3 Scenes in one operation. #114 remains open for recursive
+duplicate/archive/restore, import, metadata, budget, analytics, human UAT and
+its full consumer matrix.
 
-Verification: hierarchy PTYs and storage T3 pass on `0f99af0`; recursive
-compile increment `e9cf2c1` passes `story-app` 91/91, `story-document` 45/45,
-and `story-pipeline` 20/20. The current #102 correction generalizes plotline
-progression classification to arbitrary parent labels. Its focused analytics
-test, recursive Analysis PTY, and existing full plot-analysis PTY (111.75 s)
-pass. Strict terminal Clippy, formatting, PTY Python syntax, and diff checks
-also pass. No full T4 or human acceptance is claimed. Next continue recursive
-hierarchy consumer coverage and remaining authoring issues. Do not stage
-`.serena/`, `UAT/`, or Python cache directories.
+Verification of current bulk work: focused storage parent/order/persistence
+test passes; production PTY creates two Chapters with two Scenes each beneath
+a selected Scene, exits, reopens and verifies identities/placements; existing
+20 Chapters × 3 Scenes PTY and prior single-level batch storage regressions
+pass. Affected storage and application T3 pass (177/177 and 91/91); strict
+Clippy and formatting pass. Full T4 and human acceptance are not claimed. Do
+not stage `.serena/`, `UAT/`, or Python cache directories.
 
 ## Author-facing word-budget verification
 

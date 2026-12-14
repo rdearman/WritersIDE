@@ -2266,6 +2266,17 @@ impl WriterApp {
             .store
             .create_nodes_batch(parent, kind, titles, position)?)
     }
+    pub fn create_structural_nodes_batch_under_outline(
+        &mut self,
+        parent: story_storage::OutlineParent,
+        kind: NodeKind,
+        titles: &[String],
+        position: u32,
+    ) -> Result<Vec<NodeId>> {
+        Ok(self
+            .store
+            .create_nodes_batch_under_outline(parent, kind, titles, position)?)
+    }
     pub fn create_chapters_with_scenes_batch(
         &mut self,
         parent: Option<NodeId>,
@@ -2274,6 +2285,20 @@ impl WriterApp {
         position: u32,
     ) -> Result<Vec<(NodeId, Vec<SceneId>)>> {
         Ok(self.store.create_chapters_with_scenes_batch(
+            parent,
+            chapter_titles,
+            scene_titles,
+            position,
+        )?)
+    }
+    pub fn create_chapters_with_scenes_batch_under_outline(
+        &mut self,
+        parent: story_storage::OutlineParent,
+        chapter_titles: &[String],
+        scene_titles: &[Vec<String>],
+        position: u32,
+    ) -> Result<Vec<(NodeId, Vec<SceneId>)>> {
+        Ok(self.store.create_chapters_with_scenes_batch_under_outline(
             parent,
             chapter_titles,
             scene_titles,
@@ -2338,6 +2363,15 @@ impl WriterApp {
         titles: &[String],
     ) -> Result<Vec<SceneId>> {
         Ok(self.store.create_scenes_batch(placement, titles)?)
+    }
+    pub fn create_scenes_batch_at_outline_parent(
+        &mut self,
+        placement: Option<(story_storage::OutlineParent, u32)>,
+        titles: &[String],
+    ) -> Result<Vec<SceneId>> {
+        Ok(self
+            .store
+            .create_scenes_batch_at_outline_parent(placement, titles)?)
     }
     pub fn reorder_unplaced_scene(&mut self, scene: SceneId, position: u32) -> Result<()> {
         Ok(self.store.reorder_unplaced_scene(scene, position)?)
@@ -2648,6 +2682,9 @@ impl WriterApp {
     }
     pub fn next_structural_node_position(&self, parent: Option<NodeId>) -> Result<u32> {
         Ok(self.store.next_structural_node_position(parent)?)
+    }
+    pub fn next_outline_item_position(&self, parent: story_storage::OutlineParent) -> Result<u32> {
+        Ok(self.store.next_outline_item_position(parent)?)
     }
     /// Capture the current document structure as a reusable, declarative
     /// template. Canonical prose, project identity, attachments, research and
