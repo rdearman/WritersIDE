@@ -6,8 +6,10 @@ correction, the document projection now retains unsupported source syntax while
 rendering supported inline Bold/Italic spans and preserving source mappings.
 `story-document` passes 46/46, focused terminal formatting tests pass, and the
 production PTY verifies both commands emit SGR styling, hide Markdown
-delimiters and save the expected canonical Markdown. Strict Clippy, formatting,
-Python syntax and diff checks pass. The correction is committed/pushed as
+delimiters and save the expected canonical Markdown. A separate terminal PTY
+injects bracketed desktop paste containing Bold/Italic Markdown, entity and
+table syntax and checks rendered SGR, delimiters and persisted source. Strict
+Clippy, formatting, Python syntax and diff checks pass. The correction is committed/pushed as
 `bdf9378` and packaged in Alpha UAT 127 at
 `test-builds/alpha-uat-127-bdf9378`; `current-test` points there. Checksums,
 isolated release build, sample DB integrity and package launch/pane/diagnostic

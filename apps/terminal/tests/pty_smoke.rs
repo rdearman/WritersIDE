@@ -7032,7 +7032,7 @@ fn desktop_bracketed_clipboard_paste_renders_and_persists_multiline_manuscript_t
     let reopened = WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
-        "Desktop clipboard first line.\nSecond paragraph."
+        "Pasted **bold** and *italic*.\n\nAn &amp; entity.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |"
     );
 }
 

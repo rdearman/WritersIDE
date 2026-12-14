@@ -1750,7 +1750,9 @@ Markdown delimiters. The correction preserves those unsupported source
 constructs while projecting supported inline formatting and source ranges.
 The document crate passes 46/46; production PTYs verify Bold and Italic commands
 on separate pasted-source fixtures, actual SGR 1/3, hidden delimiters and saved
-Markdown. Strict Clippy, formatting and diff checks pass. The correction is
+Markdown. The bracketed desktop-paste PTY also inserts formatted text alongside
+unsupported entity/table source and verifies actual SGR, hidden delimiters and
+saved bytes. Strict Clippy, formatting and diff checks pass. The correction is
 pushed as `bdf9378` and packaged in Alpha UAT 127 at
 `test-builds/alpha-uat-127-bdf9378`. Package checksums, isolated release build,
 sample integrity and launch/pane/diagnostic smokes pass; human retest and full

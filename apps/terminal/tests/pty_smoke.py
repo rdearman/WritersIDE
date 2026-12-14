@@ -6556,14 +6556,30 @@ def main():
                 raise AssertionError("desktop-paste fixture did not open in the manuscript editor")
             # This is the bracketed-paste protocol emitted by terminal desktop
             # paste actions (including paste from a host clipboard over SSH).
-            os.write(master, b"\x1b[200~Desktop clipboard first line.\nSecond paragraph.\x1b[201~")
+            paste_text = (
+                b"\x1b[200~Pasted **bold** and *italic*.\n\n"
+                b"An &amp; entity.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |\x1b[201~"
+            )
+            os.write(master, paste_text)
             if not wait_for_screen_fragments(
-                (b"Desktop clipboard first line.", b"Second paragraph."), timeout=4.0
+                (b"Pasted bold and italic.", b"An &amp; entity.", b"| Name | Value |"),
+                timeout=4.0,
             ):
                 raise AssertionError(
                     "terminal desktop paste was not rendered in the active manuscript buffer: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            visible = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "**bold**" in visible or "*italic*" in visible:
+                raise AssertionError(
+                    "Markdown Bold/Italic delimiters leaked after bracketed paste: " + repr(visible)
+                )
+            assert_sgr_style_before(
+                output, "bold", 1, "Bold after bracketed desktop paste with fallback content"
+            )
+            assert_sgr_style_before(
+                output, "italic", 3, "Italic after bracketed desktop paste with fallback content"
+            )
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
                 raise AssertionError("desktop-pasted manuscript text did not save")
@@ -6576,7 +6592,10 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after desktop paste")
-            print("PTY desktop clipboard paste passed: bracketed multiline paste rendered and saved in the focused manuscript.")
+            print(
+                "PTY desktop clipboard paste passed: inline formatting rendered with SGR, "
+                "unsupported table/entity source preserved, and manuscript saved."
+            )
             return
         if rendered_newlines:
             if not wait_for_workspace_title("Editor", timeout=5.0):

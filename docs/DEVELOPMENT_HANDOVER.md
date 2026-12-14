@@ -5,8 +5,10 @@ formatting case missed by Alpha 126. Unsupported entity/table syntax remains
 unchanged while supported inline styles render with grapheme-accurate source
 ranges. `story-document` passes 46/46; focused terminal UI and production PTY
 journeys verify Bold/Italic styles, hidden delimiters, save/reopen and canonical
-Markdown preservation; strict Clippy, formatting, PTY Python syntax and diff
-checks pass. Alpha UAT 127 is packaged at
+Markdown preservation. A separate production PTY sends actual bracketed
+desktop paste containing Bold/Italic Markdown, an entity and a table, verifies
+terminal SGR and hidden delimiters, then checks persisted source. Strict
+Clippy, formatting, PTY Python syntax and diff checks pass. Alpha UAT 127 is packaged at
 `test-builds/alpha-uat-127-bdf9378`; `current-test` points to it. Checksums,
 isolated release build, sample DB integrity and package launch/pane/diagnostic
 smokes pass. Full T4 and human acceptance are not claimed. The safe retention
