@@ -3922,8 +3922,8 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         legacy_command(
             "scene.subchapter",
-            "New Chapter in Section",
-            "Create a chapter under a section",
+            "New Chapter under Selected Item",
+            "Create a chapter under the selected structural container",
             "Insert",
             "subchapter",
             true,
@@ -13654,30 +13654,21 @@ impl AppState {
         } else {
             None
         };
-        let selected_node = self
-            .selected_card_chapter
-            .map(|(chapter, _)| chapter)
-            .or(outline_node)
-            .or_else(|| {
-                selected_scene_for_workspace(self)
-                    .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id)
-            });
+        let selected_node = match self.workspace {
+            Workspace::Cards => self.selected_card_chapter.map(|(chapter, _)| chapter),
+            Workspace::Outline => outline_node,
+            _ => selected_scene_for_workspace(self)
+                .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
+        };
         let anchor = selected_node.and_then(|id| nodes.iter().find(|node| node.id == id));
         let (parent, insertion) = match anchor {
-            Some(node) if node.kind == "section" => (
+            Some(node) => (
                 Some(node.id),
                 self.app.next_structural_node_position(Some(node.id))?,
             ),
-            Some(node) => (node.parent_id, node.position.saturating_add(1)),
             None => (None, self.app.next_structural_node_position(None)?),
         };
-        let append_position = self.app.next_structural_node_position(parent)?;
-        let chapter = self
-            .app
-            .create_chapter(parent, title.trim(), append_position)?;
-        if anchor.is_some_and(|node| node.kind != "section") {
-            self.app.move_structural_node(chapter, parent, insertion)?;
-        }
+        let chapter = self.app.create_chapter(parent, title.trim(), insertion)?;
         self.refresh()?;
         if self.workspace == Workspace::Cards {
             self.selected_card_chapter = Some((chapter, true));
@@ -13708,14 +13699,12 @@ impl AppState {
         } else {
             None
         };
-        let selected_node = self
-            .selected_card_chapter
-            .map(|(chapter, _)| chapter)
-            .or(outline_node)
-            .or_else(|| {
-                selected_scene_for_workspace(self)
-                    .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id)
-            });
+        let selected_node = match self.workspace {
+            Workspace::Cards => self.selected_card_chapter.map(|(chapter, _)| chapter),
+            Workspace::Outline => outline_node,
+            _ => selected_scene_for_workspace(self)
+                .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
+        };
         let parent = selected_node.filter(|id| nodes.iter().any(|node| node.id == *id));
         let position = self.app.next_structural_node_position(parent)?;
         let section = self.app.create_structural_node(
@@ -32522,20 +32511,23 @@ impl AppState {
                 if cmd.is_empty() {
                     return Err("Chapter not created · enter a title or press Esc to cancel".into());
                 }
-                let Some(OutlineRow::Section { id: section, .. }) =
-                    outline_rows(self).get(self.selected).cloned()
+                let Some(
+                    OutlineRow::Section { id: parent, .. } | OutlineRow::Chapter { id: parent, .. },
+                ) = outline_rows(self).get(self.selected).cloned()
                 else {
-                    return Err("Select a section in Outline before adding a chapter".into());
+                    return Err(
+                        "Select a section or chapter in Outline before adding a chapter".into(),
+                    );
                 };
-                let position = self.app.next_structural_node_position(Some(section))?;
-                let chapter = self.app.create_chapter(Some(section), &cmd, position)?;
+                let position = self.app.next_structural_node_position(Some(parent))?;
+                let chapter = self.app.create_chapter(Some(parent), &cmd, position)?;
                 self.refresh()?;
                 self.workspace = Workspace::Outline;
                 self.selected = outline_rows(self)
                     .iter()
                     .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
                     .unwrap_or(0);
-                self.message = format!("Created chapter “{cmd}” in the selected section");
+                self.message = format!("Created chapter “{cmd}” under the selected item");
                 Ok(())
             })();
             if let Err(error) = result {
@@ -32871,14 +32863,15 @@ impl AppState {
         if cmd == "subchapter" {
             if !matches!(
                 outline_rows(self).get(self.selected),
-                Some(OutlineRow::Section { .. })
+                Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
             ) {
-                self.message = "Select a section in Outline before adding a chapter".into();
+                self.message =
+                    "Select a structural container in Outline before adding a chapter".into();
                 return Ok(());
             }
             self.mode = Some('h');
             self.prompt.clear();
-            self.message = "New chapter in selected section · enter a title".into();
+            self.message = "New chapter under the selected item · enter a title".into();
             return Ok(());
         }
         if let Some(arguments) = cmd.strip_prefix("content-open ") {
@@ -69568,7 +69561,7 @@ mod tests {
             .unwrap();
         assert_eq!(state.mode, Some('h'));
         assert!(state.prompt.is_empty());
-        assert!(state.message.contains("selected section"));
+        assert!(state.message.contains("selected item"));
         state.prompt = "Background".into();
         state.command().unwrap();
 
@@ -69585,6 +69578,50 @@ mod tests {
             OutlineRow::Chapter { id, .. } if *id == chapter.id
         )));
         assert!(state.app.list_scenes(false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn selected_chapter_creates_nested_chapter_without_uuid_prompt() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project_with_type(
+            root.path().join("Book"),
+            "Book",
+            story_core::BookType::Nonfiction,
+        )
+        .unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let parent = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let stale_cards_selection = app
+            .create_chapter(Some(section), "Cards Selection", 1)
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.selected_card_chapter = Some((stale_cards_selection, true));
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == parent))
+            .unwrap();
+
+        state
+            .dispatch_registered_command_id("scene.subchapter")
+            .unwrap();
+        assert_eq!(state.mode, Some('h'));
+        state.prompt = "Nested Chapter".into();
+        state.command().unwrap();
+
+        let child = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.title == "Nested Chapter")
+            .unwrap();
+        assert_eq!(child.parent_id, Some(parent));
+        assert!(
+            outline_rows(&state)
+                .iter()
+                .any(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == child.id))
+        );
     }
 
     #[test]
@@ -71073,7 +71110,7 @@ mod tests {
                 .iter()
                 .map(|command| command.label)
                 .collect::<Vec<_>>(),
-            ["New Chapter", "New Chapter in Section"]
+            ["New Chapter", "New Chapter under Selected Item"]
         );
         assert!(
             matches

@@ -2463,14 +2463,14 @@ impl WriterApp {
                 )
             });
             output.extend(direct.into_iter().filter_map(|document| {
-                let compatible = matches!(
-                    (&document.id, node.kind.as_str()),
-                    (ManuscriptDocumentIdentity::Scene(_), "chapter")
-                        | (
+                let compatible = matches!(&document.id, ManuscriptDocumentIdentity::Scene(_))
+                    || matches!(
+                        (&document.id, node.kind.as_str()),
+                        (
                             ManuscriptDocumentIdentity::ContentUnit(_),
                             "chapter" | "section"
                         )
-                );
+                    );
                 compatible.then(|| ManuscriptDocumentReference {
                     identity: document.id.clone(),
                     title: document.title.clone(),
@@ -2673,11 +2673,9 @@ impl WriterApp {
                     scene.scene.id
                 ))
             })?;
-            if !structural_nodes.iter().any(|node| {
-                node.id == chapter_id && matches!(node.kind.as_str(), "chapter" | "section")
-            }) {
+            if !structural_nodes.iter().any(|node| node.id == chapter_id) {
                 return Err(AppError::Domain(format!(
-                    "cannot save template: scene {} is placed outside a section or chapter",
+                    "cannot save template: scene {} is placed outside the structural outline",
                     scene.scene.id
                 )));
             }
@@ -6265,11 +6263,13 @@ impl WriterApp {
                         Some(source_parent) => Some(
                             structural_ids
                                 .get(source_parent)
-                                .filter(|(_, kind)| *kind == Target::Section)
+                                .filter(|(_, kind)| {
+                                    matches!(kind, Target::Section | Target::Chapter)
+                                })
                                 .map(|(id, _)| *id)
                                 .ok_or_else(|| {
                                     AppError::Domain(format!(
-                                        "chapter {} must be nested under a mapped section",
+                                        "chapter {} must be nested under a mapped outline item",
                                         item.source_document_id
                                     ))
                                 })?,
@@ -6321,7 +6321,7 @@ impl WriterApp {
                         .map(|(id, _)| *id)
                         .ok_or_else(|| {
                             AppError::Domain(format!(
-                                "scene {} must have an explicitly mapped section or chapter parent",
+                                "scene {} must have an explicitly mapped structural parent",
                                 item.source_document_id
                             ))
                         })?;
@@ -7958,11 +7958,14 @@ impl WriterApp {
         {
             return Err(AppError::Domain("an active scene with this identity still exists; use the existing scene restore workflow".into()));
         }
-        if !self.store.list_structural_nodes()?.iter().any(|node| {
-            node.id == destination_parent && matches!(node.kind.as_str(), "section" | "chapter")
-        }) {
+        if !self
+            .store
+            .list_structural_nodes()?
+            .iter()
+            .any(|node| node.id == destination_parent && !node.archived)
+        {
             return Err(AppError::Domain(
-                "deleted-scene restore destination must be an existing section or chapter".into(),
+                "deleted-scene restore destination must be an active outline item".into(),
             ));
         }
         let temporary = tempfile::tempdir().map_err(|error| {
@@ -8053,10 +8056,10 @@ impl WriterApp {
         if !self
             .list_structural_nodes()?
             .iter()
-            .any(|node| node.id == parent && matches!(node.kind.as_str(), "section" | "chapter"))
+            .any(|node| node.id == parent && !node.archived)
         {
             return Err(AppError::Domain(
-                "historical scene parent no longer exists; use Recover Deleted Scene as New and choose a valid outline item".into(),
+                "historical scene parent no longer exists; use Recover Deleted Scene as New and choose an active outline item".into(),
             ));
         }
         let (text, _) = historical.load_scene_text(scene_id)?;

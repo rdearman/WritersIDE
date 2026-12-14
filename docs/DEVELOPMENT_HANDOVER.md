@@ -5539,6 +5539,31 @@ passed. The first test run exposed a brittle expectation for the compiled
 heading anchor syntax; the assertion now checks the actual rendered heading.
 No full T4 run or human acceptance is claimed. Continue with ordinary author
 workflows and remaining v1.0 requirements; retain the frozen Alpha 121 package.
+## 14 December 2026 — #114 recursive structural container increment
+
+Migration 64 removes Section/Chapter/Group type restrictions from structural
+parentage and allows a placed Scene beneath any active structural container.
+The existing Scene and structural identities and mixed sibling positions are
+preserved. Structural creation, batch creation, movement, conversion, subtree
+duplication, scene restoration, template export, import mapping for nested
+Chapters, and continuous-manuscript assembly have been adapted. The Outline
+New Chapter command now creates under either a selected Section or Chapter.
+
+Verification: `cargo test --offline --locked -p story-storage` passed 169/169;
+`cargo test --offline --locked -p story-app` passed 90/90; selected Section and
+Chapter insertion unit cases, menu route checks, and the production PTY journey
+for nested Chapter insertion/save/reopen passed. `cargo fmt --all -- --check`,
+the PTY harness `py_compile`, and `git diff --check` passed. Full terminal T4
+and human acceptance are not claimed.
+
+This does **not** complete #114. Scene remains a leaf in the current model;
+Scenes cannot parent Scenes or structural items. Next architectural work must
+generalize the outline parent/ordering identity without creating a second
+authoritative hierarchy, then carry it through Outliner rendering/collapse,
+movement, metadata ancestry, compile traversal, analytics, undo/recovery,
+imports, and save/reopen tests. Preserve this open limitation and keep #114
+open. No claim of arbitrary recursive hierarchy or Beta readiness is valid.
+
 ## 13 December 2026 — split-pane Outline workflow retest
 
 The exact production PTY `a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view` passes on the current source (1/1, 71.34 s). Its harness waits for Switch View to finish rendering before using the restored Outline, navigates down from the Book root to Chapter One, and checks an inactive Outline's selected item through its detail pane while retaining that pane's independent viewport. It then restores the second pane, opens and edits a different scene, saves through File, switches between both documents, returns to the Outline and inserts a chapter. The Rust test reopens the project and verifies the saved prose and hierarchy. An earlier isolated attempt timed out waiting for File after editing the secondary scene; the identical Ctrl+/ menu interaction passed on this rerun. That occurrence remains an intermittent observation, not a confirmed application defect. The full T4 baseline is still failed and has not been rerun.

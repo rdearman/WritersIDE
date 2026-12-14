@@ -266,6 +266,7 @@ def main():
     input_diagnostic = modes == ["input-diagnostic"]
     edit_menu = modes == ["edit-menu"]
     outline_unfocused_selection = modes == ["outline-unfocused-selection"]
+    nested_chapter_insertion = modes == ["nested-chapter-insertion"]
     format_menu = modes == ["format-menu"]
     date_time_insertion = modes == ["date-time-insertion"]
     date_time_unavailable = modes == ["date-time-unavailable"]
@@ -11208,6 +11209,42 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status):
                 raise AssertionError("the unfocused Outline workflow did not exit cleanly")
             print("PTY unfocused Outline selection passed: structural insertion preserved peer selection and content.")
+            return
+
+        if nested_chapter_insertion:
+            set_size(master, 40, 120)
+            screen_rows, screen_columns = 40, 120
+            wait_for_authoring_pane(1, ("Parent Chapter",))
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Parent Chapter" in row, "down"
+            ):
+                raise AssertionError("the existing parent chapter could not be selected")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("New Chapter")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), menu_start, timeout=3.0):
+                raise AssertionError("New Chapter did not open its contextual title prompt")
+            os.write(master, b"Nested Chapter\r")
+            if not wait_for_pane_fragments(1, ("Nested Chapter",), timeout=3.0):
+                raise AssertionError("new chapter under the selected chapter was not rendered")
+            if not wait_for_pane_fragments(1, ("Parent Chapter", "Nested Chapter"), timeout=3.0):
+                raise AssertionError("nested chapter and parent were not visible together")
+            save_start = open_global_menu_category("File")
+            select_visible_menu_item("Save Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"[SAVED]",), save_start, timeout=4.0):
+                raise AssertionError("nested chapter hierarchy did not save")
+            request_saved_quit()
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while not finished_pid and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status):
+                raise AssertionError("nested chapter author workflow did not exit cleanly")
+            print("PTY nested chapter insertion passed: Outline command, visible parent-child relationship, save and clean exit.")
             return
 
         if edit_menu:

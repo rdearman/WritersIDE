@@ -1972,6 +1972,48 @@ fn production_pty_structural_insert_preserves_unfocused_outline_selection() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_inserts_nested_chapter_and_reopens_parentage() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Nested Chapter Outline");
+    let mut app = WriterApp::create_project(&project, "Nested Chapter Outline").unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let parent = app
+        .create_chapter(Some(section), "Parent Chapter", 0)
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("home"))
+        .arg("nested-chapter-insertion")
+        .output()
+        .expect("run the nested chapter production workflow");
+    assert!(
+        result.status.success(),
+        "nested chapter PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let child = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.title == "Nested Chapter")
+        .expect("nested Chapter persisted");
+    assert_eq!(child.parent_id, Some(parent));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
     let _guard = lock_pty_test();
     use std::process::Command;

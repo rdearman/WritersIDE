@@ -85,6 +85,7 @@ const MIGRATION_60: &str = include_str!("../migrations/0060_scene_preserving_nod
 const MIGRATION_61: &str = include_str!("../migrations/0061_active_mixed_scene_placement.sql");
 const MIGRATION_62: &str = include_str!("../migrations/0062_structural_custom_metadata.sql");
 const MIGRATION_63: &str = include_str!("../migrations/0063_hierarchical_word_budget_modes.sql");
+const MIGRATION_64: &str = include_str!("../migrations/0064_recursive_structural_containers.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -1815,7 +1816,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
-        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\nCOMMIT;", now(), now(), now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\nCOMMIT;", now(), now(), now(), now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy,word_budget_mode) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13,?14)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str(),if cfg.target_words.is_some() { "manual" } else { "unallocated" }])?;
         let observed_database_version =
@@ -1843,7 +1844,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..63).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..64).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -1889,7 +1890,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 63 {
+        if version > 64 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2142,6 +2143,10 @@ impl ProjectStore {
         }
         if current_version == 62 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\nCOMMIT;", now()))?;
+            current_version = 63;
+        }
+        if current_version == 63 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -2819,27 +2824,13 @@ impl ProjectStore {
         }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         if let Some(parent) = parent {
-            let parent_kind: Option<String> = tx
-                .query_row(
-                    "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
-                    [parent.to_string()],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            match parent_kind.as_deref() {
-                None => return Err(StorageError::NotFound(parent.to_string())),
-                Some("chapter") if kind != NodeKind::Section => {
-                    return Err(StorageError::Invalid(
-                        "a chapter may contain sections but not chapters".into(),
-                    ));
-                }
-                Some("chapter") => {}
-                Some("section" | "group") => {}
-                Some(other) => {
-                    return Err(StorageError::Invalid(format!(
-                        "unsupported parent document kind {other}"
-                    )));
-                }
+            let parent_exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
+                [parent.to_string()],
+                |row| row.get(0),
+            )?;
+            if !parent_exists {
+                return Err(StorageError::NotFound(parent.to_string()));
             }
         }
         let parent_id = parent.map(|id| id.to_string());
@@ -2890,27 +2881,13 @@ impl ProjectStore {
         }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         if let Some(parent_id) = parent {
-            let parent_kind: Option<String> = tx
-                .query_row(
-                    "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
-                    [parent_id.to_string()],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            match parent_kind.as_deref() {
-                None => return Err(StorageError::NotFound(parent_id.to_string())),
-                Some("chapter") if kind != NodeKind::Section => {
-                    return Err(StorageError::Invalid(
-                        "a chapter may contain sections but not chapters".into(),
-                    ));
-                }
-                Some("chapter") => {}
-                Some("section" | "group") => {}
-                Some(other) => {
-                    return Err(StorageError::Invalid(format!(
-                        "unsupported parent document kind {other}"
-                    )));
-                }
+            let parent_exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
+                [parent_id.to_string()],
+                |row| row.get(0),
+            )?;
+            if !parent_exists {
+                return Err(StorageError::NotFound(parent_id.to_string()));
             }
         }
         let parent_id = parent.map(|id| id.to_string());
@@ -3012,26 +2989,13 @@ impl ProjectStore {
         let result = (|| -> Result<()> {
             let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
             if let Some(parent_id) = parent {
-                let parent_kind: Option<String> = tx
-                    .query_row(
-                        "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
-                        [parent_id.to_string()],
-                        |row| row.get(0),
-                    )
-                    .optional()?;
-                match parent_kind.as_deref() {
-                    None => return Err(StorageError::NotFound(parent_id.to_string())),
-                    Some("section" | "group") => {}
-                    Some("chapter") => {
-                        return Err(StorageError::Invalid(
-                            "chapters cannot be nested beneath chapters".into(),
-                        ));
-                    }
-                    Some(other) => {
-                        return Err(StorageError::Invalid(format!(
-                            "unsupported chapter parent kind {other}"
-                        )));
-                    }
+                let parent_exists: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
+                    [parent_id.to_string()],
+                    |row| row.get(0),
+                )?;
+                if !parent_exists {
+                    return Err(StorageError::NotFound(parent_id.to_string()));
                 }
             }
             let parent_id = parent.map(|id| id.to_string());
@@ -3374,10 +3338,10 @@ impl ProjectStore {
         tx.commit()?;
         Ok(summaries)
     }
-    /// Change a structural node's semantic kind without replacing its stable
-    /// identity, title, parent, sibling position, or attached metadata.
-    /// Conversions that would strand child documents, chapter scenes, or
-    /// direct prose are rejected with an actionable explanation.
+    /// Change a structural node's descriptive kind without replacing its
+    /// stable identity, title, parent, sibling position, descendants, placed
+    /// scenes, or attached metadata. Own prose remains tied to its compatible
+    /// SectionBody/ChapterBody type and must be resolved before conversion.
     pub fn convert_structural_node(&mut self, id: NodeId, target: NodeKind) -> Result<()> {
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let (source, archived): (String, bool) = tx
@@ -3394,29 +3358,6 @@ impl ProjectStore {
         }
         if source == target.as_str() {
             return Ok(());
-        }
-
-        let has_invalid_chapter_children: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM structural_node WHERE parent_id=?1 AND kind<>'section')",
-            [id.to_string()],
-            |row| row.get(0),
-        )?;
-        if target == NodeKind::Chapter && has_invalid_chapter_children {
-            return Err(StorageError::Invalid(
-                "this item has child documents with types not permitted beneath a Chapter; move or promote them before converting it".into(),
-            ));
-        }
-
-        let has_scenes: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM scene_placement WHERE chapter_id=?1)",
-            [id.to_string()],
-            |row| row.get(0),
-        )?;
-        if !matches!(target, NodeKind::Chapter | NodeKind::Section) && has_scenes {
-            return Err(StorageError::Invalid(
-                "this item contains scenes; move them before converting it to an incompatible type"
-                    .into(),
-            ));
         }
 
         let has_chapter_prose: bool = tx.query_row(
@@ -3456,7 +3397,7 @@ impl ProjectStore {
         new_parent: Option<NodeId>,
         position: u32,
     ) -> Result<()> {
-        let (kind, old_parent): (String, Option<String>) = self
+        let (_kind, old_parent): (String, Option<String>) = self
             .conn
             .query_row(
                 "SELECT kind,parent_id FROM structural_node WHERE id=?1",
@@ -3465,19 +3406,13 @@ impl ProjectStore {
             )
             .map_err(|_| StorageError::NotFound(id.to_string()))?;
         if let Some(parent) = new_parent {
-            let pk: Option<String> = self
-                .conn
-                .query_row(
-                    "SELECT kind FROM structural_node WHERE id=?1",
-                    [parent.to_string()],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let pk = pk.ok_or_else(|| StorageError::NotFound(parent.to_string()))?;
-            if pk == "chapter" && kind != NodeKind::Section.as_str() {
-                return Err(StorageError::Invalid(
-                    "a chapter may contain sections but not chapters".into(),
-                ));
+            let parent_exists: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
+                [parent.to_string()],
+                |r| r.get(0),
+            )?;
+            if !parent_exists {
+                return Err(StorageError::NotFound(parent.to_string()));
             }
             let cycle:i64=self.conn.query_row("WITH RECURSIVE ancestors(id,parent_id) AS (SELECT id,parent_id FROM structural_node WHERE id=?1 UNION ALL SELECT n.id,n.parent_id FROM structural_node n JOIN ancestors a ON n.id=a.parent_id) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?2)",params![parent.to_string(),id.to_string()],|r|r.get(0))?;
             if cycle != 0 {
@@ -3520,7 +3455,6 @@ impl ProjectStore {
             write_mixed_outline_order(&tx, old_parent.as_deref(), &src)?;
             write_mixed_outline_order(&tx, new_parent.as_deref(), &dst)?;
         }
-        let _ = kind;
         tx.commit()?;
         Ok(())
     }
@@ -3591,10 +3525,7 @@ impl ProjectStore {
             }
 
             let mut scene_sources = Vec::<(String, String, i64, String, Vec<u8>)>::new();
-            for (chapter, _, kind, _, _, _) in &nodes {
-                if !matches!(kind.as_str(), "chapter" | "section") {
-                    continue;
-                }
+            for (chapter, _, _, _, _, _) in &nodes {
                 let mut statement = self.conn.prepare(
                     "SELECT s.id,p.position,c.relative_path FROM scene s JOIN scene_placement p ON p.scene_id=s.id JOIN scene_content c ON c.scene_id=s.id WHERE p.chapter_id=?1 AND s.archived=0 ORDER BY p.position,s.id",
                 )?;
@@ -4108,17 +4039,14 @@ impl ProjectStore {
             return Err(StorageError::Invalid("scene titles cannot be empty".into()));
         }
         if let Some((parent, _)) = placement {
-            let kind: Option<String> = self
-                .conn
-                .query_row(
-                    "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
-                    [parent.to_string()],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if !matches!(kind.as_deref(), Some("section" | "chapter")) {
+            let parent_exists: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
+                [parent.to_string()],
+                |row| row.get(0),
+            )?;
+            if !parent_exists {
                 return Err(StorageError::Invalid(
-                    "scene destination must be an active section or chapter".into(),
+                    "scene destination must be an active outline item".into(),
                 ));
             }
         }
@@ -4386,17 +4314,14 @@ impl ProjectStore {
         title: &str,
     ) -> Result<SceneId> {
         if let Some((Some(parent), _)) = placement {
-            let kind: Option<String> = self
-                .conn
-                .query_row(
-                    "SELECT kind FROM structural_node WHERE id=?1",
-                    [parent.to_string()],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if !matches!(kind.as_deref(), Some("section" | "chapter")) {
+            let parent_exists: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
+                [parent.to_string()],
+                |r| r.get(0),
+            )?;
+            if !parent_exists {
                 return Err(StorageError::Invalid(
-                    "scene destination must be an existing section or chapter".into(),
+                    "scene destination must be an active outline item".into(),
                 ));
             }
         }
@@ -6109,17 +6034,14 @@ impl ProjectStore {
         position: u32,
         fail_after_staging: bool,
     ) -> Result<()> {
-        let kind: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT kind FROM structural_node WHERE id=?1",
-                [dest.to_string()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if !matches!(kind.as_deref(), Some("section" | "chapter")) {
+        let parent_exists: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
+            [dest.to_string()],
+            |r| r.get(0),
+        )?;
+        if !parent_exists {
             return Err(StorageError::Invalid(
-                "destination must be a section or chapter".into(),
+                "destination must be an active outline item".into(),
             ));
         }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
@@ -16604,7 +16526,7 @@ mod tests {
         store
             .conn
             .execute(
-                "DELETE FROM schema_migrations WHERE version IN (56,57,58,59,60,61,62,63)",
+                "DELETE FROM schema_migrations WHERE version IN (56,57,58,59,60,61,62,63,64)",
                 [],
             )
             .unwrap();
@@ -16651,7 +16573,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            63
+            64
         );
     }
 
@@ -17270,7 +17192,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 63);
+        assert_eq!(version, 64);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -17329,7 +17251,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 63);
+        assert_eq!(schema_version, 64);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -18170,7 +18092,7 @@ mod tests {
         );
         assert!(
             store
-                .create_nodes_batch(Some(first), NodeKind::Chapter, &["Invalid".into()], 0)
+                .create_nodes_batch(Some(first), NodeKind::Chapter, &["".into()], 0)
                 .is_err()
         );
         assert_eq!(store.list_structural_nodes().unwrap().len(), before.len());
@@ -18218,7 +18140,7 @@ mod tests {
             store
                 .create_chapters_with_scenes_batch(
                     Some(created[0].0),
-                    &["Invalid".into()],
+                    &["".into()],
                     &[vec!["Scene".into()]],
                     0
                 )
@@ -18347,7 +18269,7 @@ mod tests {
     }
 
     #[test]
-    fn structural_conversion_rejects_incompatible_contents_and_direct_sql_bypass() {
+    fn structural_conversion_preserves_descendants_and_scene_identity() {
         let directory = tempdir().unwrap();
         let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
         let section = store
@@ -18361,41 +18283,36 @@ mod tests {
             .unwrap();
         let scene = store.create_scene(chapter, 0, "Opening").unwrap();
 
-        assert!(
+        store
+            .convert_structural_node(section, NodeKind::Chapter)
+            .unwrap();
+        assert_eq!(
             store
-                .convert_structural_node(section, NodeKind::Chapter)
-                .unwrap_err()
-                .to_string()
-                .contains("child documents")
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .find(|node| node.id == child)
+                .unwrap()
+                .parent_id,
+            Some(section)
         );
         store
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
         assert_eq!(store.get_scene(scene).unwrap().scene.title, "Opening");
 
-        assert!(
-            store
-                .conn
-                .execute(
-                    "UPDATE structural_node SET kind='chapter' WHERE id=?1",
-                    [section.to_string()],
-                )
-                .is_err()
-        );
-        assert!(
-            store
-                .conn
-                .execute(
-                    "UPDATE structural_node SET kind='group' WHERE id=?1",
-                    [chapter.to_string()],
-                )
-                .is_err()
-        );
+        store
+            .conn
+            .execute(
+                "UPDATE structural_node SET kind='group' WHERE id=?1",
+                [chapter.to_string()],
+            )
+            .unwrap();
         let nodes = store.list_structural_nodes().unwrap();
         assert!(
             nodes
                 .iter()
-                .any(|node| node.id == section && node.kind == "section")
+                .any(|node| node.id == section && node.kind == "chapter")
         );
         assert!(
             nodes
@@ -18405,7 +18322,7 @@ mod tests {
         assert!(
             nodes
                 .iter()
-                .any(|node| node.id == chapter && node.kind == "section")
+                .any(|node| node.id == chapter && node.kind == "group")
         );
         assert_eq!(store.get_scene(scene).unwrap().chapter_id, Some(chapter));
         store
@@ -18451,7 +18368,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 63);
+        assert_eq!(version, 64);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -18462,11 +18379,74 @@ mod tests {
             upgraded.load_text(scene).unwrap().0,
             "Retained scene prose."
         );
-        assert!(
-            upgraded
-                .convert_structural_node(chapter, NodeKind::Group)
-                .is_err()
+        upgraded
+            .convert_structural_node(chapter, NodeKind::Group)
+            .unwrap();
+        assert_eq!(upgraded.get_scene(scene).unwrap().chapter_id, Some(chapter));
+    }
+
+    #[test]
+    fn schema_63_upgrade_backs_up_project_before_recursive_container_migration() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Opening").unwrap();
+        let (_, hash) = store.load_text(scene).unwrap();
+        store
+            .save_text(scene, Some(&hash), "The existing manuscript remains.")
+            .unwrap();
+        drop(store);
+
+        let connection = Connection::open(project.join("story.db")).unwrap();
+        connection.execute_batch(MIGRATION_58).unwrap();
+        connection.execute_batch(
+            "DROP TRIGGER IF EXISTS placement_document_parent_insert;
+             DROP TRIGGER IF EXISTS placement_document_parent_update;
+             CREATE TRIGGER placement_document_parent_insert
+             BEFORE INSERT ON scene_placement WHEN NEW.chapter_id IS NOT NULL BEGIN
+               SELECT CASE WHEN (SELECT kind FROM structural_node WHERE id=NEW.chapter_id)
+                 NOT IN ('section','chapter') THEN RAISE(ABORT,'legacy Scene parent restriction') END;
+             END;
+             CREATE TRIGGER placement_document_parent_update
+             BEFORE UPDATE OF chapter_id ON scene_placement WHEN NEW.chapter_id IS NOT NULL BEGIN
+               SELECT CASE WHEN (SELECT kind FROM structural_node WHERE id=NEW.chapter_id)
+                 NOT IN ('section','chapter') THEN RAISE(ABORT,'legacy Scene parent restriction') END;
+             END;
+             DELETE FROM schema_migrations WHERE version=64;",
+        ).unwrap();
+        drop(connection);
+
+        let mut upgraded = ProjectStore::open(&project).unwrap();
+        let backup = upgraded
+            .pre_upgrade_backup_path()
+            .expect("schema-63 upgrades must create a verified project backup");
+        assert!(backup.is_dir(), "pre-upgrade backup path: {backup:?}");
+        assert_eq!(
+            upgraded.load_text(scene).unwrap().0,
+            "The existing manuscript remains."
         );
+
+        let nested = upgraded
+            .create_node(Some(chapter), NodeKind::Chapter, "Nested Chapter", 0)
+            .unwrap();
+        let group = upgraded
+            .create_node(Some(nested), NodeKind::Group, "Nested Group", 0)
+            .unwrap();
+        let nested_scene = upgraded
+            .create_scene(group, 0, "Nested Group Scene")
+            .unwrap();
+        assert_eq!(
+            upgraded.get_scene(nested_scene).unwrap().chapter_id,
+            Some(group)
+        );
+        assert_eq!(upgraded.get_scene(scene).unwrap().chapter_id, Some(chapter));
+        upgraded.validate().unwrap();
     }
 
     #[test]
@@ -20670,7 +20650,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 63))
+            .map(|version| assert_eq!(version, 64))
             .unwrap();
     }
 
@@ -21092,7 +21072,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 63);
+        assert_eq!(version, 64);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -22726,7 +22706,7 @@ mod tests {
         assert!(!directory.path().join("outside.txt").exists());
     }
     #[test]
-    fn placement_trigger_accepts_section_and_chapter_parents() {
+    fn placement_trigger_accepts_any_active_structural_parent() {
         let d = tempdir().unwrap();
         let p = d.path().join("N");
         let mut s = ProjectStore::create(&p, "N").unwrap();
@@ -22739,6 +22719,11 @@ mod tests {
         assert_eq!(s.get_scene(scene).unwrap().chapter_id, Some(section));
         s.move_scene(scene, chapter, 0).unwrap();
         assert_eq!(s.get_scene(scene).unwrap().chapter_id, Some(chapter));
+        let group = s
+            .create_node(None, NodeKind::Group, "Legacy Group", 1)
+            .unwrap();
+        s.move_scene(scene, group, 0).unwrap();
+        assert_eq!(s.get_scene(scene).unwrap().chapter_id, Some(group));
     }
     #[test]
     fn root_mixed_insertion_preserves_unique_positions_and_move_scene() {
@@ -22935,7 +22920,7 @@ mod tests {
     }
 
     #[test]
-    fn approved_hierarchy_allows_sections_below_chapters_and_rejects_chapters_below_chapters() {
+    fn recursive_container_types_allow_mixed_structural_children_and_cross_type_moves() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");
         let mut store = ProjectStore::create(&project, "Book").unwrap();
@@ -22949,23 +22934,35 @@ mod tests {
             .create_nodes_batch(Some(chapter), NodeKind::Section, &["Part Two".into()], 1)
             .unwrap()[0];
         let nested_chapter = store
-            .create_node(Some(nested_section), NodeKind::Chapter, "Chapter One A", 0)
+            .create_node(Some(chapter), NodeKind::Chapter, "Nested Chapter", 2)
             .unwrap();
-
-        assert!(
+        let batched_nested_chapter = store
+            .create_nodes_batch(
+                Some(nested_chapter),
+                NodeKind::Chapter,
+                &["Further Chapter".into()],
+                0,
+            )
+            .unwrap()[0];
+        let child_section = store
+            .create_node(Some(nested_chapter), NodeKind::Section, "Nested Part", 0)
+            .unwrap();
+        let chapter_with_scenes = store
+            .create_chapters_with_scenes_batch(
+                Some(nested_chapter),
+                &["Generated Child Chapter".into()],
+                &[vec!["Generated Scene".into()]],
+                1,
+            )
+            .unwrap();
+        assert_eq!(chapter_with_scenes.len(), 1);
+        assert_ne!(chapter_with_scenes[0].0, batched_nested_chapter);
+        assert_eq!(
             store
-                .create_node(Some(chapter), NodeKind::Chapter, "Invalid", 2)
-                .is_err()
-        );
-        assert!(
-            store
-                .create_nodes_batch(
-                    Some(chapter),
-                    NodeKind::Chapter,
-                    &["Invalid batch".into()],
-                    2,
-                )
-                .is_err()
+                .get_scene(chapter_with_scenes[0].1[0])
+                .unwrap()
+                .chapter_id,
+            Some(chapter_with_scenes[0].0)
         );
 
         let other = store
@@ -22973,7 +22970,9 @@ mod tests {
             .unwrap();
         store.move_node(second, Some(other), 0).unwrap();
         store.move_node(second, Some(chapter), 1).unwrap();
-        assert!(store.move_node(nested_chapter, Some(chapter), 0).is_err());
+        store.move_node(nested_chapter, Some(other), 0).unwrap();
+        store.move_node(nested_chapter, Some(chapter), 2).unwrap();
+        assert!(store.move_node(chapter, Some(nested_chapter), 0).is_err());
         let convertible = store
             .create_node(None, NodeKind::Section, "Convertible", 2)
             .unwrap();
@@ -22996,10 +22995,10 @@ mod tests {
         assert!(store
             .conn
             .execute(
-                "INSERT INTO structural_node(id,parent_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,'chapter','SQL invalid',9,'now','now')",
+                "INSERT INTO structural_node(id,parent_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,'chapter','SQL child',9,'now','now')",
                 params![NodeId::new().to_string(), chapter.to_string()],
             )
-            .is_err());
+            .is_ok());
         assert_eq!(
             store
                 .list_structural_nodes()
@@ -23020,26 +23019,35 @@ mod tests {
                 .iter()
                 .any(|node| node.id == nested_section && node.parent_id == Some(chapter))
         );
+        assert!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| node.id == child_section && node.parent_id == Some(nested_chapter))
+        );
         let chapter_children = reopened
             .list_structural_nodes()
             .unwrap()
             .into_iter()
             .filter(|node| node.parent_id == Some(chapter))
             .collect::<Vec<_>>();
-        assert_eq!(chapter_children.len(), 2);
+        assert_eq!(chapter_children.len(), 4);
         assert_eq!(chapter_children[0].id, nested_section);
         assert_eq!(chapter_children[1].id, second);
+        assert_eq!(chapter_children[2].id, nested_chapter);
+        assert!(chapter_children[3].title.starts_with("SQL child"));
         let version: i64 = reopened
             .conn
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 63);
+        assert_eq!(version, 64);
     }
 
     #[test]
-    fn scene_placement_accepts_sections_and_persists_the_parent_identity() {
+    fn scene_placement_accepts_any_structural_container_and_persists_parent_identity() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");
         let mut store = ProjectStore::create(&project, "Book").unwrap();
@@ -23059,11 +23067,23 @@ mod tests {
             store.get_scene(ids[0]).unwrap().chapter_id,
             Some(nested_section)
         );
+        let group = store
+            .create_node(None, NodeKind::Group, "Research Group", 1)
+            .unwrap();
+        let group_scene = store.create_scene(group, 0, "Scene in Group").unwrap();
+        assert_eq!(
+            store.get_scene(group_scene).unwrap().chapter_id,
+            Some(group)
+        );
         drop(store);
         let reopened = ProjectStore::open(&project).unwrap();
         assert_eq!(
             reopened.get_scene(ids[0]).unwrap().chapter_id,
             Some(nested_section)
+        );
+        assert_eq!(
+            reopened.get_scene(group_scene).unwrap().chapter_id,
+            Some(group)
         );
         let rows: Vec<(String, String, i64)> = {
             let mut statement = reopened
@@ -23112,7 +23132,7 @@ mod tests {
         assert_eq!(reopened.get_scene(scene).unwrap().chapter_id, Some(chapter));
     }
     #[test]
-    fn direct_sql_cannot_duplicate_roots_or_retype_populated_chapter() {
+    fn direct_sql_cannot_duplicate_roots_and_container_type_changes_preserve_scenes() {
         let d = tempdir().unwrap();
         let p = d.path().join("N");
         let mut s = ProjectStore::create(&p, "N").unwrap();
@@ -23127,14 +23147,13 @@ mod tests {
                 )
                 .is_err()
         );
-        assert!(
-            s.conn
-                .execute(
-                    "UPDATE structural_node SET kind='group' WHERE id=?1",
-                    [ch.to_string()]
-                )
-                .is_err()
-        );
+        s.conn
+            .execute(
+                "UPDATE structural_node SET kind='group' WHERE id=?1",
+                [ch.to_string()],
+            )
+            .unwrap();
+        assert_eq!(s.get_scene(sc).unwrap().chapter_id, Some(ch));
         assert!(
             s.conn
                 .execute("DELETE FROM structural_node WHERE id=?1", [ch.to_string()])
@@ -24260,7 +24279,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 63);
+        assert_eq!(version, 64);
     }
 
     #[test]
@@ -24877,7 +24896,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 63);
+        assert_eq!(version, 64);
     }
 
     #[test]

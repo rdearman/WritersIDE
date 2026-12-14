@@ -1,3 +1,16 @@
+## 14 December 2026 — recursive structural container support (#114)
+
+Current source adds schema migration 64, removing type-based parent restrictions
+between structural containers and permitting a placed Scene under any active
+structural item. Structural creation, batch creation, movement, conversion,
+subtree duplication, template export, scene restoration and continuous-manuscript
+assembly now use the recursive structural hierarchy. The Outliner New Chapter
+command creates beneath a selected Chapter as well as a Section. Storage tests
+pass 169/169; application tests pass 90/90; focused terminal insertion unit and
+production PTY pass; formatting and Python harness syntax pass. This is only a
+partial implementation of #114: Scenes remain leaf items and cannot own
+structural or Scene children. Human acceptance and full T4 remain open.
+
 ## 13 December 2026 — Alpha 121 container-owned prose presentation
 
 Active Section/Chapter body prose remains stored and edited in its existing
