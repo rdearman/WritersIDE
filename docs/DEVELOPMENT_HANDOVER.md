@@ -1,6 +1,29 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed implementation is `3321286` (scene-root recursive removal under
+Latest pushed implementation is `0436dc8` (recursive hierarchy import).
+Scrivener import now tracks every imported outline identity through the shared
+`OutlineParent` model, allowing explicitly mapped Scenes at Book level and
+Section/Chapter/Scene descendants beneath Scene parents. All outline item
+types share a mixed-sibling position sequence during import. The mapping
+validator accepts the approved recursive parent matrix and still rejects
+skipped or non-manuscript parents.
+
+Verification: new app integration test imports Book Scene → Section → Chapter
+→ Scene plus a Scene sibling, compiles in mixed hierarchy order, closes and
+reopens, then verifies parent identities and prose. `story-app` passes 92/92,
+`story-import` 47/47, and the existing production Scrivener import PTY passes
+1/1 (30.96 s). Warnings-denied Clippy for import/app/terminal, formatting,
+Python syntax and diff checks pass. The prior recursive Scene-root removal
+checkpoint `3321286` passed storage 186/186 and its author-menu recovery PTY
+1/1. No full T4, UAT package or human acceptance is claimed.
+
+Issue #53 was reread; its latest author note remains the December 11 import
+checkpoint. #114 recursive imports into mixed Scene ancestry now have
+automated coverage; human UAT and broader import fidelity remain open.
+
+## Prior checkpoint — 14 December 2026
+
+Latest pushed implementation was `3321286` (scene-root recursive removal under
 #114).
 The prior `archive_scene` path handled the selected Scene only, so the storage
 guard rejected deletion when that Scene had child Scenes or structural

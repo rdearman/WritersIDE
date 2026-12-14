@@ -1,3 +1,14 @@
+# Current #114 / #53 recursive import checkpoint — 14 December 2026
+
+Pushed as `0436dc8`, Scrivener import now retains explicitly mapped Book,
+Section, Chapter and Scene parent identities through the shared mixed outline
+ordering. The mapping validator accepts direct Book Scenes and mixed
+recursive parentage. Automated evidence covers Scene → Section → Chapter →
+Scene plus a Scene sibling, compilation order and identity/prose after reopen;
+the existing production import PTY remains passing. `story-app` 92/92,
+`story-import` 47/47 and warnings-denied Clippy pass. Human import acceptance,
+full format fidelity and T4 remain open.
+
 # Current #114 recursive removal checkpoint — 14 December 2026
 
 Pushed as `3321286`, migration 67 adds recoverable
