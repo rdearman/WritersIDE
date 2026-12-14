@@ -5564,6 +5564,12 @@ movement, metadata ancestry, compile traversal, analytics, undo/recovery,
 imports, and save/reopen tests. Preserve this open limitation and keep #114
 open. No claim of arbitrary recursive hierarchy or Beta readiness is valid.
 
+Follow-up: New Scene dispatch now resolves its parent from the originating
+focused view. A stale Scene Cards selection cannot redirect a Scene created
+with the Book root selected in Outline. Its focused regression and the
+production Book-root insertion/movement/collapse PTY pass. This does not
+implement Scene-as-parent.
+
 ## 13 December 2026 — split-pane Outline workflow retest
 
 The exact production PTY `a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view` passes on the current source (1/1, 71.34 s). Its harness waits for Switch View to finish rendering before using the restored Outline, navigates down from the Book root to Chapter One, and checks an inactive Outline's selected item through its detail pane while retaining that pane's independent viewport. It then restores the second pane, opens and edits a different scene, saves through File, switches between both documents, returns to the Outline and inserts a chapter. The Rust test reopens the project and verifies the saved prose and hierarchy. An earlier isolated attempt timed out waiting for File after editing the secondary scene; the identical Ctrl+/ menu interaction passed on this rerun. That occurrence remains an intermittent observation, not a confirmed application defect. The full T4 baseline is still failed and has not been rerun.

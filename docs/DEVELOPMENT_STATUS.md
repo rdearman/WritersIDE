@@ -11,6 +11,12 @@ production PTY pass; formatting and Python harness syntax pass. This is only a
 partial implementation of #114: Scenes remain leaf items and cannot own
 structural or Scene children. Human acceptance and full T4 remain open.
 
+An additional Book-root Scene insertion guard resolves parent identity from the
+focused view instead of allowing stale Scene Cards selection to override a
+selected Book row in Outline. Its focused regression and the existing
+production Book-root insertion/movement/collapse PTY pass. This addresses the
+parent-routing class without claiming Scene-as-parent support.
+
 ## 13 December 2026 — Alpha 121 container-owned prose presentation
 
 Active Section/Chapter body prose remains stored and edited in its existing

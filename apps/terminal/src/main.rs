@@ -32556,18 +32556,18 @@ impl AppState {
                     )
                 })
                 .unwrap_or((self.workspace, self.selected_card_chapter, None));
-            let selected_parent = selected_card_chapter
-                .map(|(chapter, _)| chapter)
-                .or(match selected_outline_row.as_ref() {
+            let selected_parent = match return_workspace {
+                Workspace::Cards => selected_card_chapter.map(|(chapter, _)| chapter),
+                Workspace::Outline => match selected_outline_row.as_ref() {
                     Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => {
                         Some(*id)
                     }
+                    Some(OutlineRow::Scene(id)) => self.app.get_scene(*id)?.chapter_id,
                     _ => None,
-                })
-                .or_else(|| {
-                    selected_scene_for_focused_pane(self)
-                        .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id)
-                });
+                },
+                _ => selected_scene_for_focused_pane(self)
+                    .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
+            };
             let selected_root_position = match selected_outline_row.as_ref() {
                 Some(OutlineRow::Book(_)) => Some(self.app.next_structural_node_position(None)?),
                 Some(OutlineRow::Scene(id)) => {
@@ -89854,6 +89854,38 @@ mod tests {
         assert!(outline_rows(&reopened_outline).iter().any(
             |row| matches!(row, OutlineRow::Chapter { id, title, scene_count: 0, .. } if *id == created && title == "New Chapter")
         ));
+    }
+
+    #[test]
+    fn book_root_scene_insertion_ignores_stale_scene_cards_parent() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let unrelated_chapter = app
+            .create_chapter(Some(section), "Unrelated Chapter", 0)
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state.selected_card_chapter = Some((unrelated_chapter, true));
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Book(_)))
+            .unwrap();
+        state.mode = Some('N');
+        state.prompt = "Book Scene".into();
+        state.command().unwrap();
+
+        let scene = state
+            .app
+            .list_scenes(false)
+            .unwrap()
+            .into_iter()
+            .find(|record| record.scene.title == "Book Scene")
+            .unwrap();
+        assert_eq!(scene.chapter_id, None);
+        assert_eq!(scene.position, Some(1));
     }
 
     #[test]
