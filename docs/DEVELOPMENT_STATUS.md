@@ -1,3 +1,20 @@
+## 14 December 2026 — recursive word-budget parity (working, not pushed)
+
+Scene parents previously stopped calculated word-budget propagation, and
+recursive budget report descendants could be classified as Structural
+distribution instead of Word budgets. Storage now recalculates through Scene
+children; the Analysis report aggregates Scene, Section, Chapter and owned
+prose once through the complete hierarchy, while unplaced Scenes are shown
+separately from the Book total. The report grouping retains indented recursive
+budget rows in the correct subsection.
+
+Evidence: storage T3 187/187; focused storage budget tests 4/4; terminal report
+unit 1/1; recursive-hierarchy production PTY 1/1; strict affected-crate Clippy,
+formatting, Python syntax and diff checks pass. No T4 or human acceptance.
+Implementation is not yet committed. Latest issue comments checked on #105,
+#102, #114, #79, #117, #111, #112, #115, #109 and #106; #119 is explicitly
+V2.0/deferred.
+
 ## Current checkpoint — 14 December 2026
 
 Latest pushed revision: `0436dc8`. Scrivener import now resolves mapped

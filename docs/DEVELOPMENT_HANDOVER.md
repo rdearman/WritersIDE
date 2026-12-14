@@ -1,3 +1,29 @@
+## Current working checkpoint — recursive word-budget parity, 14 December 2026
+
+Latest pushed source remains `0436dc8`; this working increment is not yet
+committed. It closes a recursive hierarchy gap under #105/#102: storage
+recalculation now descends through Scene owners, not only Sections and
+Chapters, preserving manual overrides and reallocating calculated targets
+recursively. Analysis > Structure & budgets now aggregates each placed
+document through its complete Scene/structural ancestry, keeps unplaced Scenes
+outside Book totals, and groups indented descendant allocations under the
+Word budgets subsection instead of Structural distribution.
+
+Verification: affected storage T3 passes 187/187 (128.44 s); four focused
+storage budget tests pass; terminal recursive report unit passes 1/1; the
+production PTY for recursive Scene/Section plot progression and visible
+hierarchical budgets passes 1/1. Warnings-denied Clippy for storage/terminal,
+formatting, PTY Python syntax and diff checks pass. No T4, UAT package or human
+acceptance is claimed. GitHub was checked on 14 December: no newer author
+comments on #105/#102/#114/#79/#117/#111/#112/#115/#109/#106. #119 is explicitly
+deferred to V2.0; do not implement it for Beta 1.
+
+Next: commit this increment with handover/status/known-issue updates, then
+continue the approved v1.0 backlog. Current high-value #114 work still includes
+consumer parity beyond the repaired compiler/import/analytics/budget paths;
+human UAT and full T4 remain open. Preserve `.serena/`, `UAT/`, and Python
+cache directories.
+
 ## Current checkpoint — 14 December 2026
 
 Latest pushed implementation is `0436dc8` (recursive hierarchy import).

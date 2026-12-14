@@ -53976,6 +53976,9 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             {
                 "Word budgets"
             }
+            "Structure & budgets" if current == "Word budgets" && row.starts_with(' ') => {
+                "Word budgets"
+            }
             "Structure & budgets"
                 if trimmed.starts_with("Scene purpose coverage")
                     || trimmed.starts_with("Scene purpose ·")
@@ -57485,71 +57488,99 @@ fn analytics_hierarchical_word_budget_rows(
     ) else {
         return vec!["Word budgets unavailable: manuscript hierarchy could not be read".into()];
     };
-    let mut parents = BTreeMap::<String, Option<String>>::new();
-    let mut titles = BTreeMap::<String, String>::new();
+
+    use story_storage::OutlineParent;
+
+    let mut parents = std::collections::HashMap::<OutlineParent, Option<OutlineParent>>::new();
+    parents.insert(OutlineParent::Book, None);
+    let nodes_by_id = nodes
+        .iter()
+        .map(|node| (node.id, node))
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut children = std::collections::HashMap::<OutlineParent, Vec<(u32, OutlineParent)>>::new();
     for node in &nodes {
-        let id = node.id.to_string();
-        parents.insert(id.clone(), node.parent_id.map(|parent| parent.to_string()));
-        titles.insert(id.clone(), node.title.clone());
-    }
-    let scene_parents = placements
-        .iter()
-        .map(|placement| {
-            (
-                placement.scene_id.to_string(),
-                placement.parent_id.map(|id| id.to_string()),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-    let mut scenes_by_parent =
-        BTreeMap::<Option<String>, Vec<&story_analysis::SceneAnalysisInput>>::new();
-    for scene in scenes {
-        scenes_by_parent
-            .entry(scene_parents.get(&scene.scene_id).cloned().flatten())
+        let owner = OutlineParent::Structural(node.id);
+        let parent = node
+            .parent_scene_id
+            .map(OutlineParent::Scene)
+            .or_else(|| node.parent_id.map(OutlineParent::Structural))
+            .unwrap_or(OutlineParent::Book);
+        parents.insert(owner, Some(parent));
+        children
+            .entry(parent)
             .or_default()
-            .push(scene);
+            .push((node.position, owner));
     }
-    let scene_words = scenes
+    let scenes_by_id = scenes
         .iter()
-        .map(|scene| (scene.scene_id.clone(), u64::from(scene.actual_words)))
-        .collect::<BTreeMap<_, _>>();
-    let mut totals = BTreeMap::<String, u64>::new();
+        .filter_map(|scene| {
+            uuid::Uuid::parse_str(&scene.scene_id)
+                .ok()
+                .map(|id| (story_core::SceneId(id), scene))
+        })
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut scene_parents = std::collections::HashMap::<story_core::SceneId, OutlineParent>::new();
+    for placement in &placements {
+        let owner = OutlineParent::Scene(placement.scene_id);
+        let parent = placement
+            .parent_scene_id
+            .map(OutlineParent::Scene)
+            .or_else(|| placement.parent_id.map(OutlineParent::Structural))
+            .unwrap_or(OutlineParent::Book);
+        scene_parents.insert(placement.scene_id, parent);
+        parents.insert(owner, Some(parent));
+        children
+            .entry(parent)
+            .or_default()
+            .push((placement.position, owner));
+    }
+
+    let mut totals = std::collections::HashMap::<OutlineParent, u64>::new();
     // Walk each document's owning node chain so every structural ancestor
     // receives its descendants' actual manuscript words exactly once.
     fn add_document_words(
-        totals: &mut BTreeMap<String, u64>,
-        parents: &BTreeMap<String, Option<String>>,
-        start: Option<String>,
+        totals: &mut std::collections::HashMap<OutlineParent, u64>,
+        parents: &std::collections::HashMap<OutlineParent, Option<OutlineParent>>,
+        start: OutlineParent,
         words: u64,
     ) {
-        let book_total = totals.entry("book".to_owned()).or_default();
-        *book_total = book_total.saturating_add(words);
-        let mut cursor = start;
-        let mut seen = BTreeSet::new();
-        while let Some(id) = cursor {
-            if !seen.insert(id.clone()) {
+        let mut cursor = Some(start);
+        let mut seen = std::collections::HashSet::new();
+        while let Some(owner) = cursor {
+            if !seen.insert(owner) {
                 break;
             }
-            let entry = totals.entry(id.clone()).or_default();
+            let entry = totals.entry(owner).or_default();
             *entry = entry.saturating_add(words);
-            cursor = parents.get(&id).cloned().flatten();
+            cursor = parents.get(&owner).copied().flatten();
         }
     }
-    for (scene_id, parent) in &scene_parents {
+    let placed_scene_ids = scene_parents
+        .keys()
+        .copied()
+        .collect::<std::collections::HashSet<_>>();
+    let mut unplaced_scenes = Vec::new();
+    for scene in scenes {
+        let Ok(scene_id) = uuid::Uuid::parse_str(&scene.scene_id).map(story_core::SceneId) else {
+            continue;
+        };
+        if !placed_scene_ids.contains(&scene_id) {
+            unplaced_scenes.push(scene);
+            continue;
+        }
         add_document_words(
             &mut totals,
             &parents,
-            parent.clone(),
-            scene_words.get(scene_id).copied().unwrap_or_default(),
+            OutlineParent::Scene(scene_id),
+            u64::from(scene.actual_words),
         );
     }
     for unit in units {
-        add_document_words(
-            &mut totals,
-            &parents,
-            unit.parent_id.map(|id| id.to_string()),
-            u64::from(unit.actual_words),
-        );
+        let owner = unit
+            .parent_id
+            .map(OutlineParent::Structural)
+            .unwrap_or(OutlineParent::Book);
+        add_document_words(&mut totals, &parents, owner, u64::from(unit.actual_words));
     }
     let mut rows =
         vec!["Hierarchical word budget · actual words include descendant prose".to_owned()];
@@ -57558,76 +57589,99 @@ fn analytics_hierarchical_word_budget_rows(
         .ok();
     rows.push(format_budget_row(
         "Book",
-        totals.get("book").copied().unwrap_or_default(),
+        totals
+            .get(&OutlineParent::Book)
+            .copied()
+            .unwrap_or_default(),
         book_target,
     ));
-    let mut children =
-        BTreeMap::<Option<String>, Vec<&story_storage::StructuralNodeSummary>>::new();
-    for node in &nodes {
-        children
-            .entry(node.parent_id.map(|id| id.to_string()))
-            .or_default()
-            .push(node);
+
+    fn outline_child_sort_key(owner: OutlineParent) -> (u8, String) {
+        match owner {
+            OutlineParent::Book => (0, String::new()),
+            OutlineParent::Structural(id) => (1, id.to_string()),
+            OutlineParent::Scene(id) => (2, id.to_string()),
+        }
     }
     for siblings in children.values_mut() {
-        siblings.sort_by_key(|node| node.position);
+        siblings.sort_by(|left, right| {
+            left.0
+                .cmp(&right.0)
+                .then_with(|| outline_child_sort_key(left.1).cmp(&outline_child_sort_key(right.1)))
+        });
     }
-    fn append_budget_children(
-        app: &WriterApp,
-        parent: Option<String>,
-        depth: usize,
-        children: &BTreeMap<Option<String>, Vec<&story_storage::StructuralNodeSummary>>,
-        scenes_by_parent: &BTreeMap<Option<String>, Vec<&story_analysis::SceneAnalysisInput>>,
-        totals: &BTreeMap<String, u64>,
-        rows: &mut Vec<String>,
-    ) {
-        if let Some(nodes) = children.get(&parent) {
-            for node in nodes {
-                let id = node.id.to_string();
-                let owner = match node.kind.as_str() {
-                    "section" => Some(story_core::WordBudgetOwner::Section(node.id)),
-                    "chapter" => Some(story_core::WordBudgetOwner::Chapter(node.id)),
-                    _ => None,
-                };
-                rows.push(format_budget_row(
-                    &format!("{}{}", "  ".repeat(depth + 1), node.title),
-                    totals.get(&id).copied().unwrap_or_default(),
-                    owner.and_then(|owner| app.word_budget_allocation(owner).ok()),
-                ));
-                append_budget_children(
-                    app,
-                    Some(id),
-                    depth + 1,
-                    children,
-                    scenes_by_parent,
-                    totals,
-                    rows,
-                );
+    struct BudgetOutline<'a> {
+        app: &'a WriterApp,
+        children: &'a std::collections::HashMap<OutlineParent, Vec<(u32, OutlineParent)>>,
+        nodes: &'a std::collections::HashMap<
+            story_core::NodeId,
+            &'a story_storage::StructuralNodeSummary,
+        >,
+        scenes: &'a std::collections::HashMap<
+            story_core::SceneId,
+            &'a story_analysis::SceneAnalysisInput,
+        >,
+        totals: &'a std::collections::HashMap<OutlineParent, u64>,
+    }
+    impl BudgetOutline<'_> {
+        fn append(&self, parent: OutlineParent, depth: usize, rows: &mut Vec<String>) {
+            if let Some(siblings) = self.children.get(&parent) {
+                for (_, owner) in siblings {
+                    let (label, budget_owner) = match owner {
+                        OutlineParent::Structural(id) => {
+                            let Some(node) = self.nodes.get(id) else {
+                                continue;
+                            };
+                            let budget_owner = match node.kind.as_str() {
+                                "section" => Some(story_core::WordBudgetOwner::Section(node.id)),
+                                "chapter" => Some(story_core::WordBudgetOwner::Chapter(node.id)),
+                                _ => None,
+                            };
+                            (node.title.clone(), budget_owner)
+                        }
+                        OutlineParent::Scene(id) => {
+                            let Some(scene) = self.scenes.get(id) else {
+                                continue;
+                            };
+                            (
+                                format!("Scene · {}", scene.title),
+                                Some(story_core::WordBudgetOwner::Scene(*id)),
+                            )
+                        }
+                        OutlineParent::Book => continue,
+                    };
+                    rows.push(format_budget_row(
+                        &format!("{}{}", "  ".repeat(depth + 1), label),
+                        self.totals.get(owner).copied().unwrap_or_default(),
+                        budget_owner.and_then(|owner| self.app.word_budget_allocation(owner).ok()),
+                    ));
+                    self.append(*owner, depth + 1, rows);
+                }
             }
         }
-        if let Some(scenes) = scenes_by_parent.get(&parent) {
-            for scene in scenes {
-                let owner = uuid::Uuid::parse_str(&scene.scene_id)
-                    .ok()
-                    .map(story_core::SceneId)
-                    .map(story_core::WordBudgetOwner::Scene);
-                rows.push(format_budget_row(
-                    &format!("{}Scene · {}", "  ".repeat(depth + 1), scene.title),
-                    u64::from(scene.actual_words),
-                    owner.and_then(|owner| app.word_budget_allocation(owner).ok()),
-                ));
-            }
-        }
     }
-    append_budget_children(
+    BudgetOutline {
         app,
-        None,
-        0,
-        &children,
-        &scenes_by_parent,
-        &totals,
-        &mut rows,
-    );
+        children: &children,
+        nodes: &nodes_by_id,
+        scenes: &scenes_by_id,
+        totals: &totals,
+    }
+    .append(OutlineParent::Book, 0, &mut rows);
+    if !unplaced_scenes.is_empty() {
+        rows.push("Unplaced scenes · excluded from Book totals".into());
+        for scene in unplaced_scenes {
+            let Ok(id) = uuid::Uuid::parse_str(&scene.scene_id).map(story_core::SceneId) else {
+                continue;
+            };
+            rows.push(format_budget_row(
+                &format!("  Scene · {}", scene.title),
+                u64::from(scene.actual_words),
+                app.word_budget_allocation(story_core::WordBudgetOwner::Scene(id))
+                    .ok(),
+            ));
+        }
+    }
     rows
 }
 
@@ -99660,6 +99714,134 @@ mod tests {
             rows.iter()
                 .any(|row| row.contains("Prologue · 2/20 words") && row.contains("calculated")),
             "{rows:#?}"
+        );
+    }
+
+    #[test]
+    fn analytics_hierarchical_word_budget_rolls_up_scene_parented_items_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let project = app.get_project().unwrap();
+        let parent_scene = app.create_book_scene("Parent Scene", 0).unwrap();
+        let section = app
+            .create_structural_node_under_scene(
+                parent_scene,
+                story_core::NodeKind::Section,
+                "Nested Section",
+                0,
+            )
+            .unwrap();
+        let chapter = app
+            .create_chapter(Some(section), "Nested Chapter", 0)
+            .unwrap();
+        let child_scene = app
+            .create_scene_under_scene(parent_scene, "Child Scene", 1)
+            .unwrap();
+        let book_scene = app.create_book_scene("Book Scene", 1).unwrap();
+        let unplaced = app.create_unplaced_scene("Unplaced Scene").unwrap();
+
+        for (scene, text) in [
+            (parent_scene, "parent prose words"),
+            (child_scene, "child scene prose words"),
+            (book_scene, "book scene prose"),
+            (unplaced, "outside the book"),
+        ] {
+            let hash = app.get_scene(scene).unwrap().content_hash;
+            app.save_scene_text(scene, Some(&hash), text).unwrap();
+        }
+        for (kind, owner, title, text) in [
+            (
+                story_core::ContentUnitKind::SectionBody,
+                section,
+                "Nested Section",
+                "section owns four words",
+            ),
+            (
+                story_core::ContentUnitKind::ChapterBody,
+                chapter,
+                "Nested Chapter",
+                "chapter owns three",
+            ),
+        ] {
+            let unit = app
+                .create_content_unit(kind, title, Some(owner), 0, None)
+                .unwrap();
+            let (_, hash) = app.load_content_unit_text(unit).unwrap();
+            app.save_content_unit_text(unit, Some(&hash), text).unwrap();
+        }
+        app.set_word_budget_target(story_core::WordBudgetOwner::Book(project.id), Some(100))
+            .unwrap();
+
+        let data = app.analytics_dataset().unwrap();
+        let rows = analytics_hierarchical_word_budget_rows(
+            &app,
+            &data,
+            &app.list_content_units(false).unwrap(),
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.starts_with("Book · 17/100 words")),
+            "placed Scene and container prose must be counted once; unplaced prose is separate: {rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Scene · Parent Scene · 14/50 words")),
+            "a Scene's total must include all nested outline prose: {rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Nested Section · 7/25 words")),
+            "a Section beneath a Scene must aggregate its own and descendant prose: {rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Nested Chapter · 3/25 words")),
+            "a Chapter below a Scene-parented Section must remain in the tree: {rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Scene · Child Scene · 4/25 words")),
+            "a Scene nested directly beneath a Scene must retain its budget row: {rows:#?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row == "Unplaced scenes · excluded from Book totals")
+                && rows
+                    .iter()
+                    .any(|row| row.contains("Scene · Unplaced Scene · 3 words")),
+            "unplaced Scenes must not be rendered as Book children or counted in its total: {rows:#?}"
+        );
+
+        let structure = analytics_sections(&rows)
+            .into_iter()
+            .find(|(category, _)| category == "Structure & budgets")
+            .expect("word-budget rows belong to Structure & budgets");
+        let subsections = analytics_subsections(&structure.0, &structure.1);
+        let word_budgets = subsections
+            .iter()
+            .find(|subsection| subsection.title == "Word budgets")
+            .expect("hierarchical budget has a dedicated subsection");
+        for expected in [
+            "Scene · Parent Scene · 14/50 words",
+            "Nested Section · 7/25 words",
+            "Nested Chapter · 3/25 words",
+            "Scene · Child Scene · 4/25 words",
+        ] {
+            assert!(
+                word_budgets.rows.iter().any(|row| row.contains(expected)),
+                "recursive budget result must stay in Word budgets: {expected}; {word_budgets:#?}"
+            );
+        }
+        let structural_distribution = subsections
+            .iter()
+            .find(|subsection| subsection.title == "Structural distribution")
+            .expect("structural distribution subsection remains available");
+        assert!(
+            structural_distribution
+                .rows
+                .iter()
+                .all(|row| !row.contains("/50 words")),
+            "budget allocations must not leak into structural distribution: {structural_distribution:#?}"
         );
     }
 

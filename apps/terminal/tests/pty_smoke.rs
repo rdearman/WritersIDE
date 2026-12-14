@@ -2658,6 +2658,7 @@ fn production_pty_analysis_groups_recursive_scene_parents() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Recursive Plot Progression");
     let mut app = WriterApp::create_project(&project, "Recursive Plot Progression").unwrap();
+    let project_id = app.get_project().unwrap().id;
     let parent = app.create_book_scene("Scene Parent", 0).unwrap();
     let child = app
         .create_scene_under_scene(parent, "Child Scene", 0)
@@ -2666,6 +2667,8 @@ fn production_pty_analysis_groups_recursive_scene_parents() {
         .create_structural_node_under_scene(parent, story_core::NodeKind::Section, "Section Act", 1)
         .unwrap();
     let section_scene = app.create_scene(section, "Section Scene", 0).unwrap();
+    app.set_word_budget_target(story_core::WordBudgetOwner::Book(project_id), Some(100))
+        .unwrap();
     for (scene, text) in [
         (parent, "one two three four"),
         (child, "one two three"),

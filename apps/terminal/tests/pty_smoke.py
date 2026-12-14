@@ -1667,6 +1667,40 @@ def main():
                         f"plot progression omitted recursive Scene/Section markers {missing!r}; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
+                os.write(master, b"\x1b[D")  # Return to the report categories.
+                read_for(0.16)
+                os.write(master, b"j")  # Structure & budgets.
+                budget_category = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Structure & budgets",
+                        "Hierarchical word budget",
+                        "Book · 8/100 words",
+                        "Scene · Scene Parent · 8/100 words",
+                    )
+                )
+                if not wait_for_screen_fragments(budget_category, menu_start, timeout=4.0):
+                    raise AssertionError(
+                        "hierarchical budget category omitted Scene-parent totals; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x1b[C")
+                read_for(0.16)
+                os.write(master, b"j")  # Select Word budgets.
+                budget_rows = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Structure & budgets / Word budgets",
+                        "Scene · Scene Parent · 8/100 words",
+                        "Section Act · 1/50 words",
+                        "Scene · Child Scene · 3/50 words",
+                    )
+                )
+                if not wait_for_screen_fragments(budget_rows, menu_start, timeout=4.0):
+                    raise AssertionError(
+                        "hierarchical word budget omitted recursive Scene ownership; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 if not request_saved_quit():
                     raise AssertionError("recursive Analysis workflow did not quit cleanly")
                 quit_deadline = time.monotonic() + 5.0

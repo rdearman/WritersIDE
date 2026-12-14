@@ -16792,7 +16792,7 @@ fn recalculate_word_budget_tree(
     for child in children {
         if matches!(
             child.owner,
-            WordBudgetOwner::Section(_) | WordBudgetOwner::Chapter(_)
+            WordBudgetOwner::Section(_) | WordBudgetOwner::Chapter(_) | WordBudgetOwner::Scene(_)
         ) {
             summaries.extend(recalculate_word_budget_tree(tx, child.owner)?);
         }
@@ -26542,6 +26542,83 @@ mod tests {
                 .unwrap()
                 .target_words,
             Some(50)
+        );
+    }
+
+    #[test]
+    fn hierarchical_word_budget_recurses_through_scene_children_and_manual_overrides() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let parent_scene = store.create_book_scene(0, "Parent Scene").unwrap();
+        let section = store
+            .create_node_under_scene(parent_scene, NodeKind::Section, "Nested Section", 0)
+            .unwrap();
+        let nested_scene = store
+            .create_scene_under_scene(parent_scene, 1, "Nested Scene")
+            .unwrap();
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Nested Chapter", 0)
+            .unwrap();
+        let deep_scene = store
+            .create_scene_under_scene(nested_scene, 0, "Deep Scene")
+            .unwrap();
+
+        let book = store.get_project().unwrap().id;
+        store
+            .set_word_budget_target(WordBudgetOwner::Book(book), Some(120))
+            .unwrap();
+        for (owner, target) in [
+            (WordBudgetOwner::Scene(parent_scene), 120),
+            (WordBudgetOwner::Section(section), 60),
+            (WordBudgetOwner::Scene(nested_scene), 60),
+            (WordBudgetOwner::Chapter(chapter), 60),
+            (WordBudgetOwner::Scene(deep_scene), 60),
+        ] {
+            assert_eq!(
+                store.word_budget_allocation(owner).unwrap().target_words,
+                Some(target),
+                "incorrect calculated allocation for {owner:?}"
+            );
+            assert_eq!(
+                store.word_budget_allocation(owner).unwrap().mode,
+                WordBudgetMode::Calculated
+            );
+        }
+
+        store
+            .set_word_budget_target(WordBudgetOwner::Section(section), Some(80))
+            .unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(section))
+                .unwrap()
+                .mode,
+            WordBudgetMode::Manual
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Scene(nested_scene))
+                .unwrap()
+                .target_words,
+            Some(40),
+            "the remaining Scene sibling receives the residual allocation"
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Chapter(chapter))
+                .unwrap()
+                .target_words,
+            Some(80),
+            "the nested structural branch is recalculated recursively"
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Scene(deep_scene))
+                .unwrap()
+                .target_words,
+            Some(40),
+            "a Scene beneath a Scene must receive its parent's recalculated target"
         );
     }
 

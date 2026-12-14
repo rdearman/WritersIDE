@@ -1687,3 +1687,12 @@ human acceptance remain outstanding.
 A focused regression confirms Scene-parented structural removal restores
 hierarchical budget allocation (50/50 → 100 → 50/50). It passes on current
 source; this is not a complete rerun of the storage suite or full T4.
+## 14 December 2026 — recursive budget report and allocation fix
+
+The #105/#102 recursive-hierarchy correction is implemented in the current
+working tree but not yet committed. Calculated allocations previously stopped
+at a Scene parent; the report also routed descendant allocation rows to
+Structural distribution. Storage now descends through Scene owners, and the
+visible Analysis Word budgets subsection keeps the complete nested budget
+tree. Storage T3 187/187, focused unit tests, production recursive-analysis
+PTY and strict affected-crate Clippy pass. Human UAT and T4 remain outstanding.
