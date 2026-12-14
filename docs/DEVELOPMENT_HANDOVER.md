@@ -1,6 +1,6 @@
 ## 14 December 2026 — current implementation checkpoint
 
-Latest pushed implementation: `715ef97` (`fix(budgets): recalculate structural recovery allocations`). Recoverable Scene and empty Section/Chapter archive/restore recalculate parent allocations transactionally. Scene target edits mark changed values Manual or Unallocated when cleared, while unrelated edits preserve their mode. Full `story-storage` T3 passes 171/171 following correction of the stale-mode defect uncovered by the first run. Strict storage Clippy, formatting and diff checks pass. No full workspace T4 or UAT package claimed.
+Latest pushed implementation: `715ef97` (`fix(budgets): recalculate structural recovery allocations`). It covers Scene recovery, empty structural recovery, and target-mode correctness. Current local follow-up extends recalculation to populated subtree removal/restoration, preserving the subtree's manuscript text and identities; focused storage tests, prior full storage T3 (171/171), strict storage Clippy and formatting pass. This subtree follow-up is not yet committed. No full workspace T4 or UAT package claimed.
 
 The prior pushed hierarchy checkpoint also offers all active structural destinations in Move To, expands collapsed destinations and appends moved branches after the full mixed sibling list. Human acceptance remains open.
 
@@ -5600,6 +5600,17 @@ calculated distribution and the original projection test all pass. Full
 and warnings-denied storage Clippy, formatting and diff checks pass. No full
 workspace T4 or human acceptance is claimed. This local follow-up still needs
 it is pushed in `715ef97`.
+
+## 14 December 2026 — populated subtree budget recovery follow-up
+
+`archive_structural_subtree` now recalculates the old parent allocation after
+recoverably archiving a populated branch. `restore_structural_subtree`
+recalculates after restoring it. A storage test uses a 100-word Book budget
+across two Sections, with the removed Section containing a Chapter and Scene;
+archive redistributes to 100 for the remaining Section, restore returns 50/50,
+and the Scene prose is unchanged. The existing populated-subtree recovery test
+also passes. Strict storage Clippy, formatting and diff checks pass. This small
+follow-up is not yet committed, and human acceptance/full T4 remain open.
 
 ## 14 December 2026 — #114 recursive structural container increment
 

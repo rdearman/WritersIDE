@@ -6908,6 +6908,12 @@ impl ProjectStore {
                 "active structural node {id}"
             )));
         }
+        let root_parent: Option<String> = tx.query_row(
+            "SELECT parent_id FROM structural_node WHERE id=?1",
+            [id.to_string()],
+            |row| row.get(0),
+        )?;
+        let parent_budget = word_budget_owner_for_parent_id(&tx, root_parent.as_deref())?;
         let removal_id = Uuid::new_v4();
         tx.execute(
             "INSERT INTO structural_removal(id,root_node_id,mode,created_at) VALUES(?1,?2,'delete_subtree',?3)",
@@ -6983,6 +6989,7 @@ impl ProjectStore {
                 )?;
             }
         }
+        recalculate_word_budget_tree(&tx, parent_budget)?;
         tx.commit()?;
         Ok(removal_id)
     }
@@ -7576,6 +7583,10 @@ impl ProjectStore {
                     params![unit.id, now()],
                 )?;
             }
+        }
+        let root_owner = word_budget_owner_for_structural_node(&tx, root_id)?;
+        if let Some(parent_budget) = word_budget_parent_owner(&tx, root_owner)? {
+            recalculate_word_budget_tree(&tx, parent_budget)?;
         }
         tx.execute(
             "UPDATE structural_removal SET restored_at=?2 WHERE id=?1",
@@ -15862,6 +15873,21 @@ fn word_budget_owner_for_parent_id(
     } else {
         WordBudgetOwner::Chapter(id)
     })
+}
+
+fn word_budget_owner_for_structural_node(tx: &Connection, id: NodeId) -> Result<WordBudgetOwner> {
+    let kind: String = tx.query_row(
+        "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+        [id.to_string()],
+        |row| row.get(0),
+    )?;
+    match kind.as_str() {
+        "section" | "group" => Ok(WordBudgetOwner::Section(id)),
+        "chapter" => Ok(WordBudgetOwner::Chapter(id)),
+        _ => Err(StorageError::Invalid(format!(
+            "unsupported structural word-budget owner kind {kind:?}"
+        ))),
+    }
 }
 
 fn list_word_budget_children(tx: &Connection, owner: WordBudgetOwner) -> Result<Vec<BudgetChild>> {
@@ -25218,6 +25244,72 @@ mod tests {
                 .unwrap()
                 .target_words,
             Some(50)
+        );
+    }
+
+    #[test]
+    fn archiving_and_restoring_structural_subtree_rebalances_book_budget() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Subtree Budget Recovery");
+        let mut store = ProjectStore::create(&project, "Subtree Budget Recovery").unwrap();
+        let book = store.get_project().unwrap().id;
+        store
+            .set_word_budget_target(WordBudgetOwner::Book(book), Some(100))
+            .unwrap();
+        let first = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let second = store
+            .create_node(None, NodeKind::Section, "Part Two", 1)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(first), NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Scene One").unwrap();
+        let (_, hash) = store.load_text(scene).unwrap();
+        store
+            .save_text(
+                scene,
+                Some(&hash),
+                "The subtree's prose remains recoverable.",
+            )
+            .unwrap();
+
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(first))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+        let removal = store.archive_structural_subtree(first).unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(second))
+                .unwrap()
+                .target_words,
+            Some(100),
+            "archiving a populated Section redistributes the Book target"
+        );
+
+        store.restore_structural_subtree(removal).unwrap();
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(first))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Section(second))
+                .unwrap()
+                .target_words,
+            Some(50)
+        );
+        assert_eq!(
+            store.load_text(scene).unwrap().0,
+            "The subtree's prose remains recoverable."
         );
     }
 }

@@ -1,3 +1,13 @@
+## 14 December 2026 — structural subtree budget recovery follow-up
+
+Extended #105 budget recalculation to populated structural subtree archive and
+restore. Archiving a Section containing a Chapter and Scene now reallocates
+the Book target to remaining active Sections; restoring the subtree restores
+the equal distribution without changing the Scene identity or prose. Focused
+storage tests pass alongside the existing populated-subtree recovery test,
+warnings-denied storage Clippy, formatting and diff checks. This follow-up is
+not yet committed at this point. Human acceptance and full T4 remain open.
+
 ## 14 December 2026 — pushed structural budget lifecycle fix `715ef97`
 
 Extended the #105 word-budget lifecycle fix to recoverable empty Section/
