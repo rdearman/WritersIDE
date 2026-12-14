@@ -2400,6 +2400,54 @@ impl ProjectStore {
             })?,
         })
     }
+    pub fn get_project_setting(&self, key: &str) -> Result<Option<String>> {
+        if key.trim().is_empty() {
+            return Err(StorageError::Invalid(
+                "project setting key cannot be empty".into(),
+            ));
+        }
+        let settings: String = self.conn.query_row(
+            "SELECT settings FROM project WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )?;
+        let settings: serde_json::Value = serde_json::from_str(&settings)
+            .map_err(|error| StorageError::Config(format!("invalid project settings: {error}")))?;
+        Ok(settings
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned))
+    }
+    pub fn set_project_setting(&mut self, key: &str, value: &str) -> Result<()> {
+        if key.trim().is_empty() {
+            return Err(StorageError::Invalid(
+                "project setting key cannot be empty".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let settings: String = tx.query_row(
+            "SELECT settings FROM project WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )?;
+        let mut settings: serde_json::Map<String, serde_json::Value> = serde_json::from_str::<
+            serde_json::Value,
+        >(&settings)
+        .map_err(|error| StorageError::Config(format!("invalid project settings: {error}")))?
+        .as_object()
+        .cloned()
+        .ok_or_else(|| StorageError::Config("project settings must be a JSON object".into()))?;
+        settings.insert(key.to_owned(), serde_json::Value::String(value.to_owned()));
+        let serialized = serde_json::to_string(&settings).map_err(|error| {
+            StorageError::Config(format!("serialize project settings: {error}"))
+        })?;
+        tx.execute(
+            "UPDATE project SET settings=?1,updated_at=?2 WHERE singleton=1",
+            params![serialized, now()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
     pub fn update_project_publication_details(
         &mut self,
         title: &str,
@@ -18886,6 +18934,53 @@ mod tests {
         assert_eq!(reopened.get_project().unwrap().title, "The Finished Book");
         assert_eq!(reopened.get_project().unwrap().author, "A. Author");
         assert_eq!(reopened.get_project().unwrap().genre, "Thriller");
+    }
+
+    #[test]
+    fn project_settings_round_trip_across_reopen_without_replacing_other_settings() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Settings Book").unwrap();
+        store
+            .set_project_setting("quick_compile_format", "docx")
+            .unwrap();
+        store
+            .set_project_setting("unrelated-preference", "retained")
+            .unwrap();
+        assert_eq!(
+            store
+                .get_project_setting("quick_compile_format")
+                .unwrap()
+                .as_deref(),
+            Some("docx")
+        );
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened
+                .get_project_setting("quick_compile_format")
+                .unwrap()
+                .as_deref(),
+            Some("docx")
+        );
+        assert_eq!(
+            reopened
+                .get_project_setting("unrelated-preference")
+                .unwrap()
+                .as_deref(),
+            Some("retained")
+        );
+        reopened
+            .set_project_setting("quick_compile_format", "epub")
+            .unwrap();
+        assert_eq!(
+            reopened
+                .get_project_setting("unrelated-preference")
+                .unwrap()
+                .as_deref(),
+            Some("retained")
+        );
     }
 
     #[test]

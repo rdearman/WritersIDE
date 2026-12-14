@@ -6103,3 +6103,20 @@ Next: complete affected unit/PTY verification, commit and push this correction,
 run full T4 against that exact revision, correct any genuine failures, then
 build Alpha 124 with an accurate checklist and verification manifest. Human
 acceptance remains open.
+
+## 14 December 2026 — Book-level Quick Compile
+
+Added a retained Beta 1 Quick Compile workflow. The Book inspector stores a
+per-project output format (EPUB by default); Publish > Quick Compile saves
+pending manuscript changes, compiles through the existing publication pipeline,
+and writes beside the project. Repeated overwrite is permitted only for the
+last generated file when its current hash still matches; unrelated or externally
+changed files are left untouched. The PTY journey sets DOCX through the actual
+Book inspector, compiles, inspects the DOCX manuscript text, then changes the
+output into an unrelated sentinel and verifies the second compile preserves it.
+
+Verification: focused production PTY, project-setting reopen unit test,
+terminal `cargo check`, formatting, Python syntax and diff checks pass. Full T4
+was not run. Next retained Beta 1 priority is B33 subtree promotion/demotion
+with descendant type conversions; human UAT and the previously failed T4 gate
+remain open.

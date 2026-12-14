@@ -2024,6 +2024,12 @@ impl WriterApp {
     pub fn get_project(&self) -> Result<Project> {
         Ok(self.store.get_project()?)
     }
+    pub fn get_project_setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.store.get_project_setting(key)?)
+    }
+    pub fn set_project_setting(&mut self, key: &str, value: &str) -> Result<()> {
+        Ok(self.store.set_project_setting(key, value)?)
+    }
     pub fn update_project_publication_details(
         &mut self,
         title: &str,

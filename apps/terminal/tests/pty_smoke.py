@@ -226,6 +226,8 @@ def main():
     scene_card_pov = modes == ["scene-card-pov"]
     reference_removal = modes == ["reference-removal"]
     compile_docx = modes == ["compile-docx"]
+    quick_compile = modes in (["quick-compile"], ["quick-compile-conflict"])
+    quick_compile_conflict = modes == ["quick-compile-conflict"]
     compile_configuration = modes == ["compile-configuration"]
     compile_diagnostic_navigation = modes == ["compile-diagnostic-navigation"]
     scrivener_import = modes == ["scrivener-import"]
@@ -2967,7 +2969,11 @@ def main():
                     "Enter on a unique scene heatmap result did not open its manuscript document; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            request_saved_quit()
+            if not request_saved_quit():
+                raise AssertionError(
+                    "narrative Analysis application did not reach a clean quit; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -14601,6 +14607,57 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after compiling")
             print("PTY compile configuration workflow passed.")
+            return
+
+        if quick_compile:
+            set_size(master, 40, 140)
+            screen_rows, screen_columns = 40, 140
+            read_for(0.5)
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+                if not wait_for_screen_absence(b"Welcome to Writer's IDE", timeout=3.0):
+                    raise AssertionError("startup chooser did not close before Quick Compile")
+            open_global_menu_category("Tools")
+            select_visible_menu_item("Book Metadata…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Quick Compile", b"Book Metadata"), timeout=3.0):
+                raise AssertionError("Book Metadata did not expose Quick Compile format")
+            os.write(master, b"\x1b[B" * 4 + b"\r")
+            if not wait_for_screen_fragments((b"Edit Quick Compile format",), timeout=3.0):
+                raise AssertionError("Quick Compile format field was not editable from Book Metadata")
+            os.write(master, b"\x01docx\r")
+            if not wait_for_screen_fragments((b"Quick Compile format set to docx",), timeout=3.0):
+                raise AssertionError(
+                    "Book Metadata did not save the Quick Compile format; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            start = len(output)
+            os.write(master, b"\x10")
+            if not wait_for_screen_fragments((b"Command Palette",), start, timeout=3.0):
+                raise AssertionError(
+                    "Quick Compile command palette did not open; screen: "
+                    + repr(terminal_snapshot(output, 40, 140))
+                )
+            os.write(master, b"compile.quick\r")
+            expected = (b"Quick Compile left the existing file untouched",) if quick_compile_conflict else (b"Quick Compile created",)
+            if not wait_for_normalized_fragments(expected, start, timeout=15.0):
+                raise AssertionError(
+                    "Quick Compile did not report its expected result; visible tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-2600:]))
+                )
+            if not request_saved_quit():
+                raise AssertionError(
+                    "Quick Compile application did not reach a clean quit; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after Quick Compile")
             return
 
         if compile_docx:

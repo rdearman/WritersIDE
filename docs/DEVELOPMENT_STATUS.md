@@ -12680,3 +12680,15 @@ acceptance has not occurred. GitHub issue refresh temporarily failed because
 repeat T4 at the coherent integration checkpoint, and package Alpha 124 only
 with exact verification evidence. The independent build and launch procedure
 remains `tools/package_uat.sh` plus the generated bundle's `./run.sh`.
+
+## 14 December 2026 — Book-level Quick Compile
+
+Quick Compile is available in Publish and uses a per-project format chosen
+through Book Metadata (EPUB default). It saves pending manuscript changes,
+compiles with the existing pipeline and protects unrelated or externally
+changed files from overwrite. The production PTY test sets DOCX through the
+inspector, checks generated manuscript content and verifies the overwrite
+guard; the project-setting reopen test also passes. `cargo check`, formatting,
+Python syntax and diff checks pass. No full T4 was performed. Beta 1 human
+acceptance and the historical failed T4 remain open; next mandatory scope item
+is B33 subtree promotion/demotion with descendant type conversions.

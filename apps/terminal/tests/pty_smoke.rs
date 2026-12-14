@@ -8867,6 +8867,76 @@ fn publish_menu_compiles_a_docx_and_reports_success_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn quick_compile_uses_book_format_and_never_overwrites_an_unrecognized_file() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Quick Compile Book");
+    let mut app = WriterApp::create_project(&project, "Quick Compile Book").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Quick compile keeps this manuscript.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let run = |mode: &str| {
+        Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .output()
+            .expect("run production Quick Compile journey")
+    };
+    let first = run("quick-compile");
+    assert!(
+        first.status.success(),
+        "Quick Compile PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&first.stdout),
+        String::from_utf8_lossy(&first.stderr)
+    );
+
+    let output = project.join("Quick Compile Book.docx");
+    assert!(output.is_file());
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&output).unwrap()).unwrap();
+    let mut document = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("word/document.xml").unwrap(),
+        &mut document,
+    )
+    .unwrap();
+    assert!(document.contains("Quick compile keeps this manuscript."));
+
+    std::fs::write(&output, b"unrelated external file").unwrap();
+    let second = run("quick-compile-conflict");
+    assert!(
+        second.status.success(),
+        "Quick Compile overwrite guard PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&second.stdout),
+        String::from_utf8_lossy(&second.stderr)
+    );
+    assert_eq!(std::fs::read(&output).unwrap(), b"unrelated external file");
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened
+            .get_project_setting("quick_compile_format")
+            .unwrap()
+            .as_deref(),
+        Some("docx")
+    );
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Quick compile keeps this manuscript."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn compile_diagnostic_navigation_keeps_its_cursor_across_editor_focus_changes_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

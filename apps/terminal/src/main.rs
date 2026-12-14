@@ -581,6 +581,7 @@ enum BookPublicationField {
     Title,
     Author,
     Genre,
+    QuickCompileFormat,
 }
 
 struct AppState {
@@ -2829,6 +2830,7 @@ enum CommandAction {
     Process { expand_transclusions: bool },
     ProcessSelected { expand_transclusions: bool },
     LegacyPalette,
+    QuickCompile,
     CompileWorkflow,
     EditPublicationPresentation,
     EditSelectedItemPublication,
@@ -3499,6 +3501,21 @@ fn command_registry() -> Vec<CommandSpec> {
             task_group: "Editor View",
             menu_priority: 2,
             advanced: false,
+        },
+        CommandSpec {
+            id: "compile.quick",
+            label: "Quick Compile",
+            description: "Compile the Book to its configured review format and project-folder output",
+            category: "Publish",
+            default_shortcuts: &[],
+            mnemonic: Some('q'),
+            palette_aliases: &["quick compile", "compile review copy"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Compile",
+            menu_priority: 0,
+            advanced: false,
+            action: CommandAction::QuickCompile,
         },
         CommandSpec {
             id: "compile.format",
@@ -7621,7 +7638,7 @@ fn outline_detail_field_count(state: &AppState, pane: &PaneState) -> usize {
     match outline_rows_for_pane(state, pane).get(pane.selected) {
         Some(OutlineRow::Scene(_)) => 13,
         Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => 4,
-        Some(OutlineRow::Book(_)) => 5,
+        Some(OutlineRow::Book(_)) => 6,
         _ => 0,
     }
 }
@@ -7669,6 +7686,7 @@ fn outline_detail_rendered_field(state: &AppState, pane: &PaneState, detail: &st
             "Author:",
             "Genre:",
             "Planned words:",
+            "Quick Compile format:",
             "Custom metadata:",
         ],
         _ => return pane.outline_detail_field,
@@ -30147,6 +30165,15 @@ impl AppState {
                     self.prompt_selection_anchor = None;
                     self.message = "Book word target · enter a whole number or leave blank to clear · Enter saves · Esc cancels".into();
                 } else if field == 4 {
+                    let format = self
+                        .app
+                        .get_project_setting("quick_compile_format")?
+                        .unwrap_or_else(|| "epub".into());
+                    self.start_book_publication_field_edit(
+                        BookPublicationField::QuickCompileFormat,
+                        format,
+                    );
+                } else if field == 5 {
                     self.open_outline_item_custom_metadata_picker();
                 } else {
                     self.message = "Select a Book metadata field".into();
@@ -30162,13 +30189,20 @@ impl AppState {
             BookPublicationField::Title => "Book title",
             BookPublicationField::Author => "Book author",
             BookPublicationField::Genre => "Book genre",
+            BookPublicationField::QuickCompileFormat => "Quick Compile format",
         };
         self.pending_book_publication_field = Some(field);
         self.mode = Some('E');
         self.prompt = value;
         self.prompt_cursor = grapheme_count(&self.prompt);
         self.prompt_selection_anchor = None;
-        self.message = format!("Edit {label} · Enter saves · Esc cancels");
+        self.message = if field == BookPublicationField::QuickCompileFormat {
+            format!(
+                "Edit {label} · enter EPUB, DOCX, Markdown, or another supported format · Enter saves · Esc cancels"
+            )
+        } else {
+            format!("Edit {label} · Enter saves · Esc cancels")
+        };
     }
 
     fn start_selected_outline_target_words_edit(
@@ -32073,6 +32107,96 @@ impl AppState {
         self.save_session()?;
         Ok(())
     }
+
+    fn quick_compile(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if let Err(error) = self.save_all_before_transition("Quick Compile") {
+            self.message = format!("Quick Compile not started; resolve unsaved changes: {error}");
+            return Ok(());
+        }
+        let format_text = self
+            .app
+            .get_project_setting("quick_compile_format")?
+            .unwrap_or_else(|| "epub".into());
+        let Some(format) = story_document::CompileFormat::parse(&format_text) else {
+            self.message = format!(
+                "Quick Compile format ‘{format_text}’ is invalid · edit it in the Book metadata inspector"
+            );
+            return Ok(());
+        };
+        let project = self.app.get_project()?;
+        let destination = self.app.project_root().join(format!(
+            "{}.{}",
+            safe_filename(&project.title),
+            format.extension()
+        ));
+        let last_output = self.app.get_project_setting("quick_compile_last_output")?;
+        let overwrite = if destination.exists() {
+            let recorded = last_output
+                .as_deref()
+                .and_then(|value| value.split_once('\n'));
+            let current_hash = story_storage::sha256_bytes(&fs::read(&destination)?);
+            match recorded {
+                Some((recorded_path, recorded_hash))
+                    if Path::new(recorded_path) == destination && recorded_hash == current_hash =>
+                {
+                    true
+                }
+                _ => {
+                    self.message = format!(
+                        "Quick Compile left the existing file untouched: {} is not the last verified Quick Compile output · move it or use Compile / Export…",
+                        destination.display()
+                    );
+                    return Ok(());
+                }
+            }
+        } else {
+            false
+        };
+        let artifact = match self.app.compile_artifact_recording_failure(
+            format,
+            false,
+            story_document::BookDesign::default().profile(),
+        ) {
+            Ok(artifact) => artifact,
+            Err(error) => {
+                self.message = format!("Quick Compile failed: {error}");
+                return Ok(());
+            }
+        };
+        let files = match self
+            .app
+            .publish_compile_artifact(&destination, &artifact, overwrite)
+        {
+            Ok(files) => files,
+            Err(error) => {
+                self.message = format!("Quick Compile failed; manuscript unchanged: {error}");
+                return Ok(());
+            }
+        };
+        let hash = story_storage::sha256_bytes(&fs::read(&destination)?);
+        let record = format!("{}\n{hash}", destination.display());
+        if let Err(error) = self
+            .app
+            .set_project_setting("quick_compile_last_output", &record)
+        {
+            self.message = format!(
+                "Compiled {} · output tracking could not be saved: {error} · subsequent Quick Compile will not overwrite it automatically",
+                destination.display()
+            );
+            return Ok(());
+        }
+        self.message = format!(
+            "Quick Compile created {} · {} output file(s)",
+            destination.display(),
+            files.len()
+        );
+        if format == story_document::CompileFormat::Epub {
+            self.record_tutorial_action("compile");
+        }
+        self.save_session()?;
+        Ok(())
+    }
+
     fn dispatch_registered_with_args(
         &mut self,
         action: CommandAction,
@@ -32164,6 +32288,7 @@ impl AppState {
                     self.message = format!("Could not open the Compile browser: {error}");
                 }
             }
+            CommandAction::QuickCompile => self.quick_compile()?,
             CommandAction::EditPublicationPresentation => {
                 self.open_publication_profile_chooser(None)?;
             }
@@ -33297,6 +33422,25 @@ impl AppState {
                 return self.finish_scene_association_creation(&cmd);
             }
             if let Some(field) = self.pending_book_publication_field.take() {
+                if field == BookPublicationField::QuickCompileFormat {
+                    let Some(format) = story_document::CompileFormat::parse(cmd.trim()) else {
+                        self.pending_book_publication_field = Some(field);
+                        self.mode = Some('E');
+                        self.prompt = cmd;
+                        self.message = "Unsupported Compile format · enter EPUB, DOCX, Markdown, or another supported format; no setting changed".into();
+                        return Ok(());
+                    };
+                    self.app
+                        .set_project_setting("quick_compile_format", format.extension())?;
+                    if let Some(pane) = self.pane_states.get_mut(self.pane_states.focused_id()) {
+                        pane.outline_detail_focused = true;
+                        pane.outline_detail_field = 4;
+                    }
+                    self.refresh()?;
+                    self.message = format!("Quick Compile format set to {}", format.extension());
+                    self.save_session()?;
+                    return Ok(());
+                }
                 let mut project = self.app.get_project()?;
                 match field {
                     BookPublicationField::Title if cmd.trim().is_empty() => {
@@ -33310,6 +33454,7 @@ impl AppState {
                     BookPublicationField::Title => project.title = cmd.trim().to_owned(),
                     BookPublicationField::Author => project.author = cmd.trim().to_owned(),
                     BookPublicationField::Genre => project.genre = cmd.trim().to_owned(),
+                    BookPublicationField::QuickCompileFormat => unreachable!("handled above"),
                 }
                 if let Err(error) = self.app.update_project_publication_details(
                     &project.title,
@@ -33327,6 +33472,7 @@ impl AppState {
                     BookPublicationField::Title => (0, "title"),
                     BookPublicationField::Author => (1, "author"),
                     BookPublicationField::Genre => (2, "genre"),
+                    BookPublicationField::QuickCompileFormat => unreachable!("handled above"),
                 };
                 let focused_id = self.pane_states.focused_id();
                 if let Some(pane) = self.pane_states.get_mut(focused_id) {
@@ -44909,12 +45055,18 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                 };
                 let planned_words =
                     word_budget_label(&state.app, story_core::WordBudgetOwner::Book(*id));
+                let quick_compile_format = state
+                    .app
+                    .get_project_setting("quick_compile_format")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| "epub".into());
                 let custom_metadata = outline_item_custom_metadata_summary(
                     state,
                     story_core::CustomFieldOwner::Book(*id),
                 );
                 Some(format!(
-                    "Title: {title} · Enter edits\nAuthor: {} · Enter edits\nGenre: {} · Enter edits\nPlanned words: {planned_words} · Enter to edit\nCustom metadata: {custom_metadata} · Enter to edit\n{guidance}",
+                    "Title: {title} · Enter edits\nAuthor: {} · Enter edits\nGenre: {} · Enter edits\nPlanned words: {planned_words} · Enter to edit\nQuick Compile format: {quick_compile_format} · Enter to edit\nCustom metadata: {custom_metadata} · Enter to edit\n{guidance}",
                     if author.is_empty() { "Not set" } else { author },
                     if genre.is_empty() { "Not set" } else { genre }
                 ))
