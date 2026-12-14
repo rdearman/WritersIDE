@@ -12456,3 +12456,19 @@ The end-to-end production PTY for independent panes and external references now 
 T4 on exact `6756d3a1378823664f3ceef148817b677fb8b6d6` completed the workspace and terminal suites but was **not clean**: production PTY finished 171 passed, 9 failed, 1 ignored. The exact log is `/tmp/wide-t4-6756d3a-unsandboxed.log`. All nine failures have since passed individually after correcting obsolete rendered-output expectations and input/menu synchronization in the PTY harness. One genuine Search → Cards → Outline selection defect was fixed in `switch_view_in_focused_window`: the selected item of the active pane view now outranks a stale contextual `scene_id`. The end-to-end production journey confirms the searched Scene 05 remains selected in Outline. Inline character creation/association/save/quit passed twice when isolated, so its suite failure appears load-sensitive; keep its exit evidence under observation.
 
 Formatting, Python compilation, `git diff --check` and warnings-denied terminal Clippy pass. Full T4 has **not** been rerun after the corrections, so current T4 status remains unverified and no release gate is claimed. Human UAT remains open. Next: commit/push this coherent correction, then repeat T4 on the exact pushed revision and continue remaining Beta 1 requirements.
+## 14 December 2026 — #114 arbitrary recursive hierarchy in progress
+
+Latest #114 issue body/comments explicitly require arbitrary nesting of
+Sections, Chapters and Scenes under the Book, superseding the older
+leaf-Scene hierarchy table. The in-progress schema-65 increment adds Scene
+parent identity, mixed ordering and cycle/lifecycle validation; app manuscript
+ordering and production Outliner rendering now traverse nested mixed items.
+Creating a Scene after a selected nested Scene retains its parent and sibling
+position, verified through the production menu/PTy flow and save/reopen.
+
+Evidence: storage T3 174/174 (no storage changes followed), app T3 91/91,
+focused terminal unit + production PTY hierarchy workflows pass, workspace
+check and warnings-denied Clippy for all three affected crates pass. Arbitrary
+Move To destinations involving Scene parents, bulk
+creation under Scene parents, full T4 and human acceptance remain outstanding.
+This increment is not yet committed or pushed; full T4 and UAT are not claimed.

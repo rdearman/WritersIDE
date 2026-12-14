@@ -5712,3 +5712,31 @@ Windows Terminal/SSH acceptance remains open, and the latest full T4 result
 applies only to `cc41f11`, not these later changes. No new UAT package is
 claimed. Untracked `.serena/`, `UAT/`, and Python cache directories are
 author/environment data and must remain untouched.
+## 14 December 2026 — #114 nested Scene hierarchy work in progress
+
+The latest issue #114 author requirement now explicitly supersedes the earlier
+leaf-Scene matrix: Sections, Chapters and Scenes may nest in any combination
+under Book, with stable identity, mixed ordering, own prose, cycle prevention,
+and consistent create/move/duplicate/compile/budget/analytics/metadata and
+recovery behavior. This was reread from the current issue body and comments.
+
+The uncommitted schema-65 migration adds `parent_scene_id` to structural and
+Scene placement, mixed-sibling constraints, cycle checks, lifecycle validation,
+and storage APIs for Scene/structural children of Scenes. Continuous manuscript
+ordering now traverses the mixed recursive hierarchy. The production Outliner
+renders and collapses Scene descendants; New Scene from a selected nested Scene
+preserves its parent and inserts after the selection. Scene collapse state is
+pane-local and saved with the pane view.
+
+Verification so far: storage T3 passed 174/174 before the latest terminal-only
+creation routing adjustment; application T3 passed 91/91; focused terminal
+hierarchy unit tests and the production PTY mixed-hierarchy journey pass,
+including New Scene menu creation and persisted parent/order after reopen.
+Workspace `cargo check --offline --locked --workspace --all-targets` passed.
+Warnings-denied Clippy passes for story-storage, story-app and the terminal
+after correcting a collapsible-if warning and introducing an outline placement
+type alias. Full T4, movement of arbitrary item types to/from Scene
+destinations, bulk creation under Scenes, and human UAT remain open.
+Do not describe #114 as complete.
+
+Untracked `.serena/`, `UAT/`, and Python cache directories remain protected.

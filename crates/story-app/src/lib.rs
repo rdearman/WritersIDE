@@ -2288,6 +2288,14 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.move_node(node, parent, position)?)
     }
+    pub fn move_structural_node_to_scene(
+        &mut self,
+        node: NodeId,
+        parent: SceneId,
+        position: u32,
+    ) -> Result<()> {
+        Ok(self.store.move_node_to_scene(node, parent, position)?)
+    }
     pub fn duplicate_structural_node(&mut self, node: NodeId) -> Result<NodeId> {
         Ok(self.store.duplicate_structural_node(node)?)
     }
@@ -2296,6 +2304,27 @@ impl WriterApp {
     }
     pub fn create_book_scene(&mut self, title: &str, position: u32) -> Result<SceneId> {
         Ok(self.store.create_book_scene(position, title)?)
+    }
+    pub fn create_scene_under_scene(
+        &mut self,
+        parent: SceneId,
+        title: &str,
+        position: u32,
+    ) -> Result<SceneId> {
+        Ok(self
+            .store
+            .create_scene_under_scene(parent, position, title)?)
+    }
+    pub fn create_structural_node_under_scene(
+        &mut self,
+        parent: SceneId,
+        kind: NodeKind,
+        title: &str,
+        position: u32,
+    ) -> Result<NodeId> {
+        Ok(self
+            .store
+            .create_node_under_scene(parent, kind, title, position)?)
     }
     pub fn duplicate_scene(&mut self, scene: SceneId) -> Result<SceneId> {
         Ok(self.store.duplicate_scene(scene)?)
@@ -2415,97 +2444,170 @@ impl WriterApp {
                 "the selected manuscript container is no longer available".into(),
             ));
         }
-        let documents = self
-            .store
-            .list_manuscript_text_document_summaries()?
-            .into_iter()
-            .fold(HashMap::<NodeId, Vec<_>>::new(), |mut grouped, document| {
-                grouped
-                    .entry(document.parent_node_id)
-                    .or_default()
-                    .push(document);
-                grouped
-            });
-        let children = nodes
-            .iter()
-            .fold(HashMap::<NodeId, Vec<_>>::new(), |mut grouped, node| {
-                if let Some(parent) = node.parent_id {
-                    grouped.entry(parent).or_default().push(node);
+        #[derive(Clone, Copy)]
+        enum Child {
+            Structural(NodeId),
+            Scene(SceneId),
+        }
+        let documents = self.store.list_manuscript_text_document_summaries()?;
+        let mut documents_by_parent = HashMap::<story_storage::OutlineParent, Vec<_>>::new();
+        let mut scene_documents =
+            HashMap::<SceneId, story_storage::ManuscriptTextDocumentSummary>::new();
+        for document in documents {
+            let parent = match (document.parent_node_id, document.parent_scene_id) {
+                (Some(id), None) => story_storage::OutlineParent::Structural(id),
+                (None, Some(id)) => story_storage::OutlineParent::Scene(id),
+                (None, None) => story_storage::OutlineParent::Book,
+                (Some(_), Some(_)) => {
+                    return Err(AppError::Domain(
+                        "manuscript document has multiple outline parents".into(),
+                    ));
                 }
-                grouped
-            });
-        let mut roots = nodes
-            .iter()
-            .filter(|node| node.parent_id.is_none())
-            .collect::<Vec<_>>();
-        roots.sort_by_key(|node| (node.position, node.id));
+            };
+            if let story_storage::ManuscriptTextDocumentId::Scene(id) = document.id {
+                scene_documents.insert(id, document.clone());
+            }
+            documents_by_parent
+                .entry(parent)
+                .or_default()
+                .push(document);
+        }
 
-        fn append_node(
-            id: NodeId,
+        let mut children =
+            HashMap::<story_storage::OutlineParent, Vec<(u32, String, Child)>>::new();
+        for node in &nodes {
+            let parent = match (node.parent_id, node.parent_scene_id) {
+                (Some(id), None) => story_storage::OutlineParent::Structural(id),
+                (None, Some(id)) => story_storage::OutlineParent::Scene(id),
+                (None, None) => story_storage::OutlineParent::Book,
+                (Some(_), Some(_)) => {
+                    return Err(AppError::Domain("outline item has multiple parents".into()));
+                }
+            };
+            children.entry(parent).or_default().push((
+                node.position,
+                format!("node:{}", node.id),
+                Child::Structural(node.id),
+            ));
+        }
+        for (scene_id, document) in &scene_documents {
+            let parent = match (document.parent_node_id, document.parent_scene_id) {
+                (Some(id), None) => story_storage::OutlineParent::Structural(id),
+                (None, Some(id)) => story_storage::OutlineParent::Scene(id),
+                (None, None) => story_storage::OutlineParent::Book,
+                (Some(_), Some(_)) => {
+                    return Err(AppError::Domain(
+                        "Scene has multiple outline parents".into(),
+                    ));
+                }
+            };
+            children.entry(parent).or_default().push((
+                document.position,
+                format!("scene:{scene_id}"),
+                Child::Scene(*scene_id),
+            ));
+        }
+        for siblings in children.values_mut() {
+            siblings.sort_by(|left, right| (left.0, &left.1).cmp(&(right.0, &right.1)));
+        }
+
+        fn append_children(
+            parent: story_storage::OutlineParent,
             nodes: &[story_storage::StructuralNodeSummary],
-            children: &HashMap<NodeId, Vec<&story_storage::StructuralNodeSummary>>,
-            documents: &HashMap<NodeId, Vec<story_storage::ManuscriptTextDocumentSummary>>,
-            visited: &mut std::collections::HashSet<NodeId>,
+            children: &HashMap<story_storage::OutlineParent, Vec<(u32, String, Child)>>,
+            documents_by_parent: &HashMap<
+                story_storage::OutlineParent,
+                Vec<story_storage::ManuscriptTextDocumentSummary>,
+            >,
+            scene_documents: &HashMap<SceneId, story_storage::ManuscriptTextDocumentSummary>,
+            visited: &mut std::collections::HashSet<story_storage::OutlineParent>,
             output: &mut Vec<ManuscriptDocumentReference>,
         ) {
-            if !visited.insert(id) {
+            if !visited.insert(parent) {
                 return;
             }
-            let Some(node) = nodes.iter().find(|node| node.id == id) else {
-                return;
-            };
-            let mut direct = documents.get(&id).into_iter().flatten().collect::<Vec<_>>();
-            direct.sort_by_key(|document| {
-                (
-                    matches!(document.id, ManuscriptDocumentIdentity::Scene(_)),
-                    document.position,
-                    document.title.as_str(),
-                )
-            });
-            output.extend(direct.into_iter().filter_map(|document| {
-                let compatible = matches!(&document.id, ManuscriptDocumentIdentity::Scene(_))
-                    || matches!(
-                        (&document.id, node.kind.as_str()),
-                        (
-                            ManuscriptDocumentIdentity::ContentUnit(_),
-                            "chapter" | "section"
+            if let story_storage::OutlineParent::Structural(id) = parent
+                && let Some(node) = nodes.iter().find(|node| node.id == id)
+            {
+                let mut own_prose = documents_by_parent
+                    .get(&parent)
+                    .into_iter()
+                    .flatten()
+                    .filter(|document| {
+                        matches!(
+                            document.id,
+                            story_storage::ManuscriptTextDocumentId::ContentUnit(_)
                         )
-                    );
-                compatible.then(|| ManuscriptDocumentReference {
-                    identity: document.id.clone(),
-                    title: document.title.clone(),
-                })
-            }));
-            let mut child_nodes = children.get(&id).cloned().unwrap_or_default();
-            child_nodes.sort_by_key(|child| (child.position, child.id));
-            for child in child_nodes {
-                append_node(child.id, nodes, children, documents, visited, output);
+                    })
+                    .collect::<Vec<_>>();
+                own_prose.sort_by_key(|document| (document.position, document.title.as_str()));
+                if matches!(node.kind.as_str(), "section" | "chapter") {
+                    output.extend(own_prose.into_iter().map(|document| {
+                        ManuscriptDocumentReference {
+                            identity: match document.id {
+                                story_storage::ManuscriptTextDocumentId::ContentUnit(id) => {
+                                    ManuscriptDocumentIdentity::ContentUnit(id)
+                                }
+                                story_storage::ManuscriptTextDocumentId::Scene(_) => unreachable!(),
+                            },
+                            title: document.title.clone(),
+                        }
+                    }));
+                }
+            }
+            if let Some(sibling_rows) = children.get(&parent) {
+                for (_, _, child) in sibling_rows {
+                    match child {
+                        Child::Structural(id) => append_children(
+                            story_storage::OutlineParent::Structural(*id),
+                            nodes,
+                            children,
+                            documents_by_parent,
+                            scene_documents,
+                            visited,
+                            output,
+                        ),
+                        Child::Scene(id) => {
+                            if !visited.insert(story_storage::OutlineParent::Scene(*id)) {
+                                continue;
+                            }
+                            if let Some(document) = scene_documents.get(id) {
+                                output.push(ManuscriptDocumentReference {
+                                    identity: ManuscriptDocumentIdentity::Scene(*id),
+                                    title: document.title.clone(),
+                                });
+                            }
+                            visited.remove(&story_storage::OutlineParent::Scene(*id));
+                            append_children(
+                                story_storage::OutlineParent::Scene(*id),
+                                nodes,
+                                children,
+                                documents_by_parent,
+                                scene_documents,
+                                visited,
+                                output,
+                            );
+                        }
+                    }
+                }
             }
         }
 
         let mut output = Vec::new();
         let mut visited = std::collections::HashSet::new();
-        if let Some(root) = root {
-            append_node(
-                root,
-                &nodes,
-                &children,
-                &documents,
-                &mut visited,
-                &mut output,
-            );
-        } else {
-            for node in roots {
-                append_node(
-                    node.id,
-                    &nodes,
-                    &children,
-                    &documents,
-                    &mut visited,
-                    &mut output,
-                );
-            }
-        }
+        let parent = root.map_or(
+            story_storage::OutlineParent::Book,
+            story_storage::OutlineParent::Structural,
+        );
+        append_children(
+            parent,
+            &nodes,
+            &children,
+            &documents_by_parent,
+            &scene_documents,
+            &mut visited,
+            &mut output,
+        );
         Ok(output)
     }
     pub fn rename_structural_node(&mut self, id: NodeId, title: &str) -> Result<()> {
@@ -5383,6 +5485,14 @@ impl WriterApp {
     }
     pub fn move_scene_to_book(&mut self, scene: SceneId, position: u32) -> Result<()> {
         Ok(self.store.move_scene_to_book(scene, position)?)
+    }
+    pub fn move_scene_to_scene(
+        &mut self,
+        scene: SceneId,
+        parent: SceneId,
+        position: u32,
+    ) -> Result<()> {
+        Ok(self.store.move_scene_to_scene(scene, parent, position)?)
     }
     pub fn reorder_scene(&mut self, scene: SceneId, position: u32) -> Result<()> {
         let record = self.store.get_scene(scene)?;
@@ -8859,6 +8969,84 @@ unexpected_prose = "must not be silently discarded"
             "the whole-book projection includes a root section exactly once"
         );
         assert!(app.list_manuscript_documents(Some(NodeId::new())).is_err());
+    }
+
+    #[test]
+    fn continuous_manuscript_order_recurses_through_scene_and_mixed_structural_parents() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Nested");
+        let mut app = WriterApp::create_project(&project, "Nested").unwrap();
+        let root_scene = app.store.create_book_scene(0, "Root scene").unwrap();
+        let child_scene = app
+            .store
+            .create_scene_under_scene(root_scene, 0, "Scene child")
+            .unwrap();
+        let section = app
+            .store
+            .create_node_under_scene(root_scene, NodeKind::Section, "Nested section", 1)
+            .unwrap();
+        let section_body = app
+            .create_content_unit(
+                ContentUnitKind::SectionBody,
+                "Section prose",
+                Some(section),
+                0,
+                None,
+            )
+            .unwrap();
+        let chapter = app
+            .create_chapter(Some(section), "Nested chapter", 0)
+            .unwrap();
+        let chapter_body = app
+            .create_content_unit(
+                ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let chapter_scene = app.create_scene(chapter, "Chapter scene", 0).unwrap();
+        for (scene, text) in [
+            (root_scene, "Root scene prose"),
+            (child_scene, "Child scene prose"),
+            (chapter_scene, "Chapter scene prose"),
+        ] {
+            let (_, hash) = app.store.load_text(scene).unwrap();
+            app.store.save_text(scene, Some(&hash), text).unwrap();
+        }
+
+        let expected = vec![
+            ManuscriptDocumentReference {
+                identity: ManuscriptDocumentIdentity::Scene(root_scene),
+                title: "Root scene".into(),
+            },
+            ManuscriptDocumentReference {
+                identity: ManuscriptDocumentIdentity::Scene(child_scene),
+                title: "Scene child".into(),
+            },
+            ManuscriptDocumentReference {
+                identity: ManuscriptDocumentIdentity::ContentUnit(section_body),
+                title: "Section prose".into(),
+            },
+            ManuscriptDocumentReference {
+                identity: ManuscriptDocumentIdentity::ContentUnit(chapter_body),
+                title: "Chapter prose".into(),
+            },
+            ManuscriptDocumentReference {
+                identity: ManuscriptDocumentIdentity::Scene(chapter_scene),
+                title: "Chapter scene".into(),
+            },
+        ];
+        assert_eq!(app.list_manuscript_documents(None).unwrap(), expected);
+        assert_eq!(
+            app.list_manuscript_documents(Some(section)).unwrap(),
+            expected[2..]
+        );
+        drop(app);
+
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(reopened.list_manuscript_documents(None).unwrap(), expected);
     }
 
     #[test]

@@ -323,6 +323,7 @@ def main():
     structural_custom_metadata = modes == ["structural-custom-metadata"]
     structural_metadata_filter = modes == ["structural-metadata-filter"]
     book_root_workflow = modes == ["book-root-workflow"]
+    nested_scene_outline = modes == ["nested-scene-outline"]
     keybinding_menu_route = modes == ["keybinding-menu-route"]
     grammar_unfocused_outline = modes == ["grammar-unfocused-outline"]
     character_role_label = modes == ["character-role-label"]
@@ -3223,6 +3224,57 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Book hierarchy workflow")
             print("PTY Book-root workflow passed: visible direct insertion, Move To Book, and Book/Section collapse and expansion.")
+            return
+
+        if nested_scene_outline:
+            set_size(master, 40, 140)
+            screen_rows, screen_columns = 40, 140
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            expected = ("Opening", "Subscene", "Nested Section", "Nested Chapter", "Final Scene")
+            if not wait_for_screen_fragments(tuple(item.encode("utf-8") for item in expected), timeout=5.0):
+                raise AssertionError(
+                    "mixed nested Scene hierarchy was not rendered: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Opening" in row, "up", attempts=8
+            ):
+                raise AssertionError(
+                    "the Book-level Scene could not be selected; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            opening_row = next((row for row in rows if "Opening" in row), "")
+            if "▾" not in opening_row:
+                raise AssertionError(f"Scene container lacks visible expansion state: {opening_row!r}")
+            os.write(master, b"\x1b[D")
+            read_for(0.3)
+            collapsed = terminal_snapshot(output, screen_rows, screen_columns)
+            if any(item in "\n".join(collapsed) for item in expected[1:]):
+                raise AssertionError(f"collapsing Scene left descendants visible: {collapsed!r}")
+            os.write(master, b"\x1b[C")
+            if not wait_for_screen_fragments(tuple(item.encode("utf-8") for item in expected), timeout=3.0):
+                raise AssertionError("Scene expansion did not restore mixed descendants")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Subscene" in row, "down", attempts=6
+            ):
+                raise AssertionError("the nested Scene could not be selected for insertion")
+            menu_start = open_global_menu_category("Outline")
+            if not wait_for_screen_fragments((b"New Scene",), menu_start, timeout=3.0):
+                raise AssertionError("Insert menu did not offer New Scene")
+            select_visible_menu_item("New Scene")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New scene",), timeout=3.0):
+                raise AssertionError("New Scene did not open its title prompt")
+            os.write(master, b"Inserted subscene")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Inserted subscene",), timeout=3.0):
+                raise AssertionError("new nested Scene was not shown after insertion")
+            if not request_saved_quit():
+                raise AssertionError("nested Scene Outline workflow did not save and quit")
+            print("PTY nested Scene Outline passed: mixed hierarchy, collapse/expand, Insert menu creation, save, and quit.")
             return
 
         if compile_diagnostic_navigation:

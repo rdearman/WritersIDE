@@ -1409,6 +1409,78 @@ fn book_root_outline_workflow_inserts_moves_and_collapses_containers_through_the
 
 #[cfg(target_os = "linux")]
 #[test]
+fn nested_scene_outline_is_visible_and_collapsible_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Nested Scene Outline Journey");
+    let mut app = WriterApp::create_project(&project, "Nested Scene Outline Journey").unwrap();
+    let opening = app.create_book_scene("Opening", 0).unwrap();
+    let subscene = app
+        .create_scene_under_scene(opening, "Subscene", 0)
+        .unwrap();
+    let section = app
+        .create_structural_node_under_scene(
+            opening,
+            story_core::NodeKind::Section,
+            "Nested Section",
+            1,
+        )
+        .unwrap();
+    let chapter = app
+        .create_chapter(Some(section), "Nested Chapter", 0)
+        .unwrap();
+    let final_scene = app.create_scene(chapter, "Final Scene", 0).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("nested-scene-outline")
+        .output()
+        .expect("exercise recursive Scene outlines through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "nested Scene Outline PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let opening_record = reopened.get_scene(opening).unwrap();
+    assert_eq!(opening_record.parent_scene_id, None);
+    assert_eq!(
+        reopened.get_scene(subscene).unwrap().parent_scene_id,
+        Some(opening)
+    );
+    let inserted = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .find(|record| record.scene.title == "Inserted subscene")
+        .expect("the production Insert menu created a persisted nested Scene");
+    assert_eq!(inserted.parent_scene_id, Some(opening));
+    assert_eq!(inserted.position, Some(1));
+    assert_eq!(
+        reopened.get_scene(final_scene).unwrap().chapter_id,
+        Some(chapter)
+    );
+    let section_record = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.id == section)
+        .unwrap();
+    assert_eq!(section_record.parent_scene_id, Some(opening));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_through_the_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

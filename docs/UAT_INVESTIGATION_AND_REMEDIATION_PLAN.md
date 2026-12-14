@@ -153,7 +153,7 @@ Alpha108 `VERIFICATION.md` establishes package build, sample integrity, hashes, 
 
 ### Current requirement/document conflicts and explicit deferrals
 
-- Reconcile HIER-01 / #114 as the precise accepted matrix above; remove the older unrestricted scene nesting language from normative expectations. The latest comment says leaf scenes; sections may nest under Book/section/chapter; chapters under Book/section; scenes under Book/section/chapter. Containers retain own prose.
+- Historical decision as of this investigation: HIER-01 / the 8 December amendment specified Scenes as leaves. **Superseded by the later author-approved #114 requirement** (current issue body, 14 December): Sections, Chapters and Scenes may nest in any combination under Book; all nodes may own prose; cycles are prohibited. The current #114 requirement controls implementation and acceptance.
 - #105's later scope comment supersedes multi-book/series Outliner, cross-book movement and omnibus from UAT104-006: these are deferred, but single selectable Book root, book metadata and whole-book word target remain.
 - #90 collections are wholly deferred to v1.1; retain v1.0 Outline filters/saved search and continuous editing requirements.
 - #31 author amendment removes mandatory bundled WordStar profile/emulation; Standard and editable/importable/exportable custom profiles remain. The proposed Standard profile activation was not authorized in prior instructions; don't enable by inference.
@@ -257,7 +257,7 @@ This index includes all 113 open issues returned on 8 December 2026. It records 
 ### Issue-comment reconciliation notes
 
 - #105 comments supersede the issue's original multi-book request: only a single Book root and book-level metadata/target are current v1.0; series-wide hierarchy, cross-book moves, and omnibus remain deferred. The 8 December approved amendment further specifies the hierarchy, budgets, custom metadata/compiler variables, and heading/TOC requirements.
-- #114's latest author comment supersedes the issue body proposing arbitrary recursive nested scenes. The 8 December approved amendment is now the normative parent matrix: Sections, Chapters, and leaf Scenes use only its listed valid parent relationships.
+- This report originally treated the 8 December leaf-Scene amendment as normative. The later author-approved #114 body explicitly supersedes it with arbitrary recursive nesting of Sections, Chapters and Scenes under Book, with stable identities, own prose and cycle prevention. Do not retain the historical leaf-only assumption in current implementation or tests.
 - #31 removes mandatory WordStar emulation/profile testing; configurable profile capabilities remain.
 - #79's pane-focus prefix remains Ctrl+Backslash followed by Tab/Shift+Tab or number; mouse-click focus is accepted. Historical direct F6 and arrow-navigation suggestions are not defaults. Idle Esc preserves the current view; application-owned temporary activity Esc remains a lifecycle action.
 - #90 is deferred in its entirety, not a reason to remove v1.0 Outline filters, saved searches or continuous editing.
