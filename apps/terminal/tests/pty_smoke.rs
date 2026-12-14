@@ -352,6 +352,66 @@ fn outline_duplicate_preserves_scene_content_metadata_and_exclusion_through_the_
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_duplicate_retains_recursive_scene_parent_in_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Nested Scene Duplicate Project");
+    let mut app = WriterApp::create_project(&project, "Nested Scene Duplicate").unwrap();
+    let parent = app.create_book_scene("Parent Scene", 0).unwrap();
+    let source = app
+        .create_scene_under_scene(parent, "Nested source", 0)
+        .unwrap();
+    let following = app
+        .create_scene_under_scene(parent, "Following Scene", 1)
+        .unwrap();
+    let (_, hash) = app.load_scene_text(source).unwrap();
+    app.save_scene_text(source, Some(&hash), "Nested manuscript text.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("duplicate-outline-scene-recursive")
+        .output()
+        .expect("duplicate a Scene beneath a Scene using the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "nested Scene duplicate PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let scenes = reopened.list_scenes(false).unwrap();
+    let copy = scenes
+        .iter()
+        .find(|scene| scene.scene.title == "Nested source (copy)")
+        .expect("the nested duplicate persists after close and reopen");
+    assert_eq!(copy.parent_scene_id, Some(parent));
+    assert!(!copy.is_unplaced());
+    assert_eq!(
+        reopened.load_scene_text(copy.scene.id).unwrap().0,
+        "Nested manuscript text."
+    );
+    let child_order = reopened
+        .list_scene_placement_summaries(false)
+        .unwrap()
+        .into_iter()
+        .filter(|placement| placement.parent_scene_id == Some(parent))
+        .map(|placement| placement.scene_id)
+        .collect::<Vec<_>>();
+    assert_eq!(child_order, [source, copy.scene.id, following]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_duplicate_copies_a_prose_document_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

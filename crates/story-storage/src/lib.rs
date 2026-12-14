@@ -4018,16 +4018,17 @@ impl ProjectStore {
     /// identity and manuscript file while retaining the source prose,
     /// authoring fields, inclusion state, and story associations.
     pub fn duplicate_scene(&mut self, id: SceneId) -> Result<SceneId> {
+        type DuplicatePlacementSource = (Option<String>, Option<String>, Option<u32>, String);
         let source_id = id.to_string();
-        let source: Option<(Option<String>, Option<u32>, String)> = self
+        let source: Option<DuplicatePlacementSource> = self
             .conn
             .query_row(
-                "SELECT p.chapter_id,p.position,c.relative_path FROM scene s JOIN scene_content c ON c.scene_id=s.id LEFT JOIN scene_placement p ON p.scene_id=s.id WHERE s.id=?1 AND s.archived=0",
+                "SELECT p.chapter_id,p.parent_scene_id,p.position,c.relative_path FROM scene s JOIN scene_content c ON c.scene_id=s.id LEFT JOIN scene_placement p ON p.scene_id=s.id WHERE s.id=?1 AND s.archived=0",
                 [&source_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?;
-        let Some((chapter, position, relative_source)) = source else {
+        let Some((chapter, parent_scene, position, relative_source)) = source else {
             return Err(StorageError::NotFound(format!("scene {id}")));
         };
         let source_path = self.safe_path(Path::new(&relative_source))?;
@@ -4077,36 +4078,42 @@ impl ProjectStore {
                 params![duplicate_id, relative_destination, source_hash, prose.len() as i64],
             )?;
 
-            if let (Some(chapter), Some(source_position)) = (chapter.as_deref(), position) {
-                let mut siblings = {
-                    let mut statement = tx.prepare(
-                        "SELECT scene_id FROM scene_placement WHERE chapter_id=?1 ORDER BY position,scene_id",
-                    )?;
-                    statement
-                        .query_map([chapter], |row| row.get::<_, String>(0))?
-                        .collect::<std::result::Result<Vec<_>, _>>()?
+            if position.is_some() {
+                let outline_parent = match (chapter.as_deref(), parent_scene.as_deref()) {
+                    (Some(chapter), None) => OutlineParent::Structural(NodeId::from(
+                        Uuid::parse_str(chapter)
+                            .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                    )),
+                    (None, Some(parent)) => OutlineParent::Scene(SceneId::from(
+                        Uuid::parse_str(parent)
+                            .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                    )),
+                    (None, None) => OutlineParent::Book,
+                    (Some(_), Some(_)) => {
+                        return Err(StorageError::Invalid(
+                            "scene has conflicting outline parents".into(),
+                        ));
+                    }
                 };
-                let insertion = (source_position as usize + 1).min(siblings.len());
-                siblings.insert(insertion, duplicate_id.clone());
-                let offset = tx.query_row(
-                    "SELECT COALESCE(MAX(position),0)+?1 FROM scene_placement",
-                    [siblings.len() as i64 + 100],
-                    |row| row.get::<_, i64>(0),
-                )?;
+                let parent_key = outline_parent_key(outline_parent);
+                let mut siblings = query_mixed_outline_siblings(&tx, parent_key.as_deref())?;
+                let source_index = siblings
+                    .iter()
+                    .position(|item| item == &MixedOutlineItem::Scene(source_id.clone()))
+                    .ok_or_else(|| StorageError::NotFound(format!("scene {id} placement")))?;
+                let insertion = source_index.saturating_add(1);
+                siblings.insert(insertion, MixedOutlineItem::Scene(duplicate_id.clone()));
+                let staging = stage_mixed_outline_siblings(&tx, parent_key.as_deref())?;
+                let (chapter_id, parent_scene_id) = match outline_parent {
+                    OutlineParent::Book => (None, None),
+                    OutlineParent::Structural(chapter) => (Some(chapter.to_string()), None),
+                    OutlineParent::Scene(parent) => (None, Some(parent.to_string())),
+                };
                 tx.execute(
-                    "UPDATE scene_placement SET position=position+?2 WHERE chapter_id=?1",
-                    params![chapter, offset],
+                    "INSERT INTO scene_placement(scene_id,chapter_id,parent_scene_id,position) VALUES(?1,?2,?3,?4)",
+                    params![duplicate_id, chapter_id, parent_scene_id, staging.saturating_add(1)],
                 )?;
-                tx.execute(
-                    "INSERT INTO scene_placement(scene_id,chapter_id,position) VALUES(?1,?2,?3)",
-                    params![duplicate_id, chapter, offset * 2 + insertion as i64],
-                )?;
-                for (index, sibling) in siblings.iter().enumerate() {
-                    tx.execute(
-                        "UPDATE scene_placement SET position=?2 WHERE scene_id=?1",
-                        params![sibling, index as i64],
-                    )?;
-                }
+                write_mixed_outline_order(&tx, parent_key.as_deref(), &siblings)?;
             } else {
                 let position: i64 = tx.query_row(
                     "SELECT COALESCE(MAX(position),-1)+1 FROM unplaced_scene_order",
@@ -22239,6 +22246,57 @@ mod tests {
             "Mara reached the harbour.\nThe fog lifted."
         );
         assert!(!reopened.scene_is_included(duplicate).unwrap());
+    }
+
+    #[test]
+    fn duplicate_scene_preserves_scene_parent_instead_of_becoming_unplaced() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let parent = store.create_book_scene(0, "Parent").unwrap();
+        let source = store
+            .create_scene_under_scene(parent, 0, "Nested source")
+            .unwrap();
+        let section = store
+            .create_node_under_scene(parent, NodeKind::Section, "Child Section", 1)
+            .unwrap();
+        let book_source = store.create_book_scene(1, "Book-level source").unwrap();
+
+        let duplicate = store.duplicate_scene(source).unwrap();
+        let duplicate_record = store.get_scene(duplicate).unwrap();
+        assert_eq!(duplicate_record.parent_scene_id, Some(parent));
+        assert!(!duplicate_record.is_unplaced());
+        let placements = store.list_scene_placement_summaries(false).unwrap();
+        assert_eq!(
+            placements
+                .iter()
+                .filter(|item| item.parent_scene_id == Some(parent))
+                .map(|item| item.scene_id)
+                .collect::<Vec<_>>(),
+            [source, duplicate]
+        );
+        assert_eq!(
+            query_mixed_outline_siblings(&store.conn, Some(&format!("scene:{parent}"))).unwrap(),
+            [
+                MixedOutlineItem::Scene(source.to_string()),
+                MixedOutlineItem::Scene(duplicate.to_string()),
+                MixedOutlineItem::Structural(section.to_string()),
+            ]
+        );
+        let book_duplicate = store.duplicate_scene(book_source).unwrap();
+        let book_copy = store.get_scene(book_duplicate).unwrap();
+        assert_eq!(book_copy.chapter_id, None);
+        assert_eq!(book_copy.parent_scene_id, None);
+        assert!(!book_copy.is_unplaced());
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        reopened.validate().unwrap();
+        assert_eq!(
+            reopened.get_scene(duplicate).unwrap().parent_scene_id,
+            Some(parent)
+        );
+        assert!(!reopened.get_scene(book_duplicate).unwrap().is_unplaced());
     }
 
     #[test]

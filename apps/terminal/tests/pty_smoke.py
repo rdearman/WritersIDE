@@ -286,7 +286,11 @@ def main():
     convert_card_outline_item = modes == ["convert-card-outline-item"]
     delete_card_chapter = modes == ["delete-card-chapter"]
     card_outline_depth = modes == ["card-outline-depth"]
-    duplicate_outline_scene = modes == ["duplicate-outline-scene"]
+    duplicate_outline_scene = modes in (
+        ["duplicate-outline-scene"],
+        ["duplicate-outline-scene-recursive"],
+    )
+    duplicate_outline_scene_recursive = modes == ["duplicate-outline-scene-recursive"]
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
     duplicate_outline_branch = modes == ["duplicate-outline-branch"]
     inspect_unicode = modes in (["inspect-unicode"], ["inspect-unicode-all"], ["activity-escape"])
@@ -11005,7 +11009,8 @@ def main():
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
-            if not move_outline_selection_until(lambda row: "The First Page" in row, "down"):
+            source_title = "Nested source" if duplicate_outline_scene_recursive else "The First Page"
+            if not move_outline_selection_until(lambda row: source_title in row, "down"):
                 raise AssertionError("the scene to duplicate was not selectable")
             start = open_outline_menu()
             select_visible_menu_item("Duplicate")
@@ -11016,7 +11021,8 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             screen = "\n".join(terminal_snapshot(output, 24, 80))
-            if "The First Page (copy)" not in screen:
+            duplicate_title = f"{source_title} (copy)"
+            if duplicate_title not in screen:
                 raise AssertionError("the new scene was not selected and visible: " + repr(screen))
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
