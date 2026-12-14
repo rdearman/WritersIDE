@@ -1766,4 +1766,7 @@ toggle-off behavior, unsupported-source fallback, and save/reopen. Human UAT is
 still required for actual terminal appearance, selection/caret behavior,
 multiline quoting, compilation output and use in existing Org-imported content.
 This candidate is not T4-verified; the complete workspace regression remains
-outstanding.
+outstanding. Alpha 128 is built from `bb1c3c4927ae3302b790c179e8849dd85c496f78`
+at `test-builds/alpha-uat-128-bb1c3c4`; `current-test` points there. The
+package launch, sample open/clean exit, checksum, pane, diagnostic and prefix
+smokes passed.

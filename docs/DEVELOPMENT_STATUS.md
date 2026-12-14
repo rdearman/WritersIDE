@@ -8,7 +8,10 @@ attributes, menu exposure, toggling off, and persistence through save/reopen.
 It includes unsupported HTML source to verify fallback rendering. Targeted
 story-document projection and existing semantic-format tests pass. No new PTY
 test or full T4 was run. Human acceptance remains outstanding; Alpha 128 is
-exploratory.
+exploratory. Source commit: `bb1c3c4927ae3302b790c179e8849dd85c496f78`.
+Package: `test-builds/alpha-uat-128-bb1c3c4`; `test-builds/current-test`
+points to it. The isolated release build, sample integrity, checksum and
+launcher smoke passed; full T4 remains unrun.
 
 # Previous checkpoint — Alpha UAT 127 pasted-source formatting correction
 

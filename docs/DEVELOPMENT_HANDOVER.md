@@ -9,7 +9,13 @@ rendered cell attributes, undo/toggle-off, save and reopen. A projection test
 checks quote styling in source fallback. No new PTY test or full T4 was run;
 Alpha 128 is exploratory, not a fully regression-verified release.
 Human retesting should focus on selection behavior and visual results in the
-author's terminal/font setup, then verify save/reopen and compilation.
+author’s terminal/font setup, then verify save/reopen and compilation. The
+exact package source is `bb1c3c4927ae3302b790c179e8849dd85c496f78`; the
+immutable bundle is `test-builds/alpha-uat-128-bb1c3c4`, and
+`test-builds/current-test` points to it. The package’s clean offline release
+build, synthetic project integrity, checksum, sample open/clean exit, pane and
+diagnostic sidebar journeys, and prefix smoke checks passed. Focused feature
+tests are recorded in `DEVELOPMENT_STATUS.md` and the package checklist.
 
 The Alpha 127 Bold/Italic correction remains documented below. Unrelated
 uncommitted user data (`.serena/`, `UAT/`, and Python cache directories) is
