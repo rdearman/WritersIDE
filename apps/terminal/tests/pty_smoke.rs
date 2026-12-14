@@ -1474,6 +1474,145 @@ fn scene_moves_between_chapter_and_section_parents_in_both_directions_through_th
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_scene_moves_between_chapter_parents_and_persists_through_the_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Cross Chapter Scene Move Project");
+    let mut app = WriterApp::create_project(&project, "Cross Chapter Scene Move").unwrap();
+    let first_section = app.create_section("Part One", 0).unwrap();
+    let second_section = app.create_section("Part Two", 1).unwrap();
+    let first_chapter = app
+        .create_chapter(Some(first_section), "Chapter One", 0)
+        .unwrap();
+    let second_chapter = app
+        .create_chapter(Some(second_section), "Chapter Two", 0)
+        .unwrap();
+    let moving = app.create_scene(first_chapter, "Moving Scene", 0).unwrap();
+    let anchor = app
+        .create_scene(second_chapter, "Destination Scene", 0)
+        .unwrap();
+    let (_, hash) = app.load_scene_text(moving).unwrap();
+    app.save_scene_text(moving, Some(&hash), "Cross-chapter prose remains intact.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("cross-chapter-scene-move")
+        .output()
+        .expect("move a Scene between Chapter parents through the production Linux PTY");
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert!(
+        result.status.success(),
+        "cross-Chapter Scene movement PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        reopened.get_scene(moving).unwrap().chapter_id,
+        Some(first_chapter)
+    );
+    assert_eq!(
+        reopened.get_scene(anchor).unwrap().chapter_id,
+        Some(second_chapter)
+    );
+    assert_eq!(
+        reopened.load_scene_text(moving).unwrap().0,
+        "Cross-chapter prose remains intact."
+    );
+    let first_order = reopened
+        .list_scene_placement_summaries(false)
+        .unwrap()
+        .into_iter()
+        .filter(|placement| placement.parent_id == Some(first_chapter))
+        .map(|placement| placement.scene_id)
+        .collect::<Vec<_>>();
+    let second_order = reopened
+        .list_scene_placement_summaries(false)
+        .unwrap()
+        .into_iter()
+        .filter(|placement| placement.parent_id == Some(second_chapter))
+        .map(|placement| placement.scene_id)
+        .collect::<Vec<_>>();
+    assert!(first_order.contains(&moving));
+    assert_eq!(second_order, [anchor]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn outline_scene_reorders_mixed_children_of_a_scene_parent_without_reparenting() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scene Parent Mixed Move Project");
+    let mut app = WriterApp::create_project(&project, "Scene Parent Mixed Move").unwrap();
+    let container = app.create_book_scene("Container Scene", 0).unwrap();
+    let moving = app
+        .create_scene_under_scene(container, "Moving Child", 0)
+        .unwrap();
+    let section = app
+        .create_structural_node_under_scene(
+            container,
+            story_core::NodeKind::Section,
+            "Child Section",
+            1,
+        )
+        .unwrap();
+    let anchor = app
+        .create_scene_under_scene(container, "Following Child", 2)
+        .unwrap();
+    let (_, hash) = app.load_scene_text(moving).unwrap();
+    app.save_scene_text(moving, Some(&hash), "This Scene must stay nested.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("scene-parent-mixed-sibling-move")
+        .output()
+        .expect("reorder mixed Scene children through the production Linux PTY");
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert!(
+        result.status.success(),
+        "Scene-parent mixed-sibling movement PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let moved = reopened.get_scene(moving).unwrap();
+    let section = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.id == section)
+        .unwrap();
+    let anchor = reopened.get_scene(anchor).unwrap();
+    assert_eq!(moved.parent_scene_id, Some(container));
+    assert_eq!(moved.position, Some(0));
+    assert_eq!(section.parent_scene_id, Some(container));
+    assert_eq!(section.position, 1);
+    assert_eq!(anchor.parent_scene_id, Some(container));
+    assert_eq!(anchor.position, Some(2));
+    assert_eq!(
+        reopened.load_scene_text(moving).unwrap().0,
+        "This Scene must stay nested."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_move_earlier_later_crosses_sections_and_persists_through_the_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

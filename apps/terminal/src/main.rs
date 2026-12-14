@@ -13973,22 +13973,36 @@ impl AppState {
         &self,
         parent: Option<NodeId>,
     ) -> Result<Vec<(u32, MixedOutlineSibling)>, Box<dyn std::error::Error>> {
+        let parent = parent.map_or(OutlineDestination::Book, OutlineDestination::Structural);
+        self.mixed_outline_siblings_at(parent)
+    }
+
+    fn mixed_outline_siblings_at(
+        &self,
+        parent: OutlineDestination,
+    ) -> Result<Vec<(u32, MixedOutlineSibling)>, Box<dyn std::error::Error>> {
+        let (structural_parent, scene_parent) = match parent {
+            OutlineDestination::Book => (None, None),
+            OutlineDestination::Structural(id) => (Some(id), None),
+            OutlineDestination::Scene(id) => (None, Some(id)),
+        };
         let mut siblings = self
             .app
             .list_structural_nodes()?
             .into_iter()
-            .filter(|node| node.parent_id == parent)
+            .filter(|node| {
+                node.parent_id == structural_parent && node.parent_scene_id == scene_parent
+            })
             .map(|node| (node.position, MixedOutlineSibling::Structural(node.id)))
             .chain(
                 self.app
-                    .list_scenes(false)?
+                    .list_scene_placement_summaries(false)?
                     .into_iter()
-                    .filter(|scene| scene.chapter_id == parent)
-                    .filter_map(|scene| {
-                        scene
-                            .position
-                            .map(|position| (position, MixedOutlineSibling::Scene(scene.scene.id)))
-                    }),
+                    .filter(|scene| {
+                        scene.parent_id == structural_parent
+                            && scene.parent_scene_id == scene_parent
+                    })
+                    .map(|scene| (scene.position, MixedOutlineSibling::Scene(scene.scene_id))),
             )
             .collect::<Vec<_>>();
         siblings.sort_by_key(|(position, item)| {
@@ -14009,7 +14023,14 @@ impl AppState {
         let scene = selected_scene_for_workspace(self).ok_or("select a scene first")?;
         let record = self.app.get_scene(scene)?;
         if record.position.is_some() {
-            let siblings = self.mixed_outline_siblings(record.chapter_id)?;
+            let outline_parent = if let Some(parent) = record.parent_scene_id {
+                OutlineDestination::Scene(parent)
+            } else if let Some(parent) = record.chapter_id {
+                OutlineDestination::Structural(parent)
+            } else {
+                OutlineDestination::Book
+            };
+            let siblings = self.mixed_outline_siblings_at(outline_parent)?;
             let current = siblings
                 .iter()
                 .position(
@@ -14023,14 +14044,21 @@ impl AppState {
             };
             if let Some(target_index) = target_index {
                 let destination_position = siblings[target_index].0;
-                if let Some(parent) = record.chapter_id {
-                    self.app.move_scene(scene, parent, destination_position)?;
-                } else {
-                    self.app.move_scene_to_book(scene, destination_position)?;
+                match outline_parent {
+                    OutlineDestination::Book => {
+                        self.app.move_scene_to_book(scene, destination_position)?;
+                    }
+                    OutlineDestination::Structural(parent) => {
+                        self.app.move_scene(scene, parent, destination_position)?;
+                    }
+                    OutlineDestination::Scene(parent) => {
+                        self.app
+                            .move_scene_to_scene(scene, parent, destination_position)?;
+                    }
                 }
                 self.refresh()?;
                 if self.workspace == Workspace::Outline {
-                    self.reveal_outline_ancestors(record.chapter_id)?;
+                    self.reveal_outline_destination(outline_parent)?;
                 }
                 self.select_scene_in_current_outliner(scene);
                 self.message = if direction < 0 {
@@ -14039,6 +14067,14 @@ impl AppState {
                 } else {
                     "Moved Scene later among mixed outline siblings · selection kept with this Scene"
                         .into()
+                };
+                return Ok(());
+            }
+            if matches!(outline_parent, OutlineDestination::Scene(_)) {
+                self.message = if direction < 0 {
+                    "Already first among this Scene’s outline children · no change made".into()
+                } else {
+                    "Already last among this Scene’s outline children · no change made".into()
                 };
                 return Ok(());
             }
