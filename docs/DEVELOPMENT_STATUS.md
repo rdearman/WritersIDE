@@ -1,4 +1,4 @@
-## 14 December 2026 — cross-parent moves into empty containers
+## 14 December 2026 — pushed cross-parent movement checkpoint `9264ee8`
 
 Extended #111 boundary movement: when the selected structural item is at the
 edge of its current parent, Move Earlier/Later can now enter an adjacent empty
