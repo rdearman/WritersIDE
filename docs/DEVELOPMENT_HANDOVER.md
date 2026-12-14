@@ -1,27 +1,30 @@
-## Current working checkpoint — recursive word-budget parity, 14 December 2026
+## Current checkpoint — recursive word budgets, 14 December 2026
 
-Latest pushed source remains `0436dc8`; this working increment is not yet
-committed. It closes a recursive hierarchy gap under #105/#102: storage
-recalculation now descends through Scene owners, not only Sections and
-Chapters, preserving manual overrides and reallocating calculated targets
-recursively. Analysis > Structure & budgets now aggregates each placed
-document through its complete Scene/structural ancestry, keeps unplaced Scenes
-outside Book totals, and groups indented descendant allocations under the
-Word budgets subsection instead of Structural distribution.
+Latest pushed implementation is `68492ba`. Storage recalculation now descends
+through Scene owners as well as Sections and Chapters, preserving manual
+overrides and recursively redistributing calculated targets. Analysis >
+Structure & budgets aggregates placed prose through complete Scene/structural
+ancestry, lists unplaced Scenes separately from Book totals, and retains
+indented descendant allocations under Word budgets rather than Structural
+distribution.
 
-Verification: affected storage T3 passes 187/187 (128.44 s); four focused
-storage budget tests pass; terminal recursive report unit passes 1/1; the
-production PTY for recursive Scene/Section plot progression and visible
-hierarchical budgets passes 1/1. Warnings-denied Clippy for storage/terminal,
-formatting, PTY Python syntax and diff checks pass. No T4, UAT package or human
-acceptance is claimed. GitHub was checked on 14 December: no newer author
-comments on #105/#102/#114/#79/#117/#111/#112/#115/#109/#106. #119 is explicitly
-deferred to V2.0; do not implement it for Beta 1.
+On `68492ba`, storage T3 passes 187/187 (128.44 s), four focused storage budget
+tests pass, the terminal recursive report unit passes 1/1, and the recursive
+hierarchy production Analysis PTY passes 1/1. Warnings-denied Clippy for
+storage/terminal, formatting, PTY Python syntax and diff checks pass. A small
+follow-up is now uncommitted: the production budget-editing PTY additionally
+sets a Scene-level manual target through the Outline menu, verifies its nested
+Scene and sibling residual allocations (2,000/2,000/6,000), saves, quits,
+reopens and confirms modes and targets. That focused PTY passes 1/1 (44.47 s);
+terminal all-target warnings-denied Clippy, formatting, Python syntax and diff
+checks pass. No T4, UAT package or human acceptance is claimed.
 
-Next: commit this increment with handover/status/known-issue updates, then
-continue the approved v1.0 backlog. Current high-value #114 work still includes
-consumer parity beyond the repaired compiler/import/analytics/budget paths;
-human UAT and full T4 remain open. Preserve `.serena/`, `UAT/`, and Python
+GitHub was checked on 14 December, including comments and current bodies for
+#105/#102/#114/#79/#117/#111/#112/#115/#109/#106. No new author requirement was
+found after the preceding checkpoint. #119 is explicitly deferred to V2.0 and
+must not be implemented for Beta 1. Next: commit the Scene-level author-workflow
+regression and concise status updates, then continue the v1.0 backlog. Full
+T4 and human acceptance remain open. Preserve `.serena/`, `UAT/`, and Python
 cache directories.
 
 ## Current checkpoint — 14 December 2026

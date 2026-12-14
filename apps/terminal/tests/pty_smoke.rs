@@ -3329,6 +3329,9 @@ fn production_pty_hierarchical_word_budget_editing_persists_author_allocations()
             0,
         )
         .unwrap();
+    let opening = app.create_scene(chapters[0], "Opening", 0).unwrap();
+    let arrival = app.create_scene_under_scene(opening, "Arrival", 0).unwrap();
+    let interlude = app.create_scene(chapters[0], "Interlude", 1).unwrap();
     let project_id = app.get_project().unwrap().id;
     drop(app);
 
@@ -3399,6 +3402,36 @@ fn production_pty_hierarchical_word_budget_editing_persists_author_allocations()
         targets[1..]
             .iter()
             .all(|target| target.mode == story_core::WordBudgetMode::Calculated)
+    );
+    assert_eq!(
+        reopened
+            .word_budget_allocation(story_core::WordBudgetOwner::Scene(opening))
+            .unwrap(),
+        story_core::WordBudgetAllocation {
+            owner: story_core::WordBudgetOwner::Scene(opening),
+            target_words: Some(2_000),
+            mode: story_core::WordBudgetMode::Manual,
+        }
+    );
+    assert_eq!(
+        reopened
+            .word_budget_allocation(story_core::WordBudgetOwner::Scene(interlude))
+            .unwrap(),
+        story_core::WordBudgetAllocation {
+            owner: story_core::WordBudgetOwner::Scene(interlude),
+            target_words: Some(6_000),
+            mode: story_core::WordBudgetMode::Calculated,
+        }
+    );
+    assert_eq!(
+        reopened
+            .word_budget_allocation(story_core::WordBudgetOwner::Scene(arrival))
+            .unwrap(),
+        story_core::WordBudgetAllocation {
+            owner: story_core::WordBudgetOwner::Scene(arrival),
+            target_words: Some(2_000),
+            mode: story_core::WordBudgetMode::Calculated,
+        }
     );
 }
 

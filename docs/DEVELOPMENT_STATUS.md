@@ -1,19 +1,16 @@
-## 14 December 2026 — recursive word-budget parity (working, not pushed)
+## 14 December 2026 — recursive word budgets and Scene-level author workflow
 
-Scene parents previously stopped calculated word-budget propagation, and
-recursive budget report descendants could be classified as Structural
-distribution instead of Word budgets. Storage now recalculates through Scene
-children; the Analysis report aggregates Scene, Section, Chapter and owned
-prose once through the complete hierarchy, while unplaced Scenes are shown
-separately from the Book total. The report grouping retains indented recursive
-budget rows in the correct subsection.
-
-Evidence: storage T3 187/187; focused storage budget tests 4/4; terminal report
-unit 1/1; recursive-hierarchy production PTY 1/1; strict affected-crate Clippy,
-formatting, Python syntax and diff checks pass. No T4 or human acceptance.
-Implementation is not yet committed. Latest issue comments checked on #105,
-#102, #114, #79, #117, #111, #112, #115, #109 and #106; #119 is explicitly
-V2.0/deferred.
+Pushed `68492ba` fixes allocation recursion through Scene owners and keeps
+recursive descendant rows in the Analysis Word budgets subsection. Storage
+T3 187/187, focused storage tests 4/4, report unit 1/1, recursive Analysis PTY
+1/1, and strict affected-crate Clippy pass. A follow-up in the working tree
+extends the production word-budget PTY to set a manual Scene target via the
+Outline interface and verify nested Scene and sibling residual allocations,
+including persistence and Manual/Calculated modes after reopen. This PTY
+passes 1/1 (44.47 s), terminal all-target Clippy, formatting, PTY syntax and
+diff checks pass. Follow-up is not committed yet. No T4 or human acceptance.
+Issues #105/#102/#114 and related current issue comments were checked; no newer
+author requirement found. #119 remains explicitly V2.0/deferred.
 
 ## Current checkpoint — 14 December 2026
 

@@ -2962,11 +2962,9 @@ def main():
             screen_rows, screen_columns = 40, 140
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
                 os.write(master, b"\x1b")
-            open_global_menu_category("View")
-            select_visible_menu_item("Show Outline Tree (F3)")
-            os.write(master, b"\r")
+            choose_pane_view(1, "Outline")
             if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError("View > Outline did not open the Outliner")
+                raise AssertionError("View > Switch View > Outline did not open the Outliner")
             if not move_outline_selection_to_title("Budget Novel"):
                 raise AssertionError(
                     "Book root was not selectable in the Outliner; screen: "
@@ -3003,6 +3001,14 @@ def main():
             ):
                 raise AssertionError("first Chapter was not selectable for manual allocation")
             set_visible_target("Chapter 1", "8000", "Planned words for ‘Chapter 1’ set to 8000")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Opening" in row, "down", attempts=12
+            ):
+                raise AssertionError(
+                    "nested Scene was not selectable for a manual word-budget override; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            set_visible_target("Opening", "2000", "Scene word target set to 2000")
             request_saved_quit()
             finished_pid, status = 0, 0
             deadline = time.monotonic() + 5.0
@@ -3011,7 +3017,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after word-budget editing")
-            print("PTY word-budget workflow passed: Book and Section targets, manual Chapter override, save and clean exit.")
+            print("PTY word-budget workflow passed: Book, Section, Chapter and nested Scene targets, manual overrides, recursive residual allocation, save and clean exit.")
             return
 
         if publication_heading_toc:

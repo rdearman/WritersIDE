@@ -1689,10 +1689,16 @@ hierarchical budget allocation (50/50 → 100 → 50/50). It passes on current
 source; this is not a complete rerun of the storage suite or full T4.
 ## 14 December 2026 — recursive budget report and allocation fix
 
-The #105/#102 recursive-hierarchy correction is implemented in the current
-working tree but not yet committed. Calculated allocations previously stopped
-at a Scene parent; the report also routed descendant allocation rows to
-Structural distribution. Storage now descends through Scene owners, and the
-visible Analysis Word budgets subsection keeps the complete nested budget
-tree. Storage T3 187/187, focused unit tests, production recursive-analysis
-PTY and strict affected-crate Clippy pass. Human UAT and T4 remain outstanding.
+Pushed as `68492ba`, the #105/#102 recursive-hierarchy correction makes
+calculated allocation descend through Scene parents and keeps recursive
+descendant rows in the Analysis Word budgets subsection. Storage T3 187/187,
+focused tests and the production recursive-analysis PTY pass. Human UAT and T4
+remain outstanding.
+
+Follow-up to pushed `68492ba`: the production author budget-editing PTY now
+sets a manual target on a Scene through the Outline interface, verifies the
+nested Scene receives the target and a sibling receives the remaining
+allocation, then saves, quits and reopens to verify targets and modes. The
+focused PTY passes 1/1 (44.47 s); strict terminal Clippy, formatting, Python
+syntax and diff checks pass. This follow-up test/docs increment is not yet
+committed. Human budget acceptance remains open.
