@@ -1,17 +1,20 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision `0f99af0` fixes recursive outline insertion and the
-schema-65 structural-position index. The current working increment carries
-Scene-parent identity through app/pipeline compile snapshots, emits recursive
-Scene and structural descendants in manuscript order, and preserves TOC depth
-through Scene ancestors. This resolves a compiler propagation gap under #114.
+Latest pushed revision is `e9cf2c1`, which carries Scene-parent identity
+through compile snapshots, emits recursive Scene/structural descendants in
+manuscript order, and preserves TOC depth through Scene ancestors. Current
+working follow-up fixes #102 plotline progression classification for arbitrary
+parent labels, including Scene and Section. Focused test plus recursive and
+existing comprehensive Analysis PTYs pass.
 
 Affected crate T3 passes: story-app 91/91, story-document 45/45, and
 story-pipeline 20/20. Focused production hierarchy PTYs/storage T3 pass on
-`0f99af0`; current compile change passes focused app, pipeline and document
-tests, strict Clippy for all affected crates, formatting, and diff checks.
-Full workspace T4 and human acceptance remain open. No package is claimed for
-the current working compile increment.
+`0f99af0`; compile integration tests pass on `e9cf2c1`. The working
+analytics correction passes the focused report test and production PTYs
+(recursive hierarchy, 3.07 s; comprehensive plot analysis, 111.75 s). Strict
+terminal Clippy, formatting, Python syntax, and diff checks pass. Full
+workspace T4 and human acceptance remain open; no package is claimed for this
+working correction.
 
 ## 14 December 2026 — word-budget recovery author workflow
 

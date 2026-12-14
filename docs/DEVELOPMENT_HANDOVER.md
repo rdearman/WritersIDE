@@ -1,8 +1,9 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision is `0f99af0`, adding recursive Scene/structural child
-creation and migration 66 to repair position uniqueness for existing schema
-65 projects. The subsequent working increment extends the compiler snapshot
+Latest pushed revision is `e9cf2c1`, adding recursive Scene/structural child
+creation, migration 66 to repair position uniqueness for existing schema 65
+projects, and compiler propagation of recursive Scene ancestry. The compiler
+increment extends the snapshot
 and Compile IR so Scene-parent identity is retained, nested Scene and
 structural descendants compile in recursive outline order, and their TOC
 entries retain hierarchy depth. This fixes a propagation gap found by checking
@@ -14,14 +15,15 @@ already implemented and production-PTY verified on `c911ffa`; it does not
 require duplicate work. #114 remains open for its full consumer matrix and
 human acceptance.
 
-Verification: hierarchy PTYs and storage T3 pass on `0f99af0`; this working
-compile increment passes `story-app` 91/91, `story-document` 45/45, and
-`story-pipeline` 20/20. Focused recursive pipeline, app snapshot/reopen, and
-TOC-depth tests pass. Strict Clippy for the three affected crates, formatting,
-and diff checks pass. No full T4 or human acceptance is claimed. Next continue
-with recursive hierarchy downstream consumers (notably analytics/budget
-ownership and import/recovery parity). Do not stage `.serena/`, `UAT/`, or
-Python cache directories.
+Verification: hierarchy PTYs and storage T3 pass on `0f99af0`; recursive
+compile increment `e9cf2c1` passes `story-app` 91/91, `story-document` 45/45,
+and `story-pipeline` 20/20. The current #102 correction generalizes plotline
+progression classification to arbitrary parent labels. Its focused analytics
+test, recursive Analysis PTY, and existing full plot-analysis PTY (111.75 s)
+pass. Strict terminal Clippy, formatting, PTY Python syntax, and diff checks
+also pass. No full T4 or human acceptance is claimed. Next continue recursive
+hierarchy consumer coverage and remaining authoring issues. Do not stage
+`.serena/`, `UAT/`, or Python cache directories.
 
 ## Author-facing word-budget verification
 

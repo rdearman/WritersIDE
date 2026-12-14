@@ -305,6 +305,7 @@ def main():
     review_spellcheck_scope = modes == ["spellcheck-scope"]
     review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
+    analytics_recursive_hierarchy = modes == ["analysis-recursive-hierarchy"]
     analytics_media_inventory = modes == ["analysis-media-inventory"]
     analytics_issue_coverage = modes == ["analysis-issue-coverage"]
     analytics_research_coverage = modes == ["analysis-research-coverage"]
@@ -1348,6 +1349,7 @@ def main():
 
         if (
             analytics_plot_coverage
+            or analytics_recursive_hierarchy
             or analytics_media_inventory
             or analytics_issue_coverage
             or analytics_research_coverage
@@ -1573,6 +1575,19 @@ def main():
                         "Figures and Objects",
                     )
                 )
+            if analytics_recursive_hierarchy:
+                categories = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Overview",
+                        "Scene status",
+                        "Point of view",
+                        "Characters",
+                        "Locations",
+                        "Plots and subplots",
+                        "Structure & budgets",
+                    )
+                )
             expected_scene_total = (
                 b"4 scenes"
                 if analytics_document_readability
@@ -1590,6 +1605,63 @@ def main():
                     "Analysis category browser omitted an expected report category; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            if analytics_recursive_hierarchy:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                for _ in range(5):  # Overview through Plots and subplots.
+                    os.write(master, b"j")
+                    read_for(0.08)
+                if not wait_for_screen_fragments(
+                    ("Plots and subplots".encode("utf-8"),), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "plotline Analysis category was not selectable; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x1b[C")
+                if not wait_for_screen_fragments(
+                    ("Outline progression".encode("utf-8"),), menu_start, timeout=3.0
+                ):
+                    raise AssertionError("plotline progression report did not expand")
+                os.write(master, b"j")
+                read_for(0.12)
+                os.write(master, b"\x1b[B\x1b[B")
+                recursive_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Plots and subplots / Outline progression",
+                        "Plotline progression · Scene Scene Parent · 1 scene · 3 words",
+                        "Plotline in Scene Scene Parent · Main Plot · 1/1 scenes",
+                        "  Scene · Child Scene",
+                        "Plotline progression · Section Section Act · 1 scene · 1 word",
+                        "Plotline in Section Section Act · Subplot · 1/1 scenes",
+                    )
+                )
+                if not wait_for_screen_fragments(recursive_markers, menu_start, timeout=4.0):
+                    visible = "".join(
+                        "".join(terminal_snapshot(output, screen_rows, screen_columns)).split()
+                    )
+                    missing = [
+                        marker.decode("utf-8")
+                        for marker in recursive_markers
+                        if marker.decode("utf-8").replace(" ", "") not in visible
+                    ]
+                    raise AssertionError(
+                        f"plot progression omitted recursive Scene/Section markers {missing!r}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("recursive Analysis workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after recursive Analysis workflow")
+                print("PTY Analysis passed: recursive Scene and structural plot progression is visible.")
+                return
             if analytics_publication_inclusion:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320

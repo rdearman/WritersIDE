@@ -53969,7 +53969,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             "Locations" => "Location coverage",
             "Plots and subplots"
                 if trimmed.starts_with("Plotline progression")
-                    || trimmed.starts_with("Plotline in Chapter")
+                    || trimmed.starts_with("Plotline in ")
                     || trimmed.starts_with("Plotline absent from") =>
             {
                 "Outline progression"
@@ -55312,8 +55312,9 @@ fn analytics_plotline_coverage_rows(
     rows
 }
 
-/// Show plotline presence and absence by the actual structural parent of each
-/// scene. Placed Book-root scenes and unplaced scenes remain distinct.
+/// Show plotline presence and absence by the actual outline parent of each
+/// scene. Structural and Scene containers, Book-level placements and unplaced
+/// scenes remain distinct.
 fn analytics_plotline_container_progress_rows(
     data: &[story_analysis::SceneAnalysisInput],
     plotlines: &[(String, String)],
@@ -59932,6 +59933,22 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                     (node.id.to_string(), (kind.to_owned(), node.title.clone()))
                 })
                 .collect::<BTreeMap<_, _>>();
+            let scene_containers = match s.app.list_scenes(false) {
+                Ok(scenes) => scenes
+                    .into_iter()
+                    .map(|scene| {
+                        (
+                            scene.scene.id.to_string(),
+                            ("Scene".to_owned(), scene.scene.title),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+                Err(error) => return vec![format!("Analysis unavailable: {error}")],
+            };
+            let containers = containers
+                .into_iter()
+                .chain(scene_containers)
+                .collect::<BTreeMap<_, _>>();
             let total = data
                 .iter()
                 .map(|scene| u64::from(scene.actual_words))
@@ -59984,11 +60001,15 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                 Err(error) => return vec![format!("Analysis unavailable: {error}")],
             };
             rows.extend(analytics_plotline_coverage_rows(&data, &plotlines));
-            let placements = match s.app.list_scene_placements(false) {
+            let placements = match s.app.list_scene_placement_summaries(false) {
                 Ok(placements) => placements
                     .into_iter()
-                    .map(|(scene_id, parent_id)| {
-                        (scene_id.to_string(), parent_id.map(|id| id.to_string()))
+                    .map(|placement| {
+                        let parent_id = placement
+                            .parent_id
+                            .map(|id| id.to_string())
+                            .or_else(|| placement.parent_scene_id.map(|id| id.to_string()));
+                        (placement.scene_id.to_string(), parent_id)
                     })
                     .collect::<BTreeMap<_, _>>(),
                 Err(error) => return vec![format!("Analysis unavailable: {error}")],
@@ -100107,11 +100128,13 @@ mod tests {
             scene("four", "Section scene", None, 25, &[]),
             scene("five", "Book-level", None, 10, &[]),
             scene("six", "Unplaced", None, 5, &[]),
+            scene("seven", "Nested scene", None, 15, &[("main", "Main")]),
         ];
         let containers = BTreeMap::from([
             ("chapter-one".into(), ("Chapter".into(), "One".into())),
             ("chapter-two".into(), ("Chapter".into(), "Two".into())),
             ("section-one".into(), ("Section".into(), "Act One".into())),
+            ("two".into(), ("Scene".into(), "Turn".into())),
         ]);
         let placements = BTreeMap::from([
             ("one".into(), Some("chapter-one".into())),
@@ -100119,6 +100142,7 @@ mod tests {
             ("three".into(), Some("chapter-two".into())),
             ("four".into(), Some("section-one".into())),
             ("five".into(), None),
+            ("seven".into(), Some("two".into())),
         ]);
         let rows = analytics_plotline_container_progress_rows(
             &data,
@@ -100151,6 +100175,13 @@ mod tests {
         );
         assert!(
             rows.iter()
+                .any(|row| { row == "Plotline progression · Scene Turn · 1 scene · 15 words" })
+        );
+        assert!(rows.iter().any(|row| {
+            row == "Plotline in Scene Turn · Main · 1/1 scenes · 15 associated words / 15 words"
+        }));
+        assert!(
+            rows.iter()
                 .any(|row| row == "Plotline progression · Unplaced Scenes · 1 scene · 5 words")
         );
         assert!(rows.iter().any(|row| row == "  Scene · Finale"));
@@ -100160,6 +100191,9 @@ mod tests {
             .find(|subsection| subsection.title == "Outline progression")
             .expect("outline-container progression is independently navigable");
         assert!(progression.rows.iter().any(|row| row == "  Scene · Finale"));
+        assert!(progression.rows.iter().any(|row| {
+            row == "Plotline in Scene Turn · Main · 1/1 scenes · 15 associated words / 15 words"
+        }));
         assert!(progression.rows.iter().any(|row| {
             row == "Plotline progression · associations overlap · container-local denominators"
         }));

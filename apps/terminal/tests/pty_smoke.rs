@@ -2346,6 +2346,65 @@ fn production_pty_analysis_shows_plot_coverage_from_the_author_menu() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_groups_recursive_scene_parents() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Recursive Plot Progression");
+    let mut app = WriterApp::create_project(&project, "Recursive Plot Progression").unwrap();
+    let parent = app.create_book_scene("Scene Parent", 0).unwrap();
+    let child = app
+        .create_scene_under_scene(parent, "Child Scene", 0)
+        .unwrap();
+    let section = app
+        .create_structural_node_under_scene(parent, story_core::NodeKind::Section, "Section Act", 1)
+        .unwrap();
+    let section_scene = app.create_scene(section, "Section Scene", 0).unwrap();
+    for (scene, text) in [
+        (parent, "one two three four"),
+        (child, "one two three"),
+        (section_scene, "one"),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+    let main = app.create_plotline("Main Plot").unwrap();
+    let subplot = app.create_plotline("Subplot").unwrap();
+    for (scene, plotline) in [(parent, main), (child, main), (section_scene, subplot)] {
+        app.set_scene_plotlines(
+            scene,
+            &[story_core::ScenePlotline {
+                plotline_id: plotline,
+                role: "main".into(),
+                share_basis_points: None,
+            }],
+            story_core::WordAttributionPolicy::Overlap,
+        )
+        .unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-recursive-hierarchy")
+        .output()
+        .expect("run recursive hierarchy Analysis through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "recursive hierarchy Analysis PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_analysis_drills_from_prose_inclusion_to_the_exact_document() {
     let _guard = lock_pty_test();
     use std::process::Command;

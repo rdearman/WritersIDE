@@ -1,3 +1,14 @@
+# 14 December 2026 — #102 recursive plot progression classification
+
+After recursive Scene parenting was added, the production Analysis grouping
+still classified only rows beginning `Plotline in Chapter` as outline
+progression. Matching Scene/Section rows were routed to Plotline coverage and
+their contributing Scene rows were separated. The classifier now recognizes
+all `Plotline in …` parents. A focused report test verifies a Scene parent;
+production PTY covers a nested Scene and Section, and the existing complete
+plot Analysis PTY passes (111.75 s). Remaining analytics requirements, T4,
+and human acceptance stay open.
+
 # 14 December 2026 — #114 compiler propagation for recursive Scene parents
 
 After pushed `0f99af0` added nested Scene and structural insertion, source
