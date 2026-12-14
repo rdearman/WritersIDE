@@ -1,4 +1,20 @@
-# 14 December 2026 — Alpha UAT 124 T4 preflight corrections
+# 14 December 2026 — Alpha UAT 124 delivery checkpoint
+
+Alpha 124 is being packaged from the current coherent working tree. GitHub
+connector review confirms today's #105 findings: Chapter→Scene conversion
+cancellation, multiple/hidden scratch buffers instead of one shared scratch,
+and missing per-Book Quick Compile defaults/output. They remain outstanding
+and are in the candidate checklist.
+
+The three previously outstanding targeted PTY failures were rerun after
+correcting Scene movement to select the first adjacent valid container; all
+three pass. Full T4 is intentionally not being rerun for this alpha. The last
+T4 on `78c8e0b` remains failed: 175 passed, 18 failed, 1 ignored. Alpha 124
+must record this limitation, pass package integrity and launch smoke checks,
+and leave human acceptance open. See the latest Alpha 124 section in
+`DEVELOPMENT_HANDOVER.md` and package `KNOWN-LIMITATIONS.md`.
+
+# Earlier 14 December 2026 — Alpha UAT 124 T4 preflight corrections
 
 The first full T4 attempt against `585b5ba` reached terminal unit tests and
 reported 11 failures (760 passed, 11 failed, 4 ignored); the PTY phase did not
@@ -12628,3 +12644,25 @@ structural subtree is parented by a Scene: archive and restore redistribute a
 100-word parent target 50 → 100 → 50/50. It passes, with warnings-denied
 storage Clippy, formatting and diff checks. This test was added after the
 182/182 storage suite run; no new full storage T3 or T4 is claimed.
+
+## 14 December 2026 — Alpha UAT 124 verification checkpoint
+
+Full T4 on exact pushed source `78c8e0b` ran 775 terminal binary tests and the
+workspace suites successfully, then failed in production PTY: 175 passed, 18
+failed, 1 ignored (3,790.58 seconds). Retained diagnostics:
+`/tmp/wide-t4-78c8e0b.log`. Targeted reruns now pass for the reported hierarchy,
+non-primary pane, three-pane clipboard, Search return, collapsed destination,
+analysis drill-down and related authoring paths. The Chapter insertion PTY
+found and fixed creation of a structural item below a Scene; new Chapter
+placement now follows the Beta 1 leaf-Scene hierarchy and the exact production
+shortcut/save/reopen journey passes. Analytics selection now tracks the visible
+result identity rather than relying only on a potentially stale row index.
+
+Status separation: implementation corrections are in progress; targeted
+verification passes for the named journeys; the T4 gate is still failed on
+`78c8e0b` and must be rerun against the next pushed exact revision; human
+acceptance has not occurred. GitHub issue refresh temporarily failed because
+`gh` could not connect to `api.github.com`. Next: finish targeted checks, push,
+repeat T4 at the coherent integration checkpoint, and package Alpha 124 only
+with exact verification evidence. The independent build and launch procedure
+remains `tools/package_uat.sh` plus the generated bundle's `./run.sh`.

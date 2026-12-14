@@ -1,4 +1,31 @@
-# Current checkpoint — cross-parent Scene movement, 14 December 2026
+# Current checkpoint — Alpha UAT 124 delivery, 14 December 2026
+
+Author priority for this checkpoint: stop feature work and deliver Alpha 124;
+do not run full T4. GitHub connector review confirms today's #105 findings:
+Chapter→Scene conversion fails; a singleton scratch buffer is required
+(multiple/hidden scratch entries were observed); Quick Compile needs
+configurable per-Book defaults exposed in Book metadata and must create the
+project-name output in the project folder without overwriting unrelated files.
+These remain outstanding and are added to Alpha 124's retest checklist. #105
+also records human passes for focused-pane Open File destination, remembered
+external-file directory, and external reference-buffer closure.
+
+All three outstanding targeted PTY journeys pass after correcting Scene
+movement to use the first adjacent valid outline container rather than
+preferring a same-type container: collapsed-destination movement, non-primary
+Outline insertion, and Scene movement between Chapter/Section parents in both
+directions. Exact output is retained in `/tmp/alpha124-targeted-final2.log`.
+The last full T4 on `78c8e0b` failed in production PTY (175 passed, 18 failed,
+1 ignored). No T4 is run for this alpha by author instruction; focused passes
+do not imply a complete T4.
+
+Package from the resulting pushed commit with
+`tools/package_uat.sh --number 124 --commit <commit>`. Verify checksums,
+launcher/sample-open/clean-exit smoke and `current-test`; preserve author data.
+Alpha 89 is unmanaged and will not be removed by managed retention. Human
+acceptance remains open.
+
+# Prior checkpoint — cross-parent Scene movement, 14 December 2026
 
 Working implementation extends #111/#114 Shift+Up/Down movement across the
 first/last child boundary of any Scene parent. It walks the mixed outline
@@ -6027,3 +6054,42 @@ active child's calculated target from 50 to 100, and restoration returns both
 children to 50. The focused test passes; warnings-denied storage Clippy,
 formatting and diff checks pass. This is targeted verification only; no complete
 storage rerun or T4 was run after adding it.
+
+## Alpha UAT 124 — hierarchy and pane regression checkpoint, 14 December 2026
+
+Exact T4 on pushed revision `78c8e0b` completed the workspace suites and
+terminal unit suite, then failed in the production PTY target: 175 passed,
+18 failed, 1 ignored in 3,790.58 seconds. The full retained log is
+`/tmp/wide-t4-78c8e0b.log`. Failures covered hierarchy insertion/movement,
+Book-root ordering, multi-pane authoring, analysis drill-down and outdated
+terminal-screen expectations. This is a failed integration gate; do not
+represent `78c8e0b` as a clean T4 revision.
+
+Focused reruns on the current working source have passed for Book-root mixed
+hierarchy, non-primary Outline insertion, cross-container Scene/Chapter
+movement, collapsed destination reveal, split-pane Outline, three-pane
+clipboard authoring, Search return, analysis drill-down, and related menu
+creation and persistence workflows. The production Chapter-shortcut journey
+exposed a real defect: a selected Scene inside a Chapter was treated as a
+parent for the new Chapter. This conflicted with the approved Beta 1 leaf-Scene
+rule. Creation now places the Chapter at the adjacent valid structural level;
+the exact non-primary-pane create/save/reopen PTY passes. Recursive Scene
+support and existing regression coverage remain; no further recursive Scene
+acceptance is required for Beta 1.
+
+T4 also exposed a real analytics-result identity risk: Enter could resolve a
+recalculated result at a stale list index. Result selection now retains the
+visible row identity in pane-local state, and the analytics PTY verifies
+navigation to the selected source. The test harness had stale screen
+assumptions and over-queued navigation keys; corrections wait for observable
+selection changes and retain persisted-target assertions.
+
+The current source is not yet packaged or T4-clean. A focused terminal binary
+test run is in progress; formatting, Python syntax and diff checks passed
+before it. GitHub issue refresh was attempted but the environment could not
+connect to `api.github.com`; recheck comments before the next issue-specific
+increment. Protect untracked `.serena/`, `UAT/`, and Python cache directories.
+Next: complete affected unit/PTY verification, commit and push this correction,
+run full T4 against that exact revision, correct any genuine failures, then
+build Alpha 124 with an accurate checklist and verification manifest. Human
+acceptance remains open.

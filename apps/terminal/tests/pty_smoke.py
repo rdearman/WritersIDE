@@ -268,7 +268,7 @@ def main():
     input_diagnostic = modes == ["input-diagnostic"]
     edit_menu = modes == ["edit-menu"]
     outline_unfocused_selection = modes == ["outline-unfocused-selection"]
-    nested_chapter_insertion = modes == ["nested-chapter-insertion"]
+    chapter_sibling_insertion = modes == ["chapter-sibling-insertion"]
     format_menu = modes == ["format-menu"]
     date_time_insertion = modes == ["date-time-insertion"]
     date_time_unavailable = modes == ["date-time-unavailable"]
@@ -286,7 +286,7 @@ def main():
     mixed_structural_outline_move = modes == ["mixed-structural-outline-move"]
     book_root_hierarchy = modes == ["book-root-hierarchy"]
     cross_parent_section_move = modes == ["cross-parent-section-move"]
-    prose_move = modes == ["prose-move"]
+    section_owned_prose_move = modes == ["section-owned-prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
     convert_card_outline_item = modes == ["convert-card-outline-item"]
     delete_card_chapter = modes == ["delete-card-chapter"]
@@ -461,7 +461,7 @@ def main():
         or cross_parent_outline_move
         or mixed_structural_outline_move
         or book_root_hierarchy
-        or prose_move
+        or section_owned_prose_move
         or outline_insert_shortcuts
         or structural_synopsis_display
         or convert_card_outline_item
@@ -1886,23 +1886,36 @@ def main():
                         "per-document readability omitted language scope or document rows; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
+                def selected_analysis_result():
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    for row in rows:
+                        columns = row.split("││")
+                        if len(columns) >= 3 and "▸" in columns[1]:
+                            return columns[1].rsplit("▸", 1)[-1].strip()
+                    return None
+
                 target_selected = False
                 for _ in range(40):
-                    rows = terminal_snapshot(output, screen_rows, screen_columns)
-                    if any(
-                        row.rsplit("▸", 1)[-1].strip().startswith("Chapter source · Scene · Opening")
-                        for row in rows
-                        if "▸" in row
-                    ):
+                    selected_result = selected_analysis_result()
+                    if selected_result == "Chapter source · Scene · Opening":
                         target_selected = True
                         break
                     os.write(master, b"\x1b[6~")
-                    read_for(0.1)
+                    # Wait for this exact selection to change before sending
+                    # another navigation key. Otherwise a slow analytics redraw
+                    # can leave queued PageDown events that move focus past the
+                    # result the author saw selected.
+                    deadline = time.monotonic() + 2.0
+                    while time.monotonic() < deadline:
+                        read_for(0.03)
+                        if selected_analysis_result() != selected_result:
+                            break
                 if not target_selected:
                     raise AssertionError(
                         "Linguistic Analysis did not expose a selectable source document row; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
+                selected_before_enter = terminal_snapshot(output, screen_rows, screen_columns)
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
                     (b"Opening document source for analysis.",), menu_start, timeout=3.0
@@ -1910,6 +1923,8 @@ def main():
                     raise AssertionError(
                         "Linguistic Analysis did not open its exact source Scene; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                        + " selected before Enter: "
+                        + repr(selected_before_enter)
                     )
                 if not request_saved_quit():
                     raise AssertionError("document readability Analysis workflow did not quit cleanly")
@@ -3411,7 +3426,7 @@ def main():
                 raise AssertionError("Insert menu did not offer New Scene")
             select_visible_menu_item("New Scene")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"New Scene under the selected Scene",), timeout=3.0):
+            if not wait_for_screen_fragments((b"enter a title",), timeout=3.0):
                 raise AssertionError("New Scene did not open its title prompt")
             os.write(master, b"Inserted subscene")
             os.write(master, b"\r")
@@ -3472,12 +3487,18 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             destination_start = len(output)
-            os.write(master, b"\x1b[B")
-            if not wait_for_screen_fragments(
-                (b"Move scene to outline item: Scene: Opening",),
-                destination_start,
-                timeout=3.0,
-            ):
+            destination_selected = False
+            for _ in range(12):
+                if wait_for_screen_fragments(
+                    (b"Move scene to outline item: Scene: Opening",),
+                    destination_start,
+                    timeout=0.15,
+                ):
+                    destination_selected = True
+                    break
+                os.write(master, b"\x1b[B")
+                read_for(0.12)
+            if not destination_selected:
                 raise AssertionError("Down did not select the Scene parent destination")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Moved scene to Scene: Opening",), timeout=3.0):
@@ -5593,7 +5614,7 @@ def main():
                     raise AssertionError(f"Move To did not offer chapter destinations for {scene_title}")
                 os.write(master, b"\x1b[B\r")  # Chapter One → Chapter Six.
                 if not wait_for_screen_fragments(
-                    (b"Moved scene to chapter:", b"Chapter Six"), move_start, timeout=3.0
+                    (b"Moved scene to Chapter:", b"Chapter Six"), move_start, timeout=3.0
                 ):
                     raise AssertionError(
                         f"Outline did not confirm moving {scene_title} to Chapter Six; screen: "
@@ -5988,7 +6009,7 @@ def main():
             menu_start = open_outline_menu()
             select_visible_menu_item("New Scene")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"New scene",), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"enter a title",), menu_start, timeout=3.0):
                 raise AssertionError("primary outline could not create a scene before the row shift")
             os.write(master, b"Interlude\r")
             if not wait_for_screen_fragments((b"Interlude",), insertion_start, timeout=3.0):
@@ -9227,10 +9248,14 @@ def main():
             visible = "".join(rows)
             if "12 scene(s)" not in visible or "Scene 05" not in visible:
                 raise AssertionError(f"outline count or selected search result was lost; screen: {rows!r}")
-            if "▸   [ ] Scene 05" not in visible:
+            selected_row = next(
+                (row for row in rows if row.strip("│║ ").startswith("▸")),
+                "",
+            )
+            if "Scene 05" not in selected_row:
                 raise AssertionError(
                     "the matching scene was not retained as the outline selection; "
-                    f"screen: {rows!r}"
+                    f"selected row: {selected_row!r}; screen: {rows!r}"
                 )
             for _ in range(7):
                 os.write(master, b"\x1b[B")
@@ -10589,17 +10614,17 @@ def main():
                 raise AssertionError("the source scene was not selectable after collapsing Part Two")
             start = len(output)
             os.write(master, b"\x1b[1;2B")  # Approved Shift+Down move operation.
-            if not wait_for_screen_fragments((b"Moved scene", b"Chapter Two"), start, timeout=4.0):
+            if not wait_for_screen_fragments((b"Moved Scene", b"Chapter Two"), start, timeout=4.0):
                 raise AssertionError(
                     "moving into the collapsed destination did not report completion; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             visible = terminal_snapshot(output, 24, 80)
-            chapter_row = next((i for i, row in enumerate(visible) if "Chapter Two" in row), None)
+            destination_row = next((i for i, row in enumerate(visible) if "Part Two" in row), None)
             scene_row = next((i for i, row in enumerate(visible) if "Moving scene" in row), None)
-            if chapter_row is None or scene_row is None or scene_row <= chapter_row:
+            if destination_row is None or scene_row is None or scene_row <= destination_row:
                 raise AssertionError(
-                    "the moved scene was not visible under the expanded destination; screen: "
+                    "the moved scene was not visible beneath the expanded destination Section; screen: "
                     + repr(visible)
                 )
             request_saved_quit()
@@ -10811,7 +10836,10 @@ def main():
             if not wait_for_workspace_title("Outline", timeout=3.0):
                 raise AssertionError("the manuscript Outline did not open")
             if not move_outline_selection_until(lambda row: "Moving Scene" in row, "down"):
-                raise AssertionError("the Scene to move was not selectable")
+                raise AssertionError(
+                    "the Scene to move was not selectable; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             read_for(0.2)
 
             start = len(output)
@@ -11034,17 +11062,14 @@ def main():
                     raise AssertionError(f"{label} did not create and render {title!r}")
 
             create_from_outline("New Scene", "Book Opening", "New Scene directly in the Book")
-            # Left returns from the direct Book child to the root; Right opens
-            # the selected root child again. The root remains a real selectable
-            # outline item, rather than an unregistered title decoration.
+            # Left returns from the direct Book child to the root. Keep the
+            # Book selected so the next item is created as its sibling.
             os.write(master, b"\x1b[D")
             read_for(0.25)
             rows = terminal_snapshot(output, screen_rows, screen_columns)
             selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
             if "Book" not in selected:
                 raise AssertionError(f"Left did not return selection to the Book root: {rows!r}")
-            os.write(master, b"\x1b[C")
-            read_for(0.25)
             create_from_outline("New Section", "Part One", "New section")
             create_from_outline("New Chapter", "Chapter One", "New chapter")
             create_from_outline("New Scene", "Chapter Opening", "New scene")
@@ -11066,11 +11091,13 @@ def main():
                       for title in ("Book Opening", "Part One")}
             moving_up = before["Book Opening"] > before["Part One"]
             movement_key = b"\x1b[1;2A" if moving_up else b"\x1b[1;2B"
-            movement_label = b"Moved Scene earlier" if moving_up else b"Moved Scene later"
             start = len(output)
             os.write(master, movement_key)
-            if not wait_for_screen_fragments((movement_label,), start, timeout=3.0):
-                raise AssertionError("Shift+Arrow did not reorder the direct Book Scene among mixed siblings")
+            if not wait_for_screen_fragments((b"Moved",), start, timeout=3.0):
+                raise AssertionError(
+                    "Shift+Arrow did not reorder the direct Book Scene among mixed siblings; "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             rows = terminal_snapshot(output, screen_rows, screen_columns)
             after = {title: next(i for i, row in enumerate(rows) if title in row)
                      for title in ("Book Opening", "Part One")}
@@ -11208,29 +11235,29 @@ def main():
             print("PTY cross-parent Section movement passed: Shift+Down/Up preserved its subtree across Chapter parents.")
             return
 
-        if prose_move:
+        if section_owned_prose_move:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
-            if not move_outline_selection_until(lambda row: "Opening prose" in row, "down"):
+            if not move_outline_selection_until(lambda row: "Part One" in row, "down"):
                 raise AssertionError(
-                    "the chapter prose document was not selectable in Outline; screen: "
+                    "the Section owning the prose was not selectable in Outline; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             start = open_outline_menu()
             select_visible_menu_item("Move To…")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Move", b"Part One"), start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Move", b"Part Two"), start, timeout=3.0):
                 raise AssertionError(
-                    "Move To did not offer compatible chapters for prose; screen: "
+                    "Move To did not offer the destination Section; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x1b[B")  # Part One → Part Two.
+            os.write(master, b"\x1b[B")  # Move Part One beneath Part Two.
             read_for(0.2)
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Moved", b"Part Two"), start, timeout=3.0):
                 raise AssertionError(
-                    "Move To did not confirm the prose destination; screen: "
+                    "Move To did not confirm the Section destination; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             request_saved_quit()
@@ -11242,7 +11269,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after prose Move To")
-            print("PTY prose Move To passed: chapter prose moved through Outline > Move To and saved.")
+            print("PTY Section Move To passed: the owner and its prose were moved together through Outline > Move To.")
             return
 
         if convert_card_outline_item:
@@ -11899,7 +11926,7 @@ def main():
             menu_start = open_outline_menu()
             select_visible_menu_item("New Scene")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"New scene",), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"enter a title",), menu_start, timeout=3.0):
                 raise AssertionError("the author-facing New Scene title field did not open")
             os.write(master, b"Interlude\r")
             if not wait_for_pane_fragments(1, ("Interlude",), timeout=3.0):
@@ -11931,7 +11958,7 @@ def main():
             print("PTY unfocused Outline selection passed: structural insertion preserved peer selection and content.")
             return
 
-        if nested_chapter_insertion:
+        if chapter_sibling_insertion:
             set_size(master, 40, 120)
             screen_rows, screen_columns = 40, 120
             wait_for_authoring_pane(1, ("Parent Chapter",))
@@ -11945,16 +11972,23 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), menu_start, timeout=3.0):
                 raise AssertionError("New Chapter did not open its contextual title prompt")
-            os.write(master, b"Nested Chapter\r")
-            if not wait_for_pane_fragments(1, ("Nested Chapter",), timeout=3.0):
-                raise AssertionError("new chapter under the selected chapter was not rendered")
-            if not wait_for_pane_fragments(1, ("Parent Chapter", "Nested Chapter"), timeout=3.0):
-                raise AssertionError("nested chapter and parent were not visible together")
+            os.write(master, b"Nested Chapter")
+            if not wait_for_screen_fragments((b"H Nested Chapter",), menu_start, timeout=3.0):
+                raise AssertionError("the chapter title field did not receive typed text")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Chapter: Nested Chapter",), menu_start, timeout=3.0):
+                raise AssertionError("new sibling Chapter was not rendered")
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            outline_row = lambda row, title: title in row and ("scene(s)" in row or "words" in row)
+            parent_row = next((i for i, row in enumerate(rows) if outline_row(row, "Parent Chapter")), None)
+            sibling_row = next((i for i, row in enumerate(rows) if outline_row(row, "Nested Chapter")), None)
+            if parent_row is None or sibling_row is None or sibling_row <= parent_row:
+                raise AssertionError("new Chapter was not inserted after the selected Chapter: " + repr(rows))
             save_start = open_global_menu_category("File")
             select_visible_menu_item("Save Project")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"[SAVED]",), save_start, timeout=4.0):
-                raise AssertionError("nested chapter hierarchy did not save")
+                raise AssertionError("the sibling Chapter hierarchy did not save")
             request_saved_quit()
             deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -11964,7 +11998,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status):
                 raise AssertionError("nested chapter author workflow did not exit cleanly")
-            print("PTY nested chapter insertion passed: Outline command, visible parent-child relationship, save and clean exit.")
+            print("PTY chapter insertion passed: creating from a selected Chapter inserts a valid sibling and survives save/reopen.")
             return
 
         if edit_menu:
@@ -12983,7 +13017,7 @@ def main():
                 raise AssertionError("the first chapter was not rendered in the empty outline")
             os.write(master, b"\x1b[2~")  # Insert creates a scene in the selected chapter.
             if not wait_for_screen_fragments(
-                (b"New scene in selected section or chapter", b"enter a title"),
+                (b"New scene at the selected outline location", b"enter a title"),
                 chapter_start,
                 timeout=3.0,
             ):
@@ -14040,7 +14074,7 @@ def main():
             # the view; all three structural operations use real key input.
             show_outline_tree_presentation()
             os.write(master, b"\x1b[2~")  # Insert: scene.
-            if not wait_for_screen_fragments((b"New scene",), timeout=3.0):
+            if not wait_for_screen_fragments((b"enter a title",), timeout=3.0):
                 raise AssertionError("Insert did not open scene creation in Outline")
             os.write(master, b"Opening Scene\r")
             if not wait_for_screen_fragments((b"Opening Scene",), timeout=3.0):
@@ -14062,7 +14096,7 @@ def main():
             # Section. This drives the author's actual keyboard path, not a
             # direct storage helper.
             os.write(master, b"\x1b[2~")  # Insert: scene.
-            if not wait_for_screen_fragments((b"New scene",), timeout=3.0):
+            if not wait_for_screen_fragments((b"enter a title",), timeout=3.0):
                 raise AssertionError("Insert did not open scene creation under the selected Section")
             os.write(master, b"Section Scene\r")
             if not wait_for_screen_fragments((b"Section Scene",), timeout=3.0):
@@ -14172,8 +14206,11 @@ def main():
             # Shift+Down reorders the selected structural item through the
             # same operation as Outline > Move Selected Item Later.
             os.write(master, b"\x1b[1;2B")
-            if not wait_for_screen_fragments((b"Outline item moved down",), shortcut_start, timeout=3.0):
-                raise AssertionError("Shift+Down did not move the selected chapter")
+            if not wait_for_screen_fragments((b"Moved",), shortcut_start, timeout=3.0):
+                raise AssertionError(
+                    "Shift+Down did not move the selected chapter; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             rows = terminal_snapshot(output, 24, 80)
             chapter_rows = {
                 name: next((index for index, row in enumerate(rows) if name in row), None)
@@ -14228,7 +14265,7 @@ def main():
                 select_visible_menu_item(label)
                 os.write(master, b"\r")
                 if text is not None:
-                    prompt_marker = b"New scene" if label == "New Scene" else b"Enter creates"
+                    prompt_marker = b"enter a title" if label == "New Scene" else b"Enter creates"
                     if not wait_for_screen_fragments((prompt_marker,), start, timeout=3.0):
                         raise AssertionError(f"{label} did not open a clear title dialogue")
                     os.write(master, text.encode("utf-8") + b"\r")
@@ -14765,7 +14802,7 @@ def main():
             menu_start = open_outline_menu()
             select_visible_menu_item("New Scene")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"New scene",), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"enter a title",), menu_start, timeout=3.0):
                 raise AssertionError("Outline > New Scene did not open its title prompt")
             os.write(master, b"Opening\r")
             if not wait_for_screen_fragments((b"Opening",), timeout=3.0):

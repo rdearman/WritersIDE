@@ -1,5 +1,25 @@
 # Current Alpha UAT limitations
 
+## Alpha 124 checkpoint — verification limitations and new #105 findings
+
+- Alpha 124 is an exploratory UAT package, not a T4-verified release
+  candidate. The last full T4 was on `78c8e0b` and failed in PTY with 175
+  passed, 18 failed, and 1 ignored. The three remaining targeted journeys
+  were rerun on the packaged source: collapsed-destination Scene movement,
+  non-primary Outline insertion, and Chapter/Section Scene movement; all
+  passed. No full workspace or production PTY suite was run for Alpha 124.
+- Today’s #105 human UAT reports Chapter-to-Scene conversion cancellation;
+  multiple scratch buffers instead of one shared scratch; and no useful
+  one-command Quick Compile. Quick Compile defaults must be stored per Book,
+  exposed in Book metadata, and create the project-name output in the project
+  folder without silently overwriting unrelated files. These defects are not
+  corrected or human-retested by this package.
+- #105 also confirms Alpha 123 Open File destination and remembered-directory
+  behavior, and external reference-buffer closure passed human UAT. Do not infer
+  that other external-file workflows passed.
+- Remaining Beta 1 scope and human acceptance gates remain open in the
+  relevant GitHub issues and development handover.
+
 ## Latest source checkpoint for packages built from this revision
 
 The current source extends Alpha 118 with deterministic English readability

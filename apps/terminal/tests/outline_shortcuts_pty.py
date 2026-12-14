@@ -108,7 +108,7 @@ try:
         send(b"\x1b[B")
     selected("Original")
     send(b"\x1b[2~")
-    wait("New scene")
+    wait("enter a title")
     send(b"Inserted Scene")
     wait("Inserted Scene", timeout=30)
     send(b"\r")

@@ -218,9 +218,14 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Retest Alpha 121 multiline Synopsis fields with blank paragraphs; navigate by Tab through Synopsis and Custom Metadata and confirm focus highlights the field being edited after save/reopen.
 - [ ] Retest Alpha 121 external-file opening from Pane 2: only Pane 2 changes, Pane 1 remains unchanged, no extra pane is created, and opening a second reference still targets the invoking pane.
 - [ ] Copy text from the external reference pane into a different manuscript pane, save, close and reopen; verify both source and destination contents.
+- [ ] With Outline, Editor and reference buffers open together, use Ctrl+\\ followed by Tab and pane number plus mouse clicks; verify each focus change preserves pane contents, independent selection/cursor/scroll and edits only the focused document.
 - [ ] Retest Alpha 121 File > Save Project followed immediately by Quit; confirm no redundant save prompt appears when clean. A dirty scratch buffer must still request explicit save/discard confirmation.
 - [ ] On the Alpha 121 imported-project workflow, inspect heading visibility and TOC controls; compare the reported first-paragraph typography with the source and compiled output without using or changing private manuscript data.
 - [ ] Confirm the selectable Book root is shown; create a Scene directly under the Book.
+- [ ] From a new and an upgraded project, select the Book root and use the visible Outline menu and advertised keyboard commands to create Sections, Chapters and direct Book-level Scenes; collapse/expand Book, Sections and Chapters and verify the selected row stays visible.
+- [ ] Create a mixed sibling sequence of Scene, Section and Chapter; use Earlier/Later and Move To across valid parent boundaries, then save, close and reopen to confirm exact order, parent identity, destination expansion and retained selection.
+- [ ] From a selected Scene, insert a Chapter and Section using their advertised shortcuts; confirm Scenes remain leaf items for Beta 1 and each created structural item appears at the valid adjacent level.
+- [ ] Verify direct Book-level insertion, structural insertion order, duplication and movement leave prose, metadata, inclusion, associations and manual budgets attached to the same stable items.
 - [ ] Open Tools > Book Metadata; edit Book Title, Author and Genre, define a Book custom field such as cover-artist, compile <\$project-title>, <\$authorname>, <\$genre> and <\$cover-artist>, then save/reopen and confirm values and canonical source are preserved.
 - [ ] Create Sections, Chapters and Scenes under every permitted parent; reject invalid parent-child combinations without changing data.
 - [ ] Treat Scenes as leaf items for Beta 1 acceptance; do not require creation or manipulation of descendants beneath Scenes.
@@ -240,6 +245,7 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] If Shift+Insert differs in your terminal, launch diagnostic mode with ./run.sh --debug, repeat the shortcut, then share the allowlisted diagnostic log path displayed by WIDE. It never records manuscript text or paste contents.
 - [ ] Retest UAT 104-002 chapter/section shortcuts, 104-007 inline character/plot editing, 104-008 POV role label, 104-012 formatting/indentation, 104-014–016 interactive spelling review, 104-018 Editor + Grammar + unfocused Outline, and 104-019 temporary activity-pane Escape lifecycle.
 - [ ] In Analysis > Writing Progress, verify plot coverage: scene and word counts per plot, unassigned scenes, explicit denominators, and overlapping assignments (totals can exceed 100%).
+- [ ] In the hierarchical analytics browser, select a visible plot/character/readability result and press Enter; verify the exact displayed source Scene opens/highlights while analysis focus remains stable, including after paging and category changes.
 - [ ] Verify scene status and POV distributions show clear denominators, configured status labels, missing assignments and one-decimal percentages.
 - [ ] Verify hierarchical word-budget analytics reconcile Book, Section, Chapter and Scene actual counts with manual/calculated targets, including direct Book scenes and nested prose.
 - [ ] Verify character coverage: scenes/words per character, POV/major/minor/off-camera/mentioned role counts, absent characters, and scenes without character associations. Words count each associated scene in full, so overlapping totals can exceed the manuscript denominator.
@@ -259,6 +265,9 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Export Scene Purpose as SVG; verify the active-scene denominator, unspecified-scene category, and one-purpose-per-scene disclosure.
 - [ ] In Analysis, verify conflict-profile coverage, missing image alt-text diagnostics, and heading-hierarchy warnings/source drill-down against the synthetic manuscript.
 - [ ] The Alpha 108 character and plot coverage rows are compact summaries, not the approved hierarchical analytics browser, drill-down, configurable reports or CSV export.
+- [ ] Retest #105 Chapter-to-Scene conversion; confirm a leaf Chapter converts without cancellation and preserves content, identity, metadata, associations and order.
+- [ ] Retest #105 scratch lifecycle: repeated open/split/switch/close uses one shared scratch identity; Save As preserves content into a named document and leaves one clean scratch; dirty scratch prompts safely on quit.
+- [ ] Retest #105 per-Book Quick Compile defaults from Book metadata, including format persistence after reopen, project-name output in the project folder, repeat compilation and no silent overwrite of unrelated files.
 EOF
 
 if ! grep -Fq 'launch diagnostic mode with ./run.sh --debug' "$BUNDLE_STAGE/UAT-CHECKLIST.md" \

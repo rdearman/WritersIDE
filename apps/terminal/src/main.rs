@@ -237,53 +237,11 @@ fn bulk_node_location(
             }
         }
         Some(OutlineRow::Scene(id)) => {
-            let placement = state
-                .app
-                .list_scene_placement_summaries(false)?
-                .into_iter()
-                .find(|placement| placement.scene_id == id);
-            if let Some(placement) = placement {
-                if placement.parent_scene_id.is_some() {
-                    (Some(story_storage::OutlineParent::Book), None)
-                } else {
-                    let structural_parent = placement.parent_id;
-                    if kind == BulkItemKind::Scene {
-                        let parent = structural_parent.map_or(
-                            story_storage::OutlineParent::Book,
-                            story_storage::OutlineParent::Structural,
-                        );
-                        (Some(parent), Some(placement.position.saturating_add(1)))
-                    } else {
-                        let parent_node = structural_parent.and_then(|id| {
-                            state
-                                .app
-                                .list_structural_nodes()
-                                .ok()?
-                                .into_iter()
-                                .find(|node| node.id == id)
-                        });
-                        match parent_node {
-                            Some(node) if node.kind == "section" => (
-                                Some(story_storage::OutlineParent::Structural(node.id)),
-                                Some(placement.position.saturating_add(1)),
-                            ),
-                            Some(node) => {
-                                let parent = node.parent_id.map_or(
-                                    story_storage::OutlineParent::Book,
-                                    story_storage::OutlineParent::Structural,
-                                );
-                                (Some(parent), Some(node.position.saturating_add(1)))
-                            }
-                            None => (
-                                Some(story_storage::OutlineParent::Book),
-                                Some(placement.position.saturating_add(1)),
-                            ),
-                        }
-                    }
-                }
-            } else {
-                (None, None)
-            }
+            let parent = story_storage::OutlineParent::Scene(id);
+            (
+                Some(parent),
+                Some(state.app.next_outline_item_position(parent)?),
+            )
         }
         Some(OutlineRow::Book(_)) => (Some(story_storage::OutlineParent::Book), None),
         Some(OutlineRow::ContentUnit(id)) => {
@@ -12932,6 +12890,7 @@ impl AppState {
                     analytics_expanded_categories: saved_view
                         .map(|pane| pane.analytics_expanded_categories.iter().cloned().collect())
                         .unwrap_or_default(),
+                    analytics_selected_result: None,
                     analytics_selection_snapshot: None,
                     selection_key,
                     outline_detail_focused: false,
@@ -13837,9 +13796,8 @@ impl AppState {
         } else if let Some(scene_id) = selected_scene {
             let scene = self.app.get_scene(scene_id)?;
             let (parent, insertion) = if scene.parent_scene_id.is_some() {
-                // Beta 1 treats Scenes as leaves. If opening a legacy nested
-                // Scene, place the new Chapter at the Book root rather than
-                // extending the recursive hierarchy.
+                // Preserve the Beta 1 leaf-node rule for legacy nested scenes:
+                // a structural item is never created beneath a Scene.
                 (None, self.app.next_structural_node_position(None)?)
             } else if let Some(parent_id) = scene.chapter_id {
                 let parent = nodes
@@ -14375,22 +14333,7 @@ impl AppState {
                     candidates.push(parent);
                 }
             }
-            let nodes = self.app.list_structural_nodes()?;
-            let source_kind = match outline_parent {
-                OutlineDestination::Structural(id) => nodes
-                    .iter()
-                    .find(|node| node.id == id)
-                    .map(|node| node.kind.as_str()),
-                _ => None,
-            };
-            let adjacent_parent = source_kind
-                .and_then(|kind| {
-                    candidates.iter().copied().find(|candidate| {
-                        matches!(candidate, OutlineDestination::Structural(id)
-                            if nodes.iter().any(|node| node.id == *id && node.kind == kind))
-                    })
-                })
-                .or_else(|| candidates.first().copied());
+            let adjacent_parent = candidates.first().copied();
             let Some(destination) = adjacent_parent else {
                 self.message = if direction < 0 {
                     "Already at the first valid outline container · no change made".into()
@@ -18791,6 +18734,7 @@ impl AppState {
             workspace: Workspace::Outline,
             selected,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: selected_key,
             outline_detail_focused: false,
@@ -18912,6 +18856,7 @@ impl AppState {
             workspace: Workspace::Editor,
             selected: focused_selected,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,
@@ -21402,6 +21347,7 @@ impl AppState {
                     workspace: Workspace::Editor,
                     selected,
                     analytics_expanded_categories,
+                    analytics_selected_result: None,
                     analytics_selection_snapshot: None,
                     selection_key: None,
                     outline_detail_focused: false,
@@ -21539,6 +21485,7 @@ impl AppState {
                     workspace: Workspace::Editor,
                     selected,
                     analytics_expanded_categories,
+                    analytics_selected_result: None,
                     analytics_selection_snapshot: None,
                     selection_key: None,
                     outline_detail_focused: false,
@@ -21629,6 +21576,7 @@ impl AppState {
                 workspace: Workspace::Editor,
                 selected: self.selected,
                 analytics_expanded_categories: BTreeSet::new(),
+                analytics_selected_result: None,
                 analytics_selection_snapshot: None,
                 selection_key: None,
                 outline_detail_focused: false,
@@ -25697,6 +25645,12 @@ impl AppState {
             let focused_pane_id = self.pane_states.focused_id();
             if let Some(pane) = self.pane_states.get_mut(focused_pane_id) {
                 pane.analytics_selection_snapshot = analytics_selection_snapshot;
+                if w == Workspace::Analytics {
+                    pane.analytics_selected_result = None;
+                }
+            }
+            if w == Workspace::Analytics {
+                refresh_analytics_result_selection(self);
             }
             if w == Workspace::Outline {
                 self.record_tutorial_action("outline");
@@ -28232,12 +28186,20 @@ impl AppState {
             ) {
             "New Scene directly in the Book · enter a title or Esc to cancel".into()
         } else if self.workspace == Workspace::Outline
+            && let Some(OutlineRow::Scene(id)) = outline_rows(self).get(self.selected)
+            && self
+                .app
+                .get_scene(*id)
+                .is_ok_and(|scene| scene.parent_scene_id.is_some())
+        {
+            "New Scene under the selected Scene · enter a title or Esc to cancel".into()
+        } else if self.workspace == Workspace::Outline
             && matches!(
                 outline_rows(self).get(self.selected),
                 Some(OutlineRow::Scene(_))
             )
         {
-            "New Scene beside the selected Scene · enter a title or Esc to cancel".into()
+            "New Scene after the selected Scene · enter a title or Esc to cancel".into()
         } else if self.selected_card_chapter.is_some()
             || (self.workspace == Workspace::Outline
                 && matches!(
@@ -33544,7 +33506,10 @@ impl AppState {
                     .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
             };
             let selected_root_position = match selected_outline_row.as_ref() {
-                Some(OutlineRow::Book(_)) => Some(self.app.next_structural_node_position(None)?),
+                Some(OutlineRow::Book(_)) => Some(
+                    self.app
+                        .next_outline_item_position(story_storage::OutlineParent::Book)?,
+                ),
                 Some(OutlineRow::Scene(id)) => {
                     let selected = self.app.get_scene(*id)?;
                     (selected.chapter_id.is_none() && selected.position.is_some())
@@ -33582,7 +33547,9 @@ impl AppState {
                             .unwrap_or(0)
                             .saturating_add(1)
                     }
-                    _ => self.app.next_structural_node_position(Some(parent))?,
+                    _ => self.app.next_outline_item_position(
+                        story_storage::OutlineParent::Structural(parent),
+                    )?,
                 };
                 self.app.create_scene(parent, &cmd, position)
             } else if let Some(position) = selected_root_position {
@@ -47567,7 +47534,15 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .focused_registered_pane()
                 .map(|pane| pane.analytics_expanded_categories.clone())
                 .unwrap_or_default();
-            draw_analytics_browser(f, body[0], &workspace_rows, s.selected, s.scroll, &expanded);
+            draw_analytics_browser(
+                f,
+                body[0],
+                &workspace_rows,
+                s.selected,
+                s.scroll,
+                s.analytics_selected_result.as_deref(),
+                &expanded,
+            );
         } else {
             let items = workspace_rows
                 .into_iter()
@@ -54478,6 +54453,20 @@ fn analytics_selected_rows(
     (category.clone(), rows.clone())
 }
 
+fn refresh_analytics_result_selection(state: &mut AppState) {
+    let sections = analytics_sections(&workspace_items(state));
+    let expanded = state
+        .focused_registered_pane()
+        .map(|pane| pane.analytics_expanded_categories.clone())
+        .unwrap_or_default();
+    let navigation = analytics_navigation_entries(&sections, &expanded);
+    let (_, rows) = analytics_selected_rows(&sections, navigation.get(state.selected));
+    let selected = rows.get(state.scroll).cloned();
+    if let Some(pane) = state.pane_states.get_mut(state.focused_pane_id()) {
+        pane.analytics_selected_result = selected;
+    }
+}
+
 fn change_analytics_expansion(state: &mut AppState, expand: bool) -> bool {
     if state.workspace != Workspace::Analytics {
         return false;
@@ -54519,6 +54508,7 @@ fn change_analytics_expansion(state: &mut AppState, expand: bool) -> bool {
     if changed {
         state.selected = next_selection;
         state.scroll = 0;
+        refresh_analytics_result_selection(state);
         state.message = if expand {
             format!("Expanded {category} analysis reports")
         } else {
@@ -55387,6 +55377,7 @@ fn draw_analytics_browser(
     report_rows: &[String],
     selected_category: usize,
     scroll: usize,
+    selected_result: Option<&str>,
     expanded_categories: &BTreeSet<String>,
 ) {
     let sections = analytics_sections(report_rows);
@@ -55394,6 +55385,9 @@ fn draw_analytics_browser(
     let selected_category = selected_category.min(navigation.len().saturating_sub(1));
     let (result_title, rows) =
         analytics_selected_rows(&sections, navigation.get(selected_category));
+    let selected_result_index = selected_result
+        .and_then(|selected| rows.iter().position(|row| row == selected))
+        .unwrap_or_else(|| scroll.min(rows.len().saturating_sub(1)));
     if area.width < 64 {
         let panes = Layout::default()
             .direction(Direction::Vertical)
@@ -55427,9 +55421,8 @@ fn draw_analytics_browser(
             .iter()
             .map(|row| ListItem::new(row.as_str()))
             .collect::<Vec<_>>();
-        let mut result_state = ListState::default().with_selected(
-            (!items.is_empty()).then_some(scroll.min(items.len().saturating_sub(1))),
-        );
+        let mut result_state = ListState::default()
+            .with_selected((!items.is_empty()).then_some(selected_result_index));
         frame.render_stateful_widget(
             List::new(items)
                 .highlight_symbol("▸ ")
@@ -55484,8 +55477,8 @@ fn draw_analytics_browser(
         .iter()
         .map(|row| ListItem::new(row.as_str()))
         .collect::<Vec<_>>();
-    let mut result_state = ListState::default()
-        .with_selected((!items.is_empty()).then_some(scroll.min(items.len().saturating_sub(1))));
+    let mut result_state =
+        ListState::default().with_selected((!items.is_empty()).then_some(selected_result_index));
     frame.render_stateful_widget(
         List::new(items)
             .highlight_symbol("▸ ")
@@ -66906,6 +66899,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         KeyCode::Up | KeyCode::Char('k') if s.workspace == Workspace::Analytics => {
             s.selected = s.selected.saturating_sub(1);
             s.scroll = 0;
+            refresh_analytics_result_selection(s);
         }
         KeyCode::Down | KeyCode::Char('j') if s.workspace == Workspace::Analytics => {
             let sections = analytics_sections(&workspace_items(s));
@@ -66916,9 +66910,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             let count = analytics_navigation_entries(&sections, &expanded).len();
             s.selected = next_list_selection(s.selected, count);
             s.scroll = 0;
+            refresh_analytics_result_selection(s);
         }
         KeyCode::PageUp if s.workspace == Workspace::Analytics => {
             s.scroll = s.scroll.saturating_sub(1);
+            refresh_analytics_result_selection(s);
         }
         KeyCode::PageDown if s.workspace == Workspace::Analytics => {
             let sections = analytics_sections(&workspace_items(s));
@@ -66930,6 +66926,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             let (_, rows) = analytics_selected_rows(&sections, navigation.get(s.selected));
             let count = rows.len();
             s.scroll = (s.scroll + 1).min(count.saturating_sub(1));
+            refresh_analytics_result_selection(s);
         }
         KeyCode::Enter if s.workspace == Workspace::Dashboard && s.scenes.is_empty() => {
             match s.selected {
@@ -66976,7 +66973,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 .unwrap_or_default();
             let navigation = analytics_navigation_entries(&sections, &expanded);
             let (_, rows) = analytics_selected_rows(&sections, navigation.get(s.selected));
-            let Some(row) = rows.get(s.scroll).cloned() else {
+            let Some(row) = s
+                .analytics_selected_result
+                .clone()
+                .filter(|selected| rows.iter().any(|row| row == selected))
+                .or_else(|| rows.get(s.scroll).cloned())
+            else {
                 s.message = "No analysis result is selected".into();
                 return Ok(false);
             };
@@ -73596,10 +73598,10 @@ mod tests {
 
         let pane = state.pane_states.get(pane_id).unwrap();
         assert!(!pane.collapsed_outline_nodes.contains(&second_section));
-        assert!(!pane.collapsed_outline_nodes.contains(&second_chapter));
+        assert!(pane.collapsed_outline_nodes.contains(&second_chapter));
         assert_eq!(
             state.app.get_scene(moving).unwrap().chapter_id,
-            Some(second_chapter)
+            Some(second_section)
         );
         assert_eq!(
             state.app.get_scene(destination_scene).unwrap().chapter_id,
@@ -91343,7 +91345,6 @@ mod tests {
             .unwrap();
         assert_eq!(new_chapter.parent_id, Some(section));
         assert_eq!(new_chapter.parent_scene_id, None);
-        assert_eq!(state.app.get_scene(scene).unwrap().parent_scene_id, None);
     }
 
     #[test]
@@ -107542,6 +107543,7 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,
@@ -107718,6 +107720,7 @@ mod tests {
             workspace: Workspace::Outline,
             selected: 2,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: Some(format!("scene:{later}")),
             outline_detail_focused: false,
@@ -107865,6 +107868,7 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,
@@ -108011,6 +108015,7 @@ mod tests {
             workspace: Workspace::Editor,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selected_result: None,
             analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,

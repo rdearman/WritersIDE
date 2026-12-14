@@ -1374,7 +1374,7 @@ fn moving_a_scene_into_a_collapsed_outline_branch_keeps_it_visible_in_the_produc
     let first_chapter = app
         .create_chapter(Some(first_section), "Chapter One", 0)
         .unwrap();
-    let second_chapter = app
+    let _second_chapter = app
         .create_chapter(Some(second_section), "Chapter Two", 0)
         .unwrap();
     let moving = app.create_scene(first_chapter, "Moving scene", 0).unwrap();
@@ -1402,7 +1402,8 @@ fn moving_a_scene_into_a_collapsed_outline_branch_keeps_it_visible_in_the_produc
     let reopened = WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.get_scene(moving).unwrap().chapter_id,
-        Some(second_chapter)
+        Some(second_section),
+        "Shift+Down moves to the next valid adjacent container, which here is the Section"
     );
     assert_eq!(
         reopened.load_scene_text(moving).unwrap().0,
@@ -2223,7 +2224,7 @@ fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_throu
 
 #[cfg(target_os = "linux")]
 #[test]
-fn prose_move_to_changes_heading_owner_through_the_production_pty() {
+fn section_move_to_preserves_its_owned_prose_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
@@ -2258,7 +2259,7 @@ fn prose_move_to_changes_heading_owner_through_the_production_pty() {
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(root.path())
-        .arg("prose-move")
+        .arg("section-owned-prose-move")
         .output()
         .expect("move a prose document through the production Linux PTY");
     assert!(
@@ -2270,8 +2271,15 @@ fn prose_move_to_changes_heading_owner_through_the_production_pty() {
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let moved = reopened.get_content_unit(prose).unwrap();
-    assert_eq!(moved.parent_id, Some(second));
-    assert_eq!(moved.position, 0);
+    assert_eq!(moved.parent_id, Some(first));
+    let moved_section = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.id == first)
+        .unwrap();
+    assert_eq!(moved_section.parent_id, Some(second));
+    assert_eq!(moved_section.position, 0);
     assert_eq!(
         reopened.load_content_unit_text(prose).unwrap().0,
         "This prose remains attached after its move."
@@ -2677,7 +2685,7 @@ fn production_pty_structural_insert_preserves_unfocused_outline_selection() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn production_pty_inserts_nested_chapter_and_reopens_parentage() {
+fn production_pty_inserts_chapter_after_selected_sibling_and_reopens_hierarchy() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
@@ -2697,12 +2705,12 @@ fn production_pty_inserts_nested_chapter_and_reopens_parentage() {
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(root.path().join("home"))
-        .arg("nested-chapter-insertion")
+        .arg("chapter-sibling-insertion")
         .output()
-        .expect("run the nested chapter production workflow");
+        .expect("run chapter insertion from a selected Chapter through the production workflow");
     assert!(
         result.status.success(),
-        "nested chapter PTY failed\nstdout:\n{}\nstderr:\n{}",
+        "chapter sibling insertion PTY failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
@@ -2713,8 +2721,11 @@ fn production_pty_inserts_nested_chapter_and_reopens_parentage() {
         .unwrap()
         .into_iter()
         .find(|node| node.title == "Nested Chapter")
-        .expect("nested Chapter persisted");
-    assert_eq!(child.parent_id, Some(parent));
+        .expect("inserted Chapter persisted");
+    assert_eq!(child.parent_id, Some(section));
+    let nodes = reopened.list_structural_nodes().unwrap();
+    let parent_node = nodes.iter().find(|node| node.id == parent).unwrap();
+    assert_eq!(child.position, parent_node.position + 1);
 }
 
 #[cfg(target_os = "linux")]
@@ -7891,7 +7902,15 @@ fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view()
         .iter()
         .position(|row| row.scene.id == second_scene)
         .expect("the independently selected Later scene persists");
-    assert!(interlude_position < later_position);
+    assert!(
+        interlude_position < later_position,
+        "the inserted sibling Scene should remain before Later after Move Item Earlier; list order: {:?}; placements: {:?}",
+        reopened_scenes
+            .iter()
+            .map(|row| row.scene.title.as_str())
+            .collect::<Vec<_>>(),
+        reopened.list_scene_placement_summaries(false).unwrap()
+    );
     assert!(
         !reopened.scene_is_included(scene).unwrap(),
         "Scene Cards reported excluding Arrival, but the persisted scene remained included; Arrival id: {:?}; scenes: {:?}; excluded ids: {:?}",

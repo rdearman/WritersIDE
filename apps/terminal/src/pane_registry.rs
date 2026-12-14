@@ -882,6 +882,10 @@ pub(super) struct PaneState {
     pub(super) selected: usize,
     /// Expanded report branches in this pane's hierarchical Analysis browser.
     pub(super) analytics_expanded_categories: BTreeSet<String>,
+    /// Result identity currently selected in this pane's Analysis browser.
+    /// The report is rebuilt while drawing; retaining the row identity keeps
+    /// Enter routed to the result the author actually saw selected.
+    pub(super) analytics_selected_result: Option<String>,
     /// Optional text captured when opening Linguistic Analysis from a
     /// manuscript selection. This is a report snapshot, not another editable
     /// document buffer; it remains local to the pane and is intentionally not
@@ -1034,6 +1038,7 @@ impl PaneState {
             scene_search_ids: None,
             selected: 0,
             analytics_expanded_categories: BTreeSet::new(),
+            analytics_selected_result: None,
             analytics_selection_snapshot: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
