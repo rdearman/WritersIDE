@@ -1,7 +1,7 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed implementation is `a5097ee`. The current uncommitted #114
-increment extends recursive duplication to a selected Scene root, copying its
+Latest pushed implementation is `f182617`. The #114 increment extends
+recursive duplication to a selected Scene root, copying its
 mixed Scene/Section/Chapter descendants, owned prose, inclusion, character and
 other Scene associations, typed metadata, synopsis, planned words, and mixed
 order. New stable identities are mapped to the copied parent tree. A storage
@@ -21,11 +21,11 @@ the tree marker rather than the selected-item title; it now checks the
 rendered inspector title and the exact author workflow passes. No full T4 or
 human acceptance is claimed.
 
-Latest issue checks found no newer comments than the reviewed entries on #114
-(05:22Z), #111 (03:05Z), #109 (04:39Z), #105 (01:45Z), #112 (02:58Z), and
-#102 (04:21Z). Remaining #114 work includes recursive archive/restore, full
-import/compile/analytics/budget consumer parity and author acceptance. Next,
-commit/push this increment and continue the approved backlog. Preserve
+Latest issue checks found no newer author comments than the reviewed entries
+on #114 (05:22Z), #111 (03:05Z), #109 (04:39Z), #105 (01:45Z), #112
+(02:58Z), and #102 (04:21Z). Remaining #114 work includes recursive
+archive/restore, full import/compile/analytics/budget consumer parity and
+author acceptance. Continue the approved backlog. Preserve
 `.serena/`, `UAT/`, and Python cache directories.
 
 Verification on `884ac55`: focused recursive bulk storage and production PTY

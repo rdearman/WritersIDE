@@ -1,7 +1,7 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision: `a5097ee`. The working tree contains an uncommitted
-#114 correction: Duplicate on a selected Scene now copies its complete mixed
+Latest pushed revision: `f182617`. The #114 correction makes Duplicate on a
+selected Scene copy its complete mixed
 recursive subtree. It remaps Scene/structural parent identities and copies
 prose, inclusion, Scene associations, typed metadata, synopsis, planned words,
 and ordering. Both Scene-root and structural-root subtree duplication now
@@ -13,10 +13,9 @@ structural duplicate storage tests pass; production PTY journeys for each
 subtree kind pass, including save/reopen. Existing Scene content/metadata/
 exclusion PTY passes. Warnings-denied Clippy for storage/app/terminal,
 formatting, PTY Python syntax, and diff checks pass. No T4, UAT package, or
-human acceptance is claimed for this working increment. Remaining #114 items
-include recursive archive/restore and parity in import, compilation,
-analytics, budgeting, and recovery; continue with those after pushing this
-increment.
+human acceptance is claimed. Remaining #114 items include recursive
+archive/restore and parity in import, compilation, analytics, budgeting, and
+recovery.
 
 On `8b8d101`, storage T3 passes 178/178. The focused regression proves nested Scene duplicates preserve
 their Scene parent, mixed order, Book-level placement and reopen integrity;
