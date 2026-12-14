@@ -901,7 +901,11 @@ def main():
                 (row for row in rows if row.strip("│║ ").startswith("▸")),
                 "",
             )
-            if predicate(selected):
+            selected_item = next(
+                (row for row in rows if "Title:" in row and "Enter edits" in row),
+                "",
+            )
+            if predicate(selected) or predicate(selected_item):
                 return True
             os.write(master, key)
             read_for(0.12)
@@ -11017,7 +11021,10 @@ def main():
             show_outline_tree_presentation()
             source_title = "Nested source" if duplicate_outline_scene_recursive else "The First Page"
             if not move_outline_selection_until(lambda row: source_title in row, "down"):
-                raise AssertionError("the scene to duplicate was not selectable")
+                raise AssertionError(
+                    "the scene to duplicate was not selectable: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             start = open_outline_menu()
             select_visible_menu_item("Duplicate")
             os.write(master, b"\r")

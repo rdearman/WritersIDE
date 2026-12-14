@@ -1,25 +1,32 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed implementation is `fd07f81`. Structural Duplicate now traverses
-mixed Section/Chapter/Scene descendants parent-first, remaps copied parent
-identities, and preserves manuscript files, Scene associations, synopsis,
-targets, custom metadata, and mixed order. The root copy is inserted beside
-the source; descendant positions remain intact. This extends the placement
-correction in `47f0ef5`.
+Latest pushed implementation is `a5097ee`. The current uncommitted #114
+increment extends recursive duplication to a selected Scene root, copying its
+mixed Scene/Section/Chapter descendants, owned prose, inclusion, character and
+other Scene associations, typed metadata, synopsis, planned words, and mixed
+order. New stable identities are mapped to the copied parent tree. A storage
+test exposed that both Scene-root and structural-root duplication copied a
+numeric structural word target but reset its manual/calculated mode; both copy
+paths now preserve `word_budget_mode`.
 
-Verification: `cargo test --offline --locked -p story-storage` passes 180/180
-(122.77 s); production PTY duplicates a mixed Section/Scene/Scene/Section/Scene
-branch, saves, exits, reopens, and verifies copied IDs, parent links, and prose;
-the Section-under-Scene placement PTY also passes. Warnings-denied Clippy for
-storage/app/terminal, formatting, PTY Python syntax, and diff checks pass. No
-full T4 or human acceptance is claimed. Remaining #114 duplication work:
-duplicate a selected Scene together with all of its descendants; archive,
-restore, import, and downstream consumer parity also remain open.
+Verification on this source: `cargo test --offline --locked -p story-storage`
+passed 181/181 (135.89 s); focused storage checks also passed for manual budget
+mode, scene metadata/association/inclusion, structural prose inclusion,
+mixed ordering, and reopen integrity. Production PTY journeys for a selected
+Scene mixed subtree and a mixed structural subtree each passed (1/1); existing
+Scene duplication with content/metadata/exclusion passed (1/1). Warnings-denied
+Clippy for storage/app/terminal, formatting, PTY Python syntax and diff checks
+pass. An initial recursive PTY attempt exposed that its selection helper read
+the tree marker rather than the selected-item title; it now checks the
+rendered inspector title and the exact author workflow passes. No full T4 or
+human acceptance is claimed.
 
-Issue comments were checked on #105, #106, #109, #111, #112, #113, #114,
-#115, #117, #79, and #102. The latest #114 comment reports the previous
-structural root-placement fix; no newer author clarification appeared during
-this increment. Preserve `.serena/`, `UAT/`, and Python cache directories.
+Latest issue checks found no newer comments than the reviewed entries on #114
+(05:22Z), #111 (03:05Z), #109 (04:39Z), #105 (01:45Z), #112 (02:58Z), and
+#102 (04:21Z). Remaining #114 work includes recursive archive/restore, full
+import/compile/analytics/budget consumer parity and author acceptance. Next,
+commit/push this increment and continue the approved backlog. Preserve
+`.serena/`, `UAT/`, and Python cache directories.
 
 Verification on `884ac55`: focused recursive bulk storage and production PTY
 passes, existing 20 Chapters × 3 Scenes PTY passes, and affected T3 passes

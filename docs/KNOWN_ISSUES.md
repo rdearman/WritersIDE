@@ -1,3 +1,16 @@
+# 14 December 2026 — #114 selected-Scene recursive duplication (working source)
+
+Duplicate on a selected Scene now copies a mixed recursive subtree, including
+Scene and structural descendants, manuscript files, owned structural prose,
+typed metadata, Scene associations, inclusion and mixed order. A storage
+regression also found and corrected loss of structural manual/calculated word
+budget mode in both Scene-root and structural-root duplicate paths. The
+working source passes storage 181/181 and focused production duplicate PTYs;
+strict affected-crate Clippy and formatting pass. This increment is not yet
+pushed in this checkpoint and has no human acceptance. Recursive archive/
+restore and recursive import, compile, analytics, budgeting and recovery
+parity remain open under #114/#105; full T4 remains open.
+
 # 14 December 2026 — #102 recursive plot progression classification
 
 After recursive Scene parenting was added, the production Analysis grouping

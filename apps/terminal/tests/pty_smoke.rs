@@ -364,12 +364,41 @@ fn outline_duplicate_retains_recursive_scene_parent_in_the_production_pty() {
     let source = app
         .create_scene_under_scene(parent, "Nested source", 0)
         .unwrap();
+    let child_scene = app
+        .create_scene_under_scene(source, "Child Scene", 0)
+        .unwrap();
+    let child_section = app
+        .create_structural_node_under_scene(
+            source,
+            story_core::NodeKind::Section,
+            "Child Section",
+            1,
+        )
+        .unwrap();
+    let deep_scene = app
+        .create_scene_under_scene(child_scene, "Deep Scene", 0)
+        .unwrap();
+    let deep_section = app
+        .create_structural_node_under_scene(
+            deep_scene,
+            story_core::NodeKind::Section,
+            "Deep Section",
+            0,
+        )
+        .unwrap();
+    let final_scene = app.create_scene(deep_section, "Final Scene", 0).unwrap();
     let following = app
         .create_scene_under_scene(parent, "Following Scene", 1)
         .unwrap();
-    let (_, hash) = app.load_scene_text(source).unwrap();
-    app.save_scene_text(source, Some(&hash), "Nested manuscript text.")
-        .unwrap();
+    for (scene, prose) in [
+        (source, "Nested manuscript text."),
+        (child_scene, "Child manuscript text."),
+        (deep_scene, "Deep manuscript text."),
+        (final_scene, "Final manuscript text."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), prose).unwrap();
+    }
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -399,6 +428,47 @@ fn outline_duplicate_retains_recursive_scene_parent_in_the_production_pty() {
     assert_eq!(
         reopened.load_scene_text(copy.scene.id).unwrap().0,
         "Nested manuscript text."
+    );
+    let copied_child = scenes
+        .iter()
+        .find(|scene| {
+            scene.scene.title == "Child Scene" && scene.parent_scene_id == Some(copy.scene.id)
+        })
+        .expect("duplicate contains its Scene child");
+    let copied_section = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.title == "Child Section" && node.parent_scene_id == Some(copy.scene.id))
+        .expect("duplicate contains its structural child");
+    let copied_deep = scenes
+        .iter()
+        .find(|scene| {
+            scene.scene.title == "Deep Scene"
+                && scene.parent_scene_id == Some(copied_child.scene.id)
+        })
+        .expect("duplicate contains nested Scene descendants");
+    let copied_deep_section = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| {
+            node.title == "Deep Section" && node.parent_scene_id == Some(copied_deep.scene.id)
+        })
+        .expect("duplicate contains nested structural descendants");
+    let copied_final = scenes
+        .iter()
+        .find(|scene| {
+            scene.scene.title == "Final Scene" && scene.chapter_id == Some(copied_deep_section.id)
+        })
+        .expect("duplicate contains the deep structural Scene descendant");
+    assert_ne!(copied_child.scene.id, child_scene);
+    assert_ne!(copied_section.id, child_section);
+    assert_ne!(copied_deep.scene.id, deep_scene);
+    assert_ne!(copied_final.scene.id, final_scene);
+    assert_eq!(
+        reopened.load_scene_text(copied_final.scene.id).unwrap().0,
+        "Final manuscript text."
     );
     let child_order = reopened
         .list_scene_placement_summaries(false)

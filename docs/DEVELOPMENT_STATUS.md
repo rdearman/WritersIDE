@@ -1,15 +1,22 @@
 ## Current checkpoint — 14 December 2026
 
-Pushed as `fd07f81`: structural Duplicate now traverses and copies a mixed
-recursive branch, including Sections, Chapters and Scenes beneath Scene
-parents. It remaps parent identities and copies scene prose/associations,
-structural synopsis/targets/custom metadata, and local order. Storage T3
-passes 180/180 (122.77 s); production PTY duplicates a mixed nested branch,
-saves, exits, reopens and verifies identities, placement and prose. The
-Scene-parent structural duplicate PTY also passes. Warnings-denied Clippy,
-formatting, PTY harness syntax and diff checks pass. Full T4 and human
-acceptance remain open. Duplicating a selected Scene with all descendants,
-archive/restore and recursive consumer parity remain outstanding under #114.
+Latest pushed revision: `a5097ee`. The working tree contains an uncommitted
+#114 correction: Duplicate on a selected Scene now copies its complete mixed
+recursive subtree. It remaps Scene/structural parent identities and copies
+prose, inclusion, Scene associations, typed metadata, synopsis, planned words,
+and ordering. Both Scene-root and structural-root subtree duplication now
+retain manual/calculated structural budget mode; a failing regression exposed
+that mode reset.
+
+Verification: affected storage T3 passes 181/181; focused recursive Scene and
+structural duplicate storage tests pass; production PTY journeys for each
+subtree kind pass, including save/reopen. Existing Scene content/metadata/
+exclusion PTY passes. Warnings-denied Clippy for storage/app/terminal,
+formatting, PTY Python syntax, and diff checks pass. No T4, UAT package, or
+human acceptance is claimed for this working increment. Remaining #114 items
+include recursive archive/restore and parity in import, compilation,
+analytics, budgeting, and recovery; continue with those after pushing this
+increment.
 
 On `8b8d101`, storage T3 passes 178/178. The focused regression proves nested Scene duplicates preserve
 their Scene parent, mixed order, Book-level placement and reopen integrity;
