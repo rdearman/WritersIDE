@@ -1,4 +1,4 @@
-# 14 December 2026 — Pasted-source formatting correction (working tree)
+# 14 December 2026 — Alpha UAT 127 pasted-source formatting correction
 
 The latest Alpha 125 report concerns pasted/imported prose with other
 unsupported syntax. In addition to Alpha 126's legacy-preference default
@@ -7,9 +7,13 @@ rendering supported inline Bold/Italic spans and preserving source mappings.
 `story-document` passes 46/46, focused terminal formatting tests pass, and the
 production PTY verifies both commands emit SGR styling, hide Markdown
 delimiters and save the expected canonical Markdown. Strict Clippy, formatting,
-Python syntax and diff checks pass. This increment remains uncommitted and is
-not included in Alpha 126; no T4 or human acceptance is claimed. Latest #105
-connector data still ends with the Alpha 126 retest request at 16:54 UTC.
+Python syntax and diff checks pass. The correction is committed/pushed as
+`bdf9378` and packaged in Alpha UAT 127 at
+`test-builds/alpha-uat-127-bdf9378`; `current-test` points there. Checksums,
+isolated release build, sample DB integrity and package launch/pane/diagnostic
+smokes pass. No T4 or human acceptance is claimed. Safe retention removed Alpha
+124 after preserving its author data and removed inspected cache-only Alpha 89;
+Alpha 125–127 remain.
 
 # 14 December 2026 — Alpha 126 formatting correction
 

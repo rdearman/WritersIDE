@@ -1746,11 +1746,13 @@ Serde default overrode the struct default; Alpha 126 fixes that while
 preserving an explicitly selected Source view. Second, pasted/imported content
 with unsupported constructs (for example an HTML entity or table) forced a
 whole-document raw-source fallback, exposing otherwise supported Bold/Italic
-Markdown delimiters. The current working correction preserves those unsupported
-source constructs while projecting supported inline formatting and source
-ranges. The document crate passes 46/46; production PTYs verify Bold and Italic
-commands on separate pasted-source fixtures, actual SGR 1/3, hidden delimiters
-and saved Markdown. Strict Clippy, formatting and diff checks pass. This
-correction is not yet committed or packaged; human retest and full T4 remain
-open. Underline/Strikethrough menu availability and Org block-quote
+Markdown delimiters. The correction preserves those unsupported source
+constructs while projecting supported inline formatting and source ranges.
+The document crate passes 46/46; production PTYs verify Bold and Italic commands
+on separate pasted-source fixtures, actual SGR 1/3, hidden delimiters and saved
+Markdown. Strict Clippy, formatting and diff checks pass. The correction is
+pushed as `bdf9378` and packaged in Alpha UAT 127 at
+`test-builds/alpha-uat-127-bdf9378`. Package checksums, isolated release build,
+sample integrity and launch/pane/diagnostic smokes pass; human retest and full
+T4 remain open. Underline/Strikethrough menu availability and Org block-quote
 import/rendering remain separate outstanding items.

@@ -1,21 +1,21 @@
-# Current checkpoint — pasted-text inline formatting correction, 14 December 2026
+# Current checkpoint — Alpha UAT 127 formatting correction, 14 December 2026
 
-The Alpha 126 fix only corrected old editor preferences that omitted
-`rendered_markdown`. It did not cover pasted or imported documents containing
-syntax the renderer cannot fully project: the whole document then fell back to
-raw Markdown, exposing Bold/Italic delimiters. The working correction keeps
-unsupported entity/table syntax unchanged while projecting supported inline
-formatting with grapheme-accurate source ranges. Production PTYs exercise the
-Bold and Italic menu commands independently on pasted-source fixtures, assert
-terminal SGR 1/3 and hidden delimiters, then save and verify canonical Markdown
-without changing the unsupported table. `story-document` passes 46/46;
-targeted production PTY and prior rendered-view PTY pass; strict Clippy,
-formatting, Python syntax and diff checks pass. Full T4 and human retest are
-not claimed. Alpha 126 predates this uncommitted correction. Next: commit and
-push, package a new exploratory UAT candidate, then resume retained Beta 1
-work, including mandatory B33 subtree type conversion. Latest GitHub fetch of
-#105 currently ends at the Alpha 126 retest request (16:54 UTC); no later
-comments were returned by the connector in this session.
+Pushed `bdf937889b974d9653ca4d90d00a4053d024b06c` fixes the pasted/imported
+formatting case missed by Alpha 126. Unsupported entity/table syntax remains
+unchanged while supported inline styles render with grapheme-accurate source
+ranges. `story-document` passes 46/46; focused terminal UI and production PTY
+journeys verify Bold/Italic styles, hidden delimiters, save/reopen and canonical
+Markdown preservation; strict Clippy, formatting, PTY Python syntax and diff
+checks pass. Alpha UAT 127 is packaged at
+`test-builds/alpha-uat-127-bdf9378`; `current-test` points to it. Checksums,
+isolated release build, sample DB integrity and package launch/pane/diagnostic
+smokes pass. Full T4 and human acceptance are not claimed. The safe retention
+run removed verified Alpha 124 after preserving its author data, and removed
+Alpha 89 only after identifying its contents as an inspected cache-only
+remnant; Alpha 125–127 remain. Next: continue retained Beta 1 work, including
+mandatory B33 subtree type conversion. The latest #105 fetch showed no
+author comments newer than the Alpha 126 retest request; the correction and
+package were recorded there by the implementation session.
 
 # Current checkpoint — Markdown formatting regression, 14 December 2026
 
