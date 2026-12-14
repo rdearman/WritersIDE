@@ -1,10 +1,9 @@
 ## Current checkpoint — 14 December 2026
 
-Latest pushed revision is `884ac55`, extending transactional bulk insertion
-to any `OutlineParent` (Book, structural item or Scene), including Chapters
-with Scenes beneath a selected Scene. The existing mixed-sibling ordering,
-stable identity and transactional file preparation paths are reused. The
-preceding `dcd22a8` adds Scene-parent plot-progression grouping to #102.
+Latest pushed revision is `8b8d101`, correcting duplicate placement for
+nested Scenes and Book-level Scenes. `884ac55` extends transactional bulk
+insertion to any `OutlineParent`; `dcd22a8` adds Scene-parent plot-progression
+grouping to #102.
 
 Latest author comments were checked on #105, #106, #109, #111, #112, #113,
 #114, #115, #117, #79 and #102. Existing #109 coverage still verifies 20
@@ -12,14 +11,17 @@ Chapters × 3 Scenes in one operation. #114 remains open for recursive
 duplicate/archive/restore, import, metadata, budget, analytics, human UAT and
 its full consumer matrix.
 
-Verification on `884ac55`: the focused mixed-parent storage test and new
-production PTY create/reopen workflow pass; the existing 20 Chapters × 3
-Scenes PTY and prior single-level batch storage tests pass. Affected T3 passes
-(`story-storage` 177/177, `story-app` 91/91); warnings-denied Clippy, format,
-PTY Python syntax and diff checks pass. Full T4 and human acceptance are not
-claimed. Next inspect and correct recursive subtree duplication under #114;
-test Scene-parent descendants explicitly before changing that path. Do not
-stage `.serena/`, `UAT/`, or Python cache directories.
+Verification on `884ac55`: focused recursive bulk storage and production PTY
+passes, existing 20 Chapters × 3 Scenes PTY passes, and affected T3 passes
+(`story-storage` 177/177, `story-app` 91/91). On `8b8d101`, a focused test
+reproduced nested duplicate parent loss before the fix, then verifies mixed
+sibling order, Book-level distinction, and reopen integrity; two production
+PTY duplicate journeys pass. Strict Clippy, format, PTY Python syntax and diff
+checks pass. Full T4 and human acceptance are not claimed. Remaining #114
+duplication work: copy all descendants of a Scene and include Scene-parent
+descendants when duplicating a structural subtree; also archive/restore,
+import and downstream parity. Do not stage `.serena/`, `UAT/`, or Python
+cache directories.
 
 ## Author-facing word-budget verification
 

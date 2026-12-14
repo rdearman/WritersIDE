@@ -20,6 +20,16 @@ creation separately. Focused storage and production PTY coverage exercises
 mixed children and Chapter-with-Scenes creation beneath a Scene. This is
 pushed as `884ac55`; full T4 and human acceptance remain open.
 
+# 14 December 2026 — #114 duplicate placement under Scene and Book
+
+`duplicate_scene` previously treated any Scene without `chapter_id` as
+unplaced, losing Scene-parent and Book-level placement. The reproduced
+storage failure is fixed in `8b8d101`: duplicates retain their real parent and
+are inserted after the source in mixed sibling order. Storage and production
+PTY tests verify nested and Book-level placement after reopen. The operation
+still duplicates only the selected Scene; copying its descendants and
+structural branch descendants under Scenes remain outstanding.
+
 # 14 December 2026 — #114 compiler propagation for recursive Scene parents
 
 After pushed `0f99af0` added nested Scene and structural insertion, source
