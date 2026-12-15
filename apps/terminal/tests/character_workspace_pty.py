@@ -93,7 +93,10 @@ def palette(command, arguments=None, expected=None):
 try:
     wait("File", timeout=18)
     send(b"\x1b")  # dismiss a first-run chooser when present
-    palette("Characters")
+    send(b"\x1bn")  # Alt+N opens the author-facing Navigate menu.
+    wait("Manuscript", "Outline", "Reference", "Characters")
+    send(b"\x1b[B" * 3)
+    send(b"\r")
     wait("Characters", "Mara Vale", "Orin Hale")
 
     # Create a cast member and edit dossier fields through the registered

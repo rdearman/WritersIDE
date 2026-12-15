@@ -294,6 +294,15 @@ if [[ "$NUMBER" == "130" ]]; then
   cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
 fi
 
+if [[ "$NUMBER" == "131" ]]; then
+  CHECKLIST="$WORK/source/tools/ALPHA_131_UAT_CHECKLIST.md"
+  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
+    echo "Alpha 131 requires its committed character-workspace menu regression checklist" >&2
+    exit 1
+  fi
+  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
+fi
+
 if ! grep -Fq 'launch diagnostic mode with ./run.sh --debug' "$BUNDLE_STAGE/UAT-CHECKLIST.md" \
   || grep -Fq 'run ,' "$BUNDLE_STAGE/UAT-CHECKLIST.md"; then
   echo "Generated UAT checklist contains invalid diagnostic instructions." >&2

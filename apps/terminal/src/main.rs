@@ -1692,6 +1692,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "view.editor",
         "view.outline",
         "view.reading",
+        "view.characters",
         "scene.open",
         "search.return-position",
         "search.next-position",
@@ -74156,6 +74157,17 @@ mod tests {
         assert_eq!(
             menu_category(&command_by_id("view.character-reference").unwrap()),
             "View"
+        );
+        let directory = tempfile::tempdir().unwrap();
+        let project = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(project, default_bindings());
+        state.open_menu_category(NAVIGATE_MENU_INDEX);
+        assert!(
+            state
+                .menu_commands()
+                .iter()
+                .any(|command| command.id == "view.characters"),
+            "Characters workspace must be reachable from the Navigate menu"
         );
         let bulk = command_by_id("document.insert-multiple").unwrap();
         assert_eq!(bulk.category, "Outline");
