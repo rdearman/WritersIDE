@@ -4,31 +4,13 @@ static PTY_TEST_AVAILABLE: std::sync::Condvar = std::sync::Condvar::new();
 
 #[cfg(target_os = "linux")]
 #[test]
-fn production_pty_character_workspace_matrix_and_reference_are_author_operable() {
+fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() {
     let _guard = lock_pty_test();
     use std::process::Command;
-    use story_core::ParticipationRole;
-
     let root = tempfile::tempdir().unwrap();
     let project_path = root.path().join("Character Workspace Novel");
-    let mut app =
+    let app =
         story_app::WriterApp::create_project(&project_path, "Character Workspace Novel").unwrap();
-    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
-    let scene = app.create_scene(chapter, "The Crossing", 0).unwrap();
-    let mara = app.create_character("Mara Vale").unwrap();
-    let orin = app.create_character("Orin Hale").unwrap();
-    app.set_scene_characters(
-        scene,
-        &[
-            (mara, ParticipationRole::Major),
-            (orin, ParticipationRole::Minor),
-        ],
-    )
-    .unwrap();
-    app.set_character_field(mara, "public_mask", "A patient cartographer")
-        .unwrap();
-    app.set_character_field(mara, "goals", "Recover the missing atlas")
-        .unwrap();
     drop(app);
 
     let harness =

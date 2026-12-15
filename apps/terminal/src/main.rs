@@ -647,6 +647,7 @@ struct AppState {
     structural_conversion: Option<StructuralConversionDialog>,
     bulk_node_insert: Option<BulkNodeInsertDialog>,
     scene_open_picker: Option<SceneOpenPicker>,
+    character_choice_picker: Option<CharacterChoicePicker>,
     scene_status_picker: Option<SceneStatusPicker>,
     analytics_export_picker: Option<AnalyticsExportPicker>,
     unicode_scope_picker: Option<UnicodeScopePicker>,
@@ -1587,6 +1588,20 @@ struct SceneOpenPicker {
     selected: usize,
 }
 
+#[derive(Clone, Debug)]
+struct CharacterChoicePicker {
+    character: story_core::CharacterId,
+    choices: Vec<(String, Option<String>)>,
+    selected: usize,
+    field: CharacterChoiceField,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CharacterChoiceField {
+    Role,
+    PrimaryPlotline,
+}
+
 const MENU_CATEGORIES: [&str; 14] = [
     "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish", "Tools", "Help",
     "Outline", "Research", "Buffer", "Analysis",
@@ -1839,6 +1854,17 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
     &["writing.stats", "analysis.export"],
 ];
 
+const CHARACTER_MENU_COMMANDS: &[&str] = &[
+    "character.create",
+    "character.edit-selected",
+    "character.delete-selected",
+    "character.open-scenes",
+    "character.relationship-matrix",
+    "character.relationship-edit",
+    "character.relationship-delete",
+    "character.show-profiles",
+];
+
 const FORMAT_MENU_INDEX: usize = 3;
 const NAVIGATE_MENU_INDEX: usize = 4;
 const VIEW_MENU_INDEX: usize = 5;
@@ -1848,13 +1874,21 @@ const RESEARCH_MENU_INDEX: usize = 11;
 
 fn menu_category_available(state: &AppState, index: usize) -> bool {
     if index == OUTLINE_MENU_INDEX {
-        return is_manuscript_outliner(state.workspace);
+        return is_manuscript_outliner(state.workspace) || state.workspace == Workspace::Characters;
     }
     if index == RESEARCH_MENU_INDEX {
         return matches!(state.workspace, Workspace::Research | Workspace::Reading);
     }
     // The compact card presentation leaves Publish to the command search.
     !(state.workspace == Workspace::Cards && index == PUBLISH_MENU_INDEX)
+}
+
+fn menu_category_label(state: &AppState, index: usize) -> &'static str {
+    if index == OUTLINE_MENU_INDEX && state.workspace == Workspace::Characters {
+        "Characters"
+    } else {
+        MENU_CATEGORIES[index]
+    }
 }
 
 fn visible_menu_category_indices(state: &AppState) -> Vec<usize> {
@@ -4983,11 +5017,11 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         legacy_command(
             "character.edit-selected",
-            "Edit Selected Character Field…",
-            "Edit a dossier field for the selected character",
-            "Navigate",
-            "character-edit",
-            true,
+            "Edit Selected Character",
+            "Focus the selected character profile; Tab and arrow keys select fields",
+            "Characters",
+            "character-edit-profile",
+            false,
         ),
         legacy_command(
             "character.delete-selected",
@@ -5015,11 +5049,11 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         legacy_command(
             "character.relationship-edit",
-            "Edit Selected Directional Relationship…",
-            "Set one relationship field for the selected character pair",
-            "Navigate",
-            "character-relationship-edit",
-            true,
+            "Edit Selected Relationship",
+            "Focus the selected directional relationship fields",
+            "Characters",
+            "character-relationship-inspector",
+            false,
         ),
         legacy_command(
             "character.relationship-delete",
@@ -5027,6 +5061,14 @@ fn command_registry() -> Vec<CommandSpec> {
             "Remove the selected character-to-character relationship",
             "Navigate",
             "character-relationship-delete",
+            false,
+        ),
+        legacy_command(
+            "character.show-profiles",
+            "Character Profiles",
+            "Return to the cast and selected character profile",
+            "Characters",
+            "character-profiles",
             false,
         ),
         legacy_command(
@@ -6947,7 +6989,9 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.snippet_preview.is_some()
         || state.snippet_chooser.is_some()
         || state.special_character_picker.is_some();
-    let modal_is_open = modal_is_open || state.scene_open_picker.is_some();
+    let modal_is_open = modal_is_open
+        || state.scene_open_picker.is_some()
+        || state.character_choice_picker.is_some();
     let modal_is_open = modal_is_open
         || state.analytics_export_picker.is_some()
         || state.structural_conversion.is_some()
@@ -11128,6 +11172,7 @@ impl AppState {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -27047,9 +27092,12 @@ impl AppState {
     fn open_menu_category(&mut self, index: usize) {
         self.pending_command_sequence = None;
         let top = index.min(MENU_CATEGORIES.len().saturating_sub(1));
-        if top == OUTLINE_MENU_INDEX && !is_manuscript_outliner(self.workspace) {
+        if top == OUTLINE_MENU_INDEX
+            && !is_manuscript_outliner(self.workspace)
+            && self.workspace != Workspace::Characters
+        {
             self.menu = None;
-            self.message = "Open the manuscript outline to use structural actions".into();
+            self.message = "Open Outline or Characters to use its workspace actions".into();
             return;
         }
         if top == RESEARCH_MENU_INDEX
@@ -27063,7 +27111,7 @@ impl AppState {
         if self.editor_preferences.contextual_help {
             self.message = format!(
                 "{} menu · ↑/↓ choose · Enter runs · Left/Right changes menu · Esc closes",
-                MENU_CATEGORIES[top]
+                menu_category_label(self, top)
             );
         }
     }
@@ -27078,6 +27126,12 @@ impl AppState {
             .focused_registered_pane()
             .map_or(self.workspace, |pane| pane.workspace);
         if menu_index == OUTLINE_MENU_INDEX {
+            if self.workspace == Workspace::Characters {
+                return CHARACTER_MENU_COMMANDS
+                    .iter()
+                    .filter_map(|id| commands.iter().find(|spec| spec.id == *id).copied())
+                    .collect();
+            }
             return MENU_COMMON_COMMANDS[menu_index]
                 .iter()
                 .filter_map(|id| commands.iter().find(|spec| spec.id == *id).copied())
@@ -27706,9 +27760,11 @@ impl AppState {
                 Some("Select a chapter in Outline first")
             }
             CommandAction::OpenMenuCategory(index)
-                if index == OUTLINE_MENU_INDEX && !is_manuscript_outliner(self.workspace) =>
+                if index == OUTLINE_MENU_INDEX
+                    && !is_manuscript_outliner(self.workspace)
+                    && self.workspace != Workspace::Characters =>
             {
-                Some("Open the manuscript outline to use structural actions")
+                Some("Open Outline or Characters to use its workspace actions")
             }
             CommandAction::MoveOutlineUp
                 if self.workspace == Workspace::Outline && !self.outline_entry_can_move(false) =>
@@ -30425,6 +30481,257 @@ impl AppState {
             }
             None => self.message = "Select an outline item first".into(),
         }
+        Ok(())
+    }
+
+    fn edit_focused_character_detail_field(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let pane = self
+            .focused_registered_pane()
+            .ok_or("the focused Characters pane is unavailable")?;
+        let field = pane.outline_detail_field;
+        let matrix = pane.source_key == "workspace:character-matrix";
+        if matrix {
+            let pairs = character_relationship_pairs(&self.app)?;
+            let Some((source, target)) = pairs.get(self.selected).copied() else {
+                self.message = "Select a relationship cell first".into();
+                return Ok(());
+            };
+            if source == target {
+                self.message = "The matrix diagonal is not applicable".into();
+                return Ok(());
+            }
+            let relation = self
+                .app
+                .character_relationships(source)?
+                .into_iter()
+                .find(|item| item.target_character_id == target)
+                .unwrap_or_else(|| empty_character_relationship(source, target));
+            let (label, value) = match field {
+                0 => ("Public relationship", relation.public_relationship),
+                1 => ("Private attitude", relation.private_attitude),
+                2 => ("Hidden agenda", relation.hidden_agenda),
+                3 => ("Leverage", relation.leverage),
+                4 => (
+                    "Trust (0–5, blank clears)",
+                    relation
+                        .trust
+                        .map_or_else(String::new, |value| value.to_string()),
+                ),
+                5 => ("Notes", relation.notes),
+                _ => {
+                    self.message = "Select a relationship field".into();
+                    return Ok(());
+                }
+            };
+            self.mode = Some('Y');
+            self.prompt = value;
+            self.prompt_cursor = grapheme_count(&self.prompt);
+            self.prompt_selection_anchor = None;
+            self.message = format!("{label} · edit text · Enter saves · Esc cancels");
+            return Ok(());
+        }
+        let character = self
+            .app
+            .list_characters()?
+            .get(self.selected)
+            .ok_or("select a character first")?
+            .id;
+        if field == 1 {
+            self.open_character_choice_picker(character, CharacterChoiceField::Role)?;
+            return Ok(());
+        }
+        if field == 7 {
+            self.open_character_choice_picker(character, CharacterChoiceField::PrimaryPlotline)?;
+            return Ok(());
+        }
+        let record = self.app.get_character(character)?;
+        let (label, value) = match field {
+            0 => ("Preferred name", record.preferred_name),
+            2 => ("Public mask", record.public_mask),
+            3 => ("Goals", record.goals),
+            4 => ("Motivations", record.motivations),
+            5 => ("Vulnerability / leverage", record.vulnerability),
+            6 => ("Moral boundary", record.moral_boundary),
+            8 => ("Notes", record.notes),
+            _ => {
+                self.message = "Select a character profile field".into();
+                return Ok(());
+            }
+        };
+        self.mode = Some('Y');
+        self.prompt = value;
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
+        self.message = format!("{label} · edit text · Enter saves · Esc cancels");
+        Ok(())
+    }
+
+    fn save_focused_character_detail_text(
+        &mut self,
+        value: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let pane = self
+            .focused_registered_pane()
+            .ok_or("the focused Characters pane is unavailable")?;
+        let field = pane.outline_detail_field;
+        if pane.source_key == "workspace:character-matrix" {
+            let pairs = character_relationship_pairs(&self.app)?;
+            let (source, target) = pairs
+                .get(self.selected)
+                .copied()
+                .ok_or("select a relationship cell first")?;
+            if source == target {
+                self.message = "The matrix diagonal is not applicable".into();
+                return Ok(());
+            }
+            let mut relationship = self
+                .app
+                .character_relationships(source)?
+                .into_iter()
+                .find(|item| item.target_character_id == target)
+                .unwrap_or_else(|| empty_character_relationship(source, target));
+            match field {
+                0 => relationship.public_relationship = value.to_owned(),
+                1 => relationship.private_attitude = value.to_owned(),
+                2 => relationship.hidden_agenda = value.to_owned(),
+                3 => relationship.leverage = value.to_owned(),
+                4 => {
+                    relationship.trust = if value.trim().is_empty() {
+                        None
+                    } else {
+                        match value.trim().parse::<i32>() {
+                            Ok(trust) if (0..=5).contains(&trust) => Some(trust),
+                            _ => {
+                                self.mode = Some('Y');
+                                self.prompt = value.to_owned();
+                                self.prompt_cursor = grapheme_count(&self.prompt);
+                                self.message = "Trust must be 0–5 or blank · no change made".into();
+                                return Ok(());
+                            }
+                        }
+                    };
+                }
+                5 => relationship.notes = value.to_owned(),
+                _ => return Ok(()),
+            }
+            self.app.set_character_relationship(&relationship)?;
+        } else {
+            let character = self
+                .app
+                .list_characters()?
+                .get(self.selected)
+                .ok_or("select a character first")?
+                .id;
+            let field = match field {
+                0 => "preferred_name",
+                2 => "public_mask",
+                3 => "goals",
+                4 => "motivations",
+                5 => "vulnerability",
+                6 => "moral_boundary",
+                8 => "notes",
+                _ => return Ok(()),
+            };
+            self.app.set_character_field(character, field, value)?;
+        }
+        self.refresh()?;
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.outline_detail_focused = true;
+            pane.outline_detail_field = field;
+        }
+        self.message = "Character details saved".into();
+        Ok(())
+    }
+
+    fn open_character_choice_picker(
+        &mut self,
+        character: story_core::CharacterId,
+        field: CharacterChoiceField,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let choices = match field {
+            CharacterChoiceField::Role => vec![
+                ("Major".into(), Some("major".into())),
+                ("Supporting".into(), Some("supporting".into())),
+                ("Walk-on".into(), Some("walk_on".into())),
+            ],
+            CharacterChoiceField::PrimaryPlotline => std::iter::once(("None".into(), None))
+                .chain(
+                    self.app
+                        .list_plotlines()?
+                        .into_iter()
+                        .map(|plotline| (plotline.name, Some(plotline.id.to_string()))),
+                )
+                .collect(),
+        };
+        let selected = match field {
+            CharacterChoiceField::Role => {
+                let role = self.app.get_character(character)?.role;
+                choices
+                    .iter()
+                    .position(|(_, value)| value.as_deref() == Some(role.as_str()))
+                    .unwrap_or(0)
+            }
+            CharacterChoiceField::PrimaryPlotline => {
+                let current = self.app.get_character(character)?.primary_plotline_id;
+                current
+                    .and_then(|id| {
+                        let id = id.to_string();
+                        choices
+                            .iter()
+                            .position(|(_, value)| value.as_deref() == Some(id.as_str()))
+                    })
+                    .unwrap_or(0)
+            }
+        };
+        self.character_choice_picker = Some(CharacterChoicePicker {
+            character,
+            choices,
+            selected,
+            field,
+        });
+        self.message = match field {
+            CharacterChoiceField::Role => {
+                "Character role · ↑/↓ choose · Enter applies · Esc cancels".into()
+            }
+            CharacterChoiceField::PrimaryPlotline => {
+                "Primary plotline · ↑/↓ choose · Enter applies · Esc cancels".into()
+            }
+        };
+        Ok(())
+    }
+
+    fn finish_character_choice_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(picker) = self.character_choice_picker.take() else {
+            return Ok(());
+        };
+        let Some((label, value)) = picker.choices.get(picker.selected).cloned() else {
+            self.message = "No character choice selected".into();
+            return Ok(());
+        };
+        let field = match picker.field {
+            CharacterChoiceField::Role => "role",
+            CharacterChoiceField::PrimaryPlotline => "primary_plotline_id",
+        };
+        self.app.set_character_field(
+            picker.character,
+            field,
+            value.as_deref().unwrap_or("none"),
+        )?;
+        self.refresh()?;
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.outline_detail_focused = true;
+            pane.outline_detail_field = match picker.field {
+                CharacterChoiceField::Role => 1,
+                CharacterChoiceField::PrimaryPlotline => 7,
+            };
+        }
+        self.message = format!(
+            "Character {} set to {label}",
+            match picker.field {
+                CharacterChoiceField::Role => "role",
+                CharacterChoiceField::PrimaryPlotline => "primary plotline",
+            }
+        );
         Ok(())
     }
 
@@ -33329,6 +33636,13 @@ impl AppState {
         };
         self.hidden_command_prefix_len = None;
         if mode == Some('Y') {
+            if self.workspace == Workspace::Characters
+                && self
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused)
+            {
+                return self.save_focused_character_detail_text(&cmd);
+            }
             if self.pending_scene_custom_field.is_some() {
                 return self.save_pending_long_custom_field(&cmd);
             }
@@ -37208,10 +37522,56 @@ impl AppState {
                 )
                 .unwrap_or(0);
             self.message = format!("Created chapter “{title}”");
+        } else if cmd == "character-edit-profile" {
+            if self.workspace != Workspace::Characters
+                || self
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key == "workspace:character-matrix")
+            {
+                let selected = character_workspace_profile_selection(self);
+                self.switch_view_in_focused_window(Workspace::Characters)?;
+                self.selected = selected;
+                if let Some(pane) = self.focused_registered_pane_mut() {
+                    pane.source_key = "workspace:characters".into();
+                    pane.selected = selected;
+                }
+            }
+            if self.app.list_characters()?.is_empty() {
+                self.message = "Create a character first from Characters → New Character".into();
+            } else if let Some(pane) = self.focused_registered_pane_mut() {
+                pane.outline_detail_focused = true;
+                pane.outline_detail_field = 0;
+                self.message = "Character profile focused · ↑/↓ choose a field · Enter edits · Tab returns to cast".into();
+            }
+        } else if cmd == "character-relationship-inspector" {
+            if self.workspace == Workspace::Characters
+                && self
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key == "workspace:character-matrix")
+            {
+                if let Some(pane) = self.focused_registered_pane_mut() {
+                    pane.outline_detail_focused = true;
+                    pane.outline_detail_field = 0;
+                }
+                self.message = "Relationship details focused · ↑/↓ choose a field · Enter edits · Tab returns to matrix".into();
+            } else {
+                self.execute_legacy_palette_command("character-matrix")?;
+            }
+        } else if cmd == "character-profiles" {
+            let selected = character_workspace_profile_selection(self);
+            self.switch_view_in_focused_window(Workspace::Characters)?;
+            self.selected = selected;
+            if let Some(pane) = self.focused_registered_pane_mut() {
+                pane.source_key = "workspace:characters".into();
+                pane.outline_detail_focused = false;
+                pane.selected = selected;
+            }
+            self.message =
+                "Character profiles · ↑/↓ choose a character · Tab opens profile fields".into();
         } else if let Some(rest) = cmd.strip_prefix("character-edit ") {
             let (field, value) = rest
                 .split_once('|')
-                .ok_or("use Edit Character Field and enter field | value")?;
+                .ok_or("choose a character profile field with Tab, then press Enter")?;
             let character = self
                 .app
                 .list_characters()?
@@ -37263,13 +37623,15 @@ impl AppState {
             if let Some(pane) = self.focused_registered_pane_mut() {
                 pane.source_key = "workspace:character-matrix".into();
                 pane.selected = first_cell;
+                pane.outline_detail_focused = false;
+                pane.outline_detail_field = 0;
             }
             self.selected = first_cell;
             self.message = "Character Relationship Matrix · arrows move along source/target axes · diagonal is N/A · edit an empty or recorded off-diagonal cell".into();
         } else if let Some(rest) = cmd.strip_prefix("character-relationship-edit ") {
             let (field, value) = rest
                 .split_once('|')
-                .ok_or("enter relationship field | value")?;
+                .ok_or("select a relationship field in the Characters inspector and press Enter")?;
             let pairs = character_relationship_pairs(&self.app)?;
             let (source, target) = pairs
                 .get(self.selected)
@@ -37337,8 +37699,13 @@ impl AppState {
                 .position(|character| character.id == id)
                 .ok_or("created character was not listed")?;
             self.switch(Workspace::Characters);
+            if let Some(pane) = self.focused_registered_pane_mut() {
+                pane.source_key = "workspace:characters".into();
+                pane.outline_detail_focused = false;
+                pane.outline_detail_field = 0;
+            }
             self.message = format!(
-                "Created character {} · use Navigate > Edit Selected Character Field to complete the optional dossier",
+                "Created {} · Tab focuses profile fields · ↑/↓ choose · Enter edits",
                 self.app.get_character(id)?.preferred_name
             );
         } else if let Some(rest) = cmd.strip_prefix("character-profile ") {
@@ -45322,7 +45689,7 @@ fn menu_bar_line(s: &AppState, width: usize) -> Line<'static> {
     let Some(show_shortcuts) = menu_bar_show_shortcuts(s, width) else {
         let shortcuts = effective_shortcut_label(s, "menu.main", "F10");
         let menu_key = shortcuts.split(" or ").next().unwrap_or("F10");
-        let selected = s.menu.map(|menu| MENU_CATEGORIES[menu.top]);
+        let selected = s.menu.map(|menu| menu_category_label(s, menu.top));
         let status = selected.map_or_else(
             || format!("{menu_key} Menu · ? Help"),
             |category| format!("{category} · ←/→ menus · Esc"),
@@ -45336,7 +45703,7 @@ fn menu_bar_line(s: &AppState, width: usize) -> Line<'static> {
     let active = s.menu.map(|menu| menu.top);
     let mut spans = vec![Span::raw(" ")];
     for (position, index) in visible_menu_category_indices(s).into_iter().enumerate() {
-        let category = MENU_CATEGORIES[index];
+        let category = menu_category_label(s, index);
         if position > 0 {
             spans.push(Span::raw(if show_shortcuts { "  " } else { " " }));
         }
@@ -45385,7 +45752,7 @@ fn menu_bar_show_shortcuts(state: &AppState, width: usize) -> Option<bool> {
     let visible = visible_menu_category_indices(state);
     let names = visible
         .iter()
-        .map(|index| UnicodeWidthStr::width(MENU_CATEGORIES[*index]))
+        .map(|index| UnicodeWidthStr::width(menu_category_label(state, *index)))
         .sum::<usize>();
     if names + visible.len() > width {
         return None;
@@ -45400,7 +45767,7 @@ fn menu_category_x(state: &AppState, category_index: usize, width: usize) -> u16
         .into_iter()
         .take_while(|index| *index != category_index)
         .map(|index| {
-            let category = MENU_CATEGORIES[index];
+            let category = menu_category_label(state, index);
             let shortcut = if show_shortcuts {
                 effective_shortcut_label(state, MENU_CATEGORY_COMMAND_IDS[index], "")
             } else {
@@ -49120,6 +49487,9 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.scene_status_picker.is_some() {
         draw_scene_status_picker_overlay(f, s);
     }
+    if s.character_choice_picker.is_some() {
+        draw_character_choice_picker_overlay(f, s);
+    }
     if s.analytics_export_picker.is_some() {
         draw_analytics_export_picker_overlay(f, s);
     }
@@ -49185,7 +49555,9 @@ fn draw_synopsis_editor_overlay(frame: &mut ratatui::Frame<'_>, state: &AppState
         height,
     );
     frame.render_widget(Clear, popup);
-    let title = if state.pending_scene_custom_field.is_some() {
+    let title = if state.workspace == Workspace::Characters {
+        " Character details · Enter new paragraph · Ctrl+S save · Esc cancel "
+    } else if state.pending_scene_custom_field.is_some() {
         " Custom metadata · Enter new paragraph · Ctrl+S save · Esc cancel "
     } else {
         " Synopsis · Enter new paragraph · Ctrl+S save · Esc cancel "
@@ -49584,6 +49956,42 @@ fn draw_scene_status_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         .collect::<Vec<_>>();
     lines.push(Line::from("↑/↓ choose · Enter set · Esc cancel"));
     f.render_widget(Paragraph::new(lines), inner);
+}
+
+fn draw_character_choice_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(picker) = &s.character_choice_picker else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.min(54).max(24);
+    let height = (picker.choices.len() as u16 + 4).min(area.height.saturating_sub(2));
+    if height < 4 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + area.width.saturating_sub(width) / 2,
+        area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let title = match picker.field {
+        CharacterChoiceField::Role => " Character role · Enter select · Esc cancel ",
+        CharacterChoiceField::PrimaryPlotline => " Primary plotline · Enter select · Esc cancel ",
+    };
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let items = picker
+        .choices
+        .iter()
+        .map(|(label, _)| ListItem::new(label.clone()))
+        .collect::<Vec<_>>();
+    let mut state = ListState::default().with_selected(Some(picker.selected));
+    f.render_stateful_widget(List::new(items).highlight_symbol("› "), inner, &mut state);
 }
 
 fn draw_unicode_scope_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
@@ -52453,7 +52861,7 @@ fn draw_menu_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         return;
     }
     f.render_widget(Clear, popup);
-    let title = format!(" {} · {} ", MENU_CATEGORIES[menu.top], "actions");
+    let title = format!(" {} · {} ", menu_category_label(s, menu.top), "actions");
     let block = Block::default()
         .title(title)
         .borders(Borders::ALL)
@@ -62515,7 +62923,7 @@ fn plot_grid_rows(s: &AppState) -> Vec<String> {
 fn character_matrix_rows(s: &AppState) -> Vec<String> {
     let characters = s.app.list_characters().unwrap_or_default();
     if characters.is_empty() {
-        return vec!["Add characters to build the relationship matrix".into()];
+        return vec!["No characters yet · Characters menu → New Character adds the cast".into()];
     }
     std::iter::once(format!(
         "Relationship Matrix · {} characters · source rows, target columns",
@@ -62544,13 +62952,13 @@ fn truncate_cell(value: &str, max: usize) -> String {
 fn draw_character_relationship_matrix(f: &mut ratatui::Frame<'_>, area: Rect, s: &AppState) {
     let characters = s.app.list_characters().unwrap_or_default();
     let block = Block::default()
-        .title("Relationship Matrix · ↑/↓ source · ←/→ target · Enter details")
+        .title("Relationship Matrix · ↑/↓ source · ←/→ target · Enter details · Esc profiles")
         .borders(Borders::ALL);
     let inner = block.inner(area);
     f.render_widget(block, area);
     if characters.is_empty() {
         f.render_widget(
-            Paragraph::new("Add characters in Navigate → Characters first."),
+            Paragraph::new("No characters yet · choose New Character from the Characters menu."),
             inner,
         );
         return;
@@ -62644,10 +63052,49 @@ fn character_relationship_pairs(
         .collect())
 }
 
+fn character_workspace_profile_selection(s: &AppState) -> usize {
+    let characters = s.app.list_characters().unwrap_or_default();
+    let Some(pane) = s.focused_registered_pane() else {
+        return 0;
+    };
+    if pane.source_key == "workspace:character-matrix" {
+        return s.selected / characters.len().max(1);
+    }
+    if let Some(id) = pane
+        .source_key
+        .strip_prefix("workspace:character-scenes:")
+        .and_then(|value| value.parse::<uuid::Uuid>().ok())
+    {
+        return characters
+            .iter()
+            .position(|character| character.id == story_core::CharacterId(id))
+            .unwrap_or(0);
+    }
+    s.selected.min(characters.len().saturating_sub(1))
+}
+
+fn empty_character_relationship(
+    source: story_core::CharacterId,
+    target: story_core::CharacterId,
+) -> story_core::CharacterRelationship {
+    story_core::CharacterRelationship {
+        source_character_id: source,
+        target_character_id: target,
+        public_relationship: String::new(),
+        private_attitude: String::new(),
+        hidden_agenda: String::new(),
+        leverage: String::new(),
+        trust: None,
+        notes: String::new(),
+    }
+}
+
 fn character_workspace_rows(s: &AppState) -> Vec<String> {
     let characters = s.app.list_characters().unwrap_or_default();
     if characters.is_empty() {
-        return vec!["No characters yet · Navigate → New Character creates a cast member".into()];
+        return vec![
+            "No characters yet · Characters menu → New Character adds a cast member".into(),
+        ];
     }
     characters
         .into_iter()
@@ -62715,7 +63162,7 @@ fn character_role_label(id: &story_core::CharacterId, app: &WriterApp) -> String
 fn character_workspace_detail(s: &AppState, selected: usize) -> String {
     let characters = s.app.list_characters().unwrap_or_default();
     let Some(summary) = characters.get(selected) else {
-        return "Characters\n\nCreate a character with Navigate → New Character. Select a cast member to inspect the profile.\n\nTab moves between the cast list and profile actions.".into();
+        return "Characters\n\nOpen the Characters menu and choose New Character to add a cast member. Select a name, then press Tab to edit the profile.".into();
     };
     let Ok(character) = s.app.get_character(summary.id) else {
         return "The selected character is no longer available.".into();
@@ -62749,17 +63196,46 @@ fn character_workspace_detail(s: &AppState, selected: usize) -> String {
         })
         .map(|scene| scene.scene.title)
         .collect::<Vec<_>>();
+    let pane = s.focused_registered_pane();
+    let focused = pane.is_some_and(|pane| pane.outline_detail_focused);
+    let selected_field = pane.map_or(0, |pane| pane.outline_detail_field);
+    let field = |index: usize, label: &str, value: &str| {
+        format!(
+            "{}{}: {}",
+            if focused && index == selected_field {
+                "› "
+            } else {
+                "  "
+            },
+            label,
+            value
+        )
+    };
     format!(
-        "{} · {}\n\nProfile\nPublic mask: {}\nPrimary objective: {}\nMotivations: {}\nVulnerability / leverage: {}\nMoral boundary: {}\nPrimary plotline: {}\nNotes: {}\n\n{} directional relationship(s)\nAssociated scenes: {}\n\nNavigate → Edit Selected Character Field edits a field as ‘field | value’. Use ‘primary_plotline_id | plotline name’ or ‘primary_plotline_id | none’ to change/clear the primary plot. Story Bible's existing character profiles remain available for advanced custom fields.",
+        "{} · {}\n\nProfile · Tab to focus fields · ↑/↓ select · Enter edit · Esc return\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n\n{} directional relationship(s)\nAssociated scenes: {}\n\nCharacters menu: New Character · Edit Selected Character · Character Relationship Matrix · Browse Scenes",
         character.preferred_name,
         character_role_label(&character.id, &s.app),
-        empty_as_dash(&character.public_mask),
-        empty_as_dash(&character.goals),
-        empty_as_dash(&character.motivations),
-        empty_as_dash(&character.vulnerability),
-        empty_as_dash(&character.moral_boundary),
-        plotline,
-        empty_as_dash(&character.notes),
+        field(0, "Preferred name", &character.preferred_name),
+        field(
+            1,
+            "Role",
+            character_role_label(&character.id, &s.app).as_str()
+        ),
+        field(2, "Public mask", empty_as_dash(&character.public_mask)),
+        field(3, "Goals", empty_as_dash(&character.goals)),
+        field(4, "Motivations", empty_as_dash(&character.motivations)),
+        field(
+            5,
+            "Vulnerability / leverage",
+            empty_as_dash(&character.vulnerability)
+        ),
+        field(
+            6,
+            "Moral boundary",
+            empty_as_dash(&character.moral_boundary)
+        ),
+        field(7, "Primary plotline", &plotline),
+        field(8, "Notes", empty_as_dash(&character.notes)),
         relations.len(),
         if scenes.is_empty() {
             "None".into()
@@ -62808,9 +63284,45 @@ fn character_relationship_detail(s: &AppState, selected: usize) -> String {
         .unwrap_or_default()
         .into_iter()
         .find(|item| item.target_character_id == source);
-    let detail = relation.map_or_else(|| "No relationship recorded yet · use Navigate → Edit Selected Directional Relationship".into(), |item| format!("Public relationship: {}\nPrivate attitude: {}\nHidden agenda: {}\nLeverage: {}\nTrust: {}\nNotes: {}", empty_as_dash(&item.public_relationship), empty_as_dash(&item.private_attitude), empty_as_dash(&item.hidden_agenda), empty_as_dash(&item.leverage), item.trust.map_or("—".into(), |value| value.to_string()), empty_as_dash(&item.notes)));
+    let relation = relation.unwrap_or_else(|| empty_character_relationship(source, target));
+    let pane = s.focused_registered_pane();
+    let focused = pane.is_some_and(|pane| pane.outline_detail_focused);
+    let selected_field = pane.map_or(0, |pane| pane.outline_detail_field);
+    let field = |index: usize, label: &str, value: &str| {
+        format!(
+            "{}{}: {}",
+            if focused && index == selected_field {
+                "› "
+            } else {
+                "  "
+            },
+            label,
+            value
+        )
+    };
+    let detail = format!(
+        "{}\n{}\n{}\n{}\n{}\n{}\n\nTab focuses fields · ↑/↓ select · Enter edits · Esc returns to matrix",
+        field(
+            0,
+            "Public relationship",
+            empty_as_dash(&relation.public_relationship)
+        ),
+        field(
+            1,
+            "Private attitude",
+            empty_as_dash(&relation.private_attitude)
+        ),
+        field(2, "Hidden agenda", empty_as_dash(&relation.hidden_agenda)),
+        field(3, "Leverage", empty_as_dash(&relation.leverage)),
+        field(
+            4,
+            "Trust (0–5)",
+            &relation.trust.map_or("—".into(), |value| value.to_string())
+        ),
+        field(5, "Notes", empty_as_dash(&relation.notes)),
+    );
     format!(
-        "{} → {}\n\n{}\n\nReciprocal perspective ({} → {})\n{}\n\nEdit Selected Directional Relationship accepts ‘field | value’. Fields: public_relationship, private_attitude, hidden_agenda, leverage, trust, notes. Empty trust clears it. Delete removes only the selected direction.",
+        "{} → {}\n\n{}\n\nReciprocal perspective ({} → {})\n{}\n\nCharacters menu → Edit Selected Relationship. The reverse direction is independent; Delete removes only this direction.",
         name(source),
         name(target),
         detail,
@@ -63897,6 +64409,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.message = format!("Status choices were not saved: {error}");
                 }
             }
+            _ => {}
+        }
+        return Ok(false);
+    }
+    if s.character_choice_picker.is_some() {
+        match k.code {
+            KeyCode::Esc => {
+                s.character_choice_picker = None;
+                s.message = "Character details unchanged".into();
+            }
+            KeyCode::Up | KeyCode::Down => {
+                if let Some(picker) = s.character_choice_picker.as_mut()
+                    && !picker.choices.is_empty()
+                {
+                    picker.selected = if k.code == KeyCode::Up {
+                        picker.selected.saturating_sub(1)
+                    } else {
+                        (picker.selected + 1).min(picker.choices.len() - 1)
+                    };
+                }
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => s.finish_character_choice_picker()?,
             _ => {}
         }
         return Ok(false);
@@ -68023,6 +68557,29 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.dispatch_registered(command.action)?;
             }
         }
+        KeyCode::Tab | KeyCode::BackTab if s.workspace == Workspace::Characters => {
+            let focused = s
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.outline_detail_focused);
+            if let Some(pane) = s.focused_registered_pane_mut() {
+                pane.outline_detail_focused = !focused;
+                if !focused {
+                    pane.outline_detail_field = 0;
+                }
+            }
+            s.message = if focused {
+                if s.focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key == "workspace:character-matrix")
+                {
+                    "Relationship matrix focused · arrows choose a directional pair · Tab focuses details".into()
+                } else {
+                    "Cast list focused · ↑/↓ choose a character · Tab opens profile fields".into()
+                }
+            } else {
+                "Details focused · ↑/↓ choose a field · Enter edits · Tab returns to the list"
+                    .into()
+            };
+        }
         KeyCode::Tab if s.workspace == Workspace::Cards => {
             let target_included = !selected_card_collection_is_included(s);
             s.selected_card_chapter = None;
@@ -68380,6 +68937,42 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 toggle_scene_selection(s, scene);
             }
         }
+        KeyCode::Esc if s.workspace == Workspace::Characters => {
+            let matrix = s
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.source_key == "workspace:character-matrix");
+            let inspector = s
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.outline_detail_focused);
+            if matrix && inspector {
+                if let Some(pane) = s.focused_registered_pane_mut() {
+                    pane.outline_detail_focused = false;
+                }
+                s.message =
+                    "Relationship matrix focused · Esc returns to character profiles".into();
+            } else if matrix {
+                let count = s.app.list_characters()?.len();
+                let selected = if count == 0 {
+                    0
+                } else {
+                    (s.selected / count).min(count - 1)
+                };
+                if let Some(pane) = s.focused_registered_pane_mut() {
+                    pane.source_key = "workspace:characters".into();
+                    pane.outline_detail_focused = false;
+                    pane.selected = selected;
+                }
+                s.selected = selected;
+                s.message =
+                    "Character profiles · select a cast member · Tab focuses profile fields".into();
+            } else if inspector {
+                if let Some(pane) = s.focused_registered_pane_mut() {
+                    pane.outline_detail_focused = false;
+                }
+                s.message =
+                    "Cast list focused · ↑/↓ choose a character · Tab opens profile fields".into();
+            }
+        }
         KeyCode::Esc if s.workspace == Workspace::Revisions && s.revision_diff.is_some() => {
             s.revision_diff = None;
             s.revision_scene = None;
@@ -68426,6 +69019,53 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.revision_diff = None;
             s.revision_scene = None;
             s.revision_hunk = 0;
+        }
+        KeyCode::Up
+            if s.workspace == Workspace::Characters
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused) =>
+        {
+            if let Some(pane) = s.focused_registered_pane_mut() {
+                let count = if pane.source_key == "workspace:character-matrix" {
+                    6
+                } else {
+                    9
+                };
+                pane.outline_detail_field =
+                    pane.outline_detail_field.saturating_sub(1).min(count - 1);
+            }
+        }
+        KeyCode::Down
+            if s.workspace == Workspace::Characters
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused) =>
+        {
+            if let Some(pane) = s.focused_registered_pane_mut() {
+                let count = if pane.source_key == "workspace:character-matrix" {
+                    6
+                } else {
+                    9
+                };
+                pane.outline_detail_field = (pane.outline_detail_field + 1).min(count - 1);
+            }
+        }
+        KeyCode::Enter
+            if s.workspace == Workspace::Characters
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused) =>
+        {
+            s.edit_focused_character_detail_field()?;
+        }
+        KeyCode::Enter
+            if s.workspace == Workspace::Characters
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key == "workspace:character-matrix") =>
+        {
+            if let Some(pane) = s.focused_registered_pane_mut() {
+                pane.outline_detail_focused = true;
+                pane.outline_detail_field = 0;
+            }
+            s.message = "Relationship details focused · ↑/↓ choose a field · Enter edits · Tab returns to matrix".into();
         }
         KeyCode::Up
             if s.workspace == Workspace::Characters
@@ -69207,6 +69847,36 @@ mod tests {
             .map(|span| span.content.as_ref())
             .collect::<String>();
         assert!(bar.contains("Outline"), "{bar}");
+
+        state.switch(Workspace::Characters);
+        assert!(visible_menu_category_indices(&state).contains(&OUTLINE_MENU_INDEX));
+        let bar = menu_bar_line(&state, 160)
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>();
+        assert!(bar.contains("Characters"), "{bar}");
+        state.open_menu_category(OUTLINE_MENU_INDEX);
+        let character_commands = state
+            .menu_visible_entries()
+            .into_iter()
+            .map(|command| (command.id, command.label))
+            .collect::<Vec<_>>();
+        for command in [
+            "character.create",
+            "character.edit-selected",
+            "character.relationship-matrix",
+            "character.relationship-edit",
+            "character.show-profiles",
+        ] {
+            assert!(character_commands.iter().any(|(id, _)| *id == command));
+        }
+        assert!(
+            character_commands
+                .iter()
+                .all(|(_, label)| !label.contains("field | value"))
+        );
+        state.switch(Workspace::Outline);
 
         state.selected = outline_rows(&state)
             .iter()
@@ -82622,6 +83292,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -94787,6 +95458,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -94941,6 +95613,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -95215,6 +95888,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -95373,6 +96047,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -95685,6 +96360,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -95843,6 +96519,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -98111,6 +98788,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -98486,6 +99164,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -102887,6 +103566,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -103055,6 +103735,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,
@@ -103275,6 +103956,7 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             scene_open_picker: None,
+            character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
             unicode_scope_picker: None,

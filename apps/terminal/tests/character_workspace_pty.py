@@ -30,12 +30,20 @@ environment.update(
     XDG_DATA_HOME=str(home / "data"),
     TMPDIR=str(home),
 )
-pid, master = pty.fork()
-if pid == 0:
-    os.execvpe(binary, [binary, project], environment)
-fcntl.ioctl(master, 0x5414, struct.pack("HHHH", 36, 120, 0, 0))
+pid = 0
+master = -1
 output = bytearray()
 query_offset = 0
+
+
+def launch():
+    global pid, master, output, query_offset
+    pid, master = pty.fork()
+    if pid == 0:
+        os.execvpe(binary, [binary, project], environment)
+    fcntl.ioctl(master, 0x5414, struct.pack("HHHH", 36, 120, 0, 0))
+    output = bytearray()
+    query_offset = 0
 
 
 def read_for(seconds):
@@ -90,6 +98,34 @@ def palette(command, arguments=None, expected=None):
         send(arguments.encode() + b"\r")
 
 
+def character_menu():
+    send(b"\x1bu")  # Context-sensitive Outline/Characters menu.
+    wait("Characters · actions", "New Character")
+
+
+def create_character(name):
+    character_menu()
+    send(b"\r")  # New Character
+    wait("Create a character record")
+    send(name.encode() + b"\r")
+    wait(name)
+
+
+def save_and_quit():
+    send(b"\x13", pause=0.3)  # Ctrl+S
+    send(b"\x11", pause=0.2)  # Ctrl+Q
+    if any("Save and Quit" in row for row in screen()):
+        send(b"s\r")
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        read_for(0.1)
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            return status
+    raise AssertionError(f"terminal did not exit cleanly: {screen()!r}")
+
+
+launch()
 try:
     wait("File", timeout=18)
     send(b"\x1b")  # dismiss a first-run chooser when present
@@ -97,52 +133,88 @@ try:
     wait("Manuscript", "Outline", "Reference", "Characters")
     send(b"\x1b[B" * 3)
     send(b"\r")
-    wait("Characters", "Mara Vale", "Orin Hale")
+    wait("No characters yet", "Characters")
 
-    # Create a cast member and edit dossier fields through the registered
-    # author-facing commands, not direct storage calls.
-    palette("New Character", "Ilyra Sen", "Create a character record")
-    wait("Ilyra Sen")
-    palette("Edit Selected Character Field", "role | major", "dossier field")
-    wait("Ilyra Sen", "Major")
-    palette("Edit Selected Character Field", "public_mask | A quiet archivist", "dossier field")
-    wait("A quiet archivist")
+    # Provide an existing plotline, then verify the actual author workflow
+    # starts with an empty cast and uses the visible contextual Characters menu.
+    palette("New Plotline", "The Main Thread", "Create a plotline")
+    wait("Created plotline")
+    send(b"\x1bn")
+    wait("Characters")
+    send(b"\x1b[B" * 3 + b"\r")
+    wait("No characters yet")
 
-    palette("Character Relationship Matrix")
-    wait("Relationship Matrix", "Mara Vale", "Orin Hale", "N/A")
-    # Matrix keys move on both axes. Select Mara -> Orin, create a relationship,
-    # then select Orin -> Mara and verify the reverse is edited independently.
-    palette("Edit Selected Directional Relationship", "public_relationship | Loyal allies", "one relationship field")
-    wait("Loyal allies")
-    send(b"\x1b[B\x1b[D")
-    palette("Edit Selected Directional Relationship", "private_attitude | Quietly suspicious", "one relationship field")
+    create_character("Ilyra Sen")
+    # Tab into the inspector; choose Role, then edit the long-text Goals field.
+    send(b"\t")
+    send(b"\x1b[B\r")
+    wait("Character role")
+    send(b"\r")  # Major
+    send(b"\x1b[B" * 2 + b"\r")  # Goals
+    wait("Goals")
+    send(b"Find the lost atlas")
+    send(b"\x13")  # Save multiline field without submitting internal syntax.
+    wait("Find the lost atlas")
+    send(b"\x1b[B" * 4 + b"\r")  # Primary plotline
+    wait("Primary plotline")
+    send(b"\x1b[B\r")  # The Main Thread
+    wait("primary plotline set")
+    send(b"\t")
+
+    create_character("Orin Hale")
+    # Edit the second character's dossier through the same Tab/arrow/Enter UI.
+    send(b"\t")
+    send(b"\x1b[B" * 8 + b"\r")  # Notes
+    wait("Notes")
+    send(b"Keeps the harbour records")
+    send(b"\x13")
+    wait("Keeps the harbour records")
+    send(b"\t")
+
+    character_menu()
+    send(b"\x1b[B" * 4 + b"\r")  # Character Relationship Matrix
+    wait("Relationship Matrix", "Ilyra Sen", "Orin Hale", "N/A")
+    send(b"\r")  # Focus relationship inspector.
+    send(b"\r")  # Edit Ilyra -> Orin public relationship.
+    wait("Public relationship")
+    send(b"Protective mentor")
+    send(b"\x13")
+    wait("Protective mentor")
+    send(b"\t\x1b[B\x1b[D\t\x1b[B\r")  # Reverse pair, private attitude.
+    wait("Private attitude")
+    send(b"Quietly suspicious")
+    send(b"\x13")
     wait("Quietly suspicious", "Reciprocal perspective")
+    send(b"\x1b")
+    wait("Relationship matrix focused")
+    character_menu()
+    send(b"\x1b[B" * 7 + b"\r")  # Characters → Character Profiles.
+    wait("Ilyra Sen", "Orin Hale")
+    send(b"\x1b[A\t")  # Select Ilyra and focus her profile for persistence.
+    wait("Find the lost atlas", "The Main Thread")
+    status = save_and_quit()
+    if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+        raise AssertionError(f"terminal exited with status {status}")
+    os.close(master)
+    pid = 0
 
-    palette("Manuscript")
-    wait("Editor", timeout=5)
-    palette("Character Reference")
-    wait("Character Reference", "Mara Vale", "Orin Hale", timeout=8)
-    if not any("Pane 1" in row and "Editor" in row for row in screen()):
-        raise AssertionError(f"reference opening moved focus away from the manuscript: {screen()!r}")
-    if not any("Pane 2" in row and "Character Reference" in row for row in screen()):
-        raise AssertionError(f"reference did not open as an independent pane: {screen()!r}")
-
-    send(b"\x13", pause=0.5)  # Ctrl+S: persist dossier and relationship edits.
-    send(b"\x11", pause=0.3)  # Ctrl+Q
-    if any("Save and Quit" in row for row in screen()):
-        send(b"s")
-    deadline = time.monotonic() + 6
-    while time.monotonic() < deadline:
-        read_for(0.1)
-        done, status = os.waitpid(pid, os.WNOHANG)
-        if done:
-            pid = 0
-            if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError(f"terminal exited with status {status}")
-            break
-    if pid:
-        raise AssertionError(f"terminal did not exit cleanly: {screen()!r}")
-    print("Character workspace PTY workflow passed: cast creation, dossier edits, directional matrix and linked reference pane.")
+    # Reopen the same project and verify persisted dossiers and both directions.
+    launch()
+    wait("Ilyra Sen", "Orin Hale", timeout=18)
+    if not any("Find the lost atlas" in row for row in screen()):
+        raise AssertionError(f"profile text did not persist: {screen()!r}")
+    character_menu()
+    send(b"\x1b[B" * 4 + b"\r")
+    wait("Relationship Matrix", "Ilyra Sen", "Orin Hale")
+    send(b"\r")
+    wait("Protective mentor", "Reciprocal perspective")
+    send(b"\t\x1b[B\x1b[D\t\x1b[B\r")
+    wait("Quietly suspicious")
+    status = save_and_quit()
+    if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+        raise AssertionError(f"reopened terminal exited with status {status}")
+    pid = 0
+    print("Character author workflow passed: contextual creation, Tab/arrow/Enter dossier editing, plotline choice, directional relationships, return, save and reopen.")
 finally:
     if pid:
         os.kill(pid, signal.SIGTERM)
