@@ -89,6 +89,7 @@ const MIGRATION_64: &str = include_str!("../migrations/0064_recursive_structural
 const MIGRATION_65: &str = include_str!("../migrations/0065_scene_parented_outline_items.sql");
 const MIGRATION_66: &str = include_str!("../migrations/0066_scope_root_structural_order.sql");
 const MIGRATION_67: &str = include_str!("../migrations/0067_scene_subtree_recovery.sql");
+const MIGRATION_68: &str = include_str!("../migrations/0068_character_workspace.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -1295,6 +1296,289 @@ pub enum ConflictResolution {
     UsePrepared,
 }
 
+fn transfer_typed_owner_metadata(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    source: &str,
+    target: &str,
+) -> Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO custom_field_applicability(field_id,owner_kind)
+         SELECT field_id,?2 FROM custom_field_owner_value WHERE owner_id=?1 AND owner_kind=?3",
+        params![id, target, source],
+    )?;
+    tx.execute(
+        "UPDATE custom_field_owner_value SET owner_kind=?2
+         WHERE owner_id=?1 AND owner_kind=?3",
+        params![id, target, source],
+    )?;
+    Ok(())
+}
+
+/// Convert only leaf Chapter children. A Chapter with subordinate outline
+/// items cannot become a Beta 1 leaf Scene without flattening or discarding
+/// those items, so it is rejected atomically.
+fn convert_leaf_chapter_children_to_scenes(
+    tx: &rusqlite::Transaction<'_>,
+    parent: NodeId,
+    project_root: &Path,
+) -> Result<()> {
+    type Child = (String, String, i64, Option<u64>, String, String, String);
+    let children = {
+        let mut query = tx.prepare(
+            "SELECT id,title,position,target_words,word_budget_mode,synopsis,created_at
+             FROM structural_node WHERE parent_id=?1 AND archived=0 AND kind='chapter'
+             ORDER BY position",
+        )?;
+        query
+            .query_map([parent.to_string()], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<Child>, _>>()?
+    };
+    for (id, title, position, target_words, budget_mode, synopsis, created_at) in children {
+        let descendants: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM structural_node WHERE (parent_id=?1 OR parent_scene_id=?1) AND archived=0)
+             OR EXISTS(SELECT 1 FROM scene_placement WHERE chapter_id=?1 OR parent_scene_id=?1)",
+            [&id],
+            |row| row.get(0),
+        )?;
+        if descendants {
+            return Err(StorageError::Invalid(format!(
+                "Chapter ‘{title}’ has child outline items and cannot become a leaf Scene; no changes made"
+            )));
+        }
+        let pending_writes: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM content_unit_write_journal WHERE content_unit_id IN
+               (SELECT id FROM content_unit WHERE parent_node_id=?1))",
+            [&id],
+            |row| row.get(0),
+        )?;
+        if pending_writes {
+            return Err(StorageError::Invalid(format!(
+                "Chapter ‘{title}’ has an unfinished manuscript save; no changes made"
+            )));
+        }
+        let body: Option<(String, String, u64, u64, i64, String, String)> = tx
+            .query_row(
+                "SELECT unit.id,unit.relative_path,unit.byte_length,unit.generation,unit.word_count,unit.sha256,COALESCE(search.content,'')
+                 FROM content_unit unit LEFT JOIN content_unit_search_content search ON search.content_unit_id=unit.id
+                 WHERE unit.parent_node_id=?1 AND unit.kind='chapter_body' AND unit.archived=0",
+                [&id],
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?)),
+            )
+            .optional()?;
+        let scene_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
+            [&id],
+            |row| row.get(0),
+        )?;
+        if scene_exists {
+            let active: bool =
+                tx.query_row("SELECT archived=0 FROM scene WHERE id=?1", [&id], |row| {
+                    row.get(0)
+                })?;
+            if active {
+                return Err(StorageError::Invalid(format!(
+                    "Chapter ‘{title}’ identity is already used by an active Scene; no changes made"
+                )));
+            }
+        }
+
+        let existing_content: Option<(String, String, u64, u64)> = tx.query_row(
+            "SELECT relative_path,sha256,byte_length,generation FROM scene_content WHERE scene_id=?1",
+            [&id],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+        ).optional()?;
+        let (relative_path, hash, byte_length, generation) =
+            if let Some((_, path, length, generation, _, hash, _)) = &body {
+                (path.clone(), hash.clone(), *length, *generation)
+            } else if let Some(content) = &existing_content {
+                content.clone()
+            } else {
+                let relative = format!("manuscript/{id}.md");
+                let absolute = project_root.join(&relative);
+                if absolute.exists() {
+                    return Err(StorageError::Conflict(format!(
+                        "untracked manuscript file exists for Chapter ‘{title}’; no changes made"
+                    )));
+                }
+                atomic_write(&absolute, b"")?;
+                (relative, hash_bytes(b""), 0, 0)
+            };
+
+        if let Some((body_id, ..)) = &body {
+            tx.execute("DELETE FROM content_unit WHERE id=?1", [body_id])?;
+        }
+        tx.execute("DELETE FROM structural_node WHERE id=?1", [&id])?;
+        if scene_exists {
+            tx.execute(
+                "UPDATE scene SET title=?2,synopsis=?3,target_words=?4,word_budget_mode=?5,archived=0,updated_at=?6 WHERE id=?1",
+                params![id,title,synopsis,target_words,budget_mode,now()],
+            )?;
+        } else {
+            tx.execute(
+                "INSERT INTO scene(id,title,synopsis,target_words,word_budget_mode,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?6)",
+                params![id,title,synopsis,target_words,budget_mode,created_at],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO scene_content(scene_id,relative_path,sha256,byte_length,generation)
+             VALUES(?1,?2,?3,?4,?5) ON CONFLICT(scene_id) DO UPDATE SET relative_path=excluded.relative_path,sha256=excluded.sha256,byte_length=excluded.byte_length,generation=excluded.generation",
+            params![id,relative_path,hash,byte_length,generation],
+        )?;
+        transfer_typed_owner_metadata(tx, &id, "chapter", "scene")?;
+        tx.execute(
+            "INSERT INTO scene_placement(scene_id,chapter_id,parent_scene_id,position) VALUES(?1,?2,NULL,?3)",
+            params![id,parent.to_string(),position],
+        )?;
+    }
+    Ok(())
+}
+
+/// Convert direct Scenes to structural Chapters when a Chapter becomes a
+/// Section. Scene history and narrative associations remain in the archived
+/// scene row with the same stable UUID. Its file becomes the Chapter prose
+/// buffer; reverse conversion restores the original scene row and associations.
+fn convert_direct_scenes_to_chapter_children(
+    tx: &rusqlite::Transaction<'_>,
+    parent: NodeId,
+    project_root: &Path,
+) -> Result<()> {
+    type Child = (
+        String,
+        String,
+        String,
+        Option<u64>,
+        String,
+        String,
+        String,
+        i64,
+        String,
+        String,
+        u64,
+        u64,
+        i64,
+        String,
+    );
+    let children = {
+        let mut query = tx.prepare(
+            "SELECT scene.id,scene.title,scene.synopsis,scene.target_words,scene.word_budget_mode,scene.created_at,scene.updated_at,placement.position,content.relative_path,content.sha256,content.byte_length,content.generation,scene.archived,COALESCE(search.content,'')
+             FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id JOIN scene_content content ON content.scene_id=scene.id LEFT JOIN scene_search_content search ON search.scene_id=scene.id
+             WHERE placement.chapter_id=?1 AND placement.parent_scene_id IS NULL AND scene.archived=0 ORDER BY placement.position",
+        )?;
+        query
+            .query_map([parent.to_string()], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                    row.get(8)?,
+                    row.get(9)?,
+                    row.get(10)?,
+                    row.get(11)?,
+                    row.get(12)?,
+                    row.get(13)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<Child>, _>>()?
+    };
+    let policy: String = tx.query_row(
+        "SELECT word_count_policy FROM project WHERE singleton=1",
+        [],
+        |row| row.get(0),
+    )?;
+    let policy = WordCountPolicy::parse(&policy)
+        .ok_or_else(|| StorageError::Invalid("invalid project word count policy".into()))?;
+    for (
+        id,
+        title,
+        synopsis,
+        target_words,
+        budget_mode,
+        created_at,
+        updated_at,
+        position,
+        path,
+        hash,
+        length,
+        generation,
+        _archived,
+        search_content,
+    ) in children
+    {
+        let pending_writes: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM write_journal WHERE scene_id=?1)",
+            [&id],
+            |row| row.get(0),
+        )?;
+        if pending_writes {
+            return Err(StorageError::Invalid(format!(
+                "Scene ‘{title}’ has an unfinished manuscript save; no changes made"
+            )));
+        }
+        let staged_position: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(position),0)+100 FROM structural_node WHERE parent_id=?1",
+            [&parent.to_string()],
+            |row| row.get(0),
+        )?;
+        tx.execute("DELETE FROM scene_placement WHERE scene_id=?1", [&id])?;
+        tx.execute(
+            "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,position,target_words,word_budget_mode,synopsis,created_at,updated_at)
+             VALUES(?1,?2,NULL,'chapter',?3,?4,?5,?6,?7,?8,?9)",
+            params![id,parent.to_string(),title,staged_position,target_words,budget_mode,synopsis,created_at,updated_at],
+        )?;
+        // A Scene may have legacy recursive children. Preserve their identity
+        // and order under the newly structural Chapter rather than discarding
+        // them; scenes themselves remain leaf items in the Beta 1 model.
+        tx.execute(
+            "UPDATE structural_node SET parent_id=?2,parent_scene_id=NULL WHERE parent_scene_id=?1",
+            params![id, id],
+        )?;
+        tx.execute("UPDATE scene_placement SET chapter_id=?2,parent_scene_id=NULL WHERE parent_scene_id=?1", params![id,id])?;
+        tx.execute(
+            "UPDATE scene SET archived=1,updated_at=?2 WHERE id=?1",
+            params![id, now()],
+        )?;
+        transfer_typed_owner_metadata(tx, &id, "scene", "chapter")?;
+        let file_path = project_root.join(&path);
+        let manuscript = fs::read_to_string(&file_path).map_err(|error| {
+            StorageError::Conflict(format!(
+                "cannot convert Scene ‘{title}’ because its manuscript is unavailable: {error}"
+            ))
+        })?;
+        let byte_length = length;
+        let word_count = count_words_with_policy(&manuscript, policy);
+        tx.execute(
+            "INSERT INTO content_unit(id,kind,title,parent_node_id,position,target_words,relative_path,sha256,byte_length,word_count,generation,created_at,updated_at)
+             VALUES(?1,'chapter_body',?2,?1,0,NULL,?3,?4,?5,?6,?7,?8,?9)",
+            params![id,title,path,hash,byte_length,word_count,generation,created_at,updated_at],
+        )?;
+        tx.execute(
+            "INSERT INTO content_unit_search_content(content_unit_id,content) VALUES(?1,?2)",
+            params![id, search_content],
+        )?;
+        tx.execute(
+            "UPDATE structural_node SET position=?2 WHERE id=?1",
+            params![id, position],
+        )?;
+    }
+    Ok(())
+}
+
 impl ProjectStore {
     pub fn create_diagnostic_suppression(
         &self,
@@ -1830,7 +2114,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
-        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\n{MIGRATION_65}\nINSERT INTO schema_migrations(version,applied_at) VALUES(65,'{}');\n{MIGRATION_66}\nINSERT INTO schema_migrations(version,applied_at) VALUES(66,'{}');\n{MIGRATION_67}\nINSERT INTO schema_migrations(version,applied_at) VALUES(67,'{}');\nCOMMIT;", now(), now(), now(), now(), now(), now(), now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\n{MIGRATION_65}\nINSERT INTO schema_migrations(version,applied_at) VALUES(65,'{}');\n{MIGRATION_66}\nINSERT INTO schema_migrations(version,applied_at) VALUES(66,'{}');\n{MIGRATION_67}\nINSERT INTO schema_migrations(version,applied_at) VALUES(67,'{}');\n{MIGRATION_68}\nINSERT INTO schema_migrations(version,applied_at) VALUES(68,'{}');\nCOMMIT;", now(), now(), now(), now(), now(), now(), now(), now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy,word_budget_mode) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13,?14)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str(),if cfg.target_words.is_some() { "manual" } else { "unallocated" }])?;
         let observed_database_version =
@@ -1858,7 +2142,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..67).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..68).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -1904,7 +2188,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 67 {
+        if version > 68 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2173,6 +2457,10 @@ impl ProjectStore {
         }
         if current_version == 66 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_67}\nINSERT INTO schema_migrations(version,applied_at) VALUES(67,'{}');\nCOMMIT;", now()))?;
+            current_version = 67;
+        }
+        if current_version == 67 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_68}\nINSERT INTO schema_migrations(version,applied_at) VALUES(68,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -3504,6 +3792,15 @@ impl ProjectStore {
             return Ok(());
         }
 
+        // B33 conversions change the immediate children along with their
+        // container: Sections may contain Chapters, while Chapters may
+        // contain Scenes.  A Chapter child can become a Scene only when it is
+        // a leaf; a Scene with its own outline children cannot be flattened
+        // safely and is rejected before any writes are made.
+        if source == "section" && target == NodeKind::Chapter {
+            convert_leaf_chapter_children_to_scenes(&tx, id, &self.root)?;
+        }
+
         // Type conversion must not leave a hierarchy that ordinary insertion
         // would reject. Section -> Chapter can retain direct Sections (and
         // legacy Groups), but direct Chapter children need an explicit
@@ -3579,6 +3876,9 @@ impl ProjectStore {
             "UPDATE custom_field_owner_value SET owner_kind=?2 WHERE owner_id=?1 AND owner_kind=?3",
             params![id.to_string(), target_owner_kind, source],
         )?;
+        if source == "chapter" && target == NodeKind::Section {
+            convert_direct_scenes_to_chapter_children(&tx, id, &self.root)?;
+        }
         tx.execute_batch(
             "CREATE TRIGGER structural_node_kind_not_content_unit BEFORE UPDATE OF kind ON structural_node BEGIN
                SELECT CASE WHEN EXISTS(SELECT 1 FROM content_unit WHERE parent_node_id=OLD.id AND
@@ -9291,9 +9591,9 @@ impl ProjectStore {
     }
     pub fn get_character(&self, id: CharacterId) -> Result<Character> {
         let mut character = self.conn.query_row(
-            "SELECT name,preferred_name,description,background,goals,motivations,secrets,internal_conflict,external_conflict,status FROM character WHERE id=?1",
+            "SELECT name,preferred_name,description,background,goals,motivations,secrets,internal_conflict,external_conflict,status,role,public_mask,vulnerability,moral_boundary,notes,primary_plotline_id FROM character WHERE id=?1",
             [id.to_string()],
-            |row| Ok(Character { id, full_name: row.get(0)?, preferred_name: row.get(1)?, aliases: Vec::new(), description: row.get(2)?, background: row.get(3)?, goals: row.get(4)?, motivations: row.get(5)?, secrets: row.get(6)?, internal_conflict: row.get(7)?, external_conflict: row.get(8)?, status: row.get(9)? }),
+            |row| Ok(Character { id, full_name: row.get(0)?, preferred_name: row.get(1)?, aliases: Vec::new(), description: row.get(2)?, background: row.get(3)?, goals: row.get(4)?, motivations: row.get(5)?, secrets: row.get(6)?, internal_conflict: row.get(7)?, external_conflict: row.get(8)?, status: row.get(9)?, role: row.get(10)?, public_mask: row.get(11)?, vulnerability: row.get(12)?, moral_boundary: row.get(13)?, notes: row.get(14)?, primary_plotline_id: row.get::<_, Option<String>>(15)?.map(|value| Uuid::parse_str(&value).map(PlotlineId).map_err(|error| rusqlite::Error::FromSqlConversionFailure(15, rusqlite::types::Type::Text, Box::new(error)))).transpose()? }),
         ).optional()?.ok_or_else(|| StorageError::NotFound(format!("character {id}")))?;
         let mut query = self.conn.prepare(
             "SELECT alias FROM character_alias WHERE character_id=?1 ORDER BY alias COLLATE NOCASE,alias",
@@ -9336,8 +9636,8 @@ impl ProjectStore {
         aliases.sort_by_key(|alias| alias.to_lowercase());
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
         let updated = tx.execute(
-            "UPDATE character SET name=?2,preferred_name=?3,description=?4,background=?5,goals=?6,motivations=?7,secrets=?8,internal_conflict=?9,external_conflict=?10,status=?11 WHERE id=?1",
-            params![character.id.to_string(), character.full_name.trim(), character.preferred_name.trim(), character.description, character.background, character.goals, character.motivations, character.secrets, character.internal_conflict, character.external_conflict, character.status],
+            "UPDATE character SET name=?2,preferred_name=?3,description=?4,background=?5,goals=?6,motivations=?7,secrets=?8,internal_conflict=?9,external_conflict=?10,status=?11,role=?12,public_mask=?13,vulnerability=?14,moral_boundary=?15,notes=?16,primary_plotline_id=?17 WHERE id=?1",
+            params![character.id.to_string(), character.full_name.trim(), character.preferred_name.trim(), character.description, character.background, character.goals, character.motivations, character.secrets, character.internal_conflict, character.external_conflict, character.status, character.role, character.public_mask, character.vulnerability, character.moral_boundary, character.notes, character.primary_plotline_id.map(|id| id.to_string())],
         )?;
         if updated == 0 {
             return Err(StorageError::NotFound(format!(
@@ -9356,6 +9656,73 @@ impl ProjectStore {
             )?;
         }
         tx.commit()?;
+        Ok(())
+    }
+    pub fn character_relationships(&self, id: CharacterId) -> Result<Vec<CharacterRelationship>> {
+        let mut query = self.conn.prepare(
+            "SELECT source_character_id,target_character_id,public_relationship,private_attitude,hidden_agenda,leverage,trust,notes FROM character_relationship WHERE source_character_id=?1 OR target_character_id=?1 ORDER BY source_character_id,target_character_id",
+        )?;
+        query
+            .query_map([id.to_string()], |row| {
+                let parse_id = |index| -> rusqlite::Result<CharacterId> {
+                    let value: String = row.get(index)?;
+                    Uuid::parse_str(&value).map(CharacterId).map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            index,
+                            rusqlite::types::Type::Text,
+                            Box::new(error),
+                        )
+                    })
+                };
+                Ok(CharacterRelationship {
+                    source_character_id: parse_id(0)?,
+                    target_character_id: parse_id(1)?,
+                    public_relationship: row.get(2)?,
+                    private_attitude: row.get(3)?,
+                    hidden_agenda: row.get(4)?,
+                    leverage: row.get(5)?,
+                    trust: row.get(6)?,
+                    notes: row.get(7)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(StorageError::from)
+    }
+    pub fn set_character_relationship(&mut self, value: &CharacterRelationship) -> Result<()> {
+        if value.source_character_id == value.target_character_id {
+            return Err(StorageError::Invalid(
+                "a character cannot have a relationship with themself".into(),
+            ));
+        }
+        if value
+            .trust
+            .is_some_and(|trust| !(-100..=100).contains(&trust))
+        {
+            return Err(StorageError::Invalid(
+                "relationship trust must be between -100 and 100".into(),
+            ));
+        }
+        self.conn.execute(
+            "INSERT INTO character_relationship(source_character_id,target_character_id,public_relationship,private_attitude,hidden_agenda,leverage,trust,notes,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(source_character_id,target_character_id) DO UPDATE SET public_relationship=excluded.public_relationship,private_attitude=excluded.private_attitude,hidden_agenda=excluded.hidden_agenda,leverage=excluded.leverage,trust=excluded.trust,notes=excluded.notes,updated_at=excluded.updated_at",
+            params![value.source_character_id.to_string(), value.target_character_id.to_string(), value.public_relationship, value.private_attitude, value.hidden_agenda, value.leverage, value.trust, value.notes, now()],
+        )?;
+        Ok(())
+    }
+    pub fn delete_character_relationship(
+        &mut self,
+        source: CharacterId,
+        target: CharacterId,
+    ) -> Result<()> {
+        self.conn.execute("DELETE FROM character_relationship WHERE source_character_id=?1 AND target_character_id=?2", params![source.to_string(), target.to_string()])?;
+        Ok(())
+    }
+    pub fn delete_character(&mut self, id: CharacterId) -> Result<()> {
+        let changed = self
+            .conn
+            .execute("DELETE FROM character WHERE id=?1", [id.to_string()])?;
+        if changed == 0 {
+            return Err(StorageError::NotFound(format!("character {id}")));
+        }
         Ok(())
     }
     pub fn list_characters(&self) -> Result<Vec<CharacterSummary>> {
@@ -17709,7 +18076,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            67
+            68
         );
     }
 
@@ -18328,7 +18695,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 67);
+        assert_eq!(version, 68);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -18387,7 +18754,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 67);
+        assert_eq!(schema_version, 68);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -19826,6 +20193,89 @@ mod tests {
     }
 
     #[test]
+    fn subtree_conversion_preserves_leaf_identity_prose_and_scene_associations() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let body = store
+            .create_content_unit(
+                ContentUnitKind::ChapterBody,
+                "Chapter One",
+                Some(chapter),
+                0,
+                Some(3200),
+            )
+            .unwrap();
+        let (_, body_hash) = store.load_content_unit_text(body).unwrap();
+        store
+            .save_content_unit_text(body, Some(&body_hash), "Mara crossed the old bridge.\n")
+            .unwrap();
+
+        store
+            .convert_structural_node(section, NodeKind::Chapter)
+            .unwrap();
+        let scene_id = SceneId(chapter.0);
+        let converted_scene = store.get_scene(scene_id).unwrap();
+        assert_eq!(converted_scene.scene.title, "Chapter One");
+        assert_eq!(converted_scene.chapter_id, Some(section));
+        assert_eq!(
+            store.load_text(scene_id).unwrap().0,
+            "Mara crossed the old bridge.\n"
+        );
+
+        let character = CharacterId::new();
+        store.add_character(character, "Mara").unwrap();
+        store
+            .set_scene_characters(scene_id, &[(character, ParticipationRole::Major)])
+            .unwrap();
+        store
+            .convert_structural_node(section, NodeKind::Section)
+            .unwrap();
+        assert_eq!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .kind,
+            "chapter"
+        );
+        let structural_body = ContentUnitId(chapter.0);
+        assert_eq!(
+            store.load_content_unit_text(structural_body).unwrap().0,
+            "Mara crossed the old bridge.\n"
+        );
+
+        store
+            .convert_structural_node(section, NodeKind::Chapter)
+            .unwrap();
+        let restored = store.get_scene(scene_id).unwrap();
+        assert_eq!(restored.scene.title, "Chapter One");
+        assert_eq!(
+            store.load_text(scene_id).unwrap().0,
+            "Mara crossed the old bridge.\n"
+        );
+        assert_eq!(
+            store.scene_character_analytics(scene_id).unwrap()[0].0,
+            character.to_string()
+        );
+        drop(store);
+        let reopened = ProjectStore::open(&project).unwrap();
+        reopened.validate().unwrap();
+        assert_eq!(
+            reopened.load_text(scene_id).unwrap().0,
+            "Mara crossed the old bridge.\n"
+        );
+    }
+
+    #[test]
     fn schema_upgrades_allow_scene_container_conversion_after_upgrade() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");
@@ -19864,7 +20314,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 67);
+        assert_eq!(version, 68);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -20190,7 +20640,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 67);
+        assert_eq!(schema_version, 68);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -20218,7 +20668,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_67_creates_scene_subtree_recovery_after_verified_backup() {
+    fn migration_68_creates_character_workspace_after_verified_backup() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Existing Schema 66");
         let store = ProjectStore::create(&project, "Existing Schema 66").unwrap();
@@ -20226,10 +20676,15 @@ mod tests {
         let database = Connection::open(project.join("story.db")).unwrap();
         database
             .execute_batch(
-                "DROP TABLE scene_subtree_removal_content_unit;
-                 DROP TABLE scene_subtree_removal_member;
-                 DROP TABLE scene_subtree_removal;
-                 DELETE FROM schema_migrations WHERE version=67;",
+                "DROP TRIGGER converted_scene_content_sync;
+                 DROP TABLE character_relationship;
+                 ALTER TABLE character DROP COLUMN primary_plotline_id;
+                 ALTER TABLE character DROP COLUMN notes;
+                 ALTER TABLE character DROP COLUMN moral_boundary;
+                 ALTER TABLE character DROP COLUMN vulnerability;
+                 ALTER TABLE character DROP COLUMN public_mask;
+                 ALTER TABLE character DROP COLUMN role;
+                 DELETE FROM schema_migrations WHERE version=68;",
             )
             .unwrap();
         drop(database);
@@ -20245,14 +20700,14 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(backup_schema_version, 66);
+        assert_eq!(backup_schema_version, 67);
         let schema_version: i64 = store
             .conn
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 67);
+        assert_eq!(schema_version, 68);
         let tables: i64 = store
             .conn
             .query_row(
@@ -22483,7 +22938,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 67))
+            .map(|version| assert_eq!(version, 68))
             .unwrap();
     }
 
@@ -22905,7 +23360,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 67);
+        assert_eq!(version, 68);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -25323,7 +25778,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 67);
+        assert_eq!(version, 68);
     }
 
     #[test]
@@ -26016,6 +26471,11 @@ mod tests {
         character.internal_conflict = "Fear of being known".into();
         character.external_conflict = "The guild wants the atlas".into();
         character.status = "missing".into();
+        character.role = "major".into();
+        character.public_mask = "A reliable mapmaker".into();
+        character.vulnerability = "Her sister's safety".into();
+        character.moral_boundary = "Never abandon a child".into();
+        character.notes = "Working notes".into();
         store.update_character(&character).unwrap();
         assert!(
             store
@@ -26046,6 +26506,59 @@ mod tests {
                 .any(|hit| { hit.entity_kind == "character" && hit.entity_id == id.to_string() })
         );
         assert_eq!(store.list_characters().unwrap()[0].name, "Mara");
+    }
+
+    #[test]
+    fn directed_character_relationships_are_independent_and_survive_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let mara = CharacterId::new();
+        let orin = CharacterId::new();
+        store.add_character(mara, "Mara").unwrap();
+        store.add_character(orin, "Orin").unwrap();
+        let outgoing = CharacterRelationship {
+            source_character_id: mara,
+            target_character_id: orin,
+            public_relationship: "Trusted ally".into(),
+            private_attitude: "Wary".into(),
+            hidden_agenda: "Recover the map first".into(),
+            leverage: "Knows the real route".into(),
+            trust: Some(60),
+            notes: "Mara's perspective".into(),
+        };
+        let reverse = CharacterRelationship {
+            source_character_id: orin,
+            target_character_id: mara,
+            public_relationship: "Trusted ally".into(),
+            private_attitude: "Exploitable".into(),
+            hidden_agenda: "Use Mara to reach the archive".into(),
+            leverage: "Her sister".into(),
+            trust: Some(-30),
+            notes: "Orin's perspective".into(),
+        };
+        store.set_character_relationship(&outgoing).unwrap();
+        store.set_character_relationship(&reverse).unwrap();
+        let mut expected = vec![outgoing.clone(), reverse.clone()];
+        expected.sort_by_key(|item| (item.source_character_id, item.target_character_id));
+        assert_eq!(store.character_relationships(mara).unwrap(), expected);
+        assert!(
+            store
+                .set_character_relationship(&CharacterRelationship {
+                    source_character_id: mara,
+                    target_character_id: mara,
+                    ..outgoing.clone()
+                })
+                .is_err()
+        );
+        drop(store);
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        let mut expected = vec![outgoing, reverse.clone()];
+        expected.sort_by_key(|item| (item.source_character_id, item.target_character_id));
+        assert_eq!(reopened.character_relationships(orin).unwrap(), expected);
+        reopened.delete_character_relationship(orin, mara).unwrap();
+        assert_eq!(reopened.character_relationships(mara).unwrap().len(), 1);
+        reopened.validate().unwrap();
     }
 
     #[test]
@@ -26559,7 +27072,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 67);
+        assert_eq!(version, 68);
     }
 
     #[test]
@@ -27467,7 +27980,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 67);
+        assert_eq!(version, 68);
     }
 
     #[test]

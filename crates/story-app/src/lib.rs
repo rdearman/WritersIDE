@@ -5583,6 +5583,52 @@ impl WriterApp {
             "internal_conflict" => character.internal_conflict = value.into(),
             "external_conflict" => character.external_conflict = value.into(),
             "status" => character.status = value.into(),
+            "role" => {
+                character.role = match value.trim().to_ascii_lowercase().as_str() {
+                    "major" => "major",
+                    "supporting" => "supporting",
+                    "walk-on" | "walk_on" => "walk_on",
+                    _ => {
+                        return Err(AppError::Domain(
+                            "role must be Major, Supporting, or Walk-on".into(),
+                        ));
+                    }
+                }
+                .into();
+            }
+            "public_mask" => character.public_mask = value.into(),
+            "vulnerability" => character.vulnerability = value.into(),
+            "moral_boundary" => character.moral_boundary = value.into(),
+            "notes" => character.notes = value.into(),
+            "primary_plotline_id" => {
+                character.primary_plotline_id = if value.trim().is_empty() || value.trim() == "none"
+                {
+                    None
+                } else {
+                    let value = value.trim();
+                    let id = value
+                        .parse::<uuid::Uuid>()
+                        .ok()
+                        .map(PlotlineId)
+                        .or_else(|| {
+                            self.list_plotlines()
+                                .ok()?
+                                .into_iter()
+                                .find_map(|plotline| {
+                                    plotline
+                                        .name
+                                        .eq_ignore_ascii_case(value)
+                                        .then_some(plotline.id)
+                                })
+                        })
+                        .ok_or_else(|| {
+                            AppError::Domain(format!(
+                                "no plotline matches ‘{value}’; enter its name or identity"
+                            ))
+                        })?;
+                    Some(id)
+                };
+            }
             _ => {
                 return Err(AppError::Domain(format!(
                     "unknown character field '{field}'"
@@ -6063,6 +6109,28 @@ impl WriterApp {
     }
     pub fn list_characters(&self) -> Result<Vec<story_storage::CharacterSummary>> {
         Ok(self.store.list_characters()?)
+    }
+    pub fn character_relationships(
+        &self,
+        id: CharacterId,
+    ) -> Result<Vec<story_core::CharacterRelationship>> {
+        Ok(self.store.character_relationships(id)?)
+    }
+    pub fn set_character_relationship(
+        &mut self,
+        value: &story_core::CharacterRelationship,
+    ) -> Result<()> {
+        Ok(self.store.set_character_relationship(value)?)
+    }
+    pub fn delete_character_relationship(
+        &mut self,
+        source: CharacterId,
+        target: CharacterId,
+    ) -> Result<()> {
+        Ok(self.store.delete_character_relationship(source, target)?)
+    }
+    pub fn delete_character(&mut self, id: CharacterId) -> Result<()> {
+        Ok(self.store.delete_character(id)?)
     }
     pub fn list_locations(&self) -> Result<Vec<story_storage::LocationSummary>> {
         Ok(self.store.list_locations()?)
@@ -13785,6 +13853,10 @@ unexpected_prose = "must not be silently discarded"
             .unwrap();
         app.set_character_field(id, "goals", "Find the atlas")
             .unwrap();
+        let plotline = app.create_plotline("The Missing Atlas").unwrap();
+        app.set_character_field(id, "role", "Walk-on").unwrap();
+        app.set_character_field(id, "primary_plotline_id", "The Missing Atlas")
+            .unwrap();
         app.add_character_alias(id, "The Cartographer").unwrap();
         assert!(app.add_character_alias(id, "the cartographer").is_err());
         app.remove_character_alias(id, "THE CARTOGRAPHER").unwrap();
@@ -13793,6 +13865,8 @@ unexpected_prose = "must not be silently discarded"
         let character = app.get_character(id).unwrap();
         assert_eq!(character.preferred_name, "Mara");
         assert_eq!(character.goals, "Find the atlas");
+        assert_eq!(character.role, "walk_on");
+        assert_eq!(character.primary_plotline_id, Some(plotline));
         assert!(character.aliases.is_empty());
         drop(app);
         let app = WriterApp::open_project(dir.path().join("Novel")).unwrap();

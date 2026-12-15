@@ -2,6 +2,52 @@ const MAX_PARALLEL_PTY_TESTS: usize = 4;
 static ACTIVE_PTY_TESTS: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
 static PTY_TEST_AVAILABLE: std::sync::Condvar = std::sync::Condvar::new();
 
+#[cfg(target_os = "linux")]
+#[test]
+fn production_pty_character_workspace_matrix_and_reference_are_author_operable() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_core::ParticipationRole;
+
+    let root = tempfile::tempdir().unwrap();
+    let project_path = root.path().join("Character Workspace Novel");
+    let mut app =
+        story_app::WriterApp::create_project(&project_path, "Character Workspace Novel").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "The Crossing", 0).unwrap();
+    let mara = app.create_character("Mara Vale").unwrap();
+    let orin = app.create_character("Orin Hale").unwrap();
+    app.set_scene_characters(
+        scene,
+        &[
+            (mara, ParticipationRole::Major),
+            (orin, ParticipationRole::Minor),
+        ],
+    )
+    .unwrap();
+    app.set_character_field(mara, "public_mask", "A patient cartographer")
+        .unwrap();
+    app.set_character_field(mara, "goals", "Recover the missing atlas")
+        .unwrap();
+    drop(app);
+
+    let harness =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/character_workspace_pty.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(project_path)
+        .arg(root.path().join("isolated-home"))
+        .output()
+        .expect("run character workspace through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "character workspace PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
 struct PtyTestPermit;
 
 impl Drop for PtyTestPermit {

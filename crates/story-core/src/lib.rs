@@ -2326,6 +2326,24 @@ pub struct Character {
     pub internal_conflict: String,
     pub external_conflict: String,
     pub status: String,
+    pub role: String,
+    pub public_mask: String,
+    pub vulnerability: String,
+    pub moral_boundary: String,
+    pub notes: String,
+    pub primary_plotline_id: Option<PlotlineId>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CharacterRelationship {
+    pub source_character_id: CharacterId,
+    pub target_character_id: CharacterId,
+    pub public_relationship: String,
+    pub private_attitude: String,
+    pub hidden_agenda: String,
+    pub leverage: String,
+    pub trust: Option<i32>,
+    pub notes: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Plotline {

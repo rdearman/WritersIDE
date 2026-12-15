@@ -123,6 +123,7 @@ enum Workspace {
     Editor,
     PlotGrid,
     Characters,
+    CharacterReference,
     StoryBible,
     Timeline,
     Analytics,
@@ -136,13 +137,14 @@ enum Workspace {
     Series,
 }
 impl Workspace {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 18] = [
         Self::Dashboard,
         Self::Outline,
         Self::Cards,
         Self::Editor,
         Self::PlotGrid,
         Self::Characters,
+        Self::CharacterReference,
         Self::StoryBible,
         Self::Timeline,
         Self::Analytics,
@@ -163,6 +165,7 @@ impl Workspace {
             Self::Editor => "Manuscript Editor",
             Self::PlotGrid => "Plot Grid",
             Self::Characters => "Characters",
+            Self::CharacterReference => "Character Reference",
             Self::StoryBible => "Story Bible",
             Self::Timeline => "Timeline",
             Self::Analytics => "Analytics",
@@ -2823,6 +2826,7 @@ enum CommandAction {
     NewProject,
     OpenProject,
     OpenBookMetadata,
+    OpenCharacterReference,
     ChangeProjectType,
     CloseProject,
     OpenTextFile,
@@ -2961,6 +2965,7 @@ fn command_registry() -> Vec<CommandSpec> {
                 Workspace::Editor => "view.editor",
                 Workspace::PlotGrid => "view.plot-grid",
                 Workspace::Characters => "view.characters",
+                Workspace::CharacterReference => "view.character-reference",
                 Workspace::StoryBible => "view.story-bible",
                 Workspace::Timeline => "view.timeline",
                 Workspace::Analytics => "view.analytics",
@@ -2995,7 +3000,11 @@ fn command_registry() -> Vec<CommandSpec> {
             task_group: "",
             menu_priority: 100,
             advanced: true,
-            action: CommandAction::Workspace(workspace),
+            action: if workspace == Workspace::CharacterReference {
+                CommandAction::OpenCharacterReference
+            } else {
+                CommandAction::Workspace(workspace)
+            },
         })
         .collect::<Vec<_>>();
     commands.extend(
@@ -4965,11 +4974,59 @@ fn command_registry() -> Vec<CommandSpec> {
         },
         legacy_command(
             "character.create",
-            "New Character",
+            "New Character…",
             "Create a character record",
-            "Plot",
+            "Navigate",
             "character",
             true,
+        ),
+        legacy_command(
+            "character.edit-selected",
+            "Edit Selected Character Field…",
+            "Edit a dossier field for the selected character",
+            "Navigate",
+            "character-edit",
+            true,
+        ),
+        legacy_command(
+            "character.delete-selected",
+            "Delete Selected Character…",
+            "Delete the selected character when no manuscript references depend on it",
+            "Navigate",
+            "character-delete",
+            false,
+        ),
+        legacy_command(
+            "character.open-scenes",
+            "Browse Selected Character’s Scenes",
+            "Browse scenes associated with the selected character and open one in the manuscript",
+            "Navigate",
+            "character-scenes",
+            false,
+        ),
+        legacy_command(
+            "character.relationship-matrix",
+            "Character Relationship Matrix",
+            "Inspect and edit directional relationships between characters",
+            "Navigate",
+            "character-matrix",
+            false,
+        ),
+        legacy_command(
+            "character.relationship-edit",
+            "Edit Selected Directional Relationship…",
+            "Set one relationship field for the selected character pair",
+            "Navigate",
+            "character-relationship-edit",
+            true,
+        ),
+        legacy_command(
+            "character.relationship-delete",
+            "Delete Selected Directional Relationship",
+            "Remove the selected character-to-character relationship",
+            "Navigate",
+            "character-relationship-delete",
+            false,
         ),
         legacy_command(
             "character.profile",
@@ -7039,6 +7096,7 @@ fn workspace_default_shortcuts(workspace: Workspace) -> &'static [&'static str] 
         Workspace::Editor => &["F4"],
         Workspace::PlotGrid => &["F5"],
         Workspace::Characters => &[],
+        Workspace::CharacterReference => &[],
         Workspace::StoryBible => &["F7"],
         Workspace::Timeline => &["F8"],
         Workspace::Analytics => &["F9"],
@@ -7215,6 +7273,7 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
         "Buffer"
     } else if id == "search.save-query"
         || id == "view.cards"
+        || id == "view.character-reference"
         || matches!(id, "view.formatting-marks" | "view.rendered-markdown")
         || id.starts_with("view.reference-")
         || matches!(id, "view.follow-scene-card" | "view.pin-reference")
@@ -7280,7 +7339,8 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
         "search.find-panel" | "search.replace-panel" | "search.find-next" | "search.find-previous"
     ) {
         "Edit"
-    } else if spec.category == "View"
+    } else if spec.category == "Navigate"
+        || spec.category == "View"
         || id.starts_with("view.")
         || id.starts_with("scene.open")
         || id.starts_with("outline.")
@@ -21299,19 +21359,68 @@ impl AppState {
             return Ok(());
         }
         let row = self.app.get_scene(scene)?;
+        let character_reference = character_reference_text(&self.app, Some(scene));
         for pane_id in pane_ids {
             let pane = self
                 .pane_states
                 .get_mut(pane_id)
                 .ok_or("following pane disappeared during scene-card refresh")?;
-            pane.source_key = format!("scene-card:{scene}");
             pane.scene_id = Some(scene);
-            pane.title = row.scene.title.clone();
-            pane.content = format_scene_card(&self.app, &row);
+            if pane.workspace == Workspace::CharacterReference {
+                pane.title = "Character Reference · linked scene".into();
+                pane.content = character_reference.clone();
+            } else {
+                pane.source_key = format!("scene-card:{scene}");
+                pane.title = row.scene.title.clone();
+                pane.content = format_scene_card(&self.app, &row);
+            }
             pane.scroll = pane
                 .scroll
                 .min(pane.content.lines().count().saturating_sub(1));
         }
+        Ok(())
+    }
+    fn open_character_reference(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let author_pane = self.pane_states.focused_id();
+        let manuscript_pane = self
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.workspace == Workspace::Editor)
+            .map(|pane| pane.pane_id)
+            .ok_or("Open a manuscript in a pane before opening Character Reference")?;
+        let scene = self
+            .pane_states
+            .get(manuscript_pane)
+            .and_then(|pane| pane.scene_id)
+            .or_else(|| self.active_scene());
+        self.focus_manual_pane(manuscript_pane);
+        let key = "character-reference:linked".to_owned();
+        self.open_reference_buffer(
+            key.clone(),
+            scene,
+            "Character Reference".into(),
+            character_reference_text(&self.app, scene),
+        );
+        let reference_id = self
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.source_key == key)
+            .map(|pane| pane.pane_id)
+            .ok_or("character reference pane was not registered")?;
+        if let Some(reference) = self.pane_states.get_mut(reference_id) {
+            reference.workspace = Workspace::CharacterReference;
+            reference.source_key = "workspace:character-reference".into();
+            reference.follow_context = true;
+            reference.title = "Character Reference · linked scene".into();
+            reference.scene_id = scene;
+        }
+        if self.pane_states.get(author_pane).is_some() {
+            self.focus_manual_pane(author_pane);
+        }
+        self.message = "Character Reference opened beside the manuscript · follows the active scene · focus remains in the manuscript".into();
+        self.save_session()?;
         Ok(())
     }
     fn open_reference_buffer(
@@ -23893,6 +24002,37 @@ impl AppState {
     }
 
     fn open_selected(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.workspace == Workspace::Characters
+            && let Some(character) = self
+                .focused_registered_pane()
+                .and_then(|pane| pane.source_key.strip_prefix("workspace:character-scenes:"))
+                .and_then(|id| id.parse::<uuid::Uuid>().ok())
+                .map(story_core::CharacterId)
+        {
+            let scene_ids = self
+                .app
+                .list_scenes(false)?
+                .into_iter()
+                .filter(|scene| {
+                    self.app
+                        .scene_character_analytics(scene.scene.id)
+                        .unwrap_or_default()
+                        .iter()
+                        .any(|(id, _, _)| id == &character.to_string())
+                })
+                .map(|scene| scene.scene.id)
+                .collect::<Vec<_>>();
+            if let Some(scene) = scene_ids.get(self.selected).copied() {
+                return self.open_scene(scene);
+            }
+            self.message = "This character has no associated manuscript scenes".into();
+            return Ok(());
+        }
+        if self.workspace == Workspace::Characters {
+            // Selecting a cast member inspects its dossier. Never fall through
+            // to opening whichever manuscript Scene happened to remain active.
+            return Ok(());
+        }
         if self.workspace == Workspace::Outline {
             match outline_rows(self).get(self.selected).cloned() {
                 Some(OutlineRow::Section { id, .. }) => return self.open_outline_container(id),
@@ -32347,6 +32487,7 @@ impl AppState {
                     self.message = format!("Book metadata could not be opened: {error}");
                 }
             }
+            CommandAction::OpenCharacterReference => self.open_character_reference()?,
             CommandAction::ChangeProjectType => match self.app.get_project() {
                 Ok(project) => {
                     self.book_type_dialog = Some(project.book_type);
@@ -37066,6 +37207,126 @@ impl AppState {
                 )
                 .unwrap_or(0);
             self.message = format!("Created chapter “{title}”");
+        } else if let Some(rest) = cmd.strip_prefix("character-edit ") {
+            let (field, value) = rest
+                .split_once('|')
+                .ok_or("use Edit Character Field and enter field | value")?;
+            let character = self
+                .app
+                .list_characters()?
+                .get(self.selected)
+                .ok_or("select a character first")?
+                .id;
+            self.app
+                .set_character_field(character, field.trim(), value.trim())?;
+            self.message = format!(
+                "Updated {} · {}",
+                self.app.get_character(character)?.preferred_name,
+                field.trim()
+            );
+            self.refresh()?;
+        } else if cmd == "character-delete" {
+            let character = self
+                .app
+                .list_characters()?
+                .get(self.selected)
+                .ok_or("select a character first")?
+                .id;
+            let name = self.app.get_character(character)?.preferred_name;
+            self.app.delete_character(character)?;
+            self.refresh()?;
+            self.selected = self
+                .selected
+                .min(self.app.list_characters()?.len().saturating_sub(1));
+            self.message = format!("Deleted character {name}");
+        } else if cmd == "character-scenes" {
+            let character = self
+                .app
+                .list_characters()?
+                .get(self.selected)
+                .ok_or("select a character first")?
+                .id;
+            self.switch_view_in_focused_window(Workspace::Characters)?;
+            if let Some(pane) = self.focused_registered_pane_mut() {
+                pane.source_key = format!("workspace:character-scenes:{character}");
+                pane.selected = 0;
+            }
+            self.selected = 0;
+            self.message =
+                "Character scenes · ↑/↓ choose · Enter opens the manuscript scene · Esc returns"
+                    .into();
+        } else if cmd == "character-matrix" {
+            self.switch_view_in_focused_window(Workspace::Characters)?;
+            let character_count = self.app.list_characters()?.len();
+            let first_cell = usize::from(character_count > 1);
+            if let Some(pane) = self.focused_registered_pane_mut() {
+                pane.source_key = "workspace:character-matrix".into();
+                pane.selected = first_cell;
+            }
+            self.selected = first_cell;
+            self.message = "Character Relationship Matrix · arrows move along source/target axes · diagonal is N/A · edit an empty or recorded off-diagonal cell".into();
+        } else if let Some(rest) = cmd.strip_prefix("character-relationship-edit ") {
+            let (field, value) = rest
+                .split_once('|')
+                .ok_or("enter relationship field | value")?;
+            let pairs = character_relationship_pairs(&self.app)?;
+            let (source, target) = pairs
+                .get(self.selected)
+                .copied()
+                .ok_or("select a relationship cell first")?;
+            if source == target {
+                self.message =
+                    "The matrix diagonal is not applicable; select an off-diagonal cell".into();
+                return Ok(());
+            }
+            let selected_cell = self.selected;
+            let mut relationship = self
+                .app
+                .character_relationships(source)?
+                .into_iter()
+                .find(|item| {
+                    item.source_character_id == source && item.target_character_id == target
+                })
+                .unwrap_or_else(|| story_core::CharacterRelationship {
+                    source_character_id: source,
+                    target_character_id: target,
+                    public_relationship: String::new(),
+                    private_attitude: String::new(),
+                    hidden_agenda: String::new(),
+                    leverage: String::new(),
+                    trust: None,
+                    notes: String::new(),
+                });
+            match field.trim() {
+                "public_relationship" => relationship.public_relationship = value.trim().into(),
+                "private_attitude" => relationship.private_attitude = value.trim().into(),
+                "hidden_agenda" => relationship.hidden_agenda = value.trim().into(),
+                "leverage" => relationship.leverage = value.trim().into(),
+                "trust" => relationship.trust = if value.trim().is_empty() { None } else { Some(value.trim().parse()?) },
+                "notes" => relationship.notes = value.trim().into(),
+                _ => return Err("relationship field must be public_relationship, private_attitude, hidden_agenda, leverage, trust, or notes".into()),
+            }
+            self.app.set_character_relationship(&relationship)?;
+            self.message =
+                "Directional relationship updated · reverse perspective unchanged".into();
+            self.refresh()?;
+            self.selected = selected_cell;
+        } else if cmd == "character-relationship-delete" {
+            let pairs = character_relationship_pairs(&self.app)?;
+            let (source, target) = pairs
+                .get(self.selected)
+                .copied()
+                .ok_or("select a relationship cell first")?;
+            if source == target {
+                self.message =
+                    "The matrix diagonal is not applicable; no relationship was deleted".into();
+                return Ok(());
+            }
+            let selected_cell = self.selected;
+            self.app.delete_character_relationship(source, target)?;
+            self.message = "Selected directional relationship deleted".into();
+            self.refresh()?;
+            self.selected = selected_cell;
         } else if let Some(name) = cmd.strip_prefix("character ") {
             let id = self.app.create_character(name.trim())?;
             self.selected = self
@@ -37074,8 +37335,11 @@ impl AppState {
                 .iter()
                 .position(|character| character.id == id)
                 .ok_or("created character was not listed")?;
-            self.switch(Workspace::StoryBible);
-            self.message = format!("Created character {id}");
+            self.switch(Workspace::Characters);
+            self.message = format!(
+                "Created character {} · use Navigate > Edit Selected Character Field to complete the optional dossier",
+                self.app.get_character(id)?.preferred_name
+            );
         } else if let Some(rest) = cmd.strip_prefix("character-profile ") {
             let id = story_core::CharacterId(rest.trim().parse()?);
             let character = self.app.get_character(id)?;
@@ -45220,8 +45484,15 @@ fn detail_panel_title(state: &AppState) -> &'static str {
         "Selected outline item"
     } else if state.workspace == Workspace::Research && state.proposal_review_active {
         "Proposed story information"
+    } else if state.workspace == Workspace::Characters
+        && state
+            .focused_registered_pane()
+            .is_some_and(|pane| pane.source_key == "workspace:character-matrix")
+    {
+        "Selected directional relationship"
     } else {
         match state.workspace {
+            Workspace::Characters => "Selected character",
             Workspace::StoryBible => "Selected story record",
             Workspace::Issues => "Selected issue",
             Workspace::Research => "Selected research item",
@@ -47154,7 +47425,9 @@ fn draw_manual_pane_layout(
             continue;
         }
         let pane_workspace = pane.workspace;
-        let pane_content = if pane_workspace != Workspace::Editor {
+        let pane_content = if pane_workspace == Workspace::CharacterReference {
+            character_reference_text(&state.app, pane.scene_id)
+        } else if pane_workspace != Workspace::Editor {
             workspace_reference_text(state, pane_workspace)
         } else {
             pane_text_buffer(&state.editor, pane)
@@ -47316,7 +47589,9 @@ fn draw_inactive_workspace_panes(
         }
         let (workspace, title, content, scroll) = match pane_state {
             Some(pane) => {
-                let content = if pane.workspace != Workspace::Editor {
+                let content = if pane.workspace == Workspace::CharacterReference {
+                    character_reference_text(&state.app, pane.scene_id)
+                } else if pane.workspace != Workspace::Editor {
                     workspace_reference_text(state, pane.workspace)
                 } else {
                     pane_text_buffer(&state.editor, pane)
@@ -48023,29 +48298,36 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 ),
             );
         } else {
-            let items = workspace_rows
-                .into_iter()
-                .map(ListItem::new)
-                .collect::<Vec<_>>();
-            let list_selection = if s.workspace == Workspace::Revisions {
-                s.revision_index
-            } else if s.workspace == Workspace::Research && s.proposal_review_active {
-                s.proposal_review_index
+            let character_matrix_focused = s.workspace == Workspace::Characters
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key == "workspace:character-matrix");
+            if character_matrix_focused {
+                draw_character_relationship_matrix(f, body[0], s);
             } else {
-                s.selected
-            };
-            let mut state = ListState::default()
-                .with_selected(Some(list_selection.min(items.len().saturating_sub(1))));
-            let list_title = if s.scrivener_import.is_some() {
-                "Scrivener Import · Review"
-            } else {
-                s.workspace.title()
-            };
-            let list = List::new(items)
-                .highlight_symbol("▸ ")
-                .highlight_style(Style::default().add_modifier(Modifier::BOLD))
-                .block(Block::default().title(list_title).borders(panel_borders));
-            f.render_stateful_widget(list, body[0], &mut state);
+                let items = workspace_rows
+                    .into_iter()
+                    .map(ListItem::new)
+                    .collect::<Vec<_>>();
+                let list_selection = if s.workspace == Workspace::Revisions {
+                    s.revision_index
+                } else if s.workspace == Workspace::Research && s.proposal_review_active {
+                    s.proposal_review_index
+                } else {
+                    s.selected
+                };
+                let mut state = ListState::default()
+                    .with_selected(Some(list_selection.min(items.len().saturating_sub(1))));
+                let list_title = if s.scrivener_import.is_some() {
+                    "Scrivener Import · Review"
+                } else {
+                    s.workspace.title()
+                };
+                let list = List::new(items)
+                    .highlight_symbol("▸ ")
+                    .highlight_style(Style::default().add_modifier(Modifier::BOLD))
+                    .block(Block::default().title(list_title).borders(panel_borders));
+                f.render_stateful_widget(list, body[0], &mut state);
+            }
         }
         if s.workspace == Workspace::Revisions
             && let Some(snapshot_id) = s.revision_diff
@@ -48234,6 +48516,25 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                             .unwrap_or("No proposal claim selected"),
                         "Use :approve PROPOSAL-PATH CLAIM-INDEX or :dismiss PROPOSAL-PATH CLAIM-INDEX to record a decision."
                     )
+                } else if s.workspace == Workspace::Characters {
+                    if s.focused_registered_pane().is_some_and(|pane| {
+                        pane.source_key.starts_with("workspace:character-scenes:")
+                    }) {
+                        workspace_items(s)
+                            .get(s.selected)
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                "Select a scene and press Enter to open its manuscript buffer"
+                                    .into()
+                            })
+                    } else if s
+                        .focused_registered_pane()
+                        .is_some_and(|pane| pane.source_key == "workspace:character-matrix")
+                    {
+                        character_relationship_detail(s, s.selected)
+                    } else {
+                        character_workspace_detail(s, s.selected)
+                    }
                 } else if matches!(
                     s.workspace,
                     Workspace::StoryBible | Workspace::Issues | Workspace::Research
@@ -51577,6 +51878,9 @@ fn workspace_reference_text(state: &AppState, workspace: Workspace) -> String {
             })
             .unwrap_or_else(|error| format!("Scene Cards are unavailable: {error}")),
         Workspace::Timeline => timeline_reference_text(&state.app),
+        Workspace::CharacterReference => {
+            character_reference_text(&state.app, state.focused_scene_id())
+        }
         Workspace::Editor => state
             .focused_scene_id()
             .and_then(|scene| state.app.load_scene_text(scene).ok().map(|(text, _)| text))
@@ -60698,7 +61002,24 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             .collect(),
         Workspace::Search => search_workspace_items_for_pane(s, s),
         Workspace::Editor => Vec::new(),
-        Workspace::Characters => character_matrix_rows(s),
+        Workspace::Characters => {
+            if s.focused_registered_pane()
+                .is_some_and(|pane| pane.source_key.starts_with("workspace:character-scenes:"))
+            {
+                character_scene_rows(s)
+            } else if s
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.source_key == "workspace:character-matrix")
+            {
+                character_matrix_rows(s)
+            } else {
+                character_workspace_rows(s)
+            }
+        }
+        Workspace::CharacterReference => character_reference_text(&s.app, s.focused_scene_id())
+            .lines()
+            .map(str::to_owned)
+            .collect(),
         Workspace::PlotGrid => plot_grid_rows(s),
         Workspace::StoryBible => {
             let mut rows = Vec::new();
@@ -62191,49 +62512,372 @@ fn plot_grid_rows(s: &AppState) -> Vec<String> {
 }
 
 fn character_matrix_rows(s: &AppState) -> Vec<String> {
-    let data = match s.app.analytics_dataset() {
-        Ok(data) => data,
-        Err(_) => return vec!["Unable to load character data".into()],
-    };
-    let mut characters = BTreeMap::<String, String>::new();
-    for scene in &data {
-        for person in &scene.characters {
-            characters.insert(person.id.clone(), person.name.clone());
-        }
-    }
+    let characters = s.app.list_characters().unwrap_or_default();
     if characters.is_empty() {
-        return vec!["No character participation recorded".into()];
+        return vec!["Add characters to build the relationship matrix".into()];
     }
-    let characters = characters.into_iter().collect::<Vec<_>>();
-    let mut rows = vec![format!(
-        "Scene / Character | {}",
+    std::iter::once(format!(
+        "Relationship Matrix · {} characters · source rows, target columns",
+        characters.len()
+    ))
+    .chain(characters.into_iter().map(|character| character.name))
+    .collect()
+}
+
+fn truncate_cell(value: &str, max: usize) -> String {
+    let mut chars = value.chars();
+    let clipped = chars.by_ref().take(max).collect::<String>();
+    if chars.next().is_some() {
+        format!(
+            "{}…",
+            clipped
+                .chars()
+                .take(max.saturating_sub(1))
+                .collect::<String>()
+        )
+    } else {
+        clipped
+    }
+}
+
+fn draw_character_relationship_matrix(f: &mut ratatui::Frame<'_>, area: Rect, s: &AppState) {
+    let characters = s.app.list_characters().unwrap_or_default();
+    let block = Block::default()
+        .title("Relationship Matrix · ↑/↓ source · ←/→ target · Enter details")
+        .borders(Borders::ALL);
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    if characters.is_empty() {
+        f.render_widget(
+            Paragraph::new("Add characters in Navigate → Characters first."),
+            inner,
+        );
+        return;
+    }
+    let n = characters.len();
+    let selected = s.selected.min(n.saturating_mul(n).saturating_sub(1));
+    let selected_source = selected / n;
+    let selected_target = selected % n;
+    let label_width = 15usize;
+    let cell_width = 8usize;
+    let visible = ((inner.width as usize).saturating_sub(label_width + 1) / cell_width).max(1);
+    let start = selected_target
+        .saturating_sub(visible / 2)
+        .min(n.saturating_sub(visible));
+    let end = (start + visible).min(n);
+    let mut header_spans = vec![Span::styled(
+        format!("{:>label_width$} │", "Source / target"),
+        Style::default().add_modifier(Modifier::BOLD),
+    )];
+    for target in &characters[start..end] {
+        header_spans.push(Span::styled(
+            format!(
+                "{:^cell_width$}",
+                truncate_cell(&target.name, cell_width - 1)
+            ),
+            Style::default().add_modifier(Modifier::BOLD),
+        ));
+    }
+    let header = Rect { height: 1, ..inner };
+    f.render_widget(Paragraph::new(Line::from(header_spans)), header);
+    let rows_area = Rect {
+        y: inner.y.saturating_add(1),
+        height: inner.height.saturating_sub(1),
+        ..inner
+    };
+    let mut lines = Vec::with_capacity(n);
+    for (source_index, source) in characters.iter().enumerate() {
+        let mut spans = vec![Span::styled(
+            format!(
+                "{:>label_width$} │",
+                truncate_cell(&source.name, label_width)
+            ),
+            if source_index == selected_source {
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            },
+        )];
+        let relations = s.app.character_relationships(source.id).unwrap_or_default();
+        for (target_index, target) in characters.iter().enumerate().take(end).skip(start) {
+            let value = if source.id == target.id {
+                "N/A"
+            } else if relations
+                .iter()
+                .any(|item| item.target_character_id == target.id)
+            {
+                "●"
+            } else {
+                "·"
+            };
+            let style = if source_index == selected_source && target_index == selected_target {
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD)
+            } else if source.id == target.id {
+                Style::default().fg(Color::DarkGray)
+            } else {
+                Style::default()
+            };
+            spans.push(Span::styled(format!("{:^cell_width$}", value), style));
+        }
+        lines.push(Line::from(spans));
+    }
+    let scroll = selected_source.saturating_sub(rows_area.height.saturating_sub(1) as usize);
+    f.render_widget(
+        Paragraph::new(lines).scroll((scroll.min(u16::MAX as usize) as u16, 0)),
+        rows_area,
+    );
+}
+
+fn character_relationship_pairs(
+    app: &WriterApp,
+) -> Result<Vec<(story_core::CharacterId, story_core::CharacterId)>, Box<dyn std::error::Error>> {
+    let characters = app.list_characters()?;
+    Ok(characters
+        .iter()
+        .flat_map(|source| characters.iter().map(move |target| (source.id, target.id)))
+        .collect())
+}
+
+fn character_workspace_rows(s: &AppState) -> Vec<String> {
+    let characters = s.app.list_characters().unwrap_or_default();
+    if characters.is_empty() {
+        return vec!["No characters yet · Navigate → New Character creates a cast member".into()];
+    }
+    characters
+        .into_iter()
+        .map(|character| {
+            format!(
+                "{} · {} · {} associated scene(s)",
+                character.name,
+                character_role_label(&character.id, &s.app),
+                character.scene_count
+            )
+        })
+        .collect()
+}
+
+fn character_scene_rows(s: &AppState) -> Vec<String> {
+    let id = s
+        .focused_registered_pane()
+        .and_then(|pane| pane.source_key.strip_prefix("workspace:character-scenes:"))
+        .and_then(|value| value.parse::<uuid::Uuid>().ok())
+        .map(story_core::CharacterId);
+    let Some(character) = id else {
+        return vec!["Character identity is unavailable".into()];
+    };
+    let rows = s
+        .app
+        .list_scenes(false)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|scene| {
+            s.app
+                .scene_character_analytics(scene.scene.id)
+                .unwrap_or_default()
+                .iter()
+                .any(|(id, _, _)| id == &character.to_string())
+        })
+        .map(|scene| {
+            format!(
+                "{} · {} words · {}",
+                scene.scene.title,
+                scene.actual_words,
+                scene.scene.status.as_str()
+            )
+        })
+        .collect::<Vec<_>>();
+    if rows.is_empty() {
+        vec!["No associated scenes · use Outline to associate this character with a scene".into()]
+    } else {
+        rows
+    }
+}
+
+fn character_role_label(id: &story_core::CharacterId, app: &WriterApp) -> String {
+    app.get_character(*id)
+        .map(|character| {
+            match character.role.as_str() {
+                "major" => "Major",
+                "walk_on" => "Walk-on",
+                _ => "Supporting",
+            }
+            .to_owned()
+        })
+        .unwrap_or_else(|_| "Supporting".into())
+}
+
+fn character_workspace_detail(s: &AppState, selected: usize) -> String {
+    let characters = s.app.list_characters().unwrap_or_default();
+    let Some(summary) = characters.get(selected) else {
+        return "Characters\n\nCreate a character with Navigate → New Character. Select a cast member to inspect the profile.\n\nTab moves between the cast list and profile actions.".into();
+    };
+    let Ok(character) = s.app.get_character(summary.id) else {
+        return "The selected character is no longer available.".into();
+    };
+    let plotline = character
+        .primary_plotline_id
+        .and_then(|id| {
+            s.app
+                .list_plotlines()
+                .ok()?
+                .into_iter()
+                .find(|item| item.id == id)
+                .map(|item| item.name)
+        })
+        .unwrap_or_else(|| "None".into());
+    let relations = s
+        .app
+        .character_relationships(character.id)
+        .unwrap_or_default();
+    let scenes = s
+        .app
+        .list_scenes(false)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|scene| {
+            s.app
+                .scene_character_analytics(scene.scene.id)
+                .unwrap_or_default()
+                .iter()
+                .any(|(id, _, _)| id == &character.id.to_string())
+        })
+        .map(|scene| scene.scene.title)
+        .collect::<Vec<_>>();
+    format!(
+        "{} · {}\n\nProfile\nPublic mask: {}\nPrimary objective: {}\nMotivations: {}\nVulnerability / leverage: {}\nMoral boundary: {}\nPrimary plotline: {}\nNotes: {}\n\n{} directional relationship(s)\nAssociated scenes: {}\n\nNavigate → Edit Selected Character Field edits a field as ‘field | value’. Use ‘primary_plotline_id | plotline name’ or ‘primary_plotline_id | none’ to change/clear the primary plot. Story Bible's existing character profiles remain available for advanced custom fields.",
+        character.preferred_name,
+        character_role_label(&character.id, &s.app),
+        empty_as_dash(&character.public_mask),
+        empty_as_dash(&character.goals),
+        empty_as_dash(&character.motivations),
+        empty_as_dash(&character.vulnerability),
+        empty_as_dash(&character.moral_boundary),
+        plotline,
+        empty_as_dash(&character.notes),
+        relations.len(),
+        if scenes.is_empty() {
+            "None".into()
+        } else {
+            scenes.join(", ")
+        }
+    )
+}
+
+fn empty_as_dash(value: &str) -> &str {
+    if value.trim().is_empty() {
+        "—"
+    } else {
+        value
+    }
+}
+
+fn character_relationship_detail(s: &AppState, selected: usize) -> String {
+    let pairs = character_relationship_pairs(&s.app).unwrap_or_default();
+    let Some((source, target)) = pairs.get(selected).copied() else {
+        return "Select a matrix cell to inspect or create a directional relationship.".into();
+    };
+    let characters = s.app.list_characters().unwrap_or_default();
+    let name = |id| {
         characters
             .iter()
-            .map(|(_, name)| name.as_str())
-            .collect::<Vec<_>>()
-            .join(" | ")
-    )];
-    for scene in data {
-        let by_id = scene
-            .characters
-            .iter()
-            .map(|p| (p.id.as_str(), p.role))
-            .collect::<BTreeMap<_, _>>();
-        let cells = characters
-            .iter()
-            .map(|(id, _)| match by_id.get(id.as_str()) {
-                Some(story_core::ParticipationRole::Pov) => "POV",
-                Some(story_core::ParticipationRole::Major) => "●",
-                Some(story_core::ParticipationRole::Minor) => "○",
-                Some(story_core::ParticipationRole::OffCamera) => "o",
-                Some(story_core::ParticipationRole::Mentioned) => "m",
-                None => "·",
-            })
-            .collect::<Vec<_>>()
-            .join("   ");
-        rows.push(format!("{} | {cells}", scene.title));
+            .find(|item| item.id == id)
+            .map_or("Unknown", |item| item.name.as_str())
+    };
+    if source == target {
+        return format!(
+            "{} → {}\n\nNot applicable · the matrix diagonal does not represent a relationship.",
+            name(source),
+            name(target)
+        );
     }
-    rows
+    let relation = s
+        .app
+        .character_relationships(source)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|item| item.target_character_id == target);
+    let reciprocal = s
+        .app
+        .character_relationships(target)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|item| item.target_character_id == source);
+    let detail = relation.map_or_else(|| "No relationship recorded yet · use Navigate → Edit Selected Directional Relationship".into(), |item| format!("Public relationship: {}\nPrivate attitude: {}\nHidden agenda: {}\nLeverage: {}\nTrust: {}\nNotes: {}", empty_as_dash(&item.public_relationship), empty_as_dash(&item.private_attitude), empty_as_dash(&item.hidden_agenda), empty_as_dash(&item.leverage), item.trust.map_or("—".into(), |value| value.to_string()), empty_as_dash(&item.notes)));
+    format!(
+        "{} → {}\n\n{}\n\nReciprocal perspective ({} → {})\n{}\n\nEdit Selected Directional Relationship accepts ‘field | value’. Fields: public_relationship, private_attitude, hidden_agenda, leverage, trust, notes. Empty trust clears it. Delete removes only the selected direction.",
+        name(source),
+        name(target),
+        detail,
+        name(target),
+        name(source),
+        reciprocal.map_or("No reverse relationship recorded".into(), |item| format!(
+            "Public: {} · Attitude: {} · Agenda: {} · Trust: {}",
+            empty_as_dash(&item.public_relationship),
+            empty_as_dash(&item.private_attitude),
+            empty_as_dash(&item.hidden_agenda),
+            item.trust.map_or("—".into(), |value| value.to_string())
+        ))
+    )
+}
+
+fn character_reference_text(app: &WriterApp, scene: Option<SceneId>) -> String {
+    let Some(scene) = scene else {
+        return "Character Reference\n\nOpen or select a manuscript scene. This linked pane follows the active scene; Pin Reference keeps the current cast context.".into();
+    };
+    let scene_title = app
+        .get_scene(scene)
+        .map(|row| row.scene.title)
+        .unwrap_or_else(|_| "Unavailable scene".into());
+    let associations = app.scene_character_analytics(scene).unwrap_or_default();
+    if associations.is_empty() {
+        return format!(
+            "Characters in {scene_title}\n\nNo character associations recorded for this scene."
+        );
+    }
+    let mut lines = vec![format!("Characters in {scene_title}")];
+    let mut ids = Vec::new();
+    for (id, name, role) in associations {
+        let Ok(id) = id.parse::<uuid::Uuid>() else {
+            continue;
+        };
+        let id = story_core::CharacterId(id);
+        ids.push(id);
+        if let Ok(character) = app.get_character(id) {
+            lines.push(format!(
+                "\n{} · {} · {}\nObjective: {}\nMotivations: {}\nVulnerability: {}",
+                name,
+                role,
+                character_role_label(&id, app),
+                empty_as_dash(&character.goals),
+                empty_as_dash(&character.motivations),
+                empty_as_dash(&character.vulnerability)
+            ));
+        }
+    }
+    for source in &ids {
+        for relation in app
+            .character_relationships(*source)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|relation| ids.contains(&relation.target_character_id))
+        {
+            let source_name = app
+                .get_character(relation.source_character_id)
+                .map(|item| item.preferred_name)
+                .unwrap_or_default();
+            let target_name = app
+                .get_character(relation.target_character_id)
+                .map(|item| item.preferred_name)
+                .unwrap_or_default();
+            lines.push(format!("\nRelationship · {source_name} → {target_name}\n{} · {} · agenda: {} · leverage: {} · trust: {}", empty_as_dash(&relation.public_relationship), empty_as_dash(&relation.private_attitude), empty_as_dash(&relation.hidden_agenda), empty_as_dash(&relation.leverage), relation.trust.map_or("—".into(), |value| value.to_string())));
+        }
+    }
+    lines.join("\n")
 }
 fn parse_story_bible_kind(
     value: &str,
@@ -67781,6 +68425,52 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.revision_diff = None;
             s.revision_scene = None;
             s.revision_hunk = 0;
+        }
+        KeyCode::Up
+            if s.workspace == Workspace::Characters
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key == "workspace:character-matrix") =>
+        {
+            let n = s.app.list_characters()?.len();
+            if let Some(source) = s.selected.checked_div(n) {
+                let target = s.selected % n;
+                let source = source.saturating_sub(1);
+                s.selected = source * n + target;
+            }
+        }
+        KeyCode::Down
+            if s.workspace == Workspace::Characters
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key == "workspace:character-matrix") =>
+        {
+            let n = s.app.list_characters()?.len();
+            if let Some(source) = s.selected.checked_div(n) {
+                let target = s.selected % n;
+                let source = (source + 1).min(n - 1);
+                s.selected = source * n + target;
+            }
+        }
+        KeyCode::Left
+            if s.workspace == Workspace::Characters
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key == "workspace:character-matrix") =>
+        {
+            let n = s.app.list_characters()?.len();
+            if let Some(source) = s.selected.checked_div(n) {
+                let target = (s.selected % n).saturating_sub(1);
+                s.selected = source * n + target;
+            }
+        }
+        KeyCode::Right
+            if s.workspace == Workspace::Characters
+                && s.focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key == "workspace:character-matrix") =>
+        {
+            let n = s.app.list_characters()?.len();
+            if let Some(source) = s.selected.checked_div(n) {
+                let target = ((s.selected % n) + 1).min(n - 1);
+                s.selected = source * n + target;
+            }
         }
         KeyCode::Up | KeyCode::Char('k')
             if s.workspace != Workspace::Outline
@@ -73448,6 +74138,25 @@ mod tests {
     #[test]
     fn command_registry_has_stable_unique_ids_and_compile_taxonomy() {
         let registry = command_registry();
+        for id in [
+            "character.create",
+            "character.edit-selected",
+            "character.delete-selected",
+            "character.open-scenes",
+            "character.relationship-matrix",
+            "character.relationship-edit",
+            "character.relationship-delete",
+        ] {
+            assert_eq!(
+                menu_category(&command_by_id(id).unwrap()),
+                "Navigate",
+                "{id}"
+            );
+        }
+        assert_eq!(
+            menu_category(&command_by_id("view.character-reference").unwrap()),
+            "View"
+        );
         let bulk = command_by_id("document.insert-multiple").unwrap();
         assert_eq!(bulk.category, "Outline");
         assert!(bulk.palette_aliases.contains(&"generate chapters"));
