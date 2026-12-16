@@ -4380,6 +4380,72 @@ fn inline_format_commands_toggle_off_through_the_format_menu_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn active_insertion_formatting_combines_toggles_off_and_persists_in_a_real_pty() {
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let _guard = lock_pty_test();
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Active Insertion Formatting");
+    let mut app = WriterApp::create_project(&project, "Active Insertion Formatting").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "plain text")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("active-insertion-format")
+        .output()
+        .expect("exercise active formatting through the production editor PTY");
+    assert!(
+        result.status.success(),
+        "active insertion-format PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let app = WriterApp::open_project(&project).unwrap();
+    let saved = app.load_scene_text(scene).unwrap().0;
+    let projection = story_document::SemanticDocument::parse(saved.clone()).rendered_projection();
+    assert!(
+        projection
+            .text
+            .starts_with("ALPHABOLDCOMBOITALICCHARLIEITALICPLAINAFTERFORMATplain"),
+        "{saved:?}"
+    );
+    let style_for = |word: &str| {
+        let offset = projection.text.find(word).unwrap();
+        projection
+            .graphemes
+            .iter()
+            .find(|grapheme| grapheme.display.start == offset)
+            .unwrap()
+            .style
+    };
+    assert!(style_for("ALPHABOLD").bold, "{saved:?}");
+    assert!(
+        style_for("COMBOITALIC").bold && style_for("COMBOITALIC").italic,
+        "{saved:?}"
+    );
+    assert!(
+        !style_for("CHARLIEITALIC").bold && style_for("CHARLIEITALIC").italic,
+        "{saved:?}"
+    );
+    assert!(
+        !style_for("PLAINAFTERFORMAT").bold && !style_for("PLAINAFTERFORMAT").italic,
+        "{saved:?}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn delayed_and_missing_cursor_reports_do_not_terminate_on_workspace_resize() {
     let _guard = lock_pty_test();
     use std::process::Command;

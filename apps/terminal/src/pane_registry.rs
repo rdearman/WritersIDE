@@ -897,6 +897,9 @@ impl OutlinerColumn {
 #[derive(Clone, Debug)]
 pub(super) struct PaneState {
     pub(super) pane_id: u64,
+    /// Formatting explicitly enabled for text typed at this pane's caret.
+    /// This is view state, independent of the shared document buffer.
+    pub(super) insertion_format: InlineFormatState,
     pub(super) workspace: Workspace,
     pub(super) display: EditorDisplay,
     pub(super) collapsed_outline_nodes: BTreeSet<NodeId>,
@@ -1059,6 +1062,7 @@ impl PaneState {
     pub(super) fn new(pane_id: u64) -> Self {
         Self {
             pane_id,
+            insertion_format: InlineFormatState::default(),
             workspace: Workspace::Editor,
             display: EditorDisplay::default(),
             collapsed_outline_nodes: BTreeSet::new(),
@@ -1138,6 +1142,52 @@ impl PaneState {
             series_removed_books_view: false,
             series_references: Vec::new(),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub(super) struct InlineFormatState {
+    #[serde(default)]
+    pub(super) armed: bool,
+    #[serde(default)]
+    pub(super) bold: bool,
+    #[serde(default)]
+    pub(super) italic: bool,
+    #[serde(default)]
+    pub(super) underline: bool,
+    #[serde(default)]
+    pub(super) strikethrough: bool,
+}
+
+impl InlineFormatState {
+    pub(super) fn is_empty(self) -> bool {
+        !self.bold && !self.italic && !self.underline && !self.strikethrough
+    }
+
+    pub(super) fn delimiters(self) -> (String, String) {
+        let mut opening = String::new();
+        let mut closing = String::new();
+        let mut close_parts = Vec::new();
+        if self.bold {
+            opening.push_str("<strong>");
+            close_parts.push("</strong>");
+        }
+        if self.italic {
+            opening.push_str("<em>");
+            close_parts.push("</em>");
+        }
+        if self.underline {
+            opening.push_str("<u>");
+            close_parts.push("</u>");
+        }
+        if self.strikethrough {
+            opening.push_str("<del>");
+            close_parts.push("</del>");
+        }
+        for part in close_parts.into_iter().rev() {
+            closing.push_str(part);
+        }
+        (opening, closing)
     }
 }
 

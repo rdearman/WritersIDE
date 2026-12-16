@@ -416,6 +416,7 @@ def main():
         ["rendered-fallback-underline"],
         ["rendered-fallback-strikethrough"],
     )
+    active_insertion_format = modes == ["active-insertion-format"]
     rendered_fallback_bold = modes == ["rendered-fallback-bold"]
     rendered_fallback_italic = modes == ["rendered-fallback-italic"]
     rendered_fallback_underline = modes == ["rendered-fallback-underline"]
@@ -6722,6 +6723,48 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after formatting workflow")
             print(f"PTY formatting workflow passed: pasted-source {command.title()} renders with terminal style and saves canonical Markdown.")
+            return
+
+        if active_insertion_format:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                raise AssertionError("active-format fixture did not open in Editor")
+            inserted = (
+                ("bold", "ALPHABOLD"),
+                ("italic", "COMBOITALIC"),
+                ("bold", "CHARLIEITALIC"),
+                ("italic", "PLAINAFTERFORMAT"),
+            )
+            for command, text in inserted:
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments((b"Command Palette",), timeout=3.0):
+                    raise AssertionError(f"palette did not open for active {command}")
+                os.write(master, command.encode("ascii") + b"\r")
+                if not wait_for_screen_absence(b"Command Palette", timeout=3.0):
+                    raise AssertionError(f"active {command} command did not close the palette")
+                for character in text.encode("ascii"):
+                    os.write(master, bytes((character,)))
+                    read_for(0.12)
+            rows = terminal_snapshot(output, 24, 80)
+            visible = "\n".join(rows)
+            if "ALPHABOLDCOMBOITALICCHARLIEITALICPLAINAFTERFORMATplain" not in visible:
+                raise AssertionError("active formatted text was not inserted at the caret: " + repr(rows))
+            assert_sgr_style_before(output, "ALPHABOLD", 1, "active Bold insertion")
+            assert_sgr_style_before(output, "COMBOITALIC", 1, "combined Bold and Italic insertion")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"[SAVED]",), timeout=8.0):
+                raise AssertionError("active formatted text did not save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after active formatting")
+            print("PTY active formatting passed: persistent Bold, combined Bold+Italic, then Italic-only typing saved and exited cleanly.")
             return
 
         if rendered_tabs_off or rendered_tabs_on:

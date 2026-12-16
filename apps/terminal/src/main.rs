@@ -1923,6 +1923,8 @@ fn visible_menu_category_indices(state: &AppState) -> Vec<usize> {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct PaneViewSnapshot {
     pane_id: u64,
+    #[serde(default)]
+    insertion_format: pane_registry::InlineFormatState,
     /// Only read when migrating sessions written before layout leaves and
     /// panes shared one stable identity. New snapshots omit this field.
     #[serde(default, skip_serializing)]
@@ -12118,6 +12120,7 @@ impl AppState {
                         .or(pane.scene_id);
                     PaneViewSnapshot {
                         pane_id: pane.pane_id,
+                        insertion_format: pane.insertion_format,
                         layout_id: None,
                         source_key,
                         continuous_edit: pane.continuous_edit.clone(),
@@ -13045,6 +13048,9 @@ impl AppState {
                     });
                 restored_panes.push(PaneState {
                     pane_id: *saved_pane_id,
+                    insertion_format: saved_view
+                        .map(|pane| pane.insertion_format)
+                        .unwrap_or_default(),
                     outline_root,
                     scene_search_ids,
                     selected_scenes,
@@ -18949,6 +18955,7 @@ impl AppState {
 
         self.pane_states.push(PaneState {
             pane_id,
+            insertion_format: pane_registry::InlineFormatState::default(),
             collapsed_outline_nodes,
             collapsed_outline_scenes,
             outline_book_collapsed: false,
@@ -19072,6 +19079,7 @@ impl AppState {
         }
         let new_pane = PaneState {
             pane_id: new_pane_id,
+            insertion_format: pane_registry::InlineFormatState::default(),
             collapsed_outline_nodes: BTreeSet::new(),
             collapsed_outline_scenes: BTreeSet::new(),
             outline_book_collapsed: false,
@@ -21654,6 +21662,7 @@ impl AppState {
                 let scene_search_ids = pane.scene_search_ids.take();
                 *pane = PaneState {
                     pane_id: focused,
+                    insertion_format: pane.insertion_format,
                     collapsed_outline_nodes,
                     collapsed_outline_scenes,
                     outline_book_collapsed,
@@ -21793,6 +21802,7 @@ impl AppState {
             if let Some(existing) = self.pane_states.get_mut(pane_id) {
                 *existing = PaneState {
                     pane_id,
+                    insertion_format: existing.insertion_format,
                     collapsed_outline_nodes,
                     collapsed_outline_scenes,
                     outline_book_collapsed,
@@ -21885,6 +21895,7 @@ impl AppState {
             let pane_id = new_pane_id.expect("a new view has an allocated stable pane identity");
             self.pane_states.push(PaneState {
                 pane_id,
+                insertion_format: pane_registry::InlineFormatState::default(),
                 collapsed_outline_nodes: BTreeSet::new(),
                 collapsed_outline_scenes: BTreeSet::new(),
                 outline_book_collapsed: false,
@@ -41395,6 +41406,19 @@ impl AppState {
         true
     }
     fn insert_text_at_cursor(&mut self, insertion: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let active_format = self
+            .focused_registered_pane()
+            .filter(|pane| pane.insertion_format.armed)
+            .map(|pane| pane.insertion_format)
+            .filter(|format| !format.is_empty());
+        let inherited_format = self.inline_format_at_cursor();
+        let formats_to_add = active_format.map(|active| pane_registry::InlineFormatState {
+            armed: false,
+            bold: active.bold && !inherited_format.bold,
+            italic: active.italic && !inherited_format.italic,
+            underline: active.underline && !inherited_format.underline,
+            strikethrough: active.strikethrough && !inherited_format.strikethrough,
+        });
         if self.replace_continuous_selection(insertion)? {
             return Ok(());
         }
@@ -41436,10 +41460,58 @@ impl AppState {
             .ok_or("focused document buffer is unavailable")?;
         buffer.replace_lines(lines);
         buffer.dirty = true;
+        self.update_narrowed_passage_with_text(&before, &updated);
         if let Some((row, column)) = editor_position_from_byte(&updated, at + insertion.len()) {
             self.cursor = (row, column);
         }
-        self.update_narrowed_passage_with_text(&before, &updated);
+        if let Some(format) =
+            formats_to_add.filter(|format| !format.is_empty() && !insertion.is_empty())
+            && let (Some(start), Some(end)) = (
+                editor_position_from_byte(&updated, at),
+                editor_position_from_byte(&updated, at + insertion.len()),
+            )
+        {
+            self.apply_insertion_format_to_range(format, start, end)?;
+        }
+        Ok(())
+    }
+
+    fn apply_insertion_format_to_range(
+        &mut self,
+        format: pane_registry::InlineFormatState,
+        start: (usize, usize),
+        end: (usize, usize),
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            return Err("focused document buffer is unavailable".into());
+        };
+        let lines = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("focused document buffer is unavailable")?
+            .lines()
+            .to_vec();
+        let source = lines.join("\n");
+        let start_byte = editor_position_byte(&lines, start.0, start.1);
+        let end_byte = editor_position_byte(&lines, end.0, end.1);
+        if start_byte >= end_byte || end_byte > source.len() {
+            return Err("inserted text range is invalid".into());
+        }
+        let (opening, closing) = format.delimiters();
+        let mut updated = source.clone();
+        updated.insert_str(end_byte, &closing);
+        updated.insert_str(start_byte, &opening);
+        let caret_byte = start_byte + opening.len() + (end_byte - start_byte);
+        let updated_lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("focused document buffer is unavailable")?;
+        buffer.replace_lines(updated_lines);
+        buffer.dirty = true;
+        self.update_narrowed_passage_with_text(&source, &updated);
+        self.cursor = editor_position_from_byte(&updated, caret_byte).unwrap_or(end);
+        self.editor_selection = None;
         Ok(())
     }
     fn toggle_inline_format(
@@ -41456,8 +41528,84 @@ impl AppState {
         closing: &str,
         label: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        self.toggle_inline_format_with_delimiters_and_undo(opening, closing, label, true)
+    }
+
+    fn toggle_inline_format_with_delimiters_and_undo(
+        &mut self,
+        opening: &str,
+        closing: &str,
+        label: &str,
+        record_undo: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let Some((start_position, end_position)) = self.selection_bounds() else {
-            self.message = format!("Select prose to apply {label} formatting");
+            if !self.focused_pane_is_editable_manuscript_buffer() {
+                self.message =
+                    "Focus an editable manuscript document to set insertion formatting".into();
+                return Ok(());
+            }
+            let previous_format = if self
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.insertion_format.armed)
+            {
+                self.focused_registered_pane()
+                    .map(|pane| pane.insertion_format)
+                    .unwrap_or_default()
+            } else {
+                self.inline_format_at_cursor()
+            };
+            let mut format = previous_format;
+            let enabled = match label {
+                "bold" => {
+                    format.bold = !format.bold;
+                    format.bold
+                }
+                "italic" => {
+                    format.italic = !format.italic;
+                    format.italic
+                }
+                "underline" => {
+                    format.underline = !format.underline;
+                    format.underline
+                }
+                "strikethrough" => {
+                    format.strikethrough = !format.strikethrough;
+                    format.strikethrough
+                }
+                _ => {
+                    self.message = format!("Select prose to apply {label} formatting");
+                    return Ok(());
+                }
+            };
+            format.armed = true;
+            let removed_any = (previous_format.bold && !format.bold)
+                || (previous_format.italic && !format.italic)
+                || (previous_format.underline && !format.underline)
+                || (previous_format.strikethrough && !format.strikethrough);
+            if removed_any {
+                let closing = previous_format.delimiters().1;
+                let buffer = self
+                    .focused_registered_buffer()
+                    .map(|buffer| buffer.lines().to_vec())
+                    .unwrap_or_default();
+                let source = buffer.join("\n");
+                let at = editor_position_byte(&buffer, self.cursor.0, self.cursor.1);
+                if source
+                    .get(at..)
+                    .is_some_and(|suffix| suffix.starts_with(&closing))
+                    && let Some(position) = editor_position_from_byte(&source, at + closing.len())
+                {
+                    self.cursor = position;
+                }
+            }
+            if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
+                pane.insertion_format = format;
+            }
+            self.message = format!(
+                "{} {} for subsequent typing",
+                label,
+                if enabled { "enabled" } else { "disabled" }
+            );
             return Ok(());
         };
         let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
@@ -41544,7 +41692,9 @@ impl AppState {
             end += opening.len();
         }
 
-        self.push_undo();
+        if record_undo {
+            self.push_undo();
+        }
         let mut updated_lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
         if updated_lines.is_empty() {
             updated_lines.push(String::new());
@@ -41564,6 +41714,51 @@ impl AppState {
         self.update_narrowed_passage_with_text(&source, &updated);
         self.message = format!("{label} formatting updated");
         Ok(())
+    }
+
+    fn inline_format_at_cursor(&self) -> pane_registry::InlineFormatState {
+        let Some(buffer) = self.focused_registered_buffer() else {
+            return pane_registry::InlineFormatState::default();
+        };
+        let lines = buffer.lines();
+        let source = lines.join("\n");
+        let source_offset = editor_position_byte(lines, self.cursor.0, self.cursor.1);
+        let projection = story_document::SemanticDocument::parse(source).editable_projection();
+        let previous = projection
+            .graphemes
+            .iter()
+            .rev()
+            .find(|grapheme| grapheme.source.end <= source_offset);
+        let next = projection
+            .graphemes
+            .iter()
+            .find(|grapheme| grapheme.source.start >= source_offset);
+        let style = previous
+            .filter(|grapheme| grapheme.source.end == source_offset)
+            .or(next.filter(|grapheme| grapheme.source.start == source_offset))
+            .or_else(|| match (previous, next) {
+                (Some(previous), Some(next)) => {
+                    let before_gap = source_offset.saturating_sub(previous.source.end);
+                    let after_gap = next.source.start.saturating_sub(source_offset);
+                    Some(if before_gap <= after_gap {
+                        previous
+                    } else {
+                        next
+                    })
+                }
+                (Some(previous), None) => Some(previous),
+                (None, Some(next)) => Some(next),
+                (None, None) => None,
+            })
+            .map(|grapheme| grapheme.style)
+            .unwrap_or_default();
+        pane_registry::InlineFormatState {
+            armed: false,
+            bold: style.bold,
+            italic: style.italic,
+            underline: style.underline,
+            strikethrough: style.strikethrough,
+        }
     }
 
     fn toggle_block_quote_selection(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -42071,6 +42266,22 @@ impl AppState {
         if self.selection_bounds().is_some() && !self.delete_selection() {
             return;
         }
+        let active_format = self
+            .focused_registered_pane()
+            .filter(|pane| pane.insertion_format.armed)
+            .map(|pane| pane.insertion_format)
+            .filter(|format| !format.is_empty());
+        let inherited_format = active_format.map(|_| self.inline_format_at_cursor());
+        let formats_to_add = active_format
+            .zip(inherited_format)
+            .map(|(active, inherited)| pane_registry::InlineFormatState {
+                armed: false,
+                bold: active.bold && !inherited.bold,
+                italic: active.italic && !inherited.italic,
+                underline: active.underline && !inherited.underline,
+                strikethrough: active.strikethrough && !inherited.strikethrough,
+            });
+        let insertion_start = self.cursor;
         // Normal typing does not need the whole document joined as a String.
         // Keeping this allocation conditional avoids quadratic copying while
         // editing an ordinary, non-narrowed manuscript.
@@ -42107,6 +42318,14 @@ impl AppState {
             && let Some(updated_text) = updated_text
         {
             self.update_narrowed_passage_with_text(original, &updated_text);
+        }
+        if let Some(format) = formats_to_add.filter(|format| !format.is_empty())
+            && let Err(error) =
+                self.apply_insertion_format_to_range(format, insertion_start, self.cursor)
+        {
+            self.message = format!(
+                "Text was inserted, but its active formatting could not be applied: {error}"
+            );
         }
     }
     fn backspace(&mut self) {
@@ -43547,6 +43766,11 @@ impl AppState {
             let text = lines.join("\n");
             let byte = editor_position_byte(&lines, target.0, target.1).clamp(start, end);
             target = editor_position_from_byte(&text, byte).unwrap_or(self.cursor);
+        }
+        if target != self.cursor
+            && let Some(pane) = self.pane_states.get_mut(self.focused_pane_id())
+        {
+            pane.insertion_format.armed = false;
         }
         self.cursor = target;
     }
@@ -52952,6 +53176,20 @@ fn menu_command_row(state: &AppState, command: CommandSpec, width: usize) -> Str
 }
 
 fn displayed_command_label(state: &AppState, command: CommandSpec) -> String {
+    if let Some(pane) = state.focused_registered_pane()
+        && pane.insertion_format.armed
+        && let Some((label, enabled)) = match command.id {
+            "edit.bold-selection" => Some(("Bold", pane.insertion_format.bold)),
+            "edit.italic-selection" => Some(("Italic", pane.insertion_format.italic)),
+            "edit.underline-selection" => Some(("Underline", pane.insertion_format.underline)),
+            "edit.strikethrough-selection" => {
+                Some(("Strikethrough", pane.insertion_format.strikethrough))
+            }
+            _ => None,
+        }
+    {
+        return format!("{label} [{}]", if enabled { "Typing" } else { "Off" });
+    }
     if command.id == "view.formatting-marks" {
         return if state.editor_display().show_formatting_marks {
             "Hide Formatting Marks".into()
@@ -109786,6 +110024,116 @@ mod tests {
     }
 
     #[test]
+    fn collapsed_caret_formatting_persists_combines_toggles_and_follows_cursor() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let source = "plain **bold** and *italic*";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, 0);
+
+        state
+            .dispatch_registered(CommandAction::ToggleBoldSelection)
+            .unwrap();
+        state.insert_text_at_cursor("A").unwrap();
+        assert!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .insertion_format
+                .armed
+        );
+
+        state
+            .dispatch_registered(CommandAction::ToggleItalicSelection)
+            .unwrap();
+        state.insert_text_at_cursor("B").unwrap();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        state.editor_preferences.rendered_markdown = true;
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let projection =
+            story_document::SemanticDocument::parse(state.editor.join("\n")).rendered_projection();
+        let style_of = |needle: &str| {
+            let start = projection.text.find(needle).unwrap();
+            projection
+                .graphemes
+                .iter()
+                .find(|grapheme| grapheme.display.start == start)
+                .unwrap()
+                .style
+        };
+        assert!(style_of("A").bold, "source={:?}", state.editor.join("\\n"));
+        assert!(
+            style_of("B").bold && style_of("B").italic,
+            "source={:?}",
+            state.editor.join("\\n")
+        );
+
+        state
+            .dispatch_registered(CommandAction::ToggleBoldSelection)
+            .unwrap();
+        state.insert_text_at_cursor("C").unwrap();
+        let after_toggle =
+            story_document::SemanticDocument::parse(state.editor.join("\n")).rendered_projection();
+        let c_start = after_toggle.text.find('C').unwrap();
+        let c_style = after_toggle
+            .graphemes
+            .iter()
+            .find(|grapheme| grapheme.display.start == c_start)
+            .unwrap()
+            .style;
+        assert!(!c_style.bold);
+        assert!(c_style.italic);
+
+        state
+            .dispatch_registered(CommandAction::ToggleItalicSelection)
+            .unwrap();
+        state.insert_text_at_cursor("D").unwrap();
+        let after_all_off =
+            story_document::SemanticDocument::parse(state.editor.join("\n")).rendered_projection();
+        let d_start = after_all_off.text.find('D').unwrap();
+        let d_style = after_all_off
+            .graphemes
+            .iter()
+            .find(|grapheme| grapheme.display.start == d_start)
+            .unwrap()
+            .style;
+        assert!(!d_style.bold && !d_style.italic);
+
+        let pane_id = state.focused_pane_id();
+        assert!(
+            state
+                .pane_states
+                .get(pane_id)
+                .unwrap()
+                .insertion_format
+                .armed
+        );
+        let source_after_typing = state.editor.join("\n");
+        let destination_offset = source_after_typing.find("bold").unwrap();
+        let destination_position =
+            editor_position_from_byte(&source_after_typing, destination_offset).unwrap();
+        assert_ne!(destination_position, state.cursor);
+        state.move_cursor(destination_position.0, destination_position.1, false);
+        assert!(
+            !state
+                .pane_states
+                .get(pane_id)
+                .unwrap()
+                .insertion_format
+                .armed
+        );
+        let destination = state.inline_format_at_cursor();
+        assert!(destination.bold && !destination.italic);
+    }
+
+    #[test]
     fn underline_strikethrough_and_block_quote_are_menu_accessible_rendered_and_persistent() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
@@ -109924,6 +110272,7 @@ mod tests {
             .unwrap();
         state.pane_states.push(PaneState {
             pane_id: reference_id,
+            insertion_format: pane_registry::InlineFormatState::default(),
             collapsed_outline_nodes: BTreeSet::new(),
             collapsed_outline_scenes: BTreeSet::new(),
             outline_book_collapsed: false,
@@ -110102,6 +110451,7 @@ mod tests {
             .unwrap();
         state.pane_states.push(PaneState {
             pane_id: second_pane,
+            insertion_format: pane_registry::InlineFormatState::default(),
             collapsed_outline_nodes: BTreeSet::new(),
             collapsed_outline_scenes: BTreeSet::new(),
             outline_book_collapsed: false,
@@ -110251,6 +110601,7 @@ mod tests {
             .unwrap();
         state.pane_states.push(PaneState {
             pane_id: reference_id,
+            insertion_format: pane_registry::InlineFormatState::default(),
             collapsed_outline_nodes: BTreeSet::new(),
             collapsed_outline_scenes: BTreeSet::new(),
             outline_book_collapsed: false,
@@ -110399,6 +110750,7 @@ mod tests {
             .unwrap();
         state.pane_states.push(PaneState {
             pane_id: peer_id,
+            insertion_format: pane_registry::InlineFormatState::default(),
             collapsed_outline_nodes: BTreeSet::new(),
             collapsed_outline_scenes: BTreeSet::new(),
             outline_book_collapsed: false,

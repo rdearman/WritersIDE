@@ -44,6 +44,34 @@ pub struct ProjectionStyle {
     pub heading_level: Option<u8>,
 }
 
+fn supported_inline_html_tag(raw: &str) -> Option<(&'static str, bool)> {
+    let raw = raw.trim();
+    let (opening, name) = if let Some(name) = raw.strip_prefix("</") {
+        (false, name.strip_suffix('>')?)
+    } else {
+        (true, raw.strip_prefix('<')?.strip_suffix('>')?)
+    };
+    let name = name.trim().trim_end_matches('/').trim();
+    let name = match name {
+        "b" | "strong" => "strong",
+        "i" | "em" => "em",
+        "u" => "u",
+        "del" | "s" | "strike" => "del",
+        _ => return None,
+    };
+    Some((name, opening))
+}
+
+fn apply_inline_html_style(style: &mut ProjectionStyle, tag: &str, enabled: bool) {
+    match tag {
+        "strong" => style.bold = enabled,
+        "em" => style.italic = enabled,
+        "u" => style.underline = enabled,
+        "del" => style.strikethrough = enabled,
+        _ => {}
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ProjectionGrapheme {
     /// UTF-8 byte range in `RenderedProjection::text`.
@@ -265,6 +293,7 @@ impl SemanticDocument {
             return self.render_inline_fallback(projection);
         }
         let mut frames = Vec::<Frame>::new();
+        let mut inline_html_frames = Vec::<(String, ProjectionStyle)>::new();
         let mut style = ProjectionStyle::default();
 
         let append = |projection: &mut RenderedProjection,
@@ -449,12 +478,25 @@ impl SemanticDocument {
                 }
                 Event::Html(_) => {
                     let raw = projected_source.markdown.get(range.clone()).unwrap_or("");
-                    append(
-                        &mut projection,
-                        raw,
-                        projected_source.original_range(range.clone()),
-                        style,
-                    );
+                    if let Some((tag, opening)) = supported_inline_html_tag(raw) {
+                        if opening {
+                            inline_html_frames.push((tag.to_owned(), style));
+                            apply_inline_html_style(&mut style, tag, true);
+                        } else if let Some(index) = inline_html_frames
+                            .iter()
+                            .rposition(|(open_tag, _)| open_tag == tag)
+                        {
+                            style = inline_html_frames[index].1;
+                            inline_html_frames.truncate(index);
+                        }
+                    } else {
+                        append(
+                            &mut projection,
+                            raw,
+                            projected_source.original_range(range.clone()),
+                            style,
+                        );
+                    }
                 }
                 // Keep an authored source line boundary visible in the
                 // terminal editor. Collapsing it to a space makes separate
@@ -560,6 +602,35 @@ impl SemanticDocument {
             if node.source.start < content.start && content.end < node.source.end {
                 hidden.push(node.source.start..content.start);
                 hidden.push(content.end..node.source.end);
+            }
+        }
+
+        let mut inline_html_frames = Vec::<(String, Range<usize>, ProjectionStyle)>::new();
+        for node in &self.nodes {
+            let SemanticKind::Html { value } = &node.kind else {
+                continue;
+            };
+            let Some((tag, opening)) = supported_inline_html_tag(value) else {
+                continue;
+            };
+            if opening {
+                inline_html_frames.push((tag.to_owned(), node.source.start..node.source.end, {
+                    let mut style = ProjectionStyle::default();
+                    apply_inline_html_style(&mut style, tag, true);
+                    style
+                }));
+            } else if let Some(index) = inline_html_frames
+                .iter()
+                .rposition(|(open_tag, _, _)| open_tag == tag)
+            {
+                let (_, open_range, style) = inline_html_frames.remove(index);
+                if open_range.end <= node.source.start {
+                    hidden.push(open_range.clone());
+                    hidden.push(node.source.start..node.source.end);
+                    if open_range.end < node.source.start {
+                        styled.push((open_range.end..node.source.start, style));
+                    }
+                }
             }
         }
         hidden.sort_by_key(|range| range.start);
@@ -4050,6 +4121,36 @@ output = "exports/old.md"
     }
 
     #[test]
+    fn active_inline_html_formatting_is_hidden_and_styled_with_fallback_content() {
+        for source in [
+            "<strong>ALPHA</strong><strong>BRAVO<em>COMBO</em></strong><em>CHARLIE</em>plain",
+            "<strong>ALPHA</strong><strong>BRAVO<em>COMBO</em></strong><em>CHARLIE</em>plain\n\n| A | B |\n|---|---|\n| 1 | 2 |",
+        ] {
+            let projection = SemanticDocument::parse(source).rendered_projection();
+            assert!(
+                projection.text.starts_with("ALPHABRAVOCOMBOCHARLIEplain"),
+                "{:?} => {:?}",
+                source,
+                projection.text
+            );
+            let style = |word: &str| {
+                let offset = projection.text.find(word).unwrap();
+                projection
+                    .graphemes
+                    .iter()
+                    .find(|item| item.display.start == offset)
+                    .unwrap()
+                    .style
+            };
+            assert!(style("ALPHA").bold);
+            assert!(style("BRAVO").bold);
+            assert!(style("COMBO").bold && style("COMBO").italic);
+            assert!(!style("CHARLIE").bold && style("CHARLIE").italic);
+            assert!(!style("plain").bold && !style("plain").italic);
+        }
+    }
+
+    #[test]
     fn rendered_projection_maps_inline_code_without_exposing_delimiters() {
         let source = "Use `let answer = 42;` in the example.\n";
         let projection = SemanticDocument::parse(source).rendered_projection();
@@ -4633,7 +4734,7 @@ output = "exports/old.md"
             segments: vec![
                 CompileSegment::new(
                     "scene-uuid",
-                    "Élodie *opened* the **door** and [checked the latch]{.underline}.\n\n- One\n- Two\n",
+                    "Élodie *opened* the **door** and [checked the latch]{.underline}. Active insertion styles: <strong>bold</strong>, <strong>bold+<em>italic</em></strong>, and <em>italic</em>.\n\n- One\n- Two\n",
                 )
                 .with_language_spans(vec![CompileLanguageSpan {
                     start_byte: 0,
@@ -4661,6 +4762,12 @@ output = "exports/old.md"
                 assert!(html.contains("lang=\"fr-FR\""), "{html}");
                 assert!(html.contains("lang=\"it-IT\""), "{html}");
                 assert!(html.contains("<u>checked the latch</u>"), "{html}");
+                assert!(html.contains("<strong>bold</strong>"), "{html}");
+                assert!(
+                    html.contains("<strong>bold+<em>italic</em></strong>"),
+                    "{html}"
+                );
+                assert!(html.contains("<em>italic</em>"), "{html}");
             }
             if format == CompileFormat::Latex {
                 assert!(String::from_utf8_lossy(&artifact.bytes).contains("\\documentclass"));
@@ -4680,6 +4787,8 @@ output = "exports/old.md"
         assert!(document.contains("Élodie"));
         assert!(document.contains("<w:u w:val=\"single\""), "{document}");
         assert!(document.contains("checked the latch"), "{document}");
+        assert!(document.contains("bold+"), "{document}");
+        assert!(document.contains("italic"), "{document}");
         assert!(document.contains("fr-FR"), "{document}");
         assert!(document.contains("it-IT"), "{document}");
         let epub = renderer.render(&ir, CompileFormat::Epub, None).unwrap();
