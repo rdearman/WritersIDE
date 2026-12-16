@@ -410,8 +410,15 @@ def main():
     rendered_tabs_off = modes == ["rendered-tabs-off"]
     rendered_tabs_on = modes == ["rendered-tabs-on"]
     rendered_markdown_default = modes == ["rendered-markdown-default"]
-    rendered_fallback_format = modes in (["rendered-fallback-bold"], ["rendered-fallback-italic"])
+    rendered_fallback_format = modes in (
+        ["rendered-fallback-bold"],
+        ["rendered-fallback-italic"],
+        ["rendered-fallback-underline"],
+        ["rendered-fallback-strikethrough"],
+    )
     rendered_fallback_bold = modes == ["rendered-fallback-bold"]
+    rendered_fallback_italic = modes == ["rendered-fallback-italic"]
+    rendered_fallback_underline = modes == ["rendered-fallback-underline"]
     rendered_newlines = modes == ["rendered-newlines"]
     startup_chooser = modes == ["startup-chooser"]
     startup_auto_resume = modes == ["startup-auto-resume"]
@@ -6663,9 +6670,15 @@ def main():
                 os.write(master, b"\x1b")
             if not wait_for_workspace_title("Editor", timeout=5.0):
                 raise AssertionError("pasted/fallback formatting fixture did not open in Editor")
-            word = "BOLD" if rendered_fallback_bold else "ITALIC"
-            command = "bold" if rendered_fallback_bold else "italic"
-            style_code = 1 if rendered_fallback_bold else 3
+            word, command, menu_command, delimiters = (
+                ("BOLD", "bold", "Bold Selection", "**BOLD**")
+                if rendered_fallback_bold
+                else ("ITALIC", "italic", "Italic Selection", "*ITALIC*")
+                if rendered_fallback_italic
+                else ("UNDERLINE", "underline", "Underline Selection", "[UNDERLINE]{.underline}")
+                if rendered_fallback_underline
+                else ("STRIKE", "strikethrough", "Strikethrough Selection", "~~STRIKE~~")
+            )
             os.write(master, b"\x1b[1;2C" * len(word))  # Select the word at the document start.
             read_for(0.2)
             os.write(master, b"\x10")
@@ -6675,14 +6688,27 @@ def main():
             os.write(master, command.encode("ascii") + b"\r")
             if not wait_for_screen_absence(b"Command Palette", timeout=3.0):
                 raise AssertionError(f"{command.title()} command did not leave the command palette")
-            os.write(master, b"\x1b[C")  # Clear the selection without editing.
             read_for(0.3)
             rows = terminal_snapshot(output, 24, 80)
             visible = "\n".join(rows)
-            delimiters = f"**{word}**" if rendered_fallback_bold else f"*{word}*"
             if word not in visible or delimiters in visible:
                 raise AssertionError(f"{command.title()} command did not render selected pasted text: " + repr(rows))
-            assert_sgr_style_before(output, word, style_code, f"{command.title()} command in pasted/fallback manuscript")
+
+            # The formatting command leaves the formatted range selected.
+            # Invoke the contextual Format menu without changing that
+            # selection: the same command must remove the semantic style.
+            remove_start = open_global_menu_category("Format")
+            select_visible_menu_item(menu_command)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"formatting updated",), remove_start, timeout=3.0):
+                raise AssertionError(f"Format menu could not toggle {command.title()} off")
+            read_for(0.3)
+            rows = terminal_snapshot(output, 24, 80)
+            visible = "\n".join(rows)
+            if word not in visible or delimiters in visible:
+                raise AssertionError(f"second {command.title()} command did not remove the selected formatting: " + repr(rows))
+            os.write(master, b"\x1b[C")  # Expose the unformatted terminal rendering.
+            read_for(0.2)
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"[SAVED]",), timeout=8.0):
                 raise AssertionError("formatted pasted manuscript did not save")

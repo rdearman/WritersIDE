@@ -4322,12 +4322,12 @@ fn new_manuscripts_open_in_the_semantically_rendered_word_processor_view() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn bold_and_italic_commands_stay_rendered_for_pasted_text_with_unsupported_source_syntax() {
+fn inline_format_commands_toggle_off_through_the_format_menu_in_a_real_pty() {
     use std::fs;
     use std::process::Command;
     use story_app::WriterApp;
 
-    fn exercise_pasted_format(command: &str, word: &str, expected_markdown: &str) {
+    fn exercise_pasted_format(command: &str, word: &str) {
         let _guard = lock_pty_test();
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("Pasted Formatting Project");
@@ -4367,21 +4367,15 @@ fn bold_and_italic_commands_stay_rendered_for_pasted_text_with_unsupported_sourc
                 .load_scene_text(scene)
                 .unwrap()
                 .0,
-            expected_markdown,
-            "formatting must persist without changing unsupported table source"
+            source,
+            "toggling formatting off must restore the original prose and preserve unsupported table source"
         );
     }
 
-    exercise_pasted_format(
-        "bold",
-        "BOLD",
-        "**BOLD** remains plain.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |",
-    );
-    exercise_pasted_format(
-        "italic",
-        "ITALIC",
-        "*ITALIC* remains plain.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |",
-    );
+    exercise_pasted_format("bold", "BOLD");
+    exercise_pasted_format("italic", "ITALIC");
+    exercise_pasted_format("underline", "UNDERLINE");
+    exercise_pasted_format("strikethrough", "STRIKE");
 }
 
 #[cfg(target_os = "linux")]

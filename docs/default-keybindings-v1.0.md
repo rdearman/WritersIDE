@@ -114,7 +114,7 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Insert | `B` | Break… |  | **Unmapped** |
 | Insert | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
 | Format | `B` | Bold | Ctrl+B | `edit.bold-selection` |
-| Format | `I` | Italic | Ctrl+I | `edit.italic-selection` |
+| Format | `I` | Italic | `Alt+O, i` | `edit.italic-selection` |
 | Format | `U` | Underline | Ctrl+U | **Unmapped** |
 | Format | `S` | Strikethrough |  | **Unmapped** |
 | Format | `C` | Character Style… |  | **Unmapped** |
@@ -342,6 +342,7 @@ This proposal makes **no new target-terminal verification claim**. Local Linux P
 
 - Alt letters commonly arrive as Esc plus letter; terminal/desktop mnemonics may intercept them. Test every approved opener locally and over SSH/tmux, including rapid suffixes and cancellation.
 - Ctrl+I/Tab, Ctrl+M/Enter, Ctrl+H/Backspace and Ctrl+[/Esc share legacy encodings. Ctrl+B/I formatting must not break Tab/forms or tmux's Ctrl+B prefix. Retain menu alternatives.
+- On conventional terminals, Ctrl+I arrives as Tab and cannot be distinguished reliably. Italic is therefore routed through the visible Format menu mnemonic (`Alt+O`, then `i`); do not reinterpret Tab as Italic. A distinct Ctrl+I route is usable only when the terminal's enhanced keyboard protocol reports it separately.
 - Ctrl+S/Q can be intercepted by XON/XOFF; Ctrl+C by terminal signal processing; Ctrl+Z by job control; Ctrl+W by browser-hosted terminals. Verify actual events, not shortcut-label presence.
 - Ctrl+Shift+letter may collapse to Ctrl+letter without an enhanced keyboard protocol. Ctrl+Shift+C/V is often intercepted by the terminal clipboard; prefer ordinary Ctrl+C/V when delivered and keep menus usable.
 - Ctrl+Backspace/Delete, Shift+Insert, Ctrl+Shift+Insert and shifted arrows vary by terminal. Test byte/event decoding and focused-context routing separately. Ctrl+Backslash/Ctrl+4 and Ctrl+//Ctrl+7 aliases must remain safe.
@@ -522,7 +523,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
 | Bold Selection | `Ctrl+B` (editor); `Alt+O, b` (menu) |  | `edit.bold-selection` — Apply or remove bold formatting on the selected prose |
-| Italic Selection | `Ctrl+I` (editor); `Alt+O, i` (menu) |  | `edit.italic-selection` — Apply or remove italic formatting on the selected prose |
+| Italic Selection | `Alt+O, i` (Format menu) | Ctrl+I only when an enhanced terminal reports it distinctly from Tab | `edit.italic-selection` — Apply or remove italic formatting on the selected prose |
 | Title Case | `Alt+C, t` (editor) |  | `edit.title-case` — Capitalise the first letter of each word in the selected text or current paragraph |
 | UPPERCASE | `Alt+C, u` (editor) |  | `edit.uppercase` — Change the selected text or current paragraph to uppercase |
 | lowercase | `Alt+C, l` (editor) |  | `edit.lowercase` — Change the selected text or current paragraph to lowercase |
