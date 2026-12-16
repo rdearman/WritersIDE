@@ -2,7 +2,7 @@
 
 ## New implementation checkpoint — pane viewport restoration (#105 132-012)
 
-In progress after the scratch quit correction. Session snapshots now retain
+Committed and pushed as `bf654f3` after the scratch quit correction. Session snapshots now retain
 each pane's viewport width and height alongside cursor and scroll. When pane
 geometry changes, the editor rebases scrolling against the active caret so a
 split or terminal resize keeps the manuscript context visible. Older session
@@ -19,7 +19,8 @@ passed. The exact run also verified long-document scrolling, bounded autosave,
 saved text and clean exit. Human acceptance remains open. This is not a T4
 regression. The resize path rebases to keep caret context visible; resizing
 does not promise the same absolute scroll offset when line wrapping changes.
-The in-progress changes are not yet committed or packaged.
+The correction is committed and pushed, but not yet packaged; Alpha 134 remains
+the fallback.
 
 ## New implementation checkpoint — Scratch quit resolution
 
@@ -40,14 +41,15 @@ production PTYs
 `cargo test -p writers-ide-terminal project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_through_reopen -- --nocapture`
 (1/1, project discard with Scratch Keep and reopened recovery). `cargo fmt`,
 PTY Python syntax and `cargo check -p writers-ide-terminal --tests` passed;
-affected-terminal Clippy is being completed. Human acceptance remains open.
+affected-terminal Clippy passed with the two unchanged baseline lint
+allowances. Human acceptance remains open.
 The change is not yet packaged; Alpha 134 remains the fallback. Next priority:
 investigate and correct #105 132-012 viewport restoration, then proceed with
 the mandatory editable three-pane author workflow #105 132-013.
 
 ## Authoritative baseline and scope
 
-- Current packaged source: `7a6c9aa3f2b1521a18bc4cb54ada5bd1c5bc705e`, Alpha 134 at `test-builds/alpha-uat-134-7a6c9aa`; Alpha 133 remains the previous fallback. Focused author retest is in [UAT_134_CHECKLIST.md](UAT_134_CHECKLIST.md), with a broader list inside the package. No implementation changes are uncommitted; only these status/checklist updates are pending. Preserve untracked `.serena/`, `UAT/`, and Python cache directories; do not stage or remove them.
+- Current tested source: `bf654f3` (pushed); latest packaged source remains `7a6c9aa3f2b1521a18bc4cb54ada5bd1c5bc705e`, Alpha 134 at `test-builds/alpha-uat-134-7a6c9aa`; Alpha 133 remains the previous fallback. Focused author retest is in [UAT_134_CHECKLIST.md](UAT_134_CHECKLIST.md), with a broader list inside the package. The worktree has no tracked implementation changes pending; preserve untracked `.serena/`, `UAT/`, and Python cache directories.
 - Controlling reduced Beta 1 scope is GitHub #120, supplemented by current author decisions in #105, #121 and #3. The living status matrix is [BETA1_COMPLETION_REGISTER.md](BETA1_COMPLETION_REGISTER.md). Keep implementation, automated verification and human acceptance separate; do not treat an Alpha package or tests as acceptance.
 - UAT 133 includes the focused correction for #105 132-007 (repeated dossier edits preserve selected character); focused PTY verification passed. Human retest remains open.
 - During this continuation, production PTY coverage exercised applying then removing Bold, Italic, Underline and Strikethrough through the actual Format menu and checked the saved manuscript returns to its original source. The focused PTY test passed. Ctrl+I remains intentionally unrouted on conventional terminals because it is indistinguishable from Tab; the default-keybinding help now identifies the usable Format-menu route and preserves Tab. Human acceptance remains open.
@@ -58,8 +60,8 @@ the mandatory editable three-pane author workflow #105 132-013.
 ## Current worktree and immediate work
 
 - Alpha 134 is built from `7a6c9aa3f2b1521a18bc4cb54ada5bd1c5bc705e`; compile, sample-open, clean-exit, diagnostic, prefix, pane, checksum and integrity smoke passed. Package manifest explicitly states full T4 was not run and human acceptance is pending. The complete affected `story-storage` T3 (194/194) and exact formatting/bulk/duplication PTY journeys passed on the source.
-- Current source contains focused changes for viewport restoration and scratch Save/Discard/Cancel; verify, commit and push these together as a coherent editor-session correction. Alpha 134 remains packaged fallback.
-- Next after commit: implement the mandatory editable three-pane workspace (#132-013), then Write or Die (#3/#132-015/016), character-workspace amendments (#121), and basic image insertion (#132-011), preserving #120 scope. Do not wait for human feedback.
+- Viewport restoration (#132-012) and scratch Save/Discard/Cancel (#132-014) are committed through `bf654f3`; Alpha 134 remains packaged fallback.
+- Next: implement the mandatory editable three-pane workspace (#132-013), then Write or Die (#3/#132-015/016), character-workspace amendments (#121), and basic image insertion (#132-011), preserving #120 scope. Do not wait for human feedback.
 - Latest requirements and acceptance detail are in GitHub #105/#120/#121/#3. Fetch full issue comments before beginning each workstream. Do not implement #122, deferred #120 scope, speculative refactors or Scene descendants.
 - Human acceptance open for the character workspace, formatting, B33 subtree conversion, multi-pane workflows, Write or Die, compile/import fidelity and all other unaccepted #120 criteria. See the register for dependencies and evidence.
 
