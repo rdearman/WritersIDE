@@ -1949,6 +1949,10 @@ struct PaneViewSnapshot {
     selection_key: Option<String>,
     cursor: (usize, usize),
     scroll: usize,
+    #[serde(default = "default_editor_viewport_width")]
+    editor_viewport_width: usize,
+    #[serde(default = "default_editor_viewport_height")]
+    editor_viewport_height: usize,
     editor_selection: Option<(usize, usize)>,
     narrowed_passage: Option<(usize, usize)>,
     extra_cursors: Vec<(usize, usize)>,
@@ -2003,6 +2007,14 @@ struct PaneViewSnapshot {
     planning_board_id: Option<String>,
     #[serde(default)]
     planning_board_view: Option<PlanningBoardView>,
+}
+
+fn default_editor_viewport_width() -> usize {
+    78
+}
+
+fn default_editor_viewport_height() -> usize {
+    18
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -12150,6 +12162,8 @@ impl AppState {
                         cursor: challenge_context
                             .map_or(pane.cursor, |challenge| challenge.previous_cursor),
                         scroll: pane.scroll,
+                        editor_viewport_width: pane.editor_viewport_width,
+                        editor_viewport_height: pane.editor_viewport_height,
                         editor_selection: challenge_context.map_or_else(
                             || pane.editor_selection,
                             |challenge| challenge.previous_selection,
@@ -12540,6 +12554,8 @@ impl AppState {
         if let Some(saved) = restored_base_view {
             restored_view.cursor = saved.cursor;
             restored_view.scroll = saved.scroll;
+            restored_view.editor_viewport_width = saved.editor_viewport_width;
+            restored_view.editor_viewport_height = saved.editor_viewport_height;
             restored_view.workspace = saved.workspace;
             restored_view.selected = saved.selected;
             restored_view.selection_key = saved.selection_key.clone();
@@ -13141,8 +13157,14 @@ impl AppState {
                     } else {
                         content
                     },
-                    editor_viewport_width: 78,
-                    editor_viewport_height: 18,
+                    editor_viewport_width: saved_view
+                        .map_or_else(default_editor_viewport_width, |pane| {
+                            pane.editor_viewport_width
+                        }),
+                    editor_viewport_height: saved_view
+                        .map_or_else(default_editor_viewport_height, |pane| {
+                            pane.editor_viewport_height
+                        }),
                     editor_screen_area: Rect::default(),
                     scroll,
                     follow_context: saved_view.map_or_else(
@@ -48547,11 +48569,23 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             editor_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
         }
         s.editor_screen_area = editor_area;
-        s.editor_viewport_width = editor_area.width.saturating_sub(2).max(1) as usize;
-        s.editor_viewport_height = editor_area.height.saturating_sub(2).max(1) as usize;
-        // A geometry change (notably pane maximise/restore) must not rewrite
-        // the author's pane-local viewport. Keyboard editing/navigation keeps
-        // the caret visible; resizing only changes the available rectangle.
+        let viewport_width = editor_area.width.saturating_sub(2).max(1) as usize;
+        let viewport_height = editor_area.height.saturating_sub(2).max(1) as usize;
+        let viewport_changed = s.editor_viewport_width != viewport_width
+            || s.editor_viewport_height != viewport_height;
+        s.editor_viewport_width = viewport_width;
+        s.editor_viewport_height = viewport_height;
+        // A split, resize or maximise changes wrapping and visible row count,
+        // so the old scroll offset no longer describes the same manuscript
+        // passage. Rebase from the start and follow the caret into the new
+        // geometry; this keeps nearby context visible instead of pinning the
+        // caret to the top edge after a width change.
+        if viewport_changed {
+            if let Some(pane) = s.pane_states.get_mut(s.pane_states.focused_id()) {
+                pane.scroll = 0;
+            }
+            s.update_editor_scroll_to_cursor();
+        }
     }
     if s.workspace == Workspace::Cards {
         draw_scene_cards_workspace(f, s, s, active_workspace_area);
@@ -87926,6 +87960,10 @@ mod tests {
         state.cursor = (3, 0);
         state.pane_states.get_mut(1).unwrap().scroll = 3;
         state.pane_states.get_mut(2).unwrap().scroll = 14;
+        state.pane_states.get_mut(1).unwrap().editor_viewport_width = 61;
+        state.pane_states.get_mut(1).unwrap().editor_viewport_height = 13;
+        state.pane_states.get_mut(2).unwrap().editor_viewport_width = 43;
+        state.pane_states.get_mut(2).unwrap().editor_viewport_height = 9;
         state.pane_states.get_mut(2).unwrap().cursor = (14, 0);
         state.toggle_reference_focus();
         handle(
@@ -87945,6 +87983,22 @@ mod tests {
         assert!(reopened.pane_states.focused_id() != 1);
         assert_eq!(reopened.scroll, 24);
         assert_eq!(reopened.pane_states.additional()[0].scroll, 24);
+        assert_eq!(
+            reopened.pane_states.get(1).unwrap().editor_viewport_width,
+            61
+        );
+        assert_eq!(
+            reopened.pane_states.get(1).unwrap().editor_viewport_height,
+            13
+        );
+        assert_eq!(
+            reopened.pane_states.get(2).unwrap().editor_viewport_width,
+            43
+        );
+        assert_eq!(
+            reopened.pane_states.get(2).unwrap().editor_viewport_height,
+            9
+        );
         handle(
             &mut reopened,
             KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE),

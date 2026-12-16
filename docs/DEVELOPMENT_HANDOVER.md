@@ -1,5 +1,26 @@
 # Beta 1 continuation checkpoint — 16 December 2026
 
+## New implementation checkpoint — pane viewport restoration (#105 132-012)
+
+In progress after the scratch quit correction. Session snapshots now retain
+each pane's viewport width and height alongside cursor and scroll. When pane
+geometry changes, the editor rebases scrolling against the active caret so a
+split or terminal resize keeps the manuscript context visible. Older session
+snapshots receive safe default geometry values. A production PTY journey now
+creates a split, navigates a long document, types and autosaves, saves and
+reopens, then verifies the cursor's relative row and visible context after
+terminal enlargement and return to 80×24. The existing same-document pane
+session test also checks independent viewport dimensions.
+
+Focused command: `cargo test -p writers-ide-terminal
+editor_cursor_scrolls_a_long_document_and_tracks_terminal_resizes_in_a_real_pty
+-- --nocapture` (1/1 passed). Python harness syntax and formatting checks
+passed. The exact run also verified long-document scrolling, bounded autosave,
+saved text and clean exit. Human acceptance remains open. This is not a T4
+regression. The resize path rebases to keep caret context visible; resizing
+does not promise the same absolute scroll offset when line wrapping changes.
+The in-progress changes are not yet committed or packaged.
+
 ## New implementation checkpoint — Scratch quit resolution
 
 Corrected #105 132-014 in the current source. When Scratch contains unsaved
@@ -37,7 +58,8 @@ the mandatory editable three-pane author workflow #105 132-013.
 ## Current worktree and immediate work
 
 - Alpha 134 is built from `7a6c9aa3f2b1521a18bc4cb54ada5bd1c5bc705e`; compile, sample-open, clean-exit, diagnostic, prefix, pane, checksum and integrity smoke passed. Package manifest explicitly states full T4 was not run and human acceptance is pending. The complete affected `story-storage` T3 (194/194) and exact formatting/bulk/duplication PTY journeys passed on the source.
-- Next: implement explicit scratch Save/Discard/Cancel (#132-014), then viewport restoration (#132-012), editable three-pane workspace (#132-013), Write or Die (#3/#132-015/016), and basic image insertion (#132-011), preserving #120 scope. Do not wait for human feedback.
+- Current source contains focused changes for viewport restoration and scratch Save/Discard/Cancel; verify, commit and push these together as a coherent editor-session correction. Alpha 134 remains packaged fallback.
+- Next after commit: implement the mandatory editable three-pane workspace (#132-013), then Write or Die (#3/#132-015/016), character-workspace amendments (#121), and basic image insertion (#132-011), preserving #120 scope. Do not wait for human feedback.
 - Latest requirements and acceptance detail are in GitHub #105/#120/#121/#3. Fetch full issue comments before beginning each workstream. Do not implement #122, deferred #120 scope, speculative refactors or Scene descendants.
 - Human acceptance open for the character workspace, formatting, B33 subtree conversion, multi-pane workflows, Write or Die, compile/import fidelity and all other unaccepted #120 criteria. See the register for dependencies and evidence.
 

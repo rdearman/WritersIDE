@@ -29,9 +29,13 @@ ANSI_CONTROL = re.compile(
 CSI = re.compile(r"\x1b\[([0-?]*)([ -/]*)?([@-~])")
 
 
-def terminal_snapshot(data, rows, columns):
-    """Apply the cursor/clear controls Ratatui uses and return visible rows."""
+def terminal_snapshot(data, rows, columns, initial=None):
+    """Apply terminal updates, preserving prior contents when requested on resize."""
     cells = [[" "] * columns for _ in range(rows)]
+    if initial is not None:
+        for old_row, line in enumerate(initial[:rows]):
+            for old_column, character in enumerate(line[:columns]):
+                cells[old_row][old_column] = character
     row = column = 0
     alternate_charset = False
     text = data.decode("utf-8", errors="replace")
@@ -408,6 +412,7 @@ def main():
     last_scene_card_pane = modes == ["last-scene-card-pane"]
     search_outline_restore = modes == ["search-outline-restore"]
     editor_viewport = modes == ["editor-viewport"]
+    editor_viewport_restore = modes == ["editor-viewport-restore"]
     desktop_paste = modes == ["desktop-paste"]
     rendered_tabs_off = modes == ["rendered-tabs-off"]
     rendered_tabs_on = modes == ["rendered-tabs-on"]
@@ -490,6 +495,7 @@ def main():
         or scene_card_pov
         or unicode_policy
         or search_outline_restore
+        or editor_viewport_restore
         or mouse_input_isolation
         or editor_mouse_selection
         or structural_move
@@ -6549,6 +6555,74 @@ def main():
                 raise AssertionError("application did not exit cleanly after dirty Find navigation")
             print("PTY dirty Find navigation passed: a dirty focused manuscript remained cached while the target scene opened, and both documents saved cleanly.")
             return
+        if editor_viewport_restore:
+            if not wait_for_screen_fragments((b"LINE-40", b"VISIBLE-INSERTION"), timeout=5.0):
+                raise AssertionError("the saved cursor line did not return in the restored editor viewport")
+            rows = terminal_snapshot(output, 24, 80)
+            line39 = next((index for index, row in enumerate(rows) if "LINE-39" in row), None)
+            line40 = next((index for index, row in enumerate(rows) if "LINE-40" in row), None)
+            if line39 is None or line40 is None or line40 <= line39:
+                raise AssertionError(
+                    "reopening restored the cursor line without preceding manuscript context; "
+                    + repr(rows)
+                )
+            pane_header = next(
+                (index for index, row in enumerate(rows) if "Pane 1 · Editor" in row), None
+            )
+            if pane_header is None or line40 - pane_header < 3:
+                raise AssertionError(
+                    "the restored cursor returned at the top edge instead of its prior relative screen position; "
+                    + repr(rows)
+                )
+            expected_cursor_row_path = os.path.join(isolated_home, "expected-viewport-cursor-row.txt")
+            expected_cursor_row = int(open(expected_cursor_row_path, encoding="utf-8").read())
+            marker_row = next(
+                (index for index, row in enumerate(rows) if "QRSTUVWXYZ" in row),
+                None,
+            )
+            if marker_row != expected_cursor_row:
+                raise AssertionError(
+                    f"the cursor's relative terminal row changed across project reopen: expected {expected_cursor_row}, got {marker_row}; "
+                    + repr(rows)
+                )
+            before_resize = terminal_snapshot(output, 24, 80)
+            resize_output_start = len(output)
+            set_size(master, 36, 120)
+            read_for(0.35)
+            enlarged_rows = terminal_snapshot(
+                output[resize_output_start:], 36, 120, initial=before_resize
+            )
+            if not any("LINE-40" in row for row in enlarged_rows) or not any(
+                "VISIBLE-INSERTION" in row for row in enlarged_rows
+            ):
+                raise AssertionError(
+                    "the restored cursor line disappeared after terminal enlargement; "
+                    + repr({"before": rows, "after": enlarged_rows})
+                )
+            resize_output_start = len(output)
+            set_size(master, 24, 80)
+            read_for(0.35)
+            restored_rows = terminal_snapshot(
+                output[resize_output_start:], 24, 80, initial=enlarged_rows
+            )
+            if not any("LINE-40" in row for row in restored_rows) or not any(
+                "VISIBLE-INSERTION" in row for row in restored_rows
+            ):
+                raise AssertionError(
+                    "the restored cursor context disappeared after returning to 80x24: "
+                    + repr(restored_rows)
+                )
+            print("PTY viewport restore passed: prior context and cursor screen position survive close/reopen and resize.")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("restored viewport test application did not exit cleanly")
+            return
         if editor_viewport:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
@@ -6559,6 +6633,12 @@ def main():
                 )
             if not wait_for_screen_fragments((b"LINE-00",), timeout=3.0):
                 raise AssertionError("first long-document line was not initially visible")
+            os.write(master, b"\x1cV")
+            if not wait_for_pane_title(2, "Scratch buffer", timeout=4.0):
+                raise AssertionError("viewport restoration setup could not create an adjacent pane")
+            os.write(master, b"\x1c1")
+            if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                raise AssertionError("viewport restoration setup could not return focus to the manuscript pane")
             for _ in range(40):
                 os.write(master, b"\x1b[B")
                 read_for(0.025)
@@ -6593,7 +6673,7 @@ def main():
             # debounce window. The on-disk manuscript must be updated before
             # quit, proving continuous typing cannot postpone protection.
             continuous_marker = "CONTINUOUS-TYPING-AUTOSAVE"
-            for character in continuous_marker + "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+            for character in continuous_marker + "0123456789QRSTUVWXYZ":
                 os.write(master, character.encode("ascii"))
                 read_for(0.075)
             manuscript_files = list((pathlib.Path(project) / "manuscript").glob("*.md"))
@@ -6608,6 +6688,19 @@ def main():
             os.write(master, b"\x13")  # Persist the tail after checking bounded autosave.
             if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
                 raise AssertionError("the continuous-typing tail did not save cleanly")
+            rows = terminal_snapshot(output, 24, 80)
+            cursor_row = next(
+                (index for index, row in enumerate(rows) if "QRSTUVWXYZ" in row),
+                None,
+            )
+            if cursor_row is None:
+                raise AssertionError("could not locate the saved cursor context for reopen comparison")
+            with open(
+                os.path.join(isolated_home, "expected-viewport-cursor-row.txt"),
+                "w",
+                encoding="utf-8",
+            ) as expected_row_file:
+                expected_row_file.write(str(cursor_row))
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

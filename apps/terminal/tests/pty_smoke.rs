@@ -6822,20 +6822,22 @@ fn editor_cursor_scrolls_a_long_document_and_tracks_terminal_resizes_in_a_real_p
         return;
     }
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
-    let result = Command::new("python3")
-        .arg(harness)
-        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
-        .arg(&project)
-        .arg(root.path())
-        .arg("editor-viewport")
-        .output()
-        .expect("run the long-document terminal viewport workflow");
-    assert!(
-        result.status.success(),
-        "long-document viewport PTY failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
+    for mode in ["editor-viewport", "editor-viewport-restore"] {
+        let result = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .output()
+            .expect("run the long-document terminal viewport workflow");
+        assert!(
+            result.status.success(),
+            "{mode} PTY failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let saved = reopened.load_scene_text(scene).unwrap().0;
