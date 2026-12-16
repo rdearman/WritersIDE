@@ -90,6 +90,7 @@ const MIGRATION_65: &str = include_str!("../migrations/0065_scene_parented_outli
 const MIGRATION_66: &str = include_str!("../migrations/0066_scope_root_structural_order.sql");
 const MIGRATION_67: &str = include_str!("../migrations/0067_scene_subtree_recovery.sql");
 const MIGRATION_68: &str = include_str!("../migrations/0068_character_workspace.sql");
+const MIGRATION_69: &str = include_str!("../migrations/0069_active_root_structural_order.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -2114,7 +2115,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_58}\nINSERT INTO schema_migrations(version,applied_at) VALUES(58,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
-        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\n{MIGRATION_65}\nINSERT INTO schema_migrations(version,applied_at) VALUES(65,'{}');\n{MIGRATION_66}\nINSERT INTO schema_migrations(version,applied_at) VALUES(66,'{}');\n{MIGRATION_67}\nINSERT INTO schema_migrations(version,applied_at) VALUES(67,'{}');\n{MIGRATION_68}\nINSERT INTO schema_migrations(version,applied_at) VALUES(68,'{}');\nCOMMIT;", now(), now(), now(), now(), now(), now(), now(), now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\n{MIGRATION_65}\nINSERT INTO schema_migrations(version,applied_at) VALUES(65,'{}');\n{MIGRATION_66}\nINSERT INTO schema_migrations(version,applied_at) VALUES(66,'{}');\n{MIGRATION_67}\nINSERT INTO schema_migrations(version,applied_at) VALUES(67,'{}');\n{MIGRATION_68}\nINSERT INTO schema_migrations(version,applied_at) VALUES(68,'{}');\n{MIGRATION_69}\nINSERT INTO schema_migrations(version,applied_at) VALUES(69,'{}');\nCOMMIT;", now(), now(), now(), now(), now(), now(), now(), now(), now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy,word_budget_mode) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13,?14)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str(),if cfg.target_words.is_some() { "manual" } else { "unallocated" }])?;
         let observed_database_version =
@@ -2142,7 +2143,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..68).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..69).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -2188,7 +2189,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 68 {
+        if version > 69 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2461,6 +2462,10 @@ impl ProjectStore {
         }
         if current_version == 67 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_68}\nINSERT INTO schema_migrations(version,applied_at) VALUES(68,'{}');\nCOMMIT;", now()))?;
+            current_version = 68;
+        }
+        if current_version == 68 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_69}\nINSERT INTO schema_migrations(version,applied_at) VALUES(69,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -17886,6 +17891,15 @@ mod tests {
              DROP TABLE IF EXISTS scene_subtree_removal_content_unit;
              DROP TABLE IF EXISTS scene_subtree_removal_member;
              DROP TABLE IF EXISTS scene_subtree_removal;
+             DROP TRIGGER IF EXISTS converted_scene_content_sync;
+             DROP INDEX IF EXISTS character_relationship_target;
+             DROP TABLE IF EXISTS character_relationship;
+             ALTER TABLE character DROP COLUMN primary_plotline_id;
+             ALTER TABLE character DROP COLUMN notes;
+             ALTER TABLE character DROP COLUMN moral_boundary;
+             ALTER TABLE character DROP COLUMN vulnerability;
+             ALTER TABLE character DROP COLUMN public_mask;
+             ALTER TABLE character DROP COLUMN role;
              ALTER TABLE structural_node DROP COLUMN parent_scene_id;
              ALTER TABLE scene_placement DROP COLUMN parent_scene_id;
              CREATE UNIQUE INDEX structural_root_position ON structural_node(position) WHERE parent_id IS NULL;
@@ -18076,7 +18090,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            68
+            69
         );
     }
 
@@ -18695,7 +18709,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 68);
+        assert_eq!(version, 69);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -18754,7 +18768,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 68);
+        assert_eq!(schema_version, 69);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -19865,6 +19879,100 @@ mod tests {
     }
 
     #[test]
+    fn book_root_bulk_insertion_reuses_positions_held_by_archived_items() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book Root Position Reuse");
+        let mut store = ProjectStore::create(&project, "Book Root Position Reuse").unwrap();
+        let old = store
+            .create_node(None, NodeKind::Section, "Archived Section", 0)
+            .unwrap();
+        store.archive_empty_structural_node(old).unwrap();
+
+        let inserted = store.create_nodes_batch_under_outline(
+            OutlineParent::Book,
+            NodeKind::Section,
+            &["Part One".into(), "Part Two".into()],
+            0,
+        );
+        assert!(
+            inserted.is_ok(),
+            "fresh Book root insertion failed: {inserted:?}"
+        );
+        let inserted = inserted.unwrap();
+        let active = store.list_structural_nodes().unwrap();
+        assert_eq!(active.len(), 2);
+        assert_eq!(active[0].id, inserted[0]);
+        assert_eq!(active[0].position, 0);
+        assert_eq!(active[1].id, inserted[1]);
+        assert_eq!(active[1].position, 1);
+        store.archive_empty_structural_node(inserted[1]).unwrap();
+        let duplicate = store.duplicate_structural_node(inserted[0]);
+        assert!(
+            duplicate.is_ok(),
+            "structural duplication collided with archived root position: {duplicate:?}"
+        );
+        let duplicate = duplicate.unwrap();
+        assert_eq!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .map(|node| (node.id, node.position))
+                .collect::<Vec<_>>(),
+            [(inserted[0], 0), (duplicate, 1)]
+        );
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        reopened.validate().unwrap();
+        assert_eq!(reopened.list_structural_nodes().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn migration_69_releases_inactive_book_root_positions() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Schema 68 Root Positions");
+        drop(ProjectStore::create(&project, "Schema 68 Root Positions").unwrap());
+
+        let database = Connection::open(project.join("story.db")).unwrap();
+        database
+            .execute_batch(
+                "DROP INDEX structural_root_position;
+                 CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
+                   WHERE parent_id IS NULL AND parent_scene_id IS NULL;
+                 DELETE FROM schema_migrations WHERE version=69;",
+            )
+            .unwrap();
+        drop(database);
+
+        let mut store = ProjectStore::open(&project).unwrap();
+        assert!(store.pre_upgrade_backup.is_some());
+        let old = store
+            .create_node(None, NodeKind::Section, "Archived", 0)
+            .unwrap();
+        store.archive_empty_structural_node(old).unwrap();
+        let created = store
+            .create_nodes_batch_under_outline(
+                OutlineParent::Book,
+                NodeKind::Section,
+                &["Part One".into()],
+                0,
+            )
+            .unwrap();
+        assert_eq!(store.list_structural_nodes().unwrap()[0].id, created[0]);
+        assert_eq!(
+            store
+                .conn
+                .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| row
+                    .get::<_, i64>(
+                    0
+                ))
+                .unwrap(),
+            69
+        );
+    }
+
+    #[test]
     fn recursive_batch_generation_uses_scene_parent_and_preserves_mixed_order() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");
@@ -20131,10 +20239,28 @@ mod tests {
                 .iter()
                 .any(|node| node.id == chapter && node.kind == "group")
         );
-        assert_eq!(store.get_scene(scene).unwrap().chapter_id, Some(chapter));
-        store
-            .convert_structural_node(chapter, NodeKind::Chapter)
-            .unwrap();
+        let converted_scene = nodes
+            .iter()
+            .find(|node| node.id == NodeId(scene.0))
+            .expect("B33 preserves the Scene identity as a Chapter child");
+        assert_eq!(converted_scene.kind, "chapter");
+        assert_eq!(converted_scene.parent_id, Some(chapter));
+        assert!(
+            store
+                .convert_structural_node(chapter, NodeKind::Chapter)
+                .is_err(),
+            "a legacy Group with Chapter children cannot become a Chapter"
+        );
+        assert_eq!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .kind,
+            "group"
+        );
     }
 
     #[test]
@@ -20314,21 +20440,43 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 68);
+        assert_eq!(version, 69);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
-        let scene_after = upgraded.get_scene(scene).unwrap();
-        assert_eq!(scene_after.scene.title, "Scene");
-        assert_eq!(scene_after.chapter_id, Some(chapter));
+        let converted_scene_id = NodeId(scene.0);
+        let converted_scene = upgraded
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == converted_scene_id)
+            .expect("B33 retains the stable identity as a structural child");
+        assert_eq!(converted_scene.title, "Scene");
+        assert_eq!(converted_scene.kind, "chapter");
+        assert_eq!(converted_scene.parent_id, Some(chapter));
+        let body = upgraded
+            .list_content_units(false)
+            .unwrap()
+            .into_iter()
+            .find(|unit| unit.parent_id == Some(converted_scene_id))
+            .expect("converted Chapter owns the preserved manuscript prose");
         assert_eq!(
-            upgraded.load_text(scene).unwrap().0,
+            upgraded.load_content_unit_text(body.id).unwrap().0,
             "Retained scene prose."
         );
         upgraded
             .convert_structural_node(chapter, NodeKind::Group)
             .unwrap();
-        assert_eq!(upgraded.get_scene(scene).unwrap().chapter_id, Some(chapter));
+        assert_eq!(
+            upgraded
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .find(|node| node.id == converted_scene_id)
+                .unwrap()
+                .parent_id,
+            Some(chapter)
+        );
     }
 
     #[test]
@@ -20614,6 +20762,15 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position
                    ON structural_node(position) WHERE parent_id IS NULL;
+                 DROP TRIGGER converted_scene_content_sync;
+                 DROP INDEX character_relationship_target;
+                 DROP TABLE character_relationship;
+                 ALTER TABLE character DROP COLUMN primary_plotline_id;
+                 ALTER TABLE character DROP COLUMN notes;
+                 ALTER TABLE character DROP COLUMN moral_boundary;
+                 ALTER TABLE character DROP COLUMN vulnerability;
+                 ALTER TABLE character DROP COLUMN public_mask;
+                 ALTER TABLE character DROP COLUMN role;
                  DROP TABLE scene_subtree_removal_content_unit;
                  DROP TABLE scene_subtree_removal_member;
                  DROP TABLE scene_subtree_removal;
@@ -20640,7 +20797,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 68);
+        assert_eq!(schema_version, 69);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -20684,7 +20841,7 @@ mod tests {
                  ALTER TABLE character DROP COLUMN vulnerability;
                  ALTER TABLE character DROP COLUMN public_mask;
                  ALTER TABLE character DROP COLUMN role;
-                 DELETE FROM schema_migrations WHERE version=68;",
+                 DELETE FROM schema_migrations WHERE version>=68;",
             )
             .unwrap();
         drop(database);
@@ -20707,7 +20864,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 68);
+        assert_eq!(schema_version, 69);
         let tables: i64 = store
             .conn
             .query_row(
@@ -22938,7 +23095,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 68))
+            .map(|version| assert_eq!(version, 69))
             .unwrap();
     }
 
@@ -23360,7 +23517,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 68);
+        assert_eq!(version, 69);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -25778,7 +25935,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 68);
+        assert_eq!(version, 69);
     }
 
     #[test]
@@ -27072,7 +27229,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 68);
+        assert_eq!(version, 69);
     }
 
     #[test]
@@ -27980,7 +28137,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 68);
+        assert_eq!(version, 69);
     }
 
     #[test]

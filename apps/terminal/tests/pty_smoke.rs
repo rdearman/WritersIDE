@@ -584,6 +584,10 @@ fn outline_duplicate_copies_a_structural_branch_through_the_production_pty() {
     let source = app
         .create_structural_node(None, story_core::NodeKind::Section, "Part One", 0)
         .unwrap();
+    let obsolete = app
+        .create_structural_node(None, story_core::NodeKind::Section, "Removed Part", 1)
+        .unwrap();
+    app.archive_empty_structural_node(obsolete).unwrap();
     let section_scene = app.create_scene(source, "Section opening", 0).unwrap();
     let (_, hash) = app.load_scene_text(section_scene).unwrap();
     app.save_scene_text(
@@ -4766,7 +4770,12 @@ fn bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy
 
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Bulk Novel");
-    WriterApp::create_project(&project, "Bulk Novel").unwrap();
+    let mut app = WriterApp::create_project(&project, "Bulk Novel").unwrap();
+    let obsolete = app
+        .create_structural_node(None, story_core::NodeKind::Section, "Archived Part", 0)
+        .unwrap();
+    app.archive_empty_structural_node(obsolete).unwrap();
+    drop(app);
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")
         .arg(harness)
