@@ -169,6 +169,15 @@ try:
     send(b"Keeps the harbour records")
     send(b"\x13")
     wait("Keeps the harbour records")
+    # Reopen an already populated field on the second character, delete its
+    # prior value and replace it. This catches selection being clamped against
+    # manuscript-scene count after the first save in an empty manuscript.
+    send(b"\r")  # Re-edit the same inspector field without leaving its context.
+    wait("Keeps the harbour records")
+    send(b"\x7f" * len("Keeps the harbour records"))
+    send(b"Rewritten harbour notes")
+    send(b"\x13")
+    wait("Rewritten harbour notes")
     send(b"\t")
 
     character_menu()
@@ -214,7 +223,7 @@ try:
     if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
         raise AssertionError(f"reopened terminal exited with status {status}")
     pid = 0
-    print("Character author workflow passed: contextual creation, Tab/arrow/Enter dossier editing, plotline choice, directional relationships, return, save and reopen.")
+    print("Character author workflow passed: contextual creation, repeat edit/delete of an existing dossier field, Tab/arrow/Enter editing, plotline choice, directional relationships, return, save and reopen.")
 finally:
     if pid:
         os.kill(pid, signal.SIGTERM)

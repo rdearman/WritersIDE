@@ -13835,6 +13835,14 @@ impl AppState {
             } else {
                 self.selected = self.selected.min(self.search_hits.len().saturating_sub(1));
             }
+        } else if self.workspace == Workspace::Characters {
+            // Character selection belongs to the cast/matrix view, not to the
+            // manuscript scene catalogue. Clamping against `self.scenes` here
+            // silently redirected a selected character after a dossier save,
+            // especially in empty or small manuscripts, so a second edit
+            // could target a different character.
+            let row_count = workspace_items(self).len();
+            self.selected = self.selected.min(row_count.saturating_sub(1));
         } else if !self.scenes.is_empty() {
             self.selected = self.selected.min(self.scenes.len() - 1);
         }
