@@ -100,6 +100,15 @@ fn autosave_failure_message(error: &dyn std::error::Error) -> String {
 const RECOVERED_MANUSCRIPT_NOTICE: &str =
     "Recovered copies: Buffer > Switch Buffer. Compare with current documents.";
 const QUIT_INSPECTION_FAILED_PROMPT: &str = "Keep Work (k) · Cancel (Esc)";
+const QUIT_SCRATCH_RESOLUTION_PROMPT: &str =
+    "Save Scratch (s) · Keep Scratch (k) · Discard Scratch (d) · Cancel (Esc)";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScratchDiscardPolicy {
+    RequireResolution,
+    Preserve,
+    Discard,
+}
 
 fn show_recovered_manuscript_notice(state: &mut AppState) {
     if state
@@ -16288,8 +16297,12 @@ impl AppState {
                                 close = true;
                                 if quit_after_save {
                                     self.quit_after_project_save = false;
-                                    self.mode = None;
-                                    self.quit_requested = true;
+                                    if self.editor.dirty_scratch_buffer_count() > 0 {
+                                        self.enter_quit_scratch_resolution(false);
+                                    } else {
+                                        self.mode = None;
+                                        self.quit_requested = true;
+                                    }
                                 }
                                 if close_after_save {
                                     self.close_after_project_save = false;
@@ -16333,6 +16346,11 @@ impl AppState {
                                     self.finish_close_buffer(close_pane, false)?;
                                 }
                                 close = true;
+                                if matches!(self.mode, Some('w' | 'j'))
+                                    && self.editor.dirty_scratch_buffer_count() == 0
+                                {
+                                    self.finish_quit_after_scratch_resolution()?;
+                                }
                             }
                             Err(error) => {
                                 self.message =
@@ -25725,8 +25743,16 @@ impl AppState {
     }
 
     fn discard_project_changes(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.discard_project_changes_with_scratch(ScratchDiscardPolicy::RequireResolution)
+    }
+
+    fn discard_project_changes_with_scratch(
+        &mut self,
+        scratch_policy: ScratchDiscardPolicy,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         diagnostics::observe("discard-project", || {
             if self.temporary_project
+                && scratch_policy == ScratchDiscardPolicy::RequireResolution
                 && self
                     .editor
                     .dirty_buffer_ids()
@@ -25734,6 +25760,17 @@ impl AppState {
                     .any(|id| id.starts_with("scratch-buffer:"))
             {
                 return Err("Save or explicitly discard each unsaved scratch buffer before discarding the temporary project".into());
+            }
+            if scratch_policy == ScratchDiscardPolicy::Discard
+                && self.editor.dirty_buffer_ids().iter().any(|id| {
+                    id.starts_with("scratch-buffer:")
+                        && self
+                            .editor
+                            .get_buffer(id)
+                            .is_some_and(|buffer| buffer.named_path.is_some())
+                })
+            {
+                return Err("A named external text buffer has unsaved edits; save it or cancel before discarding".into());
             }
             let project_root = self.app.project_root().canonicalize()?;
             for id in self.editor.loaded_buffer_ids() {
@@ -25827,6 +25864,13 @@ impl AppState {
                         self.editor.activate("manuscript-editor");
                     }
                     self.editor.remove_buffer(&id);
+                }
+            }
+            if scratch_policy == ScratchDiscardPolicy::Discard {
+                for id in self.editor.dirty_buffer_ids() {
+                    if id.starts_with("scratch-buffer:") {
+                        self.editor.clear_scratch_buffer(&id);
+                    }
                 }
             }
             self.refresh()?;
@@ -33253,6 +33297,61 @@ impl AppState {
             self.quit_requested = true;
         }
     }
+
+    fn enter_quit_scratch_resolution(&mut self, discard_project: bool) {
+        self.mode = Some(if discard_project { 'j' } else { 'w' });
+        self.prompt = QUIT_SCRATCH_RESOLUTION_PROMPT.into();
+        let count = self.editor.dirty_scratch_buffer_count();
+        self.message = format!(
+            "{count} modified Scratch buffer{} remain outside the manuscript. Save each buffer to a file, discard its unsaved text explicitly, or cancel quitting.",
+            if count == 1 { "" } else { "s" }
+        );
+    }
+
+    fn finish_quit_after_scratch_resolution(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
+        match self.mode {
+            Some('j') => {
+                self.discard_project_changes_with_scratch(ScratchDiscardPolicy::Discard)?
+            }
+            Some('w') => self.save_session()?,
+            _ => return Err("quit scratch resolution lost its pending action".into()),
+        }
+        self.mode = None;
+        self.prompt.clear();
+        self.quit_requested = true;
+        Ok(true)
+    }
+
+    fn clear_dirty_scratch_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let dirty = self.editor.dirty_buffer_ids();
+        for id in dirty.iter().filter(|id| id.starts_with("scratch-buffer:")) {
+            let buffer = self
+                .editor
+                .get_buffer(id)
+                .ok_or("a modified Scratch buffer is no longer loaded")?;
+            if buffer.named_path.is_some() {
+                return Err("A named external text buffer has unsaved edits; save it or cancel before discarding".into());
+            }
+        }
+        for id in dirty.iter().filter(|id| id.starts_with("scratch-buffer:")) {
+            self.editor.clear_scratch_buffer(id);
+            for pane in self
+                .pane_states
+                .panes
+                .iter_mut()
+                .filter(|pane| pane.source_key == *id)
+            {
+                pane.cursor = (0, 0);
+                pane.scroll = 0;
+                pane.editor_selection = None;
+                pane.selection_anchor = None;
+                pane.text_selection_anchor = None;
+                pane.selection_key = None;
+            }
+        }
+        Ok(())
+    }
+
     fn request_project_replacement_browser(
         &mut self,
         purpose: FileBrowserPurpose,
@@ -66814,8 +66913,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     } else {
         "navigation"
     };
-    if !matches!(s.mode, Some('a' | 'q' | 'Q' | 'R' | 'K' | 'X' | 'D' | 'E'))
-        && s.handle_context_command_key(k, context)?
+    if !matches!(
+        s.mode,
+        Some('a' | 'q' | 'Q' | 'R' | 'K' | 'X' | 'D' | 'E' | 'w' | 'j')
+    ) && s.handle_context_command_key(k, context)?
     {
         return Ok(false);
     }
@@ -67522,6 +67623,81 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
+        if matches!(s.mode, Some('w' | 'j')) {
+            match k.code {
+                KeyCode::Esc => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.message =
+                        "Quit cancelled; return to authoring with the Scratch text unchanged"
+                            .into();
+                }
+                KeyCode::Char('s' | 'S') => {
+                    let scratch_id = s
+                        .editor
+                        .dirty_buffer_ids()
+                        .into_iter()
+                        .find(|id| id.starts_with("scratch-buffer:"));
+                    let Some(scratch_id) = scratch_id else {
+                        s.finish_quit_after_scratch_resolution()?;
+                        return Ok(true);
+                    };
+                    let pane_id = s
+                        .pane_states
+                        .panes
+                        .iter()
+                        .find(|pane| pane.source_key == scratch_id)
+                        .map(|pane| pane.pane_id);
+                    let Some(pane_id) = pane_id else {
+                        s.message = "Modified Scratch text has no visible pane; Cancel and restore its buffer before quitting".into();
+                        return Ok(false);
+                    };
+                    if !s.focus_manual_pane(pane_id) {
+                        s.message =
+                            "Could not focus the modified Scratch buffer; it remains unchanged"
+                                .into();
+                        return Ok(false);
+                    }
+                    if let Err(error) = s.save_buffer(false) {
+                        s.message =
+                            format!("Scratch was not saved; its text remains unchanged: {error}");
+                        return Ok(false);
+                    }
+                    if s.file_browser.is_none() && s.editor.dirty_scratch_buffer_count() == 0 {
+                        s.finish_quit_after_scratch_resolution()?;
+                        return Ok(true);
+                    }
+                    if s.file_browser.is_none() {
+                        s.enter_quit_scratch_resolution(s.mode == Some('j'));
+                    }
+                }
+                KeyCode::Char('d' | 'D') => {
+                    if s.mode == Some('j') {
+                        s.discard_project_changes_with_scratch(ScratchDiscardPolicy::Discard)?;
+                        s.mode = None;
+                        s.prompt.clear();
+                        s.quit_requested = true;
+                        return Ok(true);
+                    }
+                    s.clear_dirty_scratch_buffers()?;
+                    s.finish_quit_after_scratch_resolution()?;
+                    return Ok(true);
+                }
+                KeyCode::Char('k' | 'K') => {
+                    if s.mode == Some('j') {
+                        s.discard_project_changes_with_scratch(ScratchDiscardPolicy::Preserve)?;
+                        s.mode = None;
+                        s.prompt.clear();
+                        s.quit_requested = true;
+                        return Ok(true);
+                    }
+                    s.finish_quit_after_scratch_resolution()?;
+                    return Ok(true);
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if s.mode == Some('q') {
             if s.prompt == QUIT_INSPECTION_FAILED_PROMPT
                 && !matches!(k.code, KeyCode::Esc | KeyCode::Char('k' | 'K'))
@@ -67560,6 +67736,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         );
                         return Ok(false);
                     }
+                    if s.editor.dirty_scratch_buffer_count() > 0 {
+                        s.enter_quit_scratch_resolution(false);
+                        return Ok(false);
+                    }
                     s.mode = None;
                     return Ok(true);
                 }
@@ -67573,6 +67753,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     return Ok(true);
                 }
                 KeyCode::Char('d' | 'D') => {
+                    if s.editor.dirty_scratch_buffer_count() > 0 {
+                        s.enter_quit_scratch_resolution(true);
+                        return Ok(false);
+                    }
                     if let Err(error) = s.discard_project_changes() {
                         s.message = format!(
                             "Discard stopped; the project remains open. Resolve the reported conflict or recovery error before retrying: {error}"
@@ -83366,6 +83550,53 @@ mod tests {
             ["UNSAVED-SCRATCH-COPY"]
         );
         assert!(state.editor.get_buffer(&scratch_key).unwrap().dirty);
+
+        // Choosing project discard first must not silently remove the
+        // scratch text. The author gets a second, explicit Save/Discard/Cancel
+        // decision for content outside the manuscript.
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.mode, Some('q'));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.mode, Some('j'));
+        assert!(state.prompt.contains("Save Scratch"));
+        assert!(state.prompt.contains("Discard Scratch"));
+        assert_eq!(
+            state.editor.get_buffer(&scratch_key).unwrap().lines(),
+            ["UNSAVED-SCRATCH-COPY"]
+        );
+        assert!(!handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),).unwrap());
+        assert_eq!(state.mode, None);
+        assert!(state.editor.get_buffer(&scratch_key).unwrap().dirty);
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.mode, Some('j'));
+        assert!(
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
+            )
+            .unwrap()
+        );
+        assert!(state.quit_requested);
+        assert_eq!(state.editor.dirty_scratch_buffer_count(), 0);
+        assert_eq!(state.editor.get_buffer(&scratch_key).unwrap().lines(), [""]);
     }
 
     #[test]

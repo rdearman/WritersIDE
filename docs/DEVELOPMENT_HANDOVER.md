@@ -1,5 +1,29 @@
 # Beta 1 continuation checkpoint — 16 December 2026
 
+## New implementation checkpoint — Scratch quit resolution
+
+Corrected #105 132-014 in the current source. When Scratch contains unsaved
+text, Quit now offers a distinct **Save Scratch / Keep Scratch / Discard
+Scratch / Cancel** decision after the project-level Save or Discard choice.
+Saving uses the existing Save Buffer As workflow and rejects project-local
+paths; Keep persists the recovery session; explicit discard clears only
+unnamed Scratch buffers. Named external buffers are not cleared by the
+discard action. A project Discard with Scratch Keep preserves the Scratch
+recovery text.
+
+Verification: focused unit test
+`cargo test -p writers-ide-terminal quit_confirmation_identifies_dirty_scratch_separately_from_project_edits -- --nocapture`;
+production PTYs
+`cargo test -p writers-ide-terminal modified_scratch_can_be_saved -- --nocapture`
+(2/2, Save As, Cancel, Discard, clean exit) and
+`cargo test -p writers-ide-terminal project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_through_reopen -- --nocapture`
+(1/1, project discard with Scratch Keep and reopened recovery). `cargo fmt`,
+PTY Python syntax and `cargo check -p writers-ide-terminal --tests` passed;
+affected-terminal Clippy is being completed. Human acceptance remains open.
+The change is not yet packaged; Alpha 134 remains the fallback. Next priority:
+investigate and correct #105 132-012 viewport restoration, then proceed with
+the mandatory editable three-pane author workflow #105 132-013.
+
 ## Authoritative baseline and scope
 
 - Current packaged source: `7a6c9aa3f2b1521a18bc4cb54ada5bd1c5bc705e`, Alpha 134 at `test-builds/alpha-uat-134-7a6c9aa`; Alpha 133 remains the previous fallback. Focused author retest is in [UAT_134_CHECKLIST.md](UAT_134_CHECKLIST.md), with a broader list inside the package. No implementation changes are uncommitted; only these status/checklist updates are pending. Preserve untracked `.serena/`, `UAT/`, and Python cache directories; do not stage or remove them.

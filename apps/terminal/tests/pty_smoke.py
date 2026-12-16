@@ -195,6 +195,8 @@ def main():
     previous_position_history = modes == ["previous-position-history"]
     external_conflict = modes == ["external-conflict"]
     project_save_recovery = modes in (["project-save-recovery"], ["project-save-recovery-reopen"])
+    scratch_exit_discard = modes == ["quit-scratch-discard"]
+    scratch_exit_save = modes == ["quit-scratch-save"]
     manuscript_crash_recovery = modes in (["manuscript-crash"], ["manuscript-crash-reopen"])
     scratch_view_identity = modes == ["scratch-view-identity"]
     cached_pane_focus = modes in (
@@ -521,6 +523,8 @@ def main():
         or startup_project_open
         or latency_probe
         or project_save_recovery
+        or scratch_exit_discard
+        or scratch_exit_save
         or manuscript_crash_recovery
         or scratch_view_identity
         or cached_pane_focus
@@ -4073,7 +4077,7 @@ def main():
             os.waitpid(child_pid, 0)
             return
 
-        if project_save_recovery:
+        if project_save_recovery or scratch_exit_discard or scratch_exit_save:
             set_size(master, 40, 140)
             screen_rows, screen_columns = 40, 140
             read_for(0.2)
@@ -4125,7 +4129,61 @@ def main():
                 os.write(master, b"\r")
                 read_for(0.5)
 
-            if modes == ["project-save-recovery"]:
+            if scratch_exit_discard or scratch_exit_save:
+                palette("buffer.new-scratch")
+                os.write(master, b"UNSAVED-SCRATCH-EXIT")
+                if not wait_for_screen_fragments((b"UNSAVED-SCRATCH-EXIT",), timeout=3.0):
+                    raise AssertionError("scratch text was not visible before Quit")
+                os.write(master, b"\x11")
+                if not wait_for_screen_fragments((b"Quit Without Saving",), timeout=3.0):
+                    raise AssertionError("Quit did not present the project Save/Discard/Cancel choices")
+                os.write(master, b"d")
+                if not wait_for_screen_fragments((b"Save Scratch", b"Discard Scratch", b"Cancel"), timeout=3.0):
+                    raise AssertionError("project discard did not ask how to resolve the modified Scratch buffer")
+                if scratch_exit_save:
+                    os.write(master, b"s")
+                    if not wait_for_screen_fragments((b"Save Buffer As",), timeout=3.0):
+                        raise AssertionError("Save Scratch did not open the normal Save Buffer As dialogue")
+                    choose_filename("saved-scratch.txt")
+                    deadline = time.monotonic() + 6.0
+                    status = None
+                    while time.monotonic() < deadline:
+                        waited, result = os.waitpid(child_pid, os.WNOHANG)
+                        if waited == child_pid:
+                            status = result
+                            break
+                        read_for(0.1)
+                    if status is None or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                        raise AssertionError(f"saving Scratch did not complete the pending Quit: {status}")
+                    if open(os.path.join(isolated_home, "saved-scratch.txt"), encoding="utf-8").read() != "UNSAVED-SCRATCH-EXIT":
+                        raise AssertionError("Save Scratch did not persist the exact buffer text outside the project")
+                    return
+                if not wait_for_screen_fragments((b"UNSAVED-SCRATCH-EXIT",), timeout=2.0):
+                    raise AssertionError("Scratch text disappeared before the explicit discard decision")
+                os.write(master, b"\x1b")
+                if not wait_for_screen_fragments((b"UNSAVED-SCRATCH-EXIT",), timeout=3.0):
+                    raise AssertionError("cancelling Scratch resolution did not preserve its exact text")
+                os.write(master, b"\x11")
+                if not wait_for_screen_fragments((b"Quit Without Saving",), timeout=3.0):
+                    raise AssertionError("the second Quit request did not show the project choices")
+                os.write(master, b"d")
+                if not wait_for_screen_fragments((b"Save Scratch", b"Discard Scratch"), timeout=3.0):
+                    raise AssertionError("the second project discard did not request explicit Scratch resolution")
+                os.write(master, b"d")
+                deadline = time.monotonic() + 6.0
+                status = None
+                while time.monotonic() < deadline:
+                    waited, result = os.waitpid(child_pid, os.WNOHANG)
+                    if waited == child_pid:
+                        status = result
+                        break
+                    read_for(0.1)
+                if status is None:
+                    raise AssertionError("explicit Scratch discard did not permit Quit")
+                if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError(f"application exited abnormally after explicit Scratch discard: {status}")
+                return
+            elif modes == ["project-save-recovery"]:
                 palette("view.editor")
                 palette("scene.open")
                 os.write(master, b"\r")
@@ -4162,6 +4220,9 @@ def main():
                 if not wait_for_screen_fragments((b"Quit Without Saving",), timeout=3.0):
                     raise AssertionError("the second quit request did not offer Discard")
                 os.write(master, b"d")
+                if not wait_for_screen_fragments((b"Save Scratch", b"Keep Scratch", b"Discard Scratch"), timeout=3.0):
+                    raise AssertionError("Discard Project did not offer separate Scratch Save/Keep/Discard choices")
+                os.write(master, b"k")
             else:
                 switch_buffer("Arrival")
                 if not wait_for_screen_fragments((b"PROJECT-SAVE Original project passage.",), timeout=3.0):
