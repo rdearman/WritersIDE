@@ -2,7 +2,7 @@
 
 ## Authoritative baseline and scope
 
-- Current pushed baseline: `cdb50bb` (Alpha 133 remains the latest package/fallback at `test-builds/alpha-uat-133-3154b4b`). The root-order migration 69 correction is the current uncommitted worktree batch; do not publish it until its final checks and commit.
+- Current pushed source: `04f52b1` (Alpha 133 remains the latest package/fallback at `test-builds/alpha-uat-133-3154b4b`; Alpha 134 is the next candidate). No implementation changes are uncommitted; only this handover/register refresh is pending. Preserve untracked `.serena/`, `UAT/`, and Python cache directories; do not stage or remove them.
 - Controlling reduced Beta 1 scope is GitHub #120, supplemented by current author decisions in #105, #121 and #3. The living status matrix is [BETA1_COMPLETION_REGISTER.md](BETA1_COMPLETION_REGISTER.md). Keep implementation, automated verification and human acceptance separate; do not treat an Alpha package or tests as acceptance.
 - UAT 133 includes the focused correction for #105 132-007 (repeated dossier edits preserve selected character); focused PTY verification passed. Human retest remains open.
 - During this continuation, production PTY coverage exercised applying then removing Bold, Italic, Underline and Strikethrough through the actual Format menu and checked the saved manuscript returns to its original source. The focused PTY test passed. Ctrl+I remains intentionally unrouted on conventional terminals because it is indistinguishable from Tab; the default-keybinding help now identifies the usable Format-menu route and preserves Tab. Human acceptance remains open.
@@ -12,14 +12,14 @@
 
 ## Current worktree and immediate work
 
-- Current worktree contains migration 69, its regression and migration tests, PTY setup for an archived-but-visually-empty root, B33-aligned conversion assertions, and completion/handover updates. Preserve untracked `.serena/`, `UAT/`, and Python cache paths; do not stage or remove them.
-- Next: run final formatting/check/Clippy/diff, commit/push this structural correction, update #105 and #109; then proceed to explicit scratch Save/Discard/Cancel (#132-014), viewport restoration (#132-012), editable three-pane workspace (#132-013), Write or Die (#3/#132-015/016), and basic image insertion (#132-011), preserving #120 scope.
+- The migration 69 root-order correction is committed and pushed as `04f52b1`; #105 records the synthetic reproduction and passing evidence. Focused production PTY, compile/format/diff, Clippy-with-two-known-baseline-lint-allowances and full `story-storage` T3 all pass. Alpha 134 packaging is the immediate next action, covering active insertion formatting and the previously inaccessible archived-root collision. Do not claim T4 or human acceptance.
+- Then proceed to explicit scratch Save/Discard/Cancel (#132-014), viewport restoration (#132-012), editable three-pane workspace (#132-013), Write or Die (#3/#132-015/016), and basic image insertion (#132-011), preserving #120 scope.
 - Latest requirements and acceptance detail are in GitHub #105/#120/#121/#3. Fetch full issue comments before beginning each workstream. Do not implement #122, deferred #120 scope, speculative refactors or Scene descendants.
 - Human acceptance open for the character workspace, formatting, B33 subtree conversion, multi-pane workflows, Write or Die, compile/import fidelity and all other unaccepted #120 criteria. See the register for dependencies and evidence.
 
 ## UAT and safety
 
-Use the safe independent packaging command documented in `docs/UAT_PACKAGING.md` and `./tools/build_latest_uat.sh` at a coherent pushed checkpoint; preserve existing author-owned project data and prior packages. Alpha 133 is the current fallback; package after the focused editor and hierarchy corrections are pushed together. Do not claim full T4 regression unless performed against the exact source revision.
+Use the safe independent packaging command documented in `docs/UAT_PACKAGING.md` and `./tools/build_latest_uat.sh` at a coherent pushed checkpoint; preserve existing author-owned project data and prior packages. Alpha 133 is the fallback while Alpha 134 is built from `04f52b1`. Do not claim full T4 regression unless performed against the exact source revision.
 
 ---
 
