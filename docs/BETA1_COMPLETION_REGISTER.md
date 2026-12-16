@@ -2,7 +2,7 @@
 
 **Controlling scope:** GitHub issue [#120](https://github.com/rdearman/WritersIDE/issues/120), supplemented by the author-approved amendments in [#105](https://github.com/rdearman/WritersIDE/issues/105), [#121](https://github.com/rdearman/WritersIDE/issues/121), and [#3](https://github.com/rdearman/WritersIDE/issues/3). This register does not change scope. Recursive Scene descendants, B22–25, B29–30, B32 (except B31/B33), B34, B37–39, B41–43, B45, B47–51 except the narrowly authorized basic image insertion, B53–55, B58, and B60–66 remain deferred per #120 unless a later explicit decision retains a subset.
 
-**Current source checkpoint:** `04f52b1` (Alpha 133 remains the latest packaged fallback; Alpha 134 is being prepared). The register distinguishes implementation, automated evidence, and human acceptance; package smoke tests are not a full regression or UAT.
+**Current source checkpoint:** Alpha 134, source `7a6c9aa3f2b1521a18bc4cb54ada5bd1c5bc705e`, package `test-builds/alpha-uat-134-7a6c9aa`. The register distinguishes implementation, automated evidence, and human acceptance; package smoke tests are not a full regression or UAT.
 
 ## Release-blocking and recent UAT work
 
