@@ -1,4 +1,33 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest focused test checkpoint: `bd96ed9f`; latest application-code change: `d93c4f76`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `5489da03`; latest package: Alpha 157 at `3215e987`)
+
+## B33 conversion metadata preservation — current increment
+
+A production PTY round-trip for a populated Section exposed a real metadata
+loss defect. Chapter-owned typed values lived in `custom_field_owner_value`,
+while Scene inspectors read `custom_field_value` and normalized entity-reference
+rows. The conversion changed the owner type but did not bridge these stores, so
+metadata became invisible when a Chapter became a Scene. The reverse path had
+the same representation gap.
+
+The storage conversion now copies all supported scalar and entity-reference
+values between those representations in the same transaction as the hierarchy
+conversion. It extends field applicability to the new owner type while
+preserving the stable field and manuscript item identities. Scene-to-Chapter
+retains the archived Scene metadata projection for recovery; converting back
+replaces that projection from the active Chapter values.
+
+The new production Linux PTY seeds a nested Section, Chapters with direct
+prose, synopses, budgets and custom metadata; converts Section → Chapter through
+the rendered Outline menu; checks the child Scene's prose, synopsis, text and
+entity-reference metadata; adds a Scene-only field and character/plotline
+associations; then converts Chapter → Section through the menu and verifies
+identities, ordering, prose, budgets, synopses, both metadata types and
+associations after reopening. The round-trip PTY passed (1/1, 26.03 seconds).
+Affected `story-storage` conversion tests passed (5/5); the existing empty-item
+conversion PTY also passed. Warnings-denied Clippy for `story-storage` and
+`writers-ide-terminal`, formatting, Python syntax and `git diff --check` pass.
+This is automated evidence only; B33 human UAT and T4 remain open. No UAT package
+has been produced from this increment yet.
 
 ## Find and Replace one-shot replacement regression — current increment
 

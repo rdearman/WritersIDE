@@ -347,6 +347,7 @@ def main():
     cross_parent_section_move = modes == ["cross-parent-section-move"]
     section_owned_prose_move = modes == ["section-owned-prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
+    convert_outline_item_reverse = modes == ["convert-outline-item-reverse"]
     convert_card_outline_item = modes == ["convert-card-outline-item"]
     delete_card_chapter = modes == ["delete-card-chapter"]
     card_outline_depth = modes == ["card-outline-depth"]
@@ -12401,7 +12402,7 @@ def main():
             print("PTY outline depth passed: Shift+Right demoted and Shift+Left promoted the selected chapter.")
             return
 
-        if convert_outline_item:
+        if convert_outline_item or convert_outline_item_reverse:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
@@ -12412,20 +12413,22 @@ def main():
             start = open_outline_menu()
             select_visible_menu_item("Change Outline Type…")
             os.write(master, b"\r")
+            expected_target = b"Section" if convert_outline_item_reverse else b"Chapter"
             if not wait_for_screen_fragments(
-                (b"Change Outline Type", b"Part One", b"Chapter"), timeout=3.0
+                (b"Change Outline Type", b"Part One", expected_target), timeout=3.0
             ):
                 raise AssertionError("conversion dialogue did not identify the selected item and destination")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"converted to Chapter",), start, timeout=3.0
+                (b"converted to Section" if convert_outline_item_reverse else b"converted to Chapter",), start, timeout=3.0
             ):
                 # The status message may be replaced by the following render;
                 # the persisted structure is asserted by the Rust caller.
                 read_for(0.3)
             screen = "\n".join(terminal_snapshot(output, 24, 80))
-            if "Part One" not in screen or "Chapter" not in screen:
-                raise AssertionError("converted chapter was not visible in the outline; screen: " + repr(screen))
+            expected_visible = "Section" if convert_outline_item_reverse else "Chapter"
+            if "Part One" not in screen or expected_visible not in screen:
+                raise AssertionError("converted item was not visible in the outline; screen: " + repr(screen))
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -12435,7 +12438,8 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after outline conversion")
-            print("PTY outline conversion passed: selected section became a chapter and persisted.")
+            direction = "chapter to section" if convert_outline_item_reverse else "section to chapter"
+            print(f"PTY outline conversion passed: selected item converted {direction} and persisted.")
             return
 
         if duplicate_outline_scene:

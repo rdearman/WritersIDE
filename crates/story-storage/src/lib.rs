@@ -1301,22 +1301,255 @@ pub enum ConflictResolution {
     UsePrepared,
 }
 
-fn transfer_typed_owner_metadata(
-    tx: &rusqlite::Transaction<'_>,
-    id: &str,
-    source: &str,
-    target: &str,
-) -> Result<()> {
+/// Copy an active Chapter's typed metadata into the Scene metadata tables
+/// before its structural row is replaced by the Scene row with the same
+/// stable identity. Structural owners use `custom_field_owner_value`, while
+/// Scenes still use `custom_field_value` plus normalized entity-reference
+/// rows. Updating only `owner_kind` leaves the value invisible to the Scene
+/// inspector and silently loses it from the author's perspective.
+fn transfer_chapter_metadata_to_scene(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<()> {
+    let scene = id.parse::<uuid::Uuid>().map(SceneId).map_err(|error| {
+        StorageError::Invalid(format!(
+            "invalid Chapter identity during conversion: {error}"
+        ))
+    })?;
+    let source_rows = {
+        let mut query = tx.prepare(
+            "SELECT v.field_id,d.field_type,d.reference_kind,v.text_value,v.integer_value,
+                    v.decimal_value,v.boolean_value,v.entity_ref,v.entity_refs
+             FROM custom_field_owner_value v
+             JOIN custom_field_definition d ON d.id=v.field_id
+             WHERE v.owner_kind='chapter' AND v.owner_id=?1 ORDER BY v.field_id",
+        )?;
+        query
+            .query_map([id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<i64>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<bool>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    };
     tx.execute(
         "INSERT OR IGNORE INTO custom_field_applicability(field_id,owner_kind)
-         SELECT field_id,?2 FROM custom_field_owner_value WHERE owner_id=?1 AND owner_kind=?3",
-        params![id, target, source],
+         SELECT field_id,'scene' FROM custom_field_owner_value
+         WHERE owner_kind='chapter' AND owner_id=?1",
+        [id],
+    )?;
+
+    // An archived Scene row may exist for the same identity after an earlier
+    // reverse conversion. The active Chapter is authoritative, including
+    // unset fields, so discard that historical projection before replacing it.
+    tx.execute("DELETE FROM custom_field_value WHERE scene_id=?1", [id])?;
+    tx.execute(
+        "DELETE FROM custom_field_entity_ref WHERE scene_id=?1",
+        [id],
+    )?;
+    for (
+        field_id,
+        field_type,
+        reference_kind,
+        text,
+        integer,
+        decimal,
+        boolean,
+        entity_ref,
+        entity_refs,
+    ) in source_rows
+    {
+        let field = field_id
+            .parse::<uuid::Uuid>()
+            .map(FieldId)
+            .map_err(|error| {
+                StorageError::Invalid(format!(
+                    "invalid custom field identity during conversion: {error}"
+                ))
+            })?;
+        let field_type = parse_field_type(&field_type)?;
+        let entity_refs: Option<Vec<String>> = entity_refs
+            .map(|serialized| serde_json::from_str(&serialized))
+            .transpose()
+            .map_err(|error| {
+                StorageError::Invalid(format!(
+                    "invalid entity-reference metadata during conversion: {error}"
+                ))
+            })?;
+        let value = custom_field_value_from_columns(
+            field_type,
+            (
+                text,
+                integer,
+                decimal,
+                boolean,
+                entity_ref,
+                entity_refs
+                    .map(|references| serde_json::to_string(&references))
+                    .transpose()
+                    .map_err(|error| {
+                        StorageError::Invalid(format!(
+                            "could not encode entity-reference metadata during conversion: {error}"
+                        ))
+                    })?,
+            ),
+        )?;
+        let (text, integer, decimal, boolean, entity_ref, _) = custom_field_value_columns(&value)?;
+        match &value {
+            FieldValue::EntityRefs(references) => {
+                tx.execute(
+                    "INSERT INTO custom_field_value(scene_id,field_id) VALUES(?1,?2)",
+                    params![id, field_id],
+                )?;
+                let kind = reference_kind.as_deref().ok_or_else(|| {
+                    StorageError::Invalid(format!(
+                        "custom field ‘{field_id}’ has no entity-reference kind"
+                    ))
+                })?;
+                for (ordinal, target) in references.iter().enumerate() {
+                    validate_entity_ref(tx, Some(kind), target)?;
+                    insert_ref(tx, scene, field, ordinal as i64, kind, target)?;
+                }
+            }
+            _ => {
+                tx.execute(
+                    "INSERT INTO custom_field_value(scene_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                    params![id, field_id, text, integer, decimal, boolean, entity_ref],
+                )?;
+                if let FieldValue::EntityRef(target) = &value {
+                    let kind = reference_kind.as_deref().ok_or_else(|| {
+                        StorageError::Invalid(format!(
+                            "custom field ‘{field_id}’ has no entity-reference kind"
+                        ))
+                    })?;
+                    validate_entity_ref(tx, Some(kind), target)?;
+                    insert_ref(tx, scene, field, 0, kind, target)?;
+                }
+            }
+        }
+    }
+    tx.execute(
+        "DELETE FROM custom_field_owner_value WHERE owner_kind='chapter' AND owner_id=?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// Copy a Scene's custom fields into the structural owner-value store when its
+/// identity becomes a Chapter. Retain the Scene rows as archived recovery data;
+/// a later conversion back to Scene replaces them from the active Chapter.
+fn transfer_scene_metadata_to_chapter(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO custom_field_applicability(field_id,owner_kind)
+         SELECT field_id,'chapter' FROM custom_field_value WHERE scene_id=?1",
+        [id],
     )?;
     tx.execute(
-        "UPDATE custom_field_owner_value SET owner_kind=?2
-         WHERE owner_id=?1 AND owner_kind=?3",
-        params![id, target, source],
+        "DELETE FROM custom_field_owner_value WHERE owner_kind='chapter' AND owner_id=?1",
+        [id],
     )?;
+    let scene_rows = {
+        let mut query = tx.prepare(
+            "SELECT v.field_id,d.field_type,d.reference_kind,v.text_value,v.integer_value,
+                    v.decimal_value,v.boolean_value,v.entity_ref
+             FROM custom_field_value v JOIN custom_field_definition d ON d.id=v.field_id
+             WHERE v.scene_id=?1 ORDER BY v.field_id",
+        )?;
+        query
+            .query_map([id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<i64>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<bool>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    for (field_id, field_type, reference_kind, text, integer, decimal, boolean, entity_ref) in
+        scene_rows
+    {
+        let field = field_id
+            .parse::<uuid::Uuid>()
+            .map(FieldId)
+            .map_err(|error| {
+                StorageError::Invalid(format!(
+                    "invalid custom field identity during conversion: {error}"
+                ))
+            })?;
+        let field_type = parse_field_type(&field_type)?;
+        let entity_refs = if field_type == FieldType::EntityRefs {
+            let mut refs = tx.prepare(
+                "SELECT target_id FROM custom_field_entity_ref WHERE scene_id=?1 AND field_id=?2 ORDER BY ordinal",
+            )?;
+            let targets = refs
+                .query_map(params![id, field_id], |row| row.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Some(
+                serde_json::to_string(&targets)
+                    .map_err(|error| StorageError::Invalid(error.to_string()))?,
+            )
+        } else {
+            None
+        };
+        let value = custom_field_value_from_columns(
+            field_type,
+            (text, integer, decimal, boolean, entity_ref, entity_refs),
+        )?;
+        let (text, integer, decimal, boolean, entity_ref, entity_refs) =
+            custom_field_value_columns(&value)?;
+        if let Some(kind) = reference_kind.as_deref() {
+            match &value {
+                FieldValue::EntityRef(target) => validate_entity_ref(tx, Some(kind), target)?,
+                FieldValue::EntityRefs(targets) => {
+                    for target in targets {
+                        validate_entity_ref(tx, Some(kind), target)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        tx.execute(
+            "INSERT INTO custom_field_owner_value(owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs) VALUES('chapter',?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![id, field_id, text, integer, decimal, boolean, entity_ref, entity_refs],
+        )?;
+        let _ = field; // Parsed above to reject corrupt identities before commit.
+    }
+    // Scene identity rows use normalized references. Verify those targets
+    // against their declared type before the active owner changes.
+    let references = {
+        let mut query = tx.prepare(
+            "SELECT r.field_id,d.reference_kind,r.target_id
+             FROM custom_field_entity_ref r JOIN custom_field_definition d ON d.id=r.field_id
+             WHERE r.scene_id=?1 ORDER BY r.field_id,r.ordinal",
+        )?;
+        query
+            .query_map([id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    for (field_id, kind, target) in references {
+        let kind = kind.as_deref().ok_or_else(|| {
+            StorageError::Invalid(format!(
+                "custom field ‘{field_id}’ has no entity-reference kind"
+            ))
+        })?;
+        validate_entity_ref(tx, Some(kind), &target)?;
+    }
     Ok(())
 }
 
@@ -1440,7 +1673,7 @@ fn convert_leaf_chapter_children_to_scenes(
              VALUES(?1,?2,?3,?4,?5) ON CONFLICT(scene_id) DO UPDATE SET relative_path=excluded.relative_path,sha256=excluded.sha256,byte_length=excluded.byte_length,generation=excluded.generation",
             params![id,relative_path,hash,byte_length,generation],
         )?;
-        transfer_typed_owner_metadata(tx, &id, "chapter", "scene")?;
+        transfer_chapter_metadata_to_scene(tx, &id)?;
         tx.execute(
             "INSERT INTO scene_placement(scene_id,chapter_id,parent_scene_id,position) VALUES(?1,?2,NULL,?3)",
             params![id,parent.to_string(),position],
@@ -1558,7 +1791,7 @@ fn convert_direct_scenes_to_chapter_children(
             "UPDATE scene SET archived=1,updated_at=?2 WHERE id=?1",
             params![id, now()],
         )?;
-        transfer_typed_owner_metadata(tx, &id, "scene", "chapter")?;
+        transfer_scene_metadata_to_chapter(tx, &id)?;
         let file_path = project_root.join(&path);
         let manuscript = fs::read_to_string(&file_path).map_err(|error| {
             StorageError::Conflict(format!(

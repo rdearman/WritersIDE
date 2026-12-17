@@ -308,6 +308,363 @@ fn outline_item_conversion_preserves_identity_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn populated_subtree_conversion_round_trips_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::{
+        ContentUnitKind, CustomFieldDefinition, CustomFieldOwner, CustomFieldOwnerKind, FieldType,
+        FieldValue, NodeKind, ParticipationRole, ScenePlotline, WordAttributionPolicy,
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Populated Conversion Project");
+    let mut app = WriterApp::create_project(&project, "Populated Conversion").unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let outer_body = app
+        .create_content_unit(
+            ContentUnitKind::SectionBody,
+            "Part One prose",
+            Some(section),
+            0,
+            Some(20_000),
+        )
+        .unwrap();
+    let first = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+    let first_body = app
+        .create_content_unit(
+            ContentUnitKind::ChapterBody,
+            "Chapter One prose",
+            Some(first),
+            0,
+            Some(8_000),
+        )
+        .unwrap();
+    let nested = app
+        .create_structural_nodes_batch(
+            Some(section),
+            NodeKind::Section,
+            &["Nested Section".into()],
+            1,
+        )
+        .unwrap()[0];
+    let nested_chapter = app
+        .create_chapter(Some(nested), "Nested Chapter", 0)
+        .unwrap();
+    let nested_body = app
+        .create_content_unit(
+            ContentUnitKind::ChapterBody,
+            "Nested Chapter prose",
+            Some(nested_chapter),
+            0,
+            Some(4_000),
+        )
+        .unwrap();
+    let synopsis = [
+        (section, "Outer synopsis"),
+        (first, "First synopsis"),
+        (nested, "Nested synopsis"),
+        (nested_chapter, "Nested chapter synopsis"),
+    ];
+    for (id, text) in synopsis {
+        app.update_structural_node_synopsis(id, text).unwrap();
+    }
+    let field = CustomFieldDefinition {
+        id: story_core::FieldId::new(),
+        name: "conversion-note".into(),
+        field_type: FieldType::Text,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: None,
+    };
+    app.define_custom_field_for_owners(
+        &field,
+        &[
+            CustomFieldOwnerKind::Section,
+            CustomFieldOwnerKind::Chapter,
+            CustomFieldOwnerKind::Scene,
+        ],
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        CustomFieldOwner::Section(section),
+        field.id,
+        &FieldValue::Text("outer value".into()),
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        CustomFieldOwner::Chapter(first),
+        field.id,
+        &FieldValue::Text("first value".into()),
+    )
+    .unwrap();
+    let plotline = app.create_plotline("Main plot").unwrap();
+    let character = app.create_character("Mara").unwrap();
+    let references_field = CustomFieldDefinition {
+        id: story_core::FieldId::new(),
+        name: "conversion-characters".into(),
+        field_type: FieldType::EntityRefs,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: Some("character".into()),
+    };
+    app.define_custom_field_for_owners(&references_field, &[CustomFieldOwnerKind::Chapter])
+        .unwrap();
+    app.set_custom_field_for_owner(
+        CustomFieldOwner::Chapter(first),
+        references_field.id,
+        &FieldValue::EntityRefs(vec![character.to_string()]),
+    )
+    .unwrap();
+    assert_eq!(
+        app.custom_field_values_for_owner(CustomFieldOwner::Chapter(first))
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.id == field.id)
+            .unwrap()
+            .1,
+        Some(FieldValue::Text("first value".into()))
+    );
+    let project_id = app.get_project().unwrap().id;
+    app.set_word_budget_target(story_core::WordBudgetOwner::Section(section), Some(24_000))
+        .unwrap();
+    app.set_word_budget_target(story_core::WordBudgetOwner::Chapter(first), Some(8_000))
+        .unwrap();
+    for (unit, text) in [
+        (outer_body, "SECTION-OWNED-PROSE"),
+        (first_body, "FIRST-CHAPTER-PROSE"),
+        (nested_body, "NESTED-CHAPTER-PROSE"),
+    ] {
+        let (_, hash) = app.load_content_unit_text(unit).unwrap();
+        app.save_content_unit_text(unit, Some(&hash), text).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let run_conversion = |mode: &str| {
+        let output = Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(mode)
+            .output()
+            .expect("run populated hierarchy conversion through the production PTY");
+        assert!(
+            output.status.success(),
+            "{mode} conversion PTY failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+
+    run_conversion("convert-outline-item");
+    let mut intermediate = WriterApp::open_project(&project).unwrap();
+    let nodes = intermediate.list_structural_nodes().unwrap();
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.id == section && node.kind == "chapter")
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.id == nested && node.kind == "section")
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.id == nested_chapter && node.kind == "chapter")
+    );
+    assert_eq!(
+        intermediate.load_content_unit_text(outer_body).unwrap().0,
+        "SECTION-OWNED-PROSE"
+    );
+    assert_eq!(
+        intermediate.load_content_unit_text(nested_body).unwrap().0,
+        "NESTED-CHAPTER-PROSE"
+    );
+    let first_scene = story_core::SceneId(first.0);
+    assert_eq!(
+        intermediate.load_scene_text(first_scene).unwrap().0,
+        "FIRST-CHAPTER-PROSE"
+    );
+    assert_eq!(
+        intermediate.get_scene(first_scene).unwrap().scene.synopsis,
+        "First synopsis"
+    );
+    assert_eq!(
+        intermediate
+            .custom_field_values_for_owner(CustomFieldOwner::Scene(first_scene))
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.id == field.id)
+            .unwrap()
+            .1,
+        Some(FieldValue::Text("first value".into()))
+    );
+    assert_eq!(
+        intermediate
+            .custom_field_values_for_owner(CustomFieldOwner::Scene(first_scene))
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.id == references_field.id)
+            .unwrap()
+            .1,
+        Some(FieldValue::EntityRefs(vec![character.to_string()]))
+    );
+    let scene_only_field = CustomFieldDefinition {
+        id: story_core::FieldId::new(),
+        name: "scene-only-note".into(),
+        field_type: FieldType::Text,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: None,
+    };
+    intermediate
+        .define_custom_field_for_owners(&scene_only_field, &[CustomFieldOwnerKind::Scene])
+        .unwrap();
+    intermediate
+        .set_custom_field_for_owner(
+            CustomFieldOwner::Scene(first_scene),
+            scene_only_field.id,
+            &FieldValue::Text("created while a Scene".into()),
+        )
+        .unwrap();
+    intermediate
+        .set_scene_characters(first_scene, &[(character, ParticipationRole::Pov)])
+        .unwrap();
+    intermediate
+        .set_scene_plotlines(
+            first_scene,
+            &[ScenePlotline {
+                plotline_id: plotline,
+                role: "main".into(),
+                share_basis_points: None,
+            }],
+            WordAttributionPolicy::Overlap,
+        )
+        .unwrap();
+    drop(intermediate);
+
+    run_conversion("convert-outline-item-reverse");
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.id == section && node.kind == "section")
+    );
+    let restored_first = nodes
+        .iter()
+        .find(|node| node.id == first && node.kind == "chapter")
+        .expect("the converted Chapter identity is restored");
+    assert_eq!(restored_first.target_words, Some(8_000));
+    assert_eq!(restored_first.synopsis, "First synopsis");
+    let restored_section = nodes
+        .iter()
+        .find(|node| node.id == section && node.kind == "section")
+        .unwrap();
+    assert_eq!(restored_section.target_words, Some(24_000));
+    assert_eq!(restored_section.synopsis, "Outer synopsis");
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.id == nested && node.kind == "section")
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.id == nested_chapter && node.kind == "chapter")
+    );
+    assert_eq!(
+        reopened.load_content_unit_text(outer_body).unwrap().0,
+        "SECTION-OWNED-PROSE"
+    );
+    let restored_first_body = reopened
+        .list_content_units(false)
+        .unwrap()
+        .into_iter()
+        .find(|unit| unit.parent_id == Some(first) && unit.kind == ContentUnitKind::ChapterBody)
+        .expect("converted child identity again owns its Chapter prose");
+    assert_eq!(
+        reopened
+            .load_content_unit_text(restored_first_body.id)
+            .unwrap()
+            .0,
+        "FIRST-CHAPTER-PROSE"
+    );
+    assert_eq!(
+        reopened.load_content_unit_text(nested_body).unwrap().0,
+        "NESTED-CHAPTER-PROSE"
+    );
+    assert_eq!(
+        reopened
+            .custom_field_values_for_owner(CustomFieldOwner::Section(section))
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.id == field.id)
+            .unwrap()
+            .1,
+        Some(FieldValue::Text("outer value".into()))
+    );
+    assert_eq!(
+        reopened
+            .custom_field_values_for_owner(CustomFieldOwner::Chapter(first))
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.id == field.id)
+            .unwrap()
+            .1,
+        Some(FieldValue::Text("first value".into()))
+    );
+    assert_eq!(
+        reopened
+            .custom_field_values_for_owner(CustomFieldOwner::Chapter(first))
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.id == references_field.id)
+            .unwrap()
+            .1,
+        Some(FieldValue::EntityRefs(vec![character.to_string()]))
+    );
+    assert_eq!(
+        reopened
+            .custom_field_values_for_owner(CustomFieldOwner::Chapter(first))
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.id == scene_only_field.id)
+            .unwrap()
+            .1,
+        Some(FieldValue::Text("created while a Scene".into()))
+    );
+    assert_eq!(
+        reopened.scene_character_participation(first_scene).unwrap(),
+        vec![(character, ParticipationRole::Pov)]
+    );
+    assert_eq!(reopened.scene_plotline_links(first_scene).unwrap().len(), 1);
+    assert_eq!(project_id, reopened.get_project().unwrap().id);
+    assert!(
+        reopened
+            .list_scenes(false)
+            .unwrap()
+            .iter()
+            .all(|scene| scene.scene.id != first_scene)
+    );
+    assert!(
+        reopened
+            .list_scenes(true)
+            .unwrap()
+            .iter()
+            .any(|scene| scene.scene.id == first_scene)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scene_cards_can_change_a_chapter_type_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
