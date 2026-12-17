@@ -1,5 +1,32 @@
 # Beta 1 development checkpoint — 17 December 2026
 
+## B31 merge failure recovery — 17 December 2026
+
+Commit `d64c62ff` closes a rollback gap in Scene merge. Before this change, a
+failure after the surviving Scene's prose was combined could leave changed
+metadata or character/plot/story-event/custom-field associations behind; a
+later archive failure also ignored errors while restoring already archived
+source Scenes. Merge now captures the complete first-Scene state, transactionally
+replaces story-event links, and uses compensating recovery for text, metadata,
+all association sets and custom values. It reports rollback failures rather
+than silently ignoring them, and restores any sources already archived.
+
+Verification: injected application failures after metadata/association writes
+and after archiving each exercise complete rollback; the original prose,
+metadata, characters, plots, story-event links and custom values remain intact
+and both Scenes stay active. The normal adjacent-Scene merge/reopen test passes.
+Affected-crate T3: `story-storage` 196/196 and `story-app` 97/97 with four
+threads. Production PTY `production_pty_merges_selected_adjacent_scenes_and_persists_the_result`
+passes. Warnings-denied Clippy for both crates, formatting and diff checks pass.
+This does not implement one-step structural Undo; archived Scenes and snapshots
+remain the existing recovery route. Merge scope remains adjacent sibling
+Scenes, and human acceptance is still open.
+
+Latest source `d64c62ff` is pushed to `origin/master`; Alpha 152 remains the
+latest package and does not contain this change. Package the next UAT candidate
+at the next suitable author-facing checkpoint; do not label this source as
+human accepted or fully T4 verified.
+
 ## Historical terminal suite failure classification — 17 December 2026
 
 The remaining cases from the historical 773-pass/16-fail terminal binary run
@@ -43,11 +70,11 @@ predecessor package; Alpha 152 is now available for author retest.
 
 - Latest package: Alpha 152 at `test-builds/alpha-uat-152-ab6c3ce`, built from
   exact pushed revision `ab6c3ce255e456e03b6697a4e9ba0188a3973d31`.
-- Latest source: `8e38831ce0e7d601038c7bd340f6e973538d8939` on
-  `origin/master`. This test-only checkpoint corrects three stale test
-  assumptions and records six formerly unclassified historical terminal
-  failures as individually passing targeted tests. No application behavior
-  changed; Alpha 152 remains the latest packaged candidate.
+- Latest source: `d64c62ff` on `origin/master`; B31 merge rollback is the latest
+  functional correction. `8e38831` corrected three stale test assumptions and
+  recorded six formerly unclassified historical terminal failures as
+  individually passing targeted tests. Alpha 152 remains the latest packaged
+  candidate and predates both later source checkpoints.
 - `test-builds/current-test` points to Alpha 152; launch with
   `./test-builds/current-test/run.sh`.
 - `BUILD-MANIFEST.md`, `VERIFICATION.md`, `KNOWN-LIMITATIONS.md`,
