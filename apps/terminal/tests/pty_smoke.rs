@@ -7514,6 +7514,77 @@ fn production_pty_shows_last_verified_whole_project_backup_status() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_creates_periodic_backup_during_an_open_authoring_session() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Periodic Backup Project");
+    let home = root.path().join("isolated-home");
+    let destination = root.path().join("periodic-backups");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut app = WriterApp::create_project(&project, "Periodic Backup Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(
+        scene,
+        Some(&hash),
+        "The scheduled archive preserves this manuscript.",
+    )
+    .unwrap();
+    let project_id = app.get_project().unwrap().id.to_string();
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        format!(
+            "[editor]\nautomatic_backups = true\nbackup_interval_minutes = 5\nbackup_destination = {:?}\nbackup_changed_only = false\nbackup_on_exit = false\nbackup_on_close = false\n",
+            destination.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("backup-periodic")
+        .output()
+        .expect("observe the periodic backup through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "periodic backup PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let archive = std::fs::read_dir(&destination)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name().is_some_and(|name| {
+                name.to_string_lossy()
+                    .starts_with(&format!("wide-auto-{project_id}-"))
+                    && path.extension().is_some_and(|extension| extension == "zip")
+            })
+        })
+        .expect("periodic timer creates a managed whole-project archive");
+    let restored_path = root.path().join("Restored Periodic Backup");
+    story_storage::ProjectStore::restore_archive_to(&archive, &restored_path).unwrap();
+    let restored = WriterApp::open_project(&restored_path).unwrap();
+    assert_eq!(
+        restored.load_scene_text(scene).unwrap().0,
+        "The scheduled archive preserves this manuscript."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_verifies_a_whole_project_backup_before_normal_exit() {
     let _guard = lock_pty_test();
     use std::process::Command;

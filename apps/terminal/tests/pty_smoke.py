@@ -220,6 +220,7 @@ def main():
     backup_archive = modes == ["backup-archive"]
     backup_preferences = modes == ["backup-preferences"]
     backup_status = modes == ["backup-status"]
+    backup_periodic = modes == ["backup-periodic"]
     backup_exit = modes == ["backup-exit"]
     backup_close = modes == ["backup-close"]
     backup_close_failure = modes == ["backup-close-failure"]
@@ -7628,6 +7629,35 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("backup status workflow did not exit cleanly")
             print("PTY backup status passed: File menu reports the last recorded successful archive, its presence and creation-time verification boundary.")
+            return
+
+        if backup_periodic:
+            if not wait_for_screen_fragments(
+                (b"Creating a verified whole-project backup in the background",),
+                timeout=330.0,
+            ):
+                raise AssertionError(
+                    "the configured periodic backup did not start while the project remained open; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_screen_fragments(
+                (b"Verified automatic backup created at",), timeout=30.0
+            ):
+                raise AssertionError(
+                    "the periodic backup worker did not report verified completion; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not request_saved_quit():
+                raise AssertionError("the project did not exit after its periodic backup completed")
+            quit_deadline = time.monotonic() + 8.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("periodic backup workflow did not exit cleanly")
+            print("PTY periodic backup passed: the configured timer created a verified archive during an open, idle authoring session.")
             return
 
         if backup_exit:

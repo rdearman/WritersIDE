@@ -1,4 +1,16 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `6d4f245e`; latest verified package: Alpha 160 at `b462eb5`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed implementation checkpoint: `6d4f245e`; periodic-backup production regression and handover checkpoint pending commit; latest verified package: Alpha 160 at `b462eb5`)
+
+## Periodic whole-project backup trigger — current increment
+
+Added a production PTY regression for the actual configured periodic backup
+deadline. It opens an isolated synthetic project with a five-minute interval,
+keeps WIDE running and idle until the scheduler starts and completes its
+verified archive, exits, restores the archive into a separate directory, and
+checks the exact manuscript text. This covers the timer-to-worker-to-restored
+project path rather than only the backup preferences or manual/exit backup
+paths.
+
+Verification: `cargo test --offline -p writers-ide-terminal --test pty_smoke production_pty_creates_periodic_backup_during_an_open_authoring_session -- --exact --nocapture` passed (1/1, 302.23 seconds). `cargo fmt --all -- --check`, PTY Python syntax and `git diff --check` pass. This focused T2 run adds no claim about SSH power-loss behavior, backup rotation policy, T4 or human acceptance. The five-minute production wait is an intentional cost of checking the configured default-minimum interval without test-only clock behavior.
 
 ## Grammar review follows source without taking manuscript focus — current increment
 
