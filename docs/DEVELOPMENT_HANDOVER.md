@@ -1,4 +1,6 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `74b337a0`; latest package: Alpha 162)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `9c222c36`; latest package: Alpha 162)
+
+Latest implementation commit: `9c222c36bba878a4cba22b6039129d848d90b49f`, pushed to `origin/master`. It fixes Write or Die target-success input routing after a PTY reproduced queued keystrokes entering the source manuscript. Focused unit and serial PTY verification pass; no T4 or human acceptance is claimed. Alpha 162 predates this correction. The working tree also contains pre-existing untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
 ## Alpha UAT 162 package checkpoint
 
