@@ -16634,7 +16634,14 @@ def main():
                     + repr(terminal_snapshot(output, 40, 140))
                 )
             os.write(master, b"compile.quick\r")
-            expected = (b"Quick Compile left the existing file untouched",) if quick_compile_conflict else (b"Quick Compile created",)
+            expected = (
+                (b"Quick Compile left the existing file untouched",)
+                if quick_compile_conflict
+                else (
+                    b"Quick Compile succeeded",
+                    os.fsencode(os.path.join(project, "Quick Compile Book.docx")),
+                )
+            )
             if not wait_for_normalized_fragments(expected, start, timeout=15.0):
                 raise AssertionError(
                     "Quick Compile did not report its expected result; visible tail: "

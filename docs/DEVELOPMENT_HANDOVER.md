@@ -28,6 +28,20 @@ external file in the existing pane, cross-pane copy/paste, explicit save,
 focus/view changes, and persisted target-document checks. Alpha 161 remains
 the latest package; this increment is not yet in a UAT bundle.
 
+## Publication and Quick Compile author journeys — current code
+
+The publication heading/TOC production PTY passes (1/1, 21.40s), verifying
+profile heading visibility and independent TOC membership through compilation.
+The Quick Compile PTY initially failed because its expectation still looked for
+“Quick Compile created”; the application correctly reported “Quick Compile
+succeeded” and the output path after verifying the file exists. The test now
+asserts the actual success message and exact destination, and preserves its
+unrecognized-file no-overwrite branch; it passes 1/1 (19.20s). The ordinary
+Publish → Compile / Export DOCX PTY now explicitly configures DOCX in the
+synthetic Book rather than assuming an obsolete default. It verifies the DOCX
+browser route, visible success, and actual manuscript content in the output;
+1/1 passes (4.86s). Human publication acceptance and full T4 remain open.
+
 ## Write or Die author workflow recheck — current code
 
 The focused production `write_or_die` PTY group passes 3/3 (30.85s): visible

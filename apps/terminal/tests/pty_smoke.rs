@@ -10878,6 +10878,10 @@ fn publish_menu_compiles_a_docx_and_reports_success_in_a_real_pty() {
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "The manuscript reaches the reader.")
         .unwrap();
+    // Compile / Export must start with the Book's configured format; set
+    // DOCX explicitly rather than relying on an obsolete implicit default.
+    app.set_project_setting("quick_compile_format", "docx")
+        .unwrap();
     drop(app);
 
     if Command::new("python3").arg("--version").output().is_err() {
