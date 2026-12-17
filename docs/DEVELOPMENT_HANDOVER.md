@@ -7463,3 +7463,32 @@ variable into the DOCX and verifies that the source manuscript retains the
 variable and that its metadata survives reopening. This is targeted end-to-end
 coverage of retained publication substitution behaviour, not a full export
 fidelity or T4 acceptance claim.
+
+## 17 December 2026 — Write or Die success routing safety
+
+A production PTY reproduction found a real manuscript-integrity defect in
+issue #3: with a two-word target, WIDE completed the challenge as soon as the
+second word's first character was typed. The terminal had already queued the
+remaining characters, so switching back to the manuscript buffer inserted
+`wo` into the source scene. The original failure evidence is retained at
+`/tmp/wide-challenge-success.log`.
+
+Success completion now occurs in the challenge tick only after the counted
+target ends at a word boundary and input has been quiet for 500 ms. Until then,
+the isolated challenge draft remains active and displays a safe target-reached
+message. This avoids changing buffer routing in the middle of a terminal input
+burst. A focused unit test verifies the partial-word, boundary, and quiet-input
+states. The serialized production `write_or_die` PTY group passes 4/4 in
+58.12 seconds, including setup, repeated Kamikaze inactivity episodes and a
+success/save/reopen journey that checks the exact draft and unchanged original
+prose. Strict terminal Clippy, formatting, Python syntax and diff checks pass.
+
+The first four-test default-parallel PTY attempt failed 0/4 because the
+interactive screens were not ready; the same cases passed serially without
+weakening assertions. This suggests load-sensitive terminal timing but does
+not establish a harness root cause. Preserve `/tmp/wide-wod-final.log` and the
+passing serial evidence at `/tmp/wide-wod-serial.log` during investigation.
+Human acceptance remains open, Alpha 162 predates this change, and no T4 run
+was performed. Next: commit/push this correction, update #3/#105, then proceed
+to the next retained Beta 1 authoring requirement; do not treat this checkpoint
+as completion.

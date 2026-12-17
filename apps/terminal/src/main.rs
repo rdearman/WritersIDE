@@ -73,6 +73,7 @@ struct OutlineContainerOrder {
 }
 
 const MAX_OSC52_PAYLOAD_BYTES: usize = 100 * 1024;
+const CHALLENGE_SUCCESS_IDLE_GRACE: Duration = Duration::from_millis(500);
 
 fn terminal_clipboard_sequence(text: &str) -> Option<String> {
     let encoded = STANDARD.encode(text.as_bytes());
@@ -43368,6 +43369,25 @@ impl AppState {
                 .last_activity = now;
             return Ok(false);
         }
+        if self.active_challenge_reached_target()? {
+            let text = self
+                .editor
+                .get_buffer(&challenge_buffer_id)
+                .ok_or("challenge buffer is not loaded")?
+                .join("\n");
+            let policy = self.word_count_policy_for_scene(challenge.previous_scene);
+            if challenge_text_ends_at_word_boundary(&text, policy)
+                && now.duration_since(challenge.last_activity) >= CHALLENGE_SUCCESS_IDLE_GRACE
+            {
+                self.finish_active_challenge("success")?;
+                return Ok(false);
+            }
+            if !self.message.starts_with("Word target reached ·") {
+                self.message =
+                    "Word target reached · finish this word; your isolated draft is safe".into();
+            }
+            return Ok(false);
+        }
         if challenge.mode != "kamikaze"
             || now.duration_since(challenge.last_activity)
                 < Duration::from_secs(challenge.kamikaze_idle_seconds)
@@ -48176,9 +48196,6 @@ fn run(
                         // that miss or defer partial cell updates.
                         clear_terminal_for_redraw(t)?;
                     }
-                    if s.active_challenge_reached_target()? {
-                        s.finish_active_challenge("success")?;
-                    }
                     if s.active_challenge.is_some() {
                         s.persist_challenge_draft()?;
                     }
@@ -48360,9 +48377,6 @@ fn run(
                         s.push_undo();
                         s.paste_text(&text);
                         s.ensure_editor_cursor_visible();
-                    }
-                    if s.active_challenge_reached_target()? {
-                        s.finish_active_challenge("success")?;
                     }
                     if s.active_challenge.is_some() {
                         s.persist_challenge_draft()?;
@@ -56339,6 +56353,18 @@ fn remove_last_words(source: &str, count: u32, policy: story_core::WordCountPoli
     let retained = starts.len().saturating_sub(count as usize);
     let cut = starts.get(retained).copied().unwrap_or(source.len());
     source[..cut].to_owned()
+}
+
+fn challenge_text_ends_at_word_boundary(text: &str, policy: story_core::WordCountPolicy) -> bool {
+    let Some(last_grapheme) = text.graphemes(true).next_back() else {
+        return false;
+    };
+    last_grapheme.chars().all(char::is_whitespace)
+        || last_grapheme
+            .chars()
+            .all(|character| !character.is_alphanumeric())
+        || (policy == story_core::WordCountPolicy::UnspacedScriptGraphemes
+            && story_core::is_unspaced_script_grapheme(last_grapheme))
 }
 
 fn render_challenge_taunt(template: &str, words: u32, deleted: u32) -> String {
@@ -81370,6 +81396,50 @@ mod tests {
             !challenge_draft_path(&state.app.project_root().join(".writers-ide/recovery"), &id)
                 .exists()
         );
+    }
+
+    #[test]
+    fn challenge_target_completion_waits_for_a_word_boundary_and_quiet_input() {
+        let root = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.prompt = "challenge-start 2 60 pressure".into();
+        state.command().unwrap();
+
+        let challenge_buffer_id = state.active_challenge.as_ref().unwrap().buffer_id.clone();
+        state
+            .editor
+            .get_buffer_mut(&challenge_buffer_id)
+            .unwrap()
+            .replace_lines(vec!["one two".into()]);
+        state.active_challenge.as_mut().unwrap().last_activity =
+            Instant::now() - Duration::from_secs(1);
+        state.tick_challenge().unwrap();
+        assert!(
+            state.active_challenge.is_some(),
+            "a partially typed final word must remain in the isolated challenge buffer"
+        );
+
+        state
+            .editor
+            .get_buffer_mut(&challenge_buffer_id)
+            .unwrap()
+            .replace_lines(vec!["one two ".into()]);
+        state.active_challenge.as_mut().unwrap().last_activity = Instant::now();
+        state.tick_challenge().unwrap();
+        assert!(
+            state.active_challenge.is_some(),
+            "the input burst must remain isolated until the brief completion quiet period"
+        );
+
+        state.active_challenge.as_mut().unwrap().last_activity =
+            Instant::now() - CHALLENGE_SUCCESS_IDLE_GRACE - Duration::from_millis(1);
+        state.tick_challenge().unwrap();
+        assert!(state.active_challenge.is_none());
+        let challenges = state.app.list_writing_challenges().unwrap();
+        assert_eq!(challenges.len(), 1);
+        assert_eq!(challenges[0].outcome, "success");
+        assert_eq!(challenges[0].words_written, Some(2));
     }
 
     #[test]

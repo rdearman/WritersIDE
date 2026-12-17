@@ -304,6 +304,7 @@ def main():
     challenge_buffer = modes == ["challenge-buffer"]
     challenge_setup = modes == ["challenge-setup"]
     challenge_kamikaze = modes == ["challenge-kamikaze"]
+    challenge_success = modes == ["challenge-success"]
     challenge_recovery = modes == ["challenge-recovery"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
@@ -10058,7 +10059,7 @@ def main():
             print("PTY challenge recovery passed: Tools picker saved the isolated draft as a new Scene.")
             return
 
-        if challenge_buffer or challenge_setup or challenge_kamikaze:
+        if challenge_buffer or challenge_setup or challenge_kamikaze or challenge_success:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
@@ -10071,7 +10072,7 @@ def main():
                 raise AssertionError("Scene One did not open in the manuscript editor")
 
             challenge_start = len(output)
-            if challenge_setup:
+            if challenge_setup or challenge_success:
                 challenge_start = open_global_menu_category("Tools")
                 select_visible_menu_item("Write or Die…")
                 os.write(master, b"\r")
@@ -10084,7 +10085,13 @@ def main():
                         "Tools → Write or Die did not open the labelled setup fields; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-                os.write(master, b"\t" * 7 + b"\r")
+                if challenge_success:
+                    # The target is the first setup field. Keep the normal
+                    # duration/mode defaults and move through the visible
+                    # controls to Start.
+                    os.write(master, b"\x01" + b"2" + b"\t" * 7 + b"\r")
+                else:
+                    os.write(master, b"\t" * 7 + b"\r")
                 expected_start = b"Writing Challenge"
             elif challenge_kamikaze:
                 os.write(master, b"\x10Write or Die")
@@ -10117,6 +10124,31 @@ def main():
                     "writing challenge did not start; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if challenge_success:
+                # A delimiter ends the last word; WIDE then waits briefly for
+                # the terminal input burst to settle before restoring the
+                # manuscript pane.
+                os.write(master, b"one two ")
+                if not wait_for_screen_fragments(
+                    (b"Success: 2/2 words", b"FIRST-PROSE-ANCHOR"),
+                    challenge_start,
+                    timeout=4.0,
+                ):
+                    raise AssertionError(
+                        "reaching the configured target did not show success and return to the original manuscript; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                request_saved_quit()
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after successful challenge")
+                print("PTY Write or Die success passed: menu configuration, isolated target completion and return to manuscript.")
+                return
             if challenge_kamikaze:
                 os.write(master, b"alpha beta gamma delta")
                 wait_for_challenge_text("alpha beta gamma delta", (), "initial draft")
