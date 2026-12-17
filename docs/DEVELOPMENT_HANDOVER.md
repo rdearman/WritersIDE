@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest verified source pending commit; latest verified package: Alpha 161 at `b0ede05`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed revision: `aefdbd06`; latest verified package: Alpha 161 at `b0ede05`)
 
 ## Research report drill-down and backup verification race — current increment
 
@@ -19,7 +19,10 @@ three related Research production PTYs also pass together (3/3, 33.88s).
 Focused Research unit test passes 1/1; strict terminal Clippy, formatting,
 Python syntax and diff checks pass. An earlier grouped run failed at the exit
 backup with the session-file conflict above; retain that failure as evidence
-for the correction. No T4 or human acceptance is claimed.
+for the correction. Implementation and focused PTY regression are pushed as
+`aefdbd06d4713adf910661099cb6a15fc57e6024`. No T4 or human acceptance is
+claimed. Alpha 161 remains the latest package; this increment is not yet in a
+UAT bundle.
 
 ## Periodic whole-project backup trigger — current increment
 
