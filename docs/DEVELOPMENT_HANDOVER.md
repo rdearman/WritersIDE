@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `a6d5c8ce`; latest package: Alpha 159 at `725c272b`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `2548943b`; latest package: Alpha 159 at `725c272b`)
 
 ## Grammar diagnostic severity in the review pane — 17 December 2026
 
