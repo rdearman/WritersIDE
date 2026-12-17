@@ -38,6 +38,16 @@ and verify both output files contain the image. `production_pty_picture_insert_i
 passes 1/1 (6.11s). This is automated synthetic-project evidence only; the
 author-facing workflow and visual output remain open for human acceptance.
 
+## Formatting author workflows — retained UAT retest
+
+The two focused production PTYs for the Alpha 132 formatting findings pass:
+`existing_inline_formatting_can_be_removed_from_rendered_selection_in_a_real_pty`
+verifies removing an existing style from a rendered selection (1/1, 17.60s),
+and `active_insertion_formatting_combines_toggles_off_and_persists_in_a_real_pty`
+verifies combined insertion styles, toggling off, save and reopen (1/1,
+11.59s). This is Linux PTY evidence; author acceptance of Ctrl+I/terminal
+behavior and publication rendering remains open.
+
 ## Periodic whole-project backup trigger — current increment
 
 Added a production PTY regression for the actual configured periodic backup
