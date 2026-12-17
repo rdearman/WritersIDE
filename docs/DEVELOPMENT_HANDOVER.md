@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed: `9bbd0143`; latest packaged application: Alpha 155 at `5e5af02d`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed: `2dfe65c0`; latest packaged application: Alpha 155 at `5e5af02d`)
 
 ## Whole-project backup restoration UI — current implementation increment
 
@@ -20,7 +20,11 @@ unchanged original and retained archive. Focused test passed
 An earlier focused attempt exposed that the command registry entry was absent
 from the File menu's explicit route list; this was fixed and the route is now
 covered through the visible menu. Full T4 and human acceptance remain open.
-Changes are not yet committed or packaged.
+The increment is committed and pushed as `2dfe65c0` (full SHA:
+`2dfe65c01672625caf1c5185b0d2eeb4d5740da5`). Alpha 155 remains the latest
+package and does not include this UI; package this restore workflow at the
+next useful human-acceptance checkpoint. Targeted terminal Clippy with
+warnings denied also passed after the final source correction.
 
 ## Consecutive Write or Die session regression — 17 December 2026
 
