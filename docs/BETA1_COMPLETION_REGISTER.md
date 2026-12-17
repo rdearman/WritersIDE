@@ -6,6 +6,8 @@
 
 **Latest implementation source:** `3215e987` (pushed and packaged in Alpha 157). The change history since Alpha 156 is recorded in the package manifest. Focused backup tests passed (6 unit/helper + 6 PTY); the changed-only preference unit/PTY and the production Recent Projects replacement journey passed afterward, the latter restoring the prior project's verified archive and checking its manuscript. Terminal/storage warnings-denied Clippy, formatting, Python syntax and diff checks passed. Full T4 and human acceptance remain open.
 
+**Latest source after Alpha 157:** `eb3a7157` (pushed, not packaged). The project-switch backup gate now labels progress and failure choices accurately as Open Anyway / Cancel Open, independently of Close Anyway / Cancel Close. Focused unit assertions and the Recent Projects production PTY pass; strict affected-crate Clippy, formatting, Python syntax and diff checks pass. No T4 or human acceptance.
+
 ## Release-blocking and recent UAT work
 
 | Ref | Priority | Implementation | Automated verification | Human acceptance | Remaining work / dependency |

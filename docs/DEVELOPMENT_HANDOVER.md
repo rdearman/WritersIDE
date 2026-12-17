@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation: project-switch backup wording in progress; latest pushed/package revision: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation: `eb3a7157`; latest package: Alpha 157 at `3215e987`)
 
 ## Project-switch backup recovery choices — current increment
 
