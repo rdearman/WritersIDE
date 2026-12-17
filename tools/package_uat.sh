@@ -329,6 +329,14 @@ if [[ "$NUMBER" == "135" ]]; then
   fi
   cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
 fi
+if [[ "$NUMBER" == "136" ]]; then
+  CHECKLIST="$WORK/source/tools/ALPHA_136_UAT_CHECKLIST.md"
+  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
+    echo "Alpha 136 checklist is missing or unsafe" >&2
+    exit 1
+  fi
+  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
+fi
 
 if ! grep -Fq 'launch diagnostic mode with ./run.sh --debug' "$BUNDLE_STAGE/UAT-CHECKLIST.md" \
   || grep -Fq 'run ,' "$BUNDLE_STAGE/UAT-CHECKLIST.md"; then

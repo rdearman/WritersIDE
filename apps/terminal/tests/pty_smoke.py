@@ -290,6 +290,7 @@ def main():
     prefix_release_restore = modes == ["prefix-release-restore"]
     pane_close_unsaved = modes == ["pane-close-unsaved"]
     challenge_buffer = modes == ["challenge-buffer"]
+    challenge_setup = modes == ["challenge-setup"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
     startup_project_open = modes == ["startup-project-open"]
@@ -526,6 +527,7 @@ def main():
         or prefix_release_restore
         or pane_close_unsaved
         or challenge_buffer
+        or challenge_setup
         or external_in_pane_one
         or shared_buffer_peer_edit
         or scrivener_current_exclude
@@ -9210,7 +9212,7 @@ def main():
             print("PTY dirty-pane close passed: closing a view retained its unsaved document buffer.")
             return
 
-        if challenge_buffer:
+        if challenge_buffer or challenge_setup:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
@@ -9223,15 +9225,28 @@ def main():
                 raise AssertionError("Scene One did not open in the manuscript editor")
 
             challenge_start = len(output)
-            os.write(master, b"\x10")
-            if not wait_for_screen_fragments((b"Search commands",), challenge_start, timeout=3.0):
-                raise AssertionError("command palette did not open for the writing challenge")
-            os.write(master, b"challenge-start 10 60 steady\r")
-            if not wait_for_screen_fragments(
-                (b"Isolated steady draft",), challenge_start, timeout=4.0
-            ):
+            if challenge_setup:
+                os.write(master, b"\x10Write or Die")
+                if not wait_for_screen_fragments((b"Write or Die",), challenge_start, timeout=3.0):
+                    raise AssertionError("Write or Die was not discoverable in the command palette")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Word target", b"Session duration", b"Inactivity threshold", b"Grace pauses", b"Draft destination"),
+                    challenge_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("Write or Die setup fields were not visible; screen: " + repr(terminal_snapshot(output, 24, 80)))
+                os.write(master, b"\t" * 7 + b"\r")
+                expected_start = b"Writing Challenge"
+            else:
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments((b"Search commands",), challenge_start, timeout=3.0):
+                    raise AssertionError("command palette did not open for the writing challenge")
+                os.write(master, b"challenge-start 10 60 steady\r")
+                expected_start = b"Writing Challenge"
+            if not wait_for_screen_fragments((expected_start,), challenge_start, timeout=4.0):
                 raise AssertionError(
-                    "writing challenge did not start through the command palette; screen: "
+                    "writing challenge did not start; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"CHALLENGE-DRAFT-ONLY")

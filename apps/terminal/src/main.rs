@@ -410,6 +410,19 @@ struct BulkNodeInsertDialog {
 }
 
 #[derive(Clone, Debug)]
+struct ChallengeSetupDialog {
+    target_words: String,
+    duration_minutes: String,
+    mode: String,
+    inactivity_seconds: String,
+    grace_pauses: String,
+    deletion_words: String,
+    destinations: Vec<(SceneId, String)>,
+    destination: Option<SceneId>,
+    focus: usize,
+}
+
+#[derive(Clone, Debug)]
 struct SceneStatusPicker {
     scenes: Vec<SceneId>,
     title: String,
@@ -655,6 +668,7 @@ struct AppState {
     pending_structural_node_removal: Option<StructuralNodeRemovalDialog>,
     structural_conversion: Option<StructuralConversionDialog>,
     bulk_node_insert: Option<BulkNodeInsertDialog>,
+    challenge_setup: Option<ChallengeSetupDialog>,
     scene_open_picker: Option<SceneOpenPicker>,
     character_choice_picker: Option<CharacterChoicePicker>,
     scene_status_picker: Option<SceneStatusPicker>,
@@ -2886,6 +2900,7 @@ enum CommandAction {
     OpenProject,
     OpenBookMetadata,
     OpenCharacterReference,
+    OpenChallengeSetup,
     ChangeProjectType,
     CloseProject,
     OpenTextFile,
@@ -6545,7 +6560,21 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command("edit.yank-pop", "Cycle Previous Yank", "Replace the last yank with the next retained kill-ring entry", "Edit", "yank-pop", false),
         legacy_command("edit.cursor-add", "Add Multi-cursor", "Add an editing cursor at grapheme row and column", "Edit", "cursor-add", true),
         legacy_command("edit.cursor-clear", "Clear Multi-cursors", "Return to the primary editor cursor", "Edit", "cursor-clear", false),
-        legacy_command("challenge.start", "Start Writing Challenge", "Start a timed word target; opt-in Kamikaze mode reacts to inactivity", "Tools", "challenge-start", true),
+        CommandSpec {
+            id: "challenge.start",
+            label: "Write or Die…",
+            description: "Configure and start an isolated timed writing challenge",
+            category: "Tools",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["write or die", "writing challenge"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::OpenChallengeSetup,
+            task_group: "Writing Tools",
+            menu_priority: 35,
+            advanced: false,
+        },
         legacy_command("challenge.finish", "Finish Writing Challenge", "Record words written and finish the active timed challenge", "Tools", "challenge-finish", false),
         legacy_command("challenge.idle", "Set Kamikaze Idle Threshold", "Set the project-local inactivity threshold for Kamikaze mode", "Tools", "challenge-idle", true),
         legacy_command(
@@ -11203,6 +11232,7 @@ impl AppState {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -23382,6 +23412,98 @@ impl AppState {
         Ok(())
     }
 
+    fn open_challenge_setup(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            self.message = "Finish the active Write or Die session before starting another".into();
+            return Ok(());
+        }
+        let config = load_challenge_config(self.app.project_root())?;
+        let destinations = self
+            .scenes
+            .iter()
+            .map(|(id, title, _, _)| (*id, title.clone()))
+            .collect();
+        self.menu = None;
+        self.command_palette = None;
+        self.challenge_setup = Some(ChallengeSetupDialog {
+            target_words: "500".into(),
+            duration_minutes: "10".into(),
+            mode: "pressure".into(),
+            inactivity_seconds: config.kamikaze_idle_seconds.to_string(),
+            grace_pauses: config.grace_pauses.to_string(),
+            deletion_words: config.deletion_words_per_penalty.to_string(),
+            destinations,
+            destination: None,
+            focus: 0,
+        });
+        Ok(())
+    }
+
+    fn finish_challenge_setup(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(dialog) = self.challenge_setup.take() else {
+            return Ok(());
+        };
+        let target = dialog
+            .target_words
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|value| *value > 0);
+        let duration_minutes = dialog
+            .duration_minutes
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|value| *value > 0);
+        let idle_seconds = dialog
+            .inactivity_seconds
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|value| *value > 0);
+        let grace_pauses = dialog.grace_pauses.trim().parse::<u8>().ok();
+        let deletion_words = dialog
+            .deletion_words
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|value| *value > 0);
+        let (Some(target), Some(minutes), Some(idle), Some(grace), Some(deletion)) = (
+            target,
+            duration_minutes,
+            idle_seconds,
+            grace_pauses,
+            deletion_words,
+        ) else {
+            self.challenge_setup = Some(dialog);
+            self.message = "Enter positive target, duration, inactivity and deletion values; grace pauses may be 0–255".into();
+            return Ok(());
+        };
+        let Some(seconds) = minutes.checked_mul(60) else {
+            self.challenge_setup = Some(dialog);
+            self.message = "Challenge duration is too large".into();
+            return Ok(());
+        };
+        let mut config = load_challenge_config(self.app.project_root())?;
+        config.kamikaze_idle_seconds = idle;
+        config.grace_pauses = grace;
+        config.deletion_words_per_penalty = deletion;
+        save_challenge_config(self.app.project_root(), &config)?;
+        let destination = dialog
+            .destination
+            .map(|scene| format!(" scene={scene}"))
+            .unwrap_or_default();
+        self.prompt = format!(
+            "challenge-start {target} {seconds} {}{destination}",
+            dialog.mode
+        );
+        if let Err(error) = self.command() {
+            self.challenge_setup = Some(dialog);
+            self.message = format!("Write or Die could not start: {error}");
+        }
+        Ok(())
+    }
+
     fn open_scene_status_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let scenes = if self.selected_scenes.is_empty() {
             selected_scene_for_workspace(self)
@@ -32989,6 +33111,7 @@ impl AppState {
                 }
             }
             CommandAction::OpenCharacterReference => self.open_character_reference()?,
+            CommandAction::OpenChallengeSetup => self.open_challenge_setup()?,
             CommandAction::ChangeProjectType => match self.app.get_project() {
                 Ok(project) => {
                     self.book_type_dialog = Some(project.book_type);
@@ -41455,9 +41578,7 @@ impl AppState {
             }
             challenge.penalties_applied = challenge.penalties_applied.saturating_add(1);
             (
-                challenge
-                    .penalties_applied
-                    .saturating_mul(challenge.deletion_words_per_penalty),
+                challenge.deletion_words_per_penalty,
                 challenge.kamikaze_idle_seconds,
                 challenge.words_deleted,
             )
@@ -50093,6 +50214,9 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.bulk_node_insert.is_some() {
         draw_bulk_node_insert_overlay(f, s);
     }
+    if s.challenge_setup.is_some() {
+        draw_challenge_setup_overlay(f, s);
+    }
     if s.scene_open_picker.is_some() {
         draw_scene_open_picker_overlay(f, s);
     }
@@ -50424,6 +50548,111 @@ fn draw_bulk_node_insert_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     f.render_widget(
         Paragraph::new("Tab fields · ↑/↓ or Space changes type · Enter inserts · Esc cancels"),
         chunks[7],
+    );
+}
+
+fn draw_challenge_setup_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(dialog) = &s.challenge_setup else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.saturating_sub(4).min(74);
+    let height = area.height.saturating_sub(2).min(15);
+    if width < 40 || height < 12 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Write or Die · Challenge Setup ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+    let destination = dialog
+        .destination
+        .and_then(|id| {
+            dialog
+                .destinations
+                .iter()
+                .find(|(candidate, _)| *candidate == id)
+        })
+        .map(|(_, title)| title.as_str())
+        .unwrap_or("No destination scene");
+    let labels = [
+        format!("Word target: {} words", dialog.target_words),
+        format!("Session duration: {} minutes", dialog.duration_minutes),
+        format!(
+            "Mode: {}",
+            if dialog.mode == "kamikaze" {
+                "Kamikaze (inactivity deletion)"
+            } else {
+                "Pressure (timed target)"
+            }
+        ),
+        format!(
+            "Inactivity threshold: {} seconds",
+            dialog.inactivity_seconds
+        ),
+        format!("Grace pauses: {}", dialog.grace_pauses),
+        format!("Words deleted per penalty tick: {}", dialog.deletion_words),
+        format!("Draft destination: {destination}"),
+    ];
+    for (index, label) in labels.iter().enumerate() {
+        let style = if dialog.focus == index {
+            Style::default().fg(Color::White).bg(Color::Blue)
+        } else {
+            Style::default()
+        };
+        f.render_widget(Paragraph::new(label.as_str()).style(style), rows[index]);
+    }
+    let button_style = |focus| {
+        if dialog.focus == focus {
+            Style::default().fg(Color::White).bg(Color::Blue)
+        } else {
+            Style::default()
+        }
+    };
+    f.render_widget(
+        Paragraph::new("  [ Start ]    [ Cancel ]").style(Style::default().fg(Color::Green)),
+        rows[7],
+    );
+    f.render_widget(
+        Paragraph::new(if dialog.focus == 7 {
+            "▶ Start"
+        } else if dialog.focus == 8 {
+            "▶ Cancel"
+        } else {
+            ""
+        })
+        .style(button_style(dialog.focus)),
+        rows[8],
+    );
+    f.render_widget(
+        Paragraph::new(
+            "Tab fields · ↑/↓ or Space changes mode/destination · Enter selects · Esc cancels",
+        ),
+        rows[9],
     );
 }
 
@@ -65149,6 +65378,126 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
+    if s.challenge_setup.is_some() {
+        match k.code {
+            KeyCode::Esc => {
+                s.challenge_setup = None;
+                s.message = "Write or Die setup cancelled · no challenge started".into();
+            }
+            KeyCode::Tab | KeyCode::BackTab => {
+                if let Some(dialog) = s.challenge_setup.as_mut() {
+                    dialog.focus = if k.code == KeyCode::BackTab
+                        || k.modifiers.contains(KeyModifiers::SHIFT)
+                    {
+                        (dialog.focus + 8) % 9
+                    } else {
+                        (dialog.focus + 1) % 9
+                    };
+                }
+            }
+            KeyCode::Up | KeyCode::Down | KeyCode::Char(' ')
+                if s.challenge_setup
+                    .as_ref()
+                    .is_some_and(|dialog| matches!(dialog.focus, 2 | 6)) =>
+            {
+                if let Some(dialog) = s.challenge_setup.as_mut() {
+                    if dialog.focus == 2 {
+                        dialog.mode = if dialog.mode == "pressure" {
+                            "kamikaze"
+                        } else {
+                            "pressure"
+                        }
+                        .into();
+                    } else {
+                        let count = dialog.destinations.len() + 1;
+                        if count > 1 {
+                            let current = dialog
+                                .destination
+                                .and_then(|id| {
+                                    dialog
+                                        .destinations
+                                        .iter()
+                                        .position(|(candidate, _)| *candidate == id)
+                                })
+                                .map(|index| index + 1)
+                                .unwrap_or(0);
+                            let selected = if k.code == KeyCode::Up {
+                                (current + count - 1) % count
+                            } else {
+                                (current + 1) % count
+                            };
+                            dialog.destination = selected.checked_sub(1).and_then(|index| {
+                                dialog.destinations.get(index).map(|(id, _)| *id)
+                            });
+                        }
+                    }
+                }
+            }
+            KeyCode::Backspace => {
+                if let Some(dialog) = s.challenge_setup.as_mut() {
+                    match dialog.focus {
+                        0 => {
+                            dialog.target_words.pop();
+                        }
+                        1 => {
+                            dialog.duration_minutes.pop();
+                        }
+                        3 => {
+                            dialog.inactivity_seconds.pop();
+                        }
+                        4 => {
+                            dialog.grace_pauses.pop();
+                        }
+                        5 => {
+                            dialog.deletion_words.pop();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            KeyCode::Char('a') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                if let Some(dialog) = s.challenge_setup.as_mut() {
+                    match dialog.focus {
+                        0 => dialog.target_words.clear(),
+                        1 => dialog.duration_minutes.clear(),
+                        3 => dialog.inactivity_seconds.clear(),
+                        4 => dialog.grace_pauses.clear(),
+                        5 => dialog.deletion_words.clear(),
+                        _ => {}
+                    }
+                }
+            }
+            KeyCode::Enter => match s.challenge_setup.as_ref().map(|dialog| dialog.focus) {
+                Some(7) => s.finish_challenge_setup()?,
+                Some(8) => {
+                    s.challenge_setup = None;
+                    s.message = "Write or Die setup cancelled · no challenge started".into();
+                }
+                Some(2 | 6) => {}
+                _ => {
+                    if let Some(dialog) = s.challenge_setup.as_mut() {
+                        dialog.focus = (dialog.focus + 1) % 9;
+                    }
+                }
+            },
+            KeyCode::Char(character) if !k.modifiers.contains(KeyModifiers::CONTROL) => {
+                if let Some(dialog) = s.challenge_setup.as_mut() {
+                    match dialog.focus {
+                        0 if character.is_ascii_digit() => dialog.target_words.push(character),
+                        1 if character.is_ascii_digit() => dialog.duration_minutes.push(character),
+                        3 if character.is_ascii_digit() => {
+                            dialog.inactivity_seconds.push(character)
+                        }
+                        4 if character.is_ascii_digit() => dialog.grace_pauses.push(character),
+                        5 if character.is_ascii_digit() => dialog.deletion_words.push(character),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        return Ok(false);
+    }
     if s.bulk_node_insert.is_some() {
         match k.code {
             KeyCode::Esc => {
@@ -77448,9 +77797,42 @@ mod tests {
                 .get_buffer(&challenge_buffer_id)
                 .unwrap()
                 .lines(),
-            [""]
+            ["one "]
+        );
+        assert_eq!(state.active_challenge.as_ref().unwrap().words_deleted, 2);
+
+        state.cursor = (0, 5);
+        state.insert_text_char('x');
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&challenge_buffer_id)
+                .unwrap()
+                .lines(),
+            ["one x"]
+        );
+        assert!(!state.tick_challenge().unwrap());
+        state.active_challenge.as_mut().unwrap().last_activity =
+            Instant::now() - Duration::from_secs(3);
+        assert!(state.tick_challenge().unwrap());
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&challenge_buffer_id)
+                .unwrap()
+                .lines(),
+            ["one "]
         );
         assert_eq!(state.active_challenge.as_ref().unwrap().words_deleted, 3);
+
+        state.prompt = "challenge-finish".into();
+        state.command().unwrap();
+        state.prompt = "challenge-start 10 60 kamikaze".into();
+        state.command().unwrap();
+        let consecutive = state.active_challenge.as_ref().unwrap();
+        assert_eq!(consecutive.grace_pauses_remaining, 2);
+        assert_eq!(consecutive.penalties_applied, 0);
+        assert_eq!(consecutive.words_deleted, 0);
 
         let footer = challenge_footer(
             state.active_challenge.as_ref().unwrap(),
@@ -84112,6 +84494,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -96465,6 +96848,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -96620,6 +97004,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -96895,6 +97280,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -97054,6 +97440,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -97367,6 +97754,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -97526,6 +97914,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -99795,6 +100184,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -100171,6 +100561,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -104573,6 +104964,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -104742,6 +105134,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -104963,6 +105356,7 @@ mod tests {
             special_character_picker: None,
             structural_conversion: None,
             bulk_node_insert: None,
+            challenge_setup: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
