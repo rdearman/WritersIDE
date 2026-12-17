@@ -24,6 +24,23 @@ integrity, startup/sample-open/clean-exit, pane-prefix and diagnostic sidebar
 smokes, plus SHA-256 verification. Launch with `./test-builds/current-test/run.sh`.
 Full T4 and human acceptance remain open. See #33 and #105.
 
+## Grammar Undo/Redo keeps review status synchronized — current increment
+
+Undo/Redo remains available while Grammar stays focused and operates on the
+selected finding's Scene buffer. This increment also changes the finding mark
+back to Pending when Undo restores the checked source text, and back to
+Accepted when Redo restores the recorded replacement. It refreshes the
+revision-bound source highlight when the current text matches either state;
+unrelated edits that no longer match the finding are not assigned a stale
+highlight.
+
+Two focused unit workflows pass, checking source buffer Undo/Redo, reviewer
+status transitions, unchanged manuscript cursor/selection, and highlight
+rendering. The production Grammar PTY passes (1/1) with Ctrl+Z and Ctrl+Y while
+the review remains focused, then advances findings and saves/reopens the final
+correction. Strict terminal Clippy, formatting, PTY Python syntax and diff
+checks pass. Alpha 160 predates this follow-up; human UAT and T4 remain open.
+
 ## Grammar diagnostic severity in the review pane — 17 December 2026
 
 The review pane now retains and displays each local grammar engine finding's

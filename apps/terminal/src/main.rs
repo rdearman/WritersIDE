@@ -1141,6 +1141,7 @@ struct ProofreadingAction {
     byte_range: std::ops::Range<usize>,
     expected_text: String,
     suggestion: Option<String>,
+    accepted_text: Option<String>,
     category: String,
     severity: String,
     message: String,
@@ -11305,6 +11306,7 @@ impl AppState {
                             byte_range: finding.byte_range,
                             expected_text,
                             suggestion: finding.suggestions.into_iter().next(),
+                            accepted_text: None,
                             category: finding.category,
                             severity: finding.severity,
                             message: finding.message,
@@ -20480,6 +20482,66 @@ impl AppState {
         }
         Ok(range_is_current)
     }
+
+    /// Keep the selected Grammar result truthful when its source document is
+    /// undone or redone while the reviewer has keyboard focus.
+    fn refresh_proofreading_after_history(&mut self, buffer_id: &str) {
+        let Some((review_pane_id, mut action)) = self.focused_registered_pane().and_then(|pane| {
+            let review = pane.proofreading.as_ref()?;
+            let action = review.findings.get(review.selected)?.clone();
+            (format!("scene:{}", action.scene_id) == buffer_id).then_some((pane.pane_id, action))
+        }) else {
+            return;
+        };
+        if action.status == ProofreadingActionStatus::Ignored {
+            return;
+        }
+        let Some(text) = self
+            .editor
+            .get_buffer(buffer_id)
+            .map(|buffer| buffer.lines().join("\n"))
+        else {
+            return;
+        };
+        let expected_range = action.byte_range.clone();
+        let accepted_range = action.accepted_text.as_ref().map(|replacement| {
+            action.byte_range.start..action.byte_range.start + replacement.len()
+        });
+        let (status, range, visible_text) =
+            if text.get(expected_range.clone()) == Some(action.expected_text.as_str()) {
+                (
+                    ProofreadingActionStatus::Pending,
+                    expected_range,
+                    action.expected_text.clone(),
+                )
+            } else if let (Some(range), Some(replacement)) =
+                (accepted_range, action.accepted_text.as_ref())
+                && text.get(range.clone()) == Some(replacement.as_str())
+            {
+                (
+                    ProofreadingActionStatus::Accepted,
+                    range,
+                    replacement.clone(),
+                )
+            } else {
+                return;
+            };
+        action.status = status;
+        if let Some(review) = self
+            .pane_states
+            .get_mut(review_pane_id)
+            .and_then(|pane| pane.proofreading.as_mut())
+            && let Some(finding) = review.findings.get_mut(review.selected)
+        {
+            finding.status = status;
+        }
+        self.refresh_proofreading_pane();
+        if let Err(error) =
+            self.follow_proofreading_source(review_pane_id, &action, range, &visible_text)
+        {
+            self.message = format!("Could not refresh Grammar source after Undo/Redo: {error}");
+        }
+    }
     fn start_spelling_review(
         &mut self,
         scope: UnicodeInspectionScope,
@@ -22287,6 +22349,7 @@ impl AppState {
             && let Some(finding) = review.findings.get_mut(review.selected)
         {
             finding.status = ProofreadingActionStatus::Accepted;
+            finding.accepted_text = Some(replacement.to_owned());
         }
         self.refresh_proofreading_pane();
         let replacement_range =
@@ -41754,6 +41817,7 @@ impl AppState {
                                 byte_range: finding.byte_range,
                                 expected_text,
                                 suggestion: finding.suggestions.into_iter().next(),
+                                accepted_text: None,
                                 category: finding.category,
                                 severity: finding.severity,
                                 message: finding.message,
@@ -46816,6 +46880,7 @@ impl AppState {
         if let Some(buffer_id) = buffer_id.as_deref()
             && self.apply_buffer_history_group(buffer_id, false)
         {
+            self.refresh_proofreading_after_history(buffer_id);
             return;
         }
         let previous = buffer_id.as_ref().and_then(|buffer_id| {
@@ -46849,6 +46914,7 @@ impl AppState {
             );
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit undone".into();
+            self.refresh_proofreading_after_history(&buffer_id);
         } else if self.app.has_scene_merge_undo() {
             match self.app.undo_last_scene_merge() {
                 Ok(Some(primary)) => {
@@ -46901,6 +46967,7 @@ impl AppState {
         if let Some(buffer_id) = buffer_id.as_deref()
             && self.apply_buffer_history_group(buffer_id, true)
         {
+            self.refresh_proofreading_after_history(buffer_id);
             return;
         }
         let next = buffer_id.as_ref().and_then(|buffer_id| {
@@ -46934,6 +47001,7 @@ impl AppState {
             );
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit redone".into();
+            self.refresh_proofreading_after_history(&buffer_id);
         } else if self.app.has_scene_merge_redo() {
             match self.app.redo_last_scene_merge() {
                 Ok(Some(primary)) => {
@@ -111330,6 +111398,38 @@ mod tests {
         let source_buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
         assert_eq!(source_buffer.lines(), original.lines().collect::<Vec<_>>());
         assert!(source_buffer.dirty);
+        assert_eq!(
+            state
+                .pane_states
+                .get(review_pane_id)
+                .unwrap()
+                .proofreading
+                .as_ref()
+                .unwrap()
+                .findings[0]
+                .status,
+            ProofreadingActionStatus::Pending
+        );
+        assert!(
+            proofreading_review_text(
+                state
+                    .pane_states
+                    .get(review_pane_id)
+                    .unwrap()
+                    .proofreading
+                    .as_ref()
+                    .unwrap()
+            )
+            .starts_with("○")
+        );
+        assert!(
+            state
+                .pane_states
+                .get(review_pane_id)
+                .unwrap()
+                .content
+                .starts_with("○")
+        );
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL),
@@ -111342,6 +111442,26 @@ mod tests {
                 .unwrap()
                 .lines(),
             ["Mara said, \"They are ready.\""]
+        );
+        assert_eq!(
+            state
+                .pane_states
+                .get(review_pane_id)
+                .unwrap()
+                .proofreading
+                .as_ref()
+                .unwrap()
+                .findings[0]
+                .status,
+            ProofreadingActionStatus::Accepted
+        );
+        assert!(
+            state
+                .pane_states
+                .get(review_pane_id)
+                .unwrap()
+                .content
+                .starts_with("✓")
         );
         handle(
             &mut state,
@@ -111492,6 +111612,7 @@ mod tests {
             byte_range: 0..4,
             expected_text: "teh".into(),
             suggestion: Some("the".into()),
+            accepted_text: None,
             category: "spelling".into(),
             severity: "suggestion".into(),
             message: "Possible spelling mistake".into(),

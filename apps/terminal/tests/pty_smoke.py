@@ -9236,6 +9236,12 @@ def main():
                     "the accepted correction or still-open Grammar review was not visible; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            os.write(master, b"\x1a")  # Ctrl+Z targets the finding's source Scene, not the review pane
+            if not wait_for_screen_fragments((b"They is ready", "Grammar · Arrival".encode(), "○".encode()), menu_start, timeout=3.0):
+                raise AssertionError("Undo did not restore the finding while Grammar retained focus")
+            os.write(master, b"\x19")  # Ctrl+Y redoes the correction without leaving Grammar
+            if not wait_for_screen_fragments((b"They are ready", "Grammar · Arrival".encode(), "✓".encode()), menu_start, timeout=3.0):
+                raise AssertionError("Redo did not restore the correction while Grammar retained focus")
             os.write(master, b"\x1b[B")  # Down must still navigate the focused Grammar review
             if not wait_for_screen_fragments(("Grammar review · finding 2/2".encode(),), menu_start, timeout=3.0):
                 raise AssertionError(
