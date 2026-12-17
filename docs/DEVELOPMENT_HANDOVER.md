@@ -1,4 +1,28 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `517c4bc3`; latest package: Alpha 158 at `b875c3a0`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `77b0d9fd`; latest package: Alpha 158 at `b875c3a0`)
+
+## Spell Check keyboard action controls — 17 December 2026
+
+Spell Check now presents its named actions as a keyboard-selectable control
+group. Tab/Shift+Tab moves the visible selection; Enter activates that selected
+action. The initial selection remains Follow text, preserving the established
+Enter-to-follow behavior. Existing direct action keys remain available. The
+pane owns this input regardless of the originating workspace, and conventional
+Ctrl+I/Tab encoding is treated as Tab only while the Spell Check pane is
+focused. The compact control layout preserves room for the active word,
+suggestions and error-navigation instructions in a split pane.
+
+Verification: `cargo test --offline -p writers-ide-terminal spell_check -- --nocapture` passes four production PTY journeys (current-document review,
+Ignore All with no suggestions, non-first suggestion selection, and broader
+scope/document navigation); the focused Ignore Once state test passes 1/1 and
+asserts that the source remains unchanged before Enter activates the selected
+control. Warnings-denied terminal Clippy, formatting, PTY Python syntax and
+`git diff --check` pass. This is targeted evidence, not T4 or human acceptance.
+
+Human retest remains open: use Tab/Shift+Tab to select actions, verify Enter
+activates only the visible action, test suggestions and Ignore Once, and confirm
+the Spell Check pane retains focus while source text follows. Retest in
+Windows Terminal over SSH/tmux. The broader grammar-engine and language support
+requirements under #33 remain incomplete.
 
 ## Narrative Analytics production navigation — current increment
 
