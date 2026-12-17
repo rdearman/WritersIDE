@@ -1792,6 +1792,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "compile.preview-inclusions",
     ],
     &[
+        "challenge.start",
         "command.palette-open",
         "analysis.inspect-unicode",
         "analysis.unicode-policy",

@@ -9281,7 +9281,22 @@ def main():
                 raise AssertionError("Scene One did not open in the manuscript editor")
 
             challenge_start = len(output)
-            if challenge_setup or challenge_kamikaze:
+            if challenge_setup:
+                challenge_start = open_global_menu_category("Tools")
+                select_visible_menu_item("Write or Die…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Word target", b"Session duration", b"Inactivity threshold", b"Grace pauses", b"Draft destination"),
+                    challenge_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "Tools → Write or Die did not open the labelled setup fields; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\t" * 7 + b"\r")
+                expected_start = b"Writing Challenge"
+            elif challenge_kamikaze:
                 os.write(master, b"\x10Write or Die")
                 if not wait_for_screen_fragments((b"Write or Die",), challenge_start, timeout=3.0):
                     raise AssertionError("Write or Die was not discoverable in the command palette")
@@ -9292,17 +9307,14 @@ def main():
                     timeout=3.0,
                 ):
                     raise AssertionError("Write or Die setup fields were not visible; screen: " + repr(terminal_snapshot(output, 24, 80)))
-                if challenge_kamikaze:
-                    # Exercise the author-facing setup with short but real
-                    # monotonic timers: target=100, Kamikaze, 2s idle, one
-                    # grace pause and exactly one word per penalty tick.
-                    os.write(
-                        master,
-                        b"\x01" + b"100" + b"\t\t\x1b[B\t\x01" + b"2"
-                        + b"\t\x01" + b"1" + b"\t\x01" + b"1" + b"\t\t\r",
-                    )
-                else:
-                    os.write(master, b"\t" * 7 + b"\r")
+                # Exercise the author-facing setup with short but real
+                # monotonic timers: target=100, Kamikaze, 2s idle, one grace
+                # pause and exactly one word per penalty tick.
+                os.write(
+                    master,
+                    b"\x01" + b"100" + b"\t\t\x1b[B\t\x01" + b"2"
+                    + b"\t\x01" + b"1" + b"\t\x01" + b"1" + b"\t\t\r",
+                )
                 expected_start = b"Writing Challenge"
             else:
                 os.write(master, b"\x10")
