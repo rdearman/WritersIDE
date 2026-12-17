@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-## B31 Scene split — current uncommitted work
+## B31 Scene split — commit `51e7be7c`
 
 The retained #120 B31 split workflow now has a discoverable **Edit > Split
 Document at Caret or Selection…** command, also available through the command
@@ -20,8 +20,9 @@ production_pty_splits_a_scene_through_the_edit_menu_and_persists_both_documents
 reopen, both document contents and adjacent ordering. Focused terminal/story-app
 Clippy, formatting and diff checks pass. This is a partial B31 implementation:
 document merge and explicit handling of metadata/association conflicts remain
-unimplemented; no human acceptance is claimed. The work is not yet committed.
-Do not stage `.serena/`, `UAT/`, Python caches or user-owned data.
+unimplemented; no human acceptance is claimed. Commit `51e7be7c` is pushed to
+`origin/master`. The last UAT package remains Alpha 146 until a new package is
+verified. Do not stage `.serena/`, `UAT/`, Python caches or user-owned data.
 
 Latest pushed revision remains `637347c7`; Alpha UAT 146 is the latest package.
 
