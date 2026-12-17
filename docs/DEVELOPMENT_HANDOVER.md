@@ -1,6 +1,6 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation: Open/Recent project backup gate in progress; latest pushed implementation: `a49489ea`; latest packaged application: Alpha 156 at `a3fdf641`)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation: `3215e987`; latest packaged application: Alpha 157 at `3215e987`)
 
-## Open/Recent project replacement backup — current increment
+## Open/Recent project replacement backup — `3215e987`
 
 Opening a different project through the author-facing Open/Recent routes now
 uses the same enabled-by-default verified backup gate as File → Close Project.
@@ -14,10 +14,14 @@ The production Recent Projects PTY opens a second project, observes the backup
 progress state, restores the source archive and verifies its manuscript text;
 the existing Close Project and normal-exit PTYs still pass. Focused backup
 regressions, format, Python syntax, diff checks and warnings-denied
-terminal/storage Clippy are the verification scope; no T4 or human acceptance.
-Backup status is now wired for explicit close, Open/Recent replacement and
-normal application exit. Tiered retention, history, timed-trigger UAT, mounted
-destination and broader disconnect drills remain outstanding.
+terminal/storage Clippy passed; no T4 or human acceptance. Backup status is
+wired for explicit close, Open/Recent replacement and normal application exit.
+Alpha 157 packages exact source `3215e987df8b68438ab59e73da07a8056c4ee530`
+at `test-builds/alpha-uat-157-3215e98` and `current-test` points to it. Release
+build, generated sample integrity, startup/sample-open/clean-exit, diagnostic
+sidebar, pane-prefix and checksums passed. T4 was not run. Tiered retention,
+backup history, timed-trigger UAT, mounted destination and broader disconnect
+drills remain outstanding.
 
 ## Changed-only backup preference — current increment
 
