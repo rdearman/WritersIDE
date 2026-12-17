@@ -103,6 +103,16 @@ def character_menu():
     wait("Characters · actions", "New Character")
 
 
+def choose_character_menu(label):
+    character_menu()
+    for _ in range(20):
+        if any(f"▸ {label}" in row for row in screen()):
+            send(b"\r")
+            return
+        send(b"\x1b[B")
+    raise AssertionError(f"Characters menu item was not selectable: {label!r}; {screen()!r}")
+
+
 def create_character(name):
     character_menu()
     send(b"\r")  # New Character
@@ -201,6 +211,7 @@ try:
     wait("Ilyra Sen", "Orin Hale")
     send(b"\x1b[A\t")  # Select Ilyra and focus her profile for persistence.
     wait("Find the lost atlas", "The Main Thread")
+
     status = save_and_quit()
     if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
         raise AssertionError(f"terminal exited with status {status}")
@@ -219,11 +230,42 @@ try:
     wait("Protective mentor", "Reciprocal perspective")
     send(b"\t\x1b[B\x1b[D\t\x1b[B\r")
     wait("Quietly suspicious")
+
+    # Grouping and search are author-facing Characters menu operations. Grouping
+    # preserves the selected dossier; Insert creates in its current role group.
+    send(b"\x1b")
+    wait("Relationship Matrix", "Ilyra Sen", "Orin Hale")
+    character_menu()
+    send(b"\x1b[B" * 7 + b"\r")  # Characters → Character Profiles.
+    wait("Ilyra Sen", "Orin Hale")
+    send(b"\x1b[A\t")
+    wait("Find the lost atlas", "The Main Thread")
+    choose_character_menu("Group by Role")
+    wait("Supporting (2)", "Find the lost atlas")
+    send(b"\x1b[2~")  # Insert in the selected Supporting role group.
+    wait("Create a character record")
+    send(b"Mara Vale\r")
+    wait("Mara Vale", "Supporting (3)")
+    choose_character_menu("Find Characters")
+    wait("Find Characters")
+    for character in "Ilyra":
+        send(character.encode(), pause=0.12)
+    wait("/ Ilyra_")
+    send(b"\r")
+    wait("Ilyra Sen")
+    if any("Orin Hale" in row or "Mara Vale" in row for row in screen()):
+        raise AssertionError(f"character search did not filter the cast: {screen()!r}")
+    character_menu()
+    send(b"\x1b[B" * 13 + b"\r")  # Clear Character Search.
+    wait("Ilyra Sen", "Orin Hale", "Mara Vale")
+    send(b"\x1b[A\t")  # Restore Ilyra's profile after the new cast member.
+    wait("Find the lost atlas", "The Main Thread")
+
     status = save_and_quit()
     if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
         raise AssertionError(f"reopened terminal exited with status {status}")
     pid = 0
-    print("Character author workflow passed: contextual creation, repeat edit/delete of an existing dossier field, Tab/arrow/Enter editing, plotline choice, directional relationships, return, save and reopen.")
+    print("Character author workflow passed: contextual creation, repeat dossier editing, role grouping and Insert creation, name/alias search, plotline choice, directional relationships, return, save and reopen.")
 finally:
     if pid:
         os.kill(pid, signal.SIGTERM)

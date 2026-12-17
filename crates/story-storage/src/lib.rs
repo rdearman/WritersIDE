@@ -1015,6 +1015,8 @@ pub struct CharacterSummary {
     pub id: CharacterId,
     pub name: String,
     pub scene_count: u32,
+    pub role: String,
+    pub primary_plotline_id: Option<PlotlineId>,
 }
 #[derive(Clone, Debug)]
 pub struct LocationSummary {
@@ -9744,16 +9746,18 @@ impl ProjectStore {
         Ok(())
     }
     pub fn list_characters(&self) -> Result<Vec<CharacterSummary>> {
-        let mut q=self.conn.prepare("SELECT c.id,COALESCE(NULLIF(c.preferred_name,''),c.name),COUNT(DISTINCT sc.scene_id) FROM character c LEFT JOIN scene_character sc ON sc.character_id=c.id GROUP BY c.id,c.name,c.preferred_name ORDER BY COALESCE(NULLIF(c.preferred_name,''),c.name) COLLATE NOCASE,c.id")?;
+        let mut q=self.conn.prepare("SELECT c.id,COALESCE(NULLIF(c.preferred_name,''),c.name),COUNT(DISTINCT sc.scene_id),c.role,c.primary_plotline_id FROM character c LEFT JOIN scene_character sc ON sc.character_id=c.id GROUP BY c.id,c.name,c.preferred_name,c.role,c.primary_plotline_id ORDER BY COALESCE(NULLIF(c.preferred_name,''),c.name) COLLATE NOCASE,c.id")?;
         let rows = q.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, u32>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
             ))
         })?;
         rows.map(|row| {
-            let (id, name, scene_count) = row?;
+            let (id, name, scene_count, role, plotline) = row?;
             Ok::<CharacterSummary, rusqlite::Error>(CharacterSummary {
                 id: CharacterId(Uuid::parse_str(&id).map_err(|e| {
                     rusqlite::Error::FromSqlConversionFailure(
@@ -9764,10 +9768,49 @@ impl ProjectStore {
                 })?),
                 name,
                 scene_count,
+                role,
+                primary_plotline_id: plotline
+                    .map(|value| Uuid::parse_str(&value).map(PlotlineId))
+                    .transpose()
+                    .map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            4,
+                            rusqlite::types::Type::Text,
+                            Box::new(error),
+                        )
+                    })?,
             })
         })
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(StorageError::from)
+    }
+
+    pub fn search_character_ids(&self, query: &str) -> Result<Vec<CharacterId>> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(self
+                .list_characters()?
+                .into_iter()
+                .map(|item| item.id)
+                .collect());
+        }
+        let mut statement = self.conn.prepare(
+            "SELECT c.id FROM character c
+             WHERE instr(lower(c.name),lower(?1))>0
+                OR instr(lower(c.preferred_name),lower(?1))>0
+                OR EXISTS(SELECT 1 FROM character_alias a WHERE a.character_id=c.id AND instr(lower(a.alias),lower(?1))>0)
+             ORDER BY COALESCE(NULLIF(c.preferred_name,''),c.name) COLLATE NOCASE,c.id",
+        )?;
+        let ids = statement
+            .query_map([query], |row| row.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        ids.into_iter()
+            .map(|id| {
+                Uuid::parse_str(&id)
+                    .map(CharacterId)
+                    .map_err(|error| StorageError::Invalid(error.to_string()))
+            })
+            .collect()
     }
 
     pub fn create_story_object(&mut self, name: &str, description: &str) -> Result<StoryObjectId> {
@@ -14934,6 +14977,65 @@ impl ProjectStore {
                 let value = row.map(|columns| custom_field_value_from_columns(definition.field_type, columns)).transpose()?;
                 Ok((definition, value))
             })
+            .collect()
+    }
+
+    /// Read the populated Enum value for each Character in one query. Cast
+    /// grouping uses this to avoid one metadata lookup per visible list row.
+    pub fn character_enum_values_for_field(
+        &self,
+        field: FieldId,
+    ) -> Result<Vec<(CharacterId, String)>> {
+        let definition = self
+            .custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)?
+            .into_iter()
+            .find(|definition| definition.id == field)
+            .ok_or_else(|| {
+                StorageError::Invalid("custom field does not apply to Characters".into())
+            })?;
+        if definition.field_type != FieldType::Enum {
+            return Err(StorageError::Invalid(
+                "character grouping requires an Enum custom field".into(),
+            ));
+        }
+        let mut statement = self.conn.prepare(
+            "SELECT owner_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs
+             FROM custom_field_owner_value WHERE owner_kind='character' AND field_id=?1",
+        )?;
+        let rows = statement
+            .query_map([field.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<bool>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(
+                |(owner_id, text, integer, decimal, boolean, entity_ref, entity_refs)| {
+                    let id = owner_id
+                        .parse::<uuid::Uuid>()
+                        .map(CharacterId)
+                        .map_err(|error| {
+                            StorageError::Invalid(format!("invalid Character identity: {error}"))
+                        })?;
+                    let value = custom_field_value_from_columns(
+                        definition.field_type,
+                        (text, integer, decimal, boolean, entity_ref, entity_refs),
+                    )?;
+                    match value {
+                        FieldValue::Enum(value) => Ok((id, value)),
+                        _ => Err(StorageError::Invalid(
+                            "stored character grouping value is not an Enum".into(),
+                        )),
+                    }
+                },
+            )
             .collect()
     }
 

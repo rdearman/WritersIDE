@@ -6110,6 +6110,9 @@ impl WriterApp {
     pub fn list_characters(&self) -> Result<Vec<story_storage::CharacterSummary>> {
         Ok(self.store.list_characters()?)
     }
+    pub fn search_character_ids(&self, query: &str) -> Result<Vec<CharacterId>> {
+        Ok(self.store.search_character_ids(query)?)
+    }
     pub fn character_relationships(
         &self,
         id: CharacterId,
@@ -7427,6 +7430,12 @@ impl WriterApp {
         owner: CustomFieldOwner,
     ) -> Result<Vec<(CustomFieldDefinition, Option<FieldValue>)>> {
         Ok(self.store.custom_field_values_for_owner(owner)?)
+    }
+    pub fn character_enum_values_for_field(
+        &self,
+        field: FieldId,
+    ) -> Result<Vec<(CharacterId, String)>> {
+        Ok(self.store.character_enum_values_for_field(field)?)
     }
     pub fn set_custom_field_for_owner(
         &mut self,

@@ -934,6 +934,13 @@ pub(super) struct PaneState {
     /// pane-local because Outline panes retain independent selections.
     pub(super) outline_detail_focused: bool,
     pub(super) outline_detail_field: usize,
+    /// Character cast presentation is view state: grouping/filter expansion in
+    /// one Characters pane must not change another pane's cast navigation.
+    pub(super) character_group_by: String,
+    pub(super) character_collapsed_groups: BTreeSet<String>,
+    pub(super) character_search_query: String,
+    /// Stable identity to restore when a temporary cast search is cleared.
+    pub(super) character_search_restore_id: Option<String>,
     pub(super) outliner_columns: Vec<OutlinerColumn>,
     pub(super) outliner_column_widths: Vec<(OutlinerColumn, u16)>,
     pub(super) scene_presentation_sort: ScenePresentationSort,
@@ -1083,6 +1090,10 @@ impl PaneState {
             analytics_selection_snapshot: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            character_group_by: "role".into(),
+            character_collapsed_groups: BTreeSet::new(),
+            character_search_query: String::new(),
+            character_search_restore_id: None,
             outliner_columns: OutlinerColumn::default_columns(),
             outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),

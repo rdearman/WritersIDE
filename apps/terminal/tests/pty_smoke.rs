@@ -18,7 +18,7 @@ fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() 
     let result = Command::new("python3")
         .arg(harness)
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
-        .arg(project_path)
+        .arg(&project_path)
         .arg(root.path().join("isolated-home"))
         .output()
         .expect("run character workspace through the production Linux PTY");
@@ -27,6 +27,29 @@ fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() 
         "character workspace PTY failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = story_app::WriterApp::open_project(&project_path).unwrap();
+    let characters = reopened.list_characters().unwrap();
+    assert_eq!(
+        characters.len(),
+        3,
+        "Insert created one persisted cast member"
+    );
+    let mara = characters
+        .iter()
+        .find(|character| character.name == "Mara Vale")
+        .expect("the character created from the role group is persisted");
+    assert_eq!(
+        mara.role, "supporting",
+        "Insert inherits its selected role group"
+    );
+    let ilyra = characters
+        .iter()
+        .find(|character| character.name == "Ilyra Sen")
+        .expect("the original selected profile remains intact");
+    assert_eq!(
+        reopened.get_character(ilyra.id).unwrap().goals,
+        "Find the lost atlas"
     );
 }
 

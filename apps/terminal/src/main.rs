@@ -1887,6 +1887,12 @@ const CHARACTER_MENU_COMMANDS: &[&str] = &[
     "character.relationship-edit",
     "character.relationship-delete",
     "character.show-profiles",
+    "character.group-role",
+    "character.group-flat",
+    "character.group-plotline",
+    "character.group-custom",
+    "character.search",
+    "character.clear-search",
 ];
 
 const FORMAT_MENU_INDEX: usize = 3;
@@ -1959,6 +1965,14 @@ struct PaneViewSnapshot {
     scene_id: Option<String>,
     workspace: Workspace,
     selected: usize,
+    #[serde(default = "default_character_group_by")]
+    character_group_by: String,
+    #[serde(default)]
+    character_collapsed_groups: Vec<String>,
+    #[serde(default)]
+    character_search_query: String,
+    #[serde(default)]
+    character_search_restore_id: Option<String>,
     #[serde(default)]
     analytics_expanded_categories: Vec<String>,
     selection_key: Option<String>,
@@ -2022,6 +2036,10 @@ struct PaneViewSnapshot {
     planning_board_id: Option<String>,
     #[serde(default)]
     planning_board_view: Option<PlanningBoardView>,
+}
+
+fn default_character_group_by() -> String {
+    "role".into()
 }
 
 fn default_editor_viewport_width() -> usize {
@@ -5108,6 +5126,54 @@ fn command_registry() -> Vec<CommandSpec> {
             "Return to the cast and selected character profile",
             "Characters",
             "character-profiles",
+            false,
+        ),
+        legacy_command(
+            "character.group-role",
+            "Group by Role",
+            "Show collapsible Major, Supporting and Walk-on cast groups",
+            "Characters",
+            "character-group-role",
+            false,
+        ),
+        legacy_command(
+            "character.group-flat",
+            "Flat Alphabetical Cast",
+            "Show characters in one alphabetical list",
+            "Characters",
+            "character-group-flat",
+            false,
+        ),
+        legacy_command(
+            "character.group-plotline",
+            "Group by Primary Plotline",
+            "Show collapsible groups using each character’s primary plotline",
+            "Characters",
+            "character-group-plotline",
+            false,
+        ),
+        legacy_command(
+            "character.group-custom",
+            "Group by Character Category…",
+            "Choose an author-defined categorical Character field",
+            "Characters",
+            "character-group-custom",
+            false,
+        ),
+        legacy_command(
+            "character.search",
+            "Find Characters…",
+            "Filter the cast by character name or alias",
+            "Characters",
+            "character-search",
+            false,
+        ),
+        legacy_command(
+            "character.clear-search",
+            "Clear Character Search",
+            "Remove the cast name/alias filter",
+            "Characters",
+            "character-clear-search",
             false,
         ),
         legacy_command(
@@ -12188,6 +12254,14 @@ impl AppState {
                         workspace: challenge_context
                             .map_or(pane.workspace, |challenge| challenge.previous_workspace),
                         selected: pane.selected,
+                        character_group_by: pane.character_group_by.clone(),
+                        character_collapsed_groups: pane
+                            .character_collapsed_groups
+                            .iter()
+                            .cloned()
+                            .collect(),
+                        character_search_query: pane.character_search_query.clone(),
+                        character_search_restore_id: pane.character_search_restore_id.clone(),
                         analytics_expanded_categories: pane
                             .analytics_expanded_categories
                             .iter()
@@ -13194,6 +13268,17 @@ impl AppState {
                     selection_key,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
+                    character_group_by: saved_view
+                        .map(|pane| pane.character_group_by.clone())
+                        .unwrap_or_else(default_character_group_by),
+                    character_collapsed_groups: saved_view
+                        .map(|pane| pane.character_collapsed_groups.iter().cloned().collect())
+                        .unwrap_or_default(),
+                    character_search_query: saved_view
+                        .map(|pane| pane.character_search_query.clone())
+                        .unwrap_or_default(),
+                    character_search_restore_id: saved_view
+                        .and_then(|pane| pane.character_search_restore_id.clone()),
                     source_key: value.clone(),
                     continuous_edit: saved_view.and_then(|pane| pane.continuous_edit.clone()),
                     scene_id,
@@ -13765,6 +13850,11 @@ impl AppState {
                     };
                     pane.workspace = saved.workspace;
                     pane.selected = selected;
+                    pane.character_group_by = saved.character_group_by.clone();
+                    pane.character_collapsed_groups =
+                        saved.character_collapsed_groups.iter().cloned().collect();
+                    pane.character_search_query = saved.character_search_query.clone();
+                    pane.character_search_restore_id = saved.character_search_restore_id.clone();
                     pane.selection_key = saved.selection_key.clone();
                     pane.cursor = saved.cursor;
                     pane.scroll = saved.scroll;
@@ -13862,6 +13952,20 @@ impl AppState {
         Ok(())
     }
     fn refresh(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let character_anchors = self
+            .pane_states
+            .panes
+            .iter()
+            .filter(|pane| {
+                pane.workspace == Workspace::Characters
+                    && pane.source_key != "workspace:character-matrix"
+                    && !pane.source_key.starts_with("workspace:character-scenes:")
+            })
+            .filter_map(|pane| {
+                character_workspace_selected_id(self, pane, pane.selected)
+                    .map(|character| (pane.pane_id, character))
+            })
+            .collect::<Vec<_>>();
         let unfocused_outline_anchors = self
             .pane_states
             .panes
@@ -13928,6 +14032,21 @@ impl AppState {
             self.selected = self.selected.min(row_count.saturating_sub(1));
         } else if !self.scenes.is_empty() {
             self.selected = self.selected.min(self.scenes.len() - 1);
+        }
+        for (pane_id, character) in character_anchors {
+            let Some(index) = self
+                .pane_states
+                .get(pane_id)
+                .and_then(|pane| character_workspace_row_for_id(self, pane, character))
+            else {
+                continue;
+            };
+            if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                pane.selected = index;
+            }
+            if pane_id == self.pane_states.focused_id() {
+                self.selected = index;
+            }
         }
         // Structural changes can shift rows while another pane owns focus.
         // Preserve every unfocused Outline pane's selected identity and
@@ -19063,6 +19182,10 @@ impl AppState {
             selection_key: selected_key,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            character_group_by: "role".into(),
+            character_collapsed_groups: BTreeSet::new(),
+            character_search_query: String::new(),
+            character_search_restore_id: None,
             outliner_columns: OutlinerColumn::default_columns(),
             outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
@@ -19187,6 +19310,10 @@ impl AppState {
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            character_group_by: "role".into(),
+            character_collapsed_groups: BTreeSet::new(),
+            character_search_query: String::new(),
+            character_search_restore_id: None,
             outliner_columns: OutlinerColumn::default_columns(),
             outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
@@ -21861,6 +21988,10 @@ impl AppState {
                     selection_key: None,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
+                    character_group_by: "role".into(),
+                    character_collapsed_groups: BTreeSet::new(),
+                    character_search_query: String::new(),
+                    character_search_restore_id: None,
                     outliner_columns: OutlinerColumn::default_columns(),
                     outliner_column_widths: Vec::new(),
                     scene_presentation_sort: ScenePresentationSort::default(),
@@ -22001,6 +22132,10 @@ impl AppState {
                     selection_key: None,
                     outline_detail_focused: false,
                     outline_detail_field: 0,
+                    character_group_by: "role".into(),
+                    character_collapsed_groups: BTreeSet::new(),
+                    character_search_query: String::new(),
+                    character_search_restore_id: None,
                     outliner_columns: OutlinerColumn::default_columns(),
                     outliner_column_widths: Vec::new(),
                     scene_presentation_sort: ScenePresentationSort::default(),
@@ -22094,6 +22229,10 @@ impl AppState {
                 selection_key: None,
                 outline_detail_focused: false,
                 outline_detail_field: 0,
+                character_group_by: "role".into(),
+                character_collapsed_groups: BTreeSet::new(),
+                character_search_query: String::new(),
+                character_search_restore_id: None,
                 outliner_columns: OutlinerColumn::default_columns(),
                 outliner_column_widths: Vec::new(),
                 scene_presentation_sort: ScenePresentationSort::default(),
@@ -29633,12 +29772,8 @@ impl AppState {
             pane.workspace == Workspace::Characters
                 && pane.source_key.eq_ignore_ascii_case("workspace:characters")
         }) {
-            return self
-                .app
-                .list_characters()
-                .ok()?
-                .get(pane.selected)
-                .map(|character| story_core::CustomFieldOwner::Character(character.id));
+            return character_workspace_selected_id(self, pane, pane.selected)
+                .map(story_core::CustomFieldOwner::Character);
         }
         let pane = pane.filter(|pane| pane.workspace == Workspace::Outline);
         let row = if let Some(pane) = pane {
@@ -29655,6 +29790,20 @@ impl AppState {
             OutlineRow::Scene(id) => Some(story_core::CustomFieldOwner::Scene(id)),
             OutlineRow::ContentUnit(_) => None,
         }
+    }
+
+    fn restore_character_selection(&mut self, character: story_core::CharacterId) {
+        let Some(index) = self
+            .focused_registered_pane()
+            .filter(|pane| pane.workspace == Workspace::Characters)
+            .and_then(|pane| character_workspace_row_for_id(self, pane, character))
+        else {
+            return;
+        };
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.selected = index;
+        }
+        self.selected = index;
     }
 
     fn open_outline_item_custom_metadata_picker(&mut self) {
@@ -30854,12 +31003,8 @@ impl AppState {
             self.message = format!("{label} · edit text · Enter saves · Esc cancels");
             return Ok(());
         }
-        let character = self
-            .app
-            .list_characters()?
-            .get(self.selected)
-            .ok_or("select a character first")?
-            .id;
+        let character = character_workspace_selected_id(self, pane, self.selected)
+            .ok_or("select a character first")?;
         if field == 1 {
             self.open_character_choice_picker(character, CharacterChoiceField::Role)?;
             return Ok(());
@@ -30902,7 +31047,16 @@ impl AppState {
             .focused_registered_pane()
             .ok_or("the focused Characters pane is unavailable")?;
         let field = pane.outline_detail_field;
-        if pane.source_key == "workspace:character-matrix" {
+        let matrix = pane.source_key == "workspace:character-matrix";
+        let character_to_restore = if matrix {
+            None
+        } else {
+            Some(
+                character_workspace_selected_id(self, pane, self.selected)
+                    .ok_or("select a character first")?,
+            )
+        };
+        if matrix {
             let pairs = character_relationship_pairs(&self.app)?;
             let (source, target) = pairs
                 .get(self.selected)
@@ -30944,12 +31098,7 @@ impl AppState {
             }
             self.app.set_character_relationship(&relationship)?;
         } else {
-            let character = self
-                .app
-                .list_characters()?
-                .get(self.selected)
-                .ok_or("select a character first")?
-                .id;
+            let character = character_to_restore.expect("profile path has a selected character");
             let field = match field {
                 0 => "preferred_name",
                 2 => "public_mask",
@@ -30963,6 +31112,9 @@ impl AppState {
             self.app.set_character_field(character, field, value)?;
         }
         self.refresh()?;
+        if let Some(character) = character_to_restore {
+            self.restore_character_selection(character);
+        }
         if let Some(pane) = self.focused_registered_pane_mut() {
             pane.outline_detail_focused = true;
             pane.outline_detail_field = field;
@@ -31046,6 +31198,7 @@ impl AppState {
             value.as_deref().unwrap_or("none"),
         )?;
         self.refresh()?;
+        self.restore_character_selection(picker.character);
         if let Some(pane) = self.focused_registered_pane_mut() {
             pane.outline_detail_focused = true;
             pane.outline_detail_field = match picker.field {
@@ -32950,6 +33103,19 @@ impl AppState {
         let selected = self.selected;
         if let Some(pane) = self.pane_states.get_mut(focused_id) {
             pane.selected = selected;
+        }
+        if workspace == Workspace::Characters {
+            let first_character_row = self.focused_registered_pane().and_then(|pane| {
+                character_workspace_rows_for_pane(self, pane)
+                    .iter()
+                    .position(|row| row.character.is_some())
+            });
+            if let Some(index) = first_character_row {
+                if let Some(pane) = self.pane_states.get_mut(focused_id) {
+                    pane.selected = index;
+                }
+                self.selected = index;
+            }
         }
         self.message = format!("{} opened in the focused pane", workspace.title());
         self.save_session()?;
@@ -34881,6 +35047,36 @@ impl AppState {
             return Ok(());
         }
         if mode == Some('/') {
+            if self.workspace == Workspace::Characters {
+                let selected_character = self
+                    .focused_registered_pane()
+                    .and_then(|pane| pane.character_search_restore_id.as_deref())
+                    .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                    .map(story_core::CharacterId);
+                if let Some(pane) = self.focused_registered_pane_mut() {
+                    pane.character_search_query = cmd.trim().to_owned();
+                    pane.selected = 0;
+                }
+                self.selected = 0;
+                if let Some(character) = selected_character {
+                    self.restore_character_selection(character);
+                }
+                self.mode = None;
+                self.prompt.clear();
+                self.message = if cmd.trim().is_empty() {
+                    "Character name search cleared".into()
+                } else {
+                    let count = self
+                        .focused_registered_pane()
+                        .map(|pane| character_workspace_rows_for_pane(self, pane))
+                        .unwrap_or_default()
+                        .iter()
+                        .filter(|row| row.character.is_some())
+                        .count();
+                    format!("Character search · {count} result(s)")
+                };
+                return Ok(());
+            }
             if self.workspace == Workspace::Reading {
                 let matches = self.app.search_reading(&cmd)?;
                 self.message = matches
@@ -37956,16 +38152,101 @@ impl AppState {
             }
             self.message =
                 "Character profiles · ↑/↓ choose a character · Tab opens profile fields".into();
+        } else if cmd == "character-group-role"
+            || cmd == "character-group-flat"
+            || cmd == "character-group-plotline"
+        {
+            let selected_character = self
+                .focused_registered_pane()
+                .and_then(|pane| character_workspace_selected_id(self, pane, pane.selected));
+            let grouping = match cmd {
+                "character-group-flat" => "alphabetical",
+                "character-group-plotline" => "plotline",
+                _ => "role",
+            };
+            let pane = self
+                .focused_registered_pane_mut()
+                .ok_or("the focused Characters pane is unavailable")?;
+            pane.source_key = "workspace:characters".into();
+            pane.character_group_by = grouping.into();
+            pane.character_collapsed_groups.clear();
+            pane.selected = 0;
+            pane.outline_detail_focused = false;
+            self.selected = 0;
+            if let Some(character) = selected_character {
+                self.restore_character_selection(character);
+            }
+            self.message = match grouping {
+                "alphabetical" => "Cast shown as a flat alphabetical list".into(),
+                "plotline" => {
+                    "Cast grouped by primary plotline · unassigned characters remain visible".into()
+                }
+                _ => "Cast grouped by role · Enter expands or collapses a group".into(),
+            };
+        } else if cmd == "character-group-custom" {
+            let definitions = self
+                .app
+                .custom_field_definitions_for_owner(story_core::CustomFieldOwnerKind::Character)?
+                .into_iter()
+                .filter(|definition| definition.field_type == story_core::FieldType::Enum)
+                .collect::<Vec<_>>();
+            if definitions.is_empty() {
+                self.message = "No categorical Character fields yet · add an Enum custom field in the Character profile first".into();
+            } else {
+                self.help_panel = Some(HelpPanel {
+                    title: "Group Characters By".into(),
+                    lines: definitions
+                        .iter()
+                        .map(|definition| definition.name.clone())
+                        .collect(),
+                    scroll: 0,
+                });
+                self.message =
+                    "Choose an author-defined category · Enter groups the cast · Esc cancels"
+                        .into();
+            }
+        } else if cmd == "character-search" {
+            let selected_character = self
+                .focused_registered_pane()
+                .and_then(|pane| character_workspace_selected_id(self, pane, pane.selected));
+            if let Some(pane) = self.focused_registered_pane_mut() {
+                pane.character_search_restore_id = selected_character.map(|id| id.to_string());
+            }
+            self.mode = Some('/');
+            self.prompt = self
+                .focused_registered_pane()
+                .map(|pane| pane.character_search_query.clone())
+                .unwrap_or_default();
+            self.prompt_cursor = grapheme_count(&self.prompt);
+            self.message = "Find Characters · name or alias · Enter filters · Esc cancels".into();
+        } else if cmd == "character-clear-search" {
+            let selected_character = self
+                .focused_registered_pane()
+                .and_then(|pane| pane.character_search_restore_id.as_deref())
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                .map(story_core::CharacterId)
+                .or_else(|| {
+                    self.focused_registered_pane()
+                        .and_then(|pane| character_workspace_selected_id(self, pane, pane.selected))
+                });
+            if let Some(pane) = self.focused_registered_pane_mut() {
+                pane.character_search_query.clear();
+                pane.character_search_restore_id = None;
+                pane.selected = 0;
+            }
+            self.selected = 0;
+            if let Some(character) = selected_character {
+                self.restore_character_selection(character);
+            }
+            self.message = "Character search cleared".into();
         } else if let Some(rest) = cmd.strip_prefix("character-edit ") {
             let (field, value) = rest
                 .split_once('|')
                 .ok_or("choose a character profile field with Tab, then press Enter")?;
             let character = self
-                .app
-                .list_characters()?
-                .get(self.selected)
-                .ok_or("select a character first")?
-                .id;
+                .focused_registered_pane()
+                .and_then(|pane| character_workspace_selected_id(self, pane, self.selected))
+                .ok_or("select a character first")?;
             self.app
                 .set_character_field(character, field.trim(), value.trim())?;
             self.message = format!(
@@ -37974,27 +38255,21 @@ impl AppState {
                 field.trim()
             );
             self.refresh()?;
+            self.restore_character_selection(character);
         } else if cmd == "character-delete" {
             let character = self
-                .app
-                .list_characters()?
-                .get(self.selected)
-                .ok_or("select a character first")?
-                .id;
+                .focused_registered_pane()
+                .and_then(|pane| character_workspace_selected_id(self, pane, self.selected))
+                .ok_or("select a character first")?;
             let name = self.app.get_character(character)?.preferred_name;
             self.app.delete_character(character)?;
             self.refresh()?;
-            self.selected = self
-                .selected
-                .min(self.app.list_characters()?.len().saturating_sub(1));
             self.message = format!("Deleted character {name}");
         } else if cmd == "character-scenes" {
             let character = self
-                .app
-                .list_characters()?
-                .get(self.selected)
-                .ok_or("select a character first")?
-                .id;
+                .focused_registered_pane()
+                .and_then(|pane| character_workspace_selected_id(self, pane, self.selected))
+                .ok_or("select a character first")?;
             self.switch_view_in_focused_window(Workspace::Characters)?;
             if let Some(pane) = self.focused_registered_pane_mut() {
                 pane.source_key = format!("workspace:character-scenes:{character}");
@@ -38079,19 +38354,36 @@ impl AppState {
             self.refresh()?;
             self.selected = selected_cell;
         } else if let Some(name) = cmd.strip_prefix("character ") {
+            let default_role = self.focused_registered_pane().and_then(|pane| {
+                if pane.character_group_by != "role" {
+                    return None;
+                }
+                let rows = character_workspace_rows_for_pane(self, pane);
+                let row = rows.get(pane.selected)?;
+                let role = row.group_key.clone().or_else(|| {
+                    row.character
+                        .and_then(|id| self.app.get_character(id).ok())
+                        .map(|character| character_role_name(&character.role).to_owned())
+                })?;
+                match role.as_str() {
+                    "Major" => Some("major"),
+                    "Supporting" => Some("supporting"),
+                    "Walk-on" => Some("walk_on"),
+                    _ => None,
+                }
+            });
             let id = self.app.create_character(name.trim())?;
-            self.selected = self
-                .app
-                .list_characters()?
-                .iter()
-                .position(|character| character.id == id)
-                .ok_or("created character was not listed")?;
+            if let Some(role) = default_role {
+                self.app.set_character_field(id, "role", role)?;
+            }
             self.switch(Workspace::Characters);
             if let Some(pane) = self.focused_registered_pane_mut() {
                 pane.source_key = "workspace:characters".into();
                 pane.outline_detail_focused = false;
                 pane.outline_detail_field = 0;
             }
+            self.refresh()?;
+            self.restore_character_selection(id);
             self.message = format!(
                 "Created {} · Tab focuses profile fields · ↑/↓ choose · Enter edits",
                 self.app.get_character(id)?.preferred_name
@@ -48032,10 +48324,10 @@ fn draw_character_workspace_pane(
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(34), Constraint::Percentage(66)])
         .split(inner);
-    let rows = character_workspace_rows(state);
+    let rows = character_workspace_rows_for_pane(state, pane);
     let items = rows
         .iter()
-        .map(|row| ListItem::new(row.as_str()))
+        .map(|row| ListItem::new(row.text.as_str()))
         .collect::<Vec<_>>();
     let mut selection = ListState::default();
     if !items.is_empty() {
@@ -48056,6 +48348,7 @@ fn draw_character_workspace_pane(
     );
     let detail = character_workspace_detail_for_pane(
         state,
+        pane,
         pane.selected,
         pane.outline_detail_focused,
         pane.outline_detail_field,
@@ -63930,20 +64223,21 @@ fn character_workspace_profile_selection(s: &AppState) -> usize {
     let Some(pane) = s.focused_registered_pane() else {
         return 0;
     };
-    if pane.source_key == "workspace:character-matrix" {
-        return s.selected / characters.len().max(1);
-    }
-    if let Some(id) = pane
+    let selected_id = if pane.source_key == "workspace:character-matrix" {
+        let source_index = s.selected / characters.len().max(1);
+        characters.get(source_index).map(|character| character.id)
+    } else if let Some(id) = pane
         .source_key
         .strip_prefix("workspace:character-scenes:")
         .and_then(|value| value.parse::<uuid::Uuid>().ok())
     {
-        return characters
-            .iter()
-            .position(|character| character.id == story_core::CharacterId(id))
-            .unwrap_or(0);
-    }
-    s.selected.min(characters.len().saturating_sub(1))
+        Some(story_core::CharacterId(id))
+    } else {
+        character_workspace_selected_id(s, pane, s.selected)
+    };
+    selected_id
+        .and_then(|id| character_workspace_row_for_id(s, pane, id))
+        .unwrap_or(0)
 }
 
 fn empty_character_relationship(
@@ -63962,24 +64256,170 @@ fn empty_character_relationship(
     }
 }
 
-fn character_workspace_rows(s: &AppState) -> Vec<String> {
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct CharacterWorkspaceRow {
+    character: Option<story_core::CharacterId>,
+    group_key: Option<String>,
+    text: String,
+}
+
+fn character_workspace_rows_for_pane(s: &AppState, pane: &PaneState) -> Vec<CharacterWorkspaceRow> {
     let characters = s.app.list_characters().unwrap_or_default();
     if characters.is_empty() {
-        return vec![
-            "No characters yet · Characters menu → New Character adds a cast member".into(),
-        ];
+        return vec![CharacterWorkspaceRow {
+            character: None,
+            group_key: None,
+            text: "No characters yet · Characters menu → New Character adds a cast member".into(),
+        }];
     }
-    characters
+    let query = pane.character_search_query.trim().to_lowercase();
+    let matching_ids = if query.is_empty() {
+        None
+    } else {
+        s.app
+            .search_character_ids(&query)
+            .ok()
+            .map(|ids| ids.into_iter().collect::<BTreeSet<_>>())
+    };
+    let characters = characters
         .into_iter()
-        .map(|character| {
-            format!(
-                "{} · {} · {} associated scene(s)",
-                character.name,
-                character_role_label(&character.id, &s.app),
-                character.scene_count
-            )
+        .filter(|summary| {
+            matching_ids
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&summary.id))
         })
+        .collect::<Vec<_>>();
+    let grouping = pane.character_group_by.as_str();
+    if grouping == "alphabetical" {
+        return characters
+            .into_iter()
+            .map(|character| CharacterWorkspaceRow {
+                character: Some(character.id),
+                group_key: None,
+                text: format!(
+                    "{} · {} · {} associated scene(s)",
+                    character.name,
+                    character_role_name(&character.role),
+                    character.scene_count
+                ),
+            })
+            .collect();
+    }
+
+    let custom_field = grouping
+        .strip_prefix("field:")
+        .and_then(|id| id.parse::<uuid::Uuid>().ok())
+        .map(story_core::FieldId);
+    let custom_values = custom_field
+        .and_then(|field| s.app.character_enum_values_for_field(field).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    let plotlines = s
+        .app
+        .list_plotlines()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|plotline| (plotline.id, plotline.name))
+        .collect::<BTreeMap<_, _>>();
+    let mut groups = BTreeMap::<String, Vec<story_storage::CharacterSummary>>::new();
+    for summary in characters {
+        let key = if custom_field.is_some() {
+            custom_values
+                .get(&summary.id)
+                .cloned()
+                .unwrap_or_else(|| "Unassigned".into())
+        } else if grouping == "plotline" {
+            summary
+                .primary_plotline_id
+                .and_then(|plotline| plotlines.get(&plotline).cloned())
+                .unwrap_or_else(|| "Unassigned".into())
+        } else {
+            match summary.role.as_str() {
+                "major" => "Major".into(),
+                "walk_on" => "Walk-on".into(),
+                "supporting" => "Supporting".into(),
+                role if !role.trim().is_empty() => role.to_owned(),
+                _ => "Unassigned".into(),
+            }
+        };
+        groups.entry(key).or_default().push(summary);
+    }
+    let mut entries = Vec::new();
+    let mut keys = groups.keys().cloned().collect::<Vec<_>>();
+    if grouping == "role" {
+        let order = ["Major", "Supporting", "Walk-on", "Unassigned"];
+        keys.sort_by_key(|key| {
+            order
+                .iter()
+                .position(|value| *value == key)
+                .unwrap_or(order.len())
+        });
+    }
+    for key in keys {
+        let Some(mut members) = groups.remove(&key) else {
+            continue;
+        };
+        members.sort_by_key(|character| character.name.to_lowercase());
+        let collapsed = pane.character_collapsed_groups.contains(&key);
+        entries.push(CharacterWorkspaceRow {
+            character: None,
+            group_key: Some(key.clone()),
+            text: format!(
+                "{} {} ({})",
+                if collapsed { "▸" } else { "▾" },
+                key,
+                members.len()
+            ),
+        });
+        if !collapsed {
+            entries.extend(members.into_iter().map(|character| CharacterWorkspaceRow {
+                text: format!(
+                    "  {} · {} associated scene(s)",
+                    character.name, character.scene_count
+                ),
+                character: Some(character.id),
+                group_key: None,
+            }));
+        }
+    }
+    if entries.is_empty() {
+        entries.push(CharacterWorkspaceRow {
+            character: None,
+            group_key: None,
+            text: "No characters match · clear Find Characters to show the cast".into(),
+        });
+    }
+    entries
+}
+
+fn character_workspace_rows(s: &AppState) -> Vec<String> {
+    let pane = s.focused_registered_pane();
+    pane.map(|pane| character_workspace_rows_for_pane(s, pane))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|row| row.text)
         .collect()
+}
+
+fn character_workspace_selected_id(
+    s: &AppState,
+    pane: &PaneState,
+    row_index: usize,
+) -> Option<story_core::CharacterId> {
+    character_workspace_rows_for_pane(s, pane)
+        .get(row_index)
+        .and_then(|row| row.character)
+}
+
+fn character_workspace_row_for_id(
+    s: &AppState,
+    pane: &PaneState,
+    id: story_core::CharacterId,
+) -> Option<usize> {
+    character_workspace_rows_for_pane(s, pane)
+        .iter()
+        .position(|row| row.character == Some(id))
 }
 
 fn character_scene_rows(s: &AppState) -> Vec<String> {
@@ -64021,38 +64461,45 @@ fn character_scene_rows(s: &AppState) -> Vec<String> {
 
 fn character_role_label(id: &story_core::CharacterId, app: &WriterApp) -> String {
     app.get_character(*id)
-        .map(|character| {
-            match character.role.as_str() {
-                "major" => "Major",
-                "walk_on" => "Walk-on",
-                _ => "Supporting",
-            }
-            .to_owned()
-        })
+        .map(|character| character_role_name(&character.role).to_owned())
         .unwrap_or_else(|_| "Supporting".into())
+}
+
+fn character_role_name(role: &str) -> &'static str {
+    match role {
+        "major" => "Major",
+        "walk_on" => "Walk-on",
+        "supporting" => "Supporting",
+        _ => "Unassigned",
+    }
 }
 
 fn character_workspace_detail(s: &AppState, selected: usize) -> String {
     let pane = s.focused_registered_pane();
-    character_workspace_detail_for_pane(
-        s,
-        selected,
-        pane.is_some_and(|pane| pane.outline_detail_focused),
-        pane.map_or(0, |pane| pane.outline_detail_field),
-    )
+    pane.map(|pane| {
+        character_workspace_detail_for_pane(
+            s,
+            pane,
+            selected,
+            pane.outline_detail_focused,
+            pane.outline_detail_field,
+        )
+    })
+    .unwrap_or_else(|| "Characters workspace is unavailable".into())
 }
 
 fn character_workspace_detail_for_pane(
     s: &AppState,
+    pane: &PaneState,
     selected: usize,
     focused: bool,
     selected_field: usize,
 ) -> String {
-    let characters = s.app.list_characters().unwrap_or_default();
-    let Some(summary) = characters.get(selected) else {
+    let character_id = character_workspace_selected_id(s, pane, selected);
+    let Some(character_id) = character_id else {
         return "Characters\n\nOpen the Characters menu and choose New Character to add a cast member. Select a name, then press Tab to edit the profile.".into();
     };
-    let Ok(character) = s.app.get_character(summary.id) else {
+    let Ok(character) = s.app.get_character(character_id) else {
         return "The selected character is no longer available.".into();
     };
     let plotline = character
@@ -66577,6 +67024,61 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
+        if panel_title == Some("Group Characters By") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.help_panel = None;
+                    s.message = "Character grouping unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 0 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                panel.scroll.saturating_sub(1)
+                            } else {
+                                (panel.scroll + 1).min(count - 1)
+                            };
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    let selected_character = s
+                        .focused_registered_pane()
+                        .and_then(|pane| character_workspace_selected_id(s, pane, pane.selected));
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    let selected = s
+                        .app
+                        .custom_field_definitions_for_owner(
+                            story_core::CustomFieldOwnerKind::Character,
+                        )?
+                        .into_iter()
+                        .filter(|definition| definition.field_type == story_core::FieldType::Enum)
+                        .nth(selected)
+                        .map(|definition| definition.id);
+                    if let Some(field) = selected {
+                        s.help_panel = None;
+                        if let Some(pane) = s.focused_registered_pane_mut() {
+                            pane.source_key = "workspace:characters".into();
+                            pane.character_group_by = format!("field:{field}");
+                            pane.character_collapsed_groups.clear();
+                            pane.selected = 0;
+                            pane.outline_detail_focused = false;
+                        }
+                        s.selected = 0;
+                        if let Some(character) = selected_character {
+                            s.restore_character_selection(character);
+                        }
+                        s.message = "Cast grouped by the selected character category · missing values remain under Unassigned".into();
+                    } else {
+                        s.help_panel = None;
+                        s.message = "Character grouping field is no longer available".into();
+                    }
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
         if panel_title == Some("Choose Custom Metadata Value") {
             match k.code {
                 KeyCode::Esc => {
@@ -66601,6 +67103,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.help_panel = None;
                         s.message = "Custom metadata selection expired · unchanged".into();
                         return Ok(false);
+                    };
+                    let character_to_restore = match owner {
+                        story_core::CustomFieldOwner::Character(id) => Some(id),
+                        _ => None,
                     };
                     let definition = s
                         .app
@@ -66628,6 +67134,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.pending_owner_custom_field = None;
                     s.help_panel = None;
                     s.refresh()?;
+                    if let Some(character) = character_to_restore {
+                        s.restore_character_selection(character);
+                    }
                     s.message = format!("{} saved", definition.name);
                 }
                 _ => {}
@@ -69797,6 +70306,19 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     .into()
             };
         }
+        KeyCode::Insert
+            if s.workspace == Workspace::Characters
+                && k.modifiers.is_empty()
+                && !s.focused_registered_pane().is_some_and(|pane| {
+                    pane.outline_detail_focused
+                        || pane.source_key == "workspace:character-matrix"
+                        || pane.source_key.starts_with("workspace:character-scenes:")
+                }) =>
+        {
+            if let Err(error) = s.dispatch_registered_command_id("character.create") {
+                s.message = format!("Character was not created: {error}");
+            }
+        }
         KeyCode::Tab if s.workspace == Workspace::Cards => {
             let target_included = !selected_card_collection_is_included(s);
             s.selected_card_chapter = None;
@@ -70201,9 +70723,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
         }
         KeyCode::Esc if s.workspace == Workspace::Characters => {
-            let matrix = s
+            let current_source = s
                 .focused_registered_pane()
-                .is_some_and(|pane| pane.source_key == "workspace:character-matrix");
+                .map(|pane| pane.source_key.clone())
+                .unwrap_or_default();
+            let matrix = current_source == "workspace:character-matrix";
+            let scenes = current_source.starts_with("workspace:character-scenes:");
             let inspector = s
                 .focused_registered_pane()
                 .is_some_and(|pane| pane.outline_detail_focused);
@@ -70214,12 +70739,23 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.message =
                     "Relationship matrix focused · Esc returns to character profiles".into();
             } else if matrix {
-                let count = s.app.list_characters()?.len();
-                let selected = if count == 0 {
-                    0
-                } else {
-                    (s.selected / count).min(count - 1)
-                };
+                let characters = s.app.list_characters()?;
+                let character = characters
+                    .get(s.selected / characters.len().max(1))
+                    .map(|character| character.id);
+                let selected = character
+                    .and_then(|id| {
+                        s.focused_registered_pane()
+                            .and_then(|pane| character_workspace_row_for_id(s, pane, id))
+                    })
+                    .or_else(|| {
+                        s.focused_registered_pane().and_then(|pane| {
+                            character_workspace_rows_for_pane(s, pane)
+                                .iter()
+                                .position(|row| row.character.is_some())
+                        })
+                    })
+                    .unwrap_or(0);
                 if let Some(pane) = s.focused_registered_pane_mut() {
                     pane.source_key = "workspace:characters".into();
                     pane.outline_detail_focused = false;
@@ -70228,6 +70764,23 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.selected = selected;
                 s.message =
                     "Character profiles · select a cast member · Tab focuses profile fields".into();
+            } else if scenes {
+                let character = current_source
+                    .strip_prefix("workspace:character-scenes:")
+                    .and_then(|value| value.parse::<uuid::Uuid>().ok())
+                    .map(story_core::CharacterId);
+                let selected = character
+                    .and_then(|id| {
+                        s.focused_registered_pane()
+                            .and_then(|pane| character_workspace_row_for_id(s, pane, id))
+                    })
+                    .unwrap_or(0);
+                if let Some(pane) = s.focused_registered_pane_mut() {
+                    pane.source_key = "workspace:characters".into();
+                    pane.selected = selected;
+                }
+                s.selected = selected;
+                s.message = "Character profiles · ↑/↓ choose · Tab opens profile fields".into();
             } else if inspector {
                 if let Some(pane) = s.focused_registered_pane_mut() {
                     pane.outline_detail_focused = false;
@@ -70310,6 +70863,52 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     10
                 };
                 pane.outline_detail_field = (pane.outline_detail_field + 1).min(count - 1);
+            }
+        }
+        KeyCode::Enter
+            if s.workspace == Workspace::Characters
+                && !s
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.outline_detail_focused)
+                && !s
+                    .focused_registered_pane()
+                    .is_some_and(|pane| pane.source_key == "workspace:character-matrix")
+                && !s.focused_registered_pane().is_some_and(|pane| {
+                    pane.source_key.starts_with("workspace:character-scenes:")
+                }) =>
+        {
+            let selected = s
+                .focused_registered_pane()
+                .map(|pane| pane.selected)
+                .unwrap_or(0);
+            let row = s.focused_registered_pane().and_then(|pane| {
+                character_workspace_rows_for_pane(s, pane)
+                    .get(selected)
+                    .cloned()
+            });
+            match row {
+                Some(CharacterWorkspaceRow {
+                    group_key: Some(key),
+                    ..
+                }) => {
+                    if let Some(pane) = s.focused_registered_pane_mut()
+                        && !pane.character_collapsed_groups.remove(&key)
+                    {
+                        pane.character_collapsed_groups.insert(key.clone());
+                    }
+                    s.message =
+                        format!("Toggled the {key} cast group · Enter expands or collapses");
+                }
+                Some(CharacterWorkspaceRow {
+                    character: Some(_), ..
+                }) => {
+                    if let Some(pane) = s.focused_registered_pane_mut() {
+                        pane.outline_detail_focused = true;
+                        pane.outline_detail_field = 0;
+                    }
+                    s.message = "Character profile focused · ↑/↓ choose a field · Enter edits · Tab returns to cast".into();
+                }
+                _ => {}
             }
         }
         KeyCode::Enter
@@ -71115,7 +71714,9 @@ mod tests {
             .collect::<String>();
         assert!(bar.contains("Outline"), "{bar}");
 
-        state.switch(Workspace::Characters);
+        state
+            .switch_view_in_focused_window(Workspace::Characters)
+            .unwrap();
         assert!(visible_menu_category_indices(&state).contains(&OUTLINE_MENU_INDEX));
         let bar = menu_bar_line(&state, 160)
             .spans
@@ -90801,10 +91402,17 @@ mod tests {
             .switch_view_in_focused_window(Workspace::Characters)
             .unwrap();
         state.refresh().unwrap();
+        let selected = character_workspace_row_for_id(
+            &state,
+            state.focused_registered_pane().unwrap(),
+            character,
+        )
+        .unwrap();
         let pane = state.focused_registered_pane_mut().unwrap();
-        pane.selected = 0;
+        pane.selected = selected;
         pane.outline_detail_focused = true;
         pane.outline_detail_field = 9;
+        state.selected = selected;
         assert_eq!(
             state.selected_custom_metadata_owner(),
             Some(story_core::CustomFieldOwner::Character(character))
@@ -90839,7 +91447,7 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
-        let detail = character_workspace_detail(&state, 0);
+        let detail = character_workspace_detail(&state, state.selected);
         assert!(detail.contains("Custom metadata: 1 field(s)"), "{detail}");
         assert_eq!(
             state
@@ -90849,6 +91457,199 @@ mod tests {
                 .1,
             Some(story_core::FieldValue::Enum("House Orin".into()))
         );
+    }
+
+    #[test]
+    fn character_cast_supports_role_custom_category_and_alias_search_groups() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Character Cast Groups");
+        let mut app = WriterApp::create_project(project.clone(), "Character Cast Groups").unwrap();
+        let mara = app.create_character("Mara Vale").unwrap();
+        let eli = app.create_character("Eli Orin").unwrap();
+        let noa = app.create_character("Noa").unwrap();
+        app.set_character_field(mara, "role", "major").unwrap();
+        app.set_character_field(eli, "role", "supporting").unwrap();
+        app.add_character_alias(mara, "The Cartographer").unwrap();
+        let field = story_core::CustomFieldDefinition {
+            id: story_core::FieldId::new(),
+            name: "House".into(),
+            field_type: story_core::FieldType::Enum,
+            required: false,
+            default_value: None,
+            enum_values: vec!["Vale".into(), "Orin".into()],
+            reference_kind: None,
+        };
+        app.define_custom_field_for_owners(&field, &[story_core::CustomFieldOwnerKind::Character])
+            .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Character(mara),
+            field.id,
+            &story_core::FieldValue::Enum("Vale".into()),
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Character(eli),
+            field.id,
+            &story_core::FieldValue::Enum("Orin".into()),
+        )
+        .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .switch_view_in_focused_window(Workspace::Characters)
+            .unwrap();
+        state
+            .execute_legacy_palette_command("character-group-flat")
+            .unwrap();
+        let mara_flat_index =
+            character_workspace_row_for_id(&state, state.focused_registered_pane().unwrap(), mara)
+                .unwrap();
+        state.selected = mara_flat_index;
+        state.focused_registered_pane_mut().unwrap().selected = mara_flat_index;
+        state
+            .execute_legacy_palette_command("character-group-role")
+            .unwrap();
+        let pane = state.focused_registered_pane().unwrap();
+        assert_eq!(
+            character_workspace_selected_id(&state, pane, pane.selected),
+            Some(mara),
+            "changing grouping keeps the selected Character identity"
+        );
+        let role_rows =
+            character_workspace_rows_for_pane(&state, state.focused_registered_pane().unwrap());
+        assert!(
+            role_rows[0].text.starts_with("▾ Major (1)"),
+            "{role_rows:?}"
+        );
+        assert!(
+            role_rows
+                .iter()
+                .any(|row| row.text.starts_with("▾ Supporting (2)")),
+            "{role_rows:?}"
+        );
+
+        state.selected = 0;
+        state.focused_registered_pane_mut().unwrap().selected = 0;
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(character_workspace_rows(&state)[0].starts_with("▸ Major (1)"));
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(character_workspace_rows(&state)[0].starts_with("▾ Major (1)"));
+
+        assert!(CHARACTER_MENU_COMMANDS.contains(&"character.group-custom"));
+        state
+            .execute_legacy_palette_command("character-group-custom")
+            .unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Group Characters By"
+        );
+        assert_eq!(state.help_panel.as_ref().unwrap().lines, vec!["House"]);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.focused_registered_pane().unwrap().character_group_by,
+            format!("field:{}", field.id)
+        );
+        let rows =
+            character_workspace_rows_for_pane(&state, state.focused_registered_pane().unwrap());
+        assert!(rows.iter().any(|row| row.text.starts_with("▾ Vale (1)")));
+        assert!(rows.iter().any(|row| row.text.starts_with("▾ Orin (1)")));
+        assert!(
+            rows.iter()
+                .any(|row| row.text.starts_with("▾ Unassigned (1)"))
+        );
+
+        let selected =
+            character_workspace_row_for_id(&state, state.focused_registered_pane().unwrap(), mara)
+                .unwrap();
+        state.selected = selected;
+        state.focused_registered_pane_mut().unwrap().selected = selected;
+        assert_eq!(
+            character_workspace_selected_id(
+                &state,
+                state.focused_registered_pane().unwrap(),
+                selected
+            ),
+            Some(mara),
+            "pre-refresh selected={selected} rows={:?}",
+            character_workspace_rows_for_pane(&state, state.focused_registered_pane().unwrap())
+        );
+        assert_eq!(
+            state.focused_registered_pane().unwrap().workspace,
+            Workspace::Characters
+        );
+        state
+            .app
+            .set_custom_field_for_owner(
+                story_core::CustomFieldOwner::Character(mara),
+                field.id,
+                &story_core::FieldValue::Enum("Orin".into()),
+            )
+            .unwrap();
+        state.refresh().unwrap();
+        state.restore_character_selection(mara);
+        let pane = state.focused_registered_pane().unwrap();
+        assert_eq!(
+            character_workspace_selected_id(&state, pane, pane.selected),
+            Some(mara),
+            "selected={} rows={:?}",
+            pane.selected,
+            character_workspace_rows_for_pane(&state, pane)
+        );
+
+        state
+            .execute_legacy_palette_command("character-search")
+            .unwrap();
+        state.prompt = "cartographer".into();
+        state.command().unwrap();
+        let rows =
+            character_workspace_rows_for_pane(&state, state.focused_registered_pane().unwrap());
+        assert_eq!(
+            rows.iter()
+                .filter_map(|row| row.character)
+                .collect::<Vec<_>>(),
+            vec![mara]
+        );
+        assert_eq!(state.app.list_characters().unwrap().len(), 3);
+        assert_eq!(state.app.get_character(noa).unwrap().role, "supporting");
+        state
+            .execute_legacy_palette_command("character-clear-search")
+            .unwrap();
+        let pane = state.focused_registered_pane().unwrap();
+        assert_eq!(
+            character_workspace_selected_id(&state, pane, pane.selected),
+            Some(mara),
+            "clearing a cast search restores its pre-search selection"
+        );
+
+        {
+            let pane = state.focused_registered_pane_mut().unwrap();
+            pane.character_collapsed_groups.insert("Orin".into());
+            pane.character_search_query = "cartographer".into();
+        }
+        state.save_session().unwrap();
+        {
+            let pane = state.focused_registered_pane_mut().unwrap();
+            pane.character_group_by = "role".into();
+            pane.character_collapsed_groups.clear();
+            pane.character_search_query.clear();
+        }
+        state.restore_session().unwrap();
+        let pane = state.focused_registered_pane().unwrap();
+        assert_eq!(pane.character_group_by, format!("field:{}", field.id));
+        assert!(pane.character_collapsed_groups.contains("Orin"));
+        assert_eq!(pane.character_search_query, "cartographer");
     }
 
     #[test]
@@ -111667,6 +112468,10 @@ mod tests {
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            character_group_by: "role".into(),
+            character_collapsed_groups: BTreeSet::new(),
+            character_search_query: String::new(),
+            character_search_restore_id: None,
             outliner_columns: OutlinerColumn::default_columns(),
             outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
@@ -111846,6 +112651,10 @@ mod tests {
             selection_key: Some(format!("scene:{later}")),
             outline_detail_focused: false,
             outline_detail_field: 0,
+            character_group_by: "role".into(),
+            character_collapsed_groups: BTreeSet::new(),
+            character_search_query: String::new(),
+            character_search_restore_id: None,
             outliner_columns: OutlinerColumn::default_columns(),
             outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
@@ -111996,6 +112805,10 @@ mod tests {
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            character_group_by: "role".into(),
+            character_collapsed_groups: BTreeSet::new(),
+            character_search_query: String::new(),
+            character_search_restore_id: None,
             outliner_columns: OutlinerColumn::default_columns(),
             outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
@@ -112145,6 +112958,10 @@ mod tests {
             selection_key: None,
             outline_detail_focused: false,
             outline_detail_field: 0,
+            character_group_by: "role".into(),
+            character_collapsed_groups: BTreeSet::new(),
+            character_search_query: String::new(),
+            character_search_restore_id: None,
             outliner_columns: OutlinerColumn::default_columns(),
             outliner_column_widths: Vec::new(),
             scene_presentation_sort: ScenePresentationSort::default(),
