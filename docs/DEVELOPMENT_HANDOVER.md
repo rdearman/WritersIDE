@@ -1,6 +1,6 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `d38f3bf3`; latest package: Alpha 162)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `d6a9b10d`; latest package: Alpha 162)
 
-Latest implementation commit: `d38f3bf3` (full hash recorded in Git), pushed to `origin/master`. It adds the production Write or Die append-conflict workflow on top of the target-success, timeout, early-exit and Hall of Shame regressions below. Focused PTYs and strict terminal Clippy pass; no T4 or human acceptance is claimed. Alpha 162 predates these corrections. The working tree also contains pre-existing untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
+Latest pushed implementation commit: `d6a9b10da05f21d8246dff09202af79978d8ded3`. Since `d38f3bf3`, the source adds opt-in timing for challenge-draft checkpoints and expanded production publication heading/TOC verification across Section, Chapter and Scene headings in Markdown and EPUB. The Write or Die serial group has one unreproduced partial-input failure followed by a full 6/6 serial pass; keep that concern open. The publication PTY passes 1/1. Formatting, affected-terminal strict Clippy, Python syntax and diff checks pass. Alpha 162 predates these updates. No T4 or human acceptance is claimed. The working tree has only the protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
 ## Alpha UAT 162 package checkpoint
 
@@ -16,9 +16,10 @@ package's `VERIFICATION.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`
 record the exact evidence and limitations. The source worktree has only the
 pre-existing protected untracked `.serena/`, `UAT/` and Python cache paths.
 
-Latest GitHub check: #105 has no author UAT report newer than its 21:52 UTC
-comment on 17 December 2026. #120 remains the controlling reduced Beta 1
-scope; the reviewed #121 amendments are reflected in the completion register.
+Latest GitHub check: #105 has no newer author UAT report; recent comments are
+verification updates from this development session. #120 remains the controlling
+reduced Beta 1 scope; the reviewed #121 amendments are reflected in the
+completion register.
 Continue with independently actionable retained author workflows; do not wait
 for human acceptance or treat package smoke as T4 or acceptance.
 
