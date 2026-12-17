@@ -2,9 +2,10 @@
 
 ## Latest pushed and packaged checkpoint
 
-- Source commit: `267f386fd5f992822a0d3846a25863c88881143b` on
-  `origin/master`.
-- Current package: `test-builds/alpha-uat-150-267f386`; the
+- Previous package source: `267f386fd5f992822a0d3846a25863c88881143b` for Alpha 150.
+- Latest pushed source: `86df084300f48ef355ed4daa706143fde01837bf` on
+  `origin/master` and in Alpha 151.
+- Current package: `test-builds/alpha-uat-151-86df084`; the
   `test-builds/current-test` launcher targets this package.
 - `BUILD-MANIFEST.md`, `VERIFICATION.md`, `KNOWN-LIMITATIONS.md`,
   `UAT-CHECKLIST.md` and `SHA256SUMS` are included. Hash verification passed.
@@ -13,9 +14,9 @@
   checksum smokes passed. A direct run without a terminal is unsupported; it
   returned “No such device or address”. This does not contradict the successful
   packaging PTY launch smoke.
-- Full T4 and human acceptance were not run; Alpha 150 is exploratory.
+- Full T4 and human acceptance were not run; Alpha 151 is exploratory.
 
-## Pane viewport restoration correction — next UAT increment
+## Pane viewport restoration correction — included in Alpha 151
 
 The previously failing `compact_terminal_focus_and_resize_preserve_open_editor_and_reference_state`
 identified a real regression: the global Editor viewport-change path was
@@ -26,15 +27,22 @@ is maximised, restores them with the layout, and skips one viewport rebase on
 the restored frame. Normal resize tracking only follows the caret for editable
 authoring panes; reference panes retain their own scroll.
 
-Verification on the current worktree: the compact resize unit test passes;
+Verification on commit `86df0843`: the compact resize unit test passes;
 `split_panes_keep_independent_scroll_positions_through_the_real_view_menu`
 passes through production PTY, including independent scroll, maximize/restore,
 focus navigation and split actions; strict terminal Clippy and formatting
-pass. Before the fix, the production PTY reproduced the defect: pane 1's
+pass. Alpha 151 was packaged from exact `origin/master`; release build,
+synthetic DB integrity, diagnostic and sample-open/clean-exit, pane/prefix,
+relocation and checksum smokes passed. The bundle's `SHA256SUMS` recheck passed
+after publication, and `current-test` points at Alpha 151. Full T4 was not run.
+Before the fix, the production PTY reproduced the defect: pane 1's
 visible marker moved from terminal row 2 to row 12 after restore. After the
 fix, its rendered row and the peer pane's position remain stable. This is
-automated evidence only. Commit/package publication is pending; Alpha 150 does
-not include this correction. Human acceptance remains open.
+automated evidence only. Human acceptance remains open. The package script
+retained Alpha 149–151; Alpha 148 was removed after its writable data were
+verified and preserved. Historical counter records whose bundle paths are
+already missing remain in package state and are harmless; they are not deleted
+or recreated.
 
 ## B31 selected Scene merge
 
