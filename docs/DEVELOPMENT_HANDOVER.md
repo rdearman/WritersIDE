@@ -1,5 +1,23 @@
 # Beta 1 continuation checkpoint — 17 December 2026
 
+## Write or Die implementation checkpoint
+
+The Write or Die author entry point now opens a labelled setup dialogue from
+Tools and the command palette. It configures a word goal, minutes, mode, idle
+seconds, grace pauses, words per penalty tick, and an optional scene. Kamikaze
+penalties now delete a fixed configured number of words per idle tick; the
+previous implementation multiplied deletion by the penalty count, causing the
+reported accelerating/one-off behaviour. New focused unit coverage verifies
+two pauses, repeated ticks, typing reset/re-arm, and fresh state in a second
+challenge. A production PTY journey verifies palette discoverability, visible
+fields, start and source-manuscript isolation. Targeted verification passed;
+human acceptance remains open. Checklist: `tools/ALPHA_136_UAT_CHECKLIST.md`.
+
+Next: run the existing isolated challenge PTY and the new setup PTY against the
+packaged candidate, package Alpha 136 at a coherent pushed revision, then
+continue the retained Beta 1 editor/character/image work. Full T4 remains
+reserved for Beta release preparation.
+
 ## Alpha UAT 135 — packaged three-pane authoring checkpoint
 
 Alpha UAT 135 is packaged at `test-builds/alpha-uat-135-acd604f` from exact
