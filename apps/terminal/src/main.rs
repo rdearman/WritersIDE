@@ -20446,7 +20446,7 @@ impl AppState {
         self.refresh_selected_spelling_suggestions();
         self.focus_other_pane();
         self.set_spelling_review_notice(&format!(
-            "{} · {count} doc(s) · N/P docs · B scope",
+            "{} · {count} document(s) · N/P next/previous document · B Change Scope",
             unicode_scope_label(scope)
         ));
         self.message =
@@ -20486,7 +20486,7 @@ impl AppState {
         review.suggestions.clear();
         review.selected_suggestion = 0;
         let notice = format!(
-            "Document {}/{} · N/P document · B scope · manuscript unchanged",
+            "Document {}/{} · N/P next/previous document · B Change Scope · manuscript unchanged",
             review.selected_document + 1,
             review.documents.len()
         );
@@ -54523,7 +54523,7 @@ fn spelling_review_detail_text(review: &SpellCheckReview, notice: Option<&str>) 
         })
         .unwrap_or_else(|| "Context: —\nLocation: —".into());
     format!(
-        "Spell Check · {}\n{} · {}\nScope: {} document(s) · B change\n{status}\nNot in dictionary: {}\n{}\n{}\nC Replace · S Suggestions · R Custom\nI Ignore once · A Ignore all\nD Add to dictionary · ↑↓ Next/Prev\nEnter Follow · Esc Close · B Scope",
+        "Spell Check · {}\n{} · {}\nScope: {} document(s)\n{status}\nNot in dictionary: {}\n{}\n{}\nC Replace · S Suggestions · R Custom\nI Ignore once · A Ignore all\nD Add to dictionary · ↑↓ Next/Prev\nEnter Follow · Esc Close · B Change Scope",
         review.document_title,
         review.language,
         progress,
@@ -84234,6 +84234,8 @@ mod tests {
         assert!(review_pane.content.contains("I Ignore once"));
         assert!(review_pane.content.contains("D Add to dictionary"));
         assert!(review_pane.content.contains("Next/Prev"));
+        assert!(review_pane.content.contains("B Change Scope"));
+        assert!(!review_pane.content.contains("B change"));
         assert!(!review_pane.content.contains("mistace · line"));
         let review = state
             .focused_registered_pane_mut()

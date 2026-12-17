@@ -12349,6 +12349,15 @@ fn spell_check_from_review_can_correct_and_reopen_the_open_document() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Spell Check Scope Project");
     let mut app = WriterApp::create_project(&project, "Spell Check Scope Project").unwrap();
+    // This journey verifies Spell Check, not the separately covered exit-time
+    // backup path; use the isolated project preference to keep those concerns
+    // independent.
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
     let chapter = app.create_chapter(None, "Opening", 0).unwrap();
     let first = app.create_scene(chapter, "Arrival", 0).unwrap();
     let second = app.create_scene(chapter, "Aftermath", 1).unwrap();

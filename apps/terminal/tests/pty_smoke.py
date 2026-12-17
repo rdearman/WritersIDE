@@ -8910,6 +8910,11 @@ def main():
                 raise AssertionError("F6 unexpectedly changed the active spelling view")
             if modes == ["spellcheck-current"]:
                 screen = "\n".join(terminal_snapshot(output, 24, 80))
+                if "B Change" not in screen or "B scope" in screen:
+                    raise AssertionError(
+                        "spelling scope action is not clearly named; screen: "
+                        + repr(screen.splitlines())
+                    )
                 if "Context: Baad word. Baad again." not in screen:
                     raise AssertionError(
                         "the active spelling error lacks its source context; screen: "
@@ -9110,7 +9115,7 @@ def main():
                 os.write(master, b"\x13")  # save
                 if not wait_for_screen_fragments((b"[SAVED]",), timeout=5.0):
                     raise AssertionError("corrected manuscript text was not saved; screen: " + repr(terminal_snapshot(output, 24, 80)))
-            request_saved_quit()
+            quit_requested = request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -9118,7 +9123,11 @@ def main():
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("application did not exit cleanly after current-document Spell Check")
+                raise AssertionError(
+                    "application did not exit cleanly after current-document Spell Check; "
+                    f"save/quit prompt detected={quit_requested}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             print("PTY Spell Check passed: selected correction was applied, saved and kept within the open document.")
             return
 
