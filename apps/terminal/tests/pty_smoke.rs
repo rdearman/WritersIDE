@@ -8258,6 +8258,47 @@ fn find_replace_fields_show_focus_caret_and_remain_editable_before_search_in_a_r
 
 #[cfg(target_os = "linux")]
 #[test]
+fn find_replace_review_navigates_highlights_skips_and_applies_individual_matches_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Find Replace Review PTY");
+    let mut app = WriterApp::create_project(&project, "Find Replace Review PTY").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "first cat\nsecond cat\nthird cat")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("find-replace-review")
+        .output()
+        .expect("run Find and Replace review through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Find and Replace review PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "first fox\nsecond cat\nthird fox",
+        "only the two included matches should be replaced"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn view_menu_switches_between_unified_outline_presentations_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

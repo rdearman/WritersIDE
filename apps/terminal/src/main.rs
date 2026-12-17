@@ -2630,6 +2630,85 @@ struct ReplaceTarget {
     selected_matches: Vec<bool>,
 }
 
+fn replace_preview_match_ranges(target: &ReplaceTarget) -> Vec<std::ops::Range<usize>> {
+    story_core::find_matches_with_locale(
+        &target.original,
+        &target.pattern,
+        target.options,
+        &target.language_tag,
+        target.accent_sensitive,
+    )
+    .unwrap_or_default()
+}
+
+fn highlighted_review_lines(
+    source: &str,
+    highlight: Option<std::ops::Range<usize>>,
+) -> Vec<Line<'static>> {
+    let highlight_style = Style::default()
+        .fg(Color::Black)
+        .bg(Color::Yellow)
+        .add_modifier(Modifier::BOLD);
+    let mut offset = 0usize;
+    source
+        .split('\n')
+        .map(|line| {
+            let line_end = offset + line.len();
+            let mut spans = Vec::new();
+            if let Some(range) = highlight
+                .as_ref()
+                .filter(|range| range.start < line_end && range.end > offset)
+            {
+                let start = range.start.saturating_sub(offset).min(line.len());
+                let end = range.end.saturating_sub(offset).min(line.len());
+                if start > 0 {
+                    spans.push(Span::raw(line[..start].to_owned()));
+                }
+                if start < end {
+                    spans.push(Span::styled(line[start..end].to_owned(), highlight_style));
+                }
+                if end < line.len() {
+                    spans.push(Span::raw(line[end..].to_owned()));
+                }
+            } else {
+                spans.push(Span::raw(line.to_owned()));
+            }
+            offset = line_end + 1;
+            Line::from(spans)
+        })
+        .collect()
+}
+
+fn replace_preview_proposed_range(
+    ranges: &[std::ops::Range<usize>],
+    selected: &[bool],
+    active: usize,
+    replacement_len: usize,
+) -> Option<std::ops::Range<usize>> {
+    let active_range = ranges.get(active)?;
+    let preceding_delta: isize = ranges
+        .iter()
+        .take(active)
+        .enumerate()
+        .filter_map(|(index, range)| {
+            selected
+                .get(index)
+                .copied()
+                .unwrap_or(false)
+                .then_some(replacement_len as isize - (range.end - range.start) as isize)
+        })
+        .sum();
+    let start = (active_range.start as isize + preceding_delta)
+        .try_into()
+        .ok()?;
+    let length = if selected.get(active).copied().unwrap_or(false) {
+        replacement_len
+    } else {
+        active_range.end - active_range.start
+    };
+    Some(start..start.checked_add(length)?)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct ReplaceRecoveryFile {
     version: u16,
@@ -2728,6 +2807,15 @@ fn render_find_field(value: &str, cursor: usize, focused: bool) -> String {
     }
     let byte_offset = find_field_byte_offset(value, cursor);
     format!("{}▏{}", &value[..byte_offset], &value[byte_offset..])
+}
+
+fn is_find_panel_control_key(key: KeyEvent) -> bool {
+    matches!(
+        key.code,
+        KeyCode::F(2..=9) | KeyCode::Enter | KeyCode::Esc | KeyCode::Tab | KeyCode::BackTab
+    ) || (key.code == KeyCode::F(11) || key.code == KeyCode::F(12))
+        || (key.code == KeyCode::Char('h') && key.modifiers == KeyModifiers::CONTROL)
+        || (key.modifiers == KeyModifiers::ALT && matches!(key.code, KeyCode::Char('a'..='z')))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -18120,6 +18208,28 @@ impl AppState {
             (current + positions.len() - 1) % positions.len()
         };
         (self.replace_preview_target, self.replace_preview_match) = positions[next];
+        self.update_replace_preview_scroll();
+    }
+    fn update_replace_preview_scroll(&mut self) {
+        let Some(target) = self
+            .pending_replace
+            .as_ref()
+            .and_then(|targets| targets.get(self.replace_preview_target))
+        else {
+            return;
+        };
+        let ranges = replace_preview_match_ranges(target);
+        let Some(active) = ranges.get(self.replace_preview_match) else {
+            return;
+        };
+        let source_line = target.original[..active.start]
+            .bytes()
+            .filter(|byte| *byte == b'\n')
+            .count();
+        // The preview has four context rows before the Original text. Scroll
+        // the active occurrence to the top of the pane instead of leaving
+        // later matches below the current viewport.
+        self.scroll = source_line + 4;
     }
     fn toggle_replace_preview_match(&mut self) {
         let Some(target) = self
@@ -18261,6 +18371,7 @@ impl AppState {
             self.replace_preview_target = 0;
             self.replace_preview_match = 0;
             self.scroll = 0;
+            self.update_replace_preview_scroll();
             self.message = format!(
                 "Review changes: {total} replacement(s) in {target_count} scene(s) · Enter applies · Esc returns to Find and Replace"
             );
@@ -49944,26 +50055,38 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     .get(s.replace_preview_match)
                     .copied()
                     .unwrap_or(false);
-                let preview = format!(
-                    "Scene: {}\nMatch {}/{} · {} · Alt+I include/exclude match · Alt+P include/exclude scene\n\n--- Original ---\n{}\n\n--- Proposed changes ---\n{}",
-                    target.title,
-                    s.replace_preview_match + 1,
-                    target.replacements,
-                    if match_selected {
-                        "selected"
-                    } else {
-                        "skipped"
-                    },
-                    target.original,
-                    proposed
+                let ranges = replace_preview_match_ranges(target);
+                let original_match = ranges.get(s.replace_preview_match).cloned();
+                let proposed_match = replace_preview_proposed_range(
+                    &ranges,
+                    &target.selected_matches,
+                    s.replace_preview_match,
+                    target.replacement.len(),
                 );
-                (
-                    preview
-                        .lines()
-                        .map(|line| Line::from(line.to_owned()))
-                        .collect(),
-                    format!("Review Changes — {}", target.title),
-                )
+                let mut lines = vec![
+                    Line::from(format!(
+                        "Match {}/{} · {} · Alt+I include/exclude match · Alt+P include/exclude scene",
+                        s.replace_preview_match + 1,
+                        target.replacements,
+                        if match_selected {
+                            "selected"
+                        } else {
+                            "skipped"
+                        }
+                    )),
+                    Line::from(
+                        "Use Alt+N to move between occurrences; Enter applies selected replacements; Esc returns to the fields.",
+                    ),
+                    Line::from(""),
+                    Line::from("--- Original · current occurrence highlighted ---"),
+                ];
+                lines.extend(highlighted_review_lines(&target.original, original_match));
+                lines.push(Line::from(""));
+                lines.push(Line::from(
+                    "--- Proposed changes · current replacement highlighted ---",
+                ));
+                lines.extend(highlighted_review_lines(&proposed, proposed_match));
+                (lines, format!("Review Changes — {}", target.title))
             } else {
                 (Vec::new(), "Review Changes".into())
             }
@@ -67146,6 +67269,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             "Pasted ‘{}’ with fresh identities · copied subtree selected",
             duplicate.1
         );
+        return Ok(false);
+    }
+    if s.find_panel.is_some() && is_find_panel_control_key(k) {
+        handle_find_panel_key(s, k)?;
         return Ok(false);
     }
     if let Some(command) = registered_global_command_for_key(s, k) {
@@ -98099,6 +98226,100 @@ mod tests {
         .unwrap();
         assert_eq!(state.app.load_scene_text(first).unwrap().0, "cat cat");
         assert_eq!(state.app.load_scene_text(second).unwrap().0, "cat cat");
+    }
+
+    #[test]
+    fn replacement_review_highlights_and_scrolls_each_occurrence_before_apply() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "First", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "first cat\nsecond cat\nthird cat")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.find_panel = Some(FindPanel {
+            replacing: true,
+            mode: story_core::FindMode::Normal,
+            case_sensitive: true,
+            whole_word: true,
+            accent_sensitive: false,
+            scope: "current".into(),
+            pattern: "cat".into(),
+            replacement: "fox".into(),
+            pattern_cursor: 3,
+            replacement_cursor: 3,
+            scope_cursor: 7,
+            field: FindPanelField::Pattern,
+            history_position: None,
+            history_draft: None,
+        });
+        state
+            .stage_replace_preview(
+                "current",
+                "cat",
+                "fox",
+                story_core::FindOptions {
+                    mode: story_core::FindMode::Normal,
+                    case_sensitive: true,
+                    whole_word: true,
+                },
+                false,
+            )
+            .unwrap();
+
+        let draw = |state: &mut AppState| {
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 12)).unwrap();
+            terminal.draw(|frame| draw(frame, state)).unwrap();
+            let buffer = terminal.backend().buffer();
+            (0..buffer.area.height)
+                .filter_map(|y| {
+                    let cells = (0..buffer.area.width)
+                        .map(|x| buffer.cell((x, y)).unwrap())
+                        .collect::<Vec<_>>();
+                    cells
+                        .iter()
+                        .any(|cell| cell.bg == Color::Yellow)
+                        .then(|| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+                })
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(state.scroll, 4, "first match is scrolled into view");
+        let first_highlight = draw(&mut state);
+        assert!(
+            first_highlight.iter().any(|line| line.contains("cat")),
+            "first occurrence should be highlighted: {first_highlight:?}"
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('n'), KeyModifiers::ALT),
+        )
+        .unwrap();
+        assert_eq!(state.replace_preview_match, 1, "{}", state.message);
+        assert_eq!(state.scroll, 5, "next match scrolls into view");
+        let highlighted = draw(&mut state);
+        assert!(
+            highlighted.iter().any(|line| line.contains("cat")),
+            "second occurrence should be highlighted: {highlighted:?}"
+        );
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('i'), KeyModifiers::ALT),
+        )
+        .unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "first fox\nsecond cat\nthird fox"
+        );
     }
 
     #[test]

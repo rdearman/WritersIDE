@@ -313,6 +313,7 @@ def main():
     date_time_insertion = modes == ["date-time-insertion"]
     date_time_unavailable = modes == ["date-time-unavailable"]
     find_replace_focus = modes == ["find-replace-focus"]
+    find_replace_review = modes == ["find-replace-review"]
     delete_sentence = modes == ["delete-sentence"]
     same_chapter_move = modes == ["same-chapter-move"]
     structural_move = modes == ["structural-move"]
@@ -12849,6 +12850,48 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after the Find and Replace focus test")
             print("PTY Find and Replace focus passed: empty fields show a caret, replacement-first entry works, and Esc preserves prose.")
+            return
+
+        if find_replace_review:
+            review_start = len(output)
+            os.write(master, b"\x1b[21~")  # F10 opens the menu bar.
+            read_for(0.2)
+            os.write(master, b"\x1b[C")  # Edit menu.
+            select_visible_menu_item("Find and Replace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), review_start, timeout=3.0):
+                raise AssertionError("Find and Replace did not open for occurrence review")
+            os.write(master, b"cat\tfox\r")  # Find, replacement, then preview.
+            if not wait_for_screen_fragments(
+                (b"Match 1/3", b"current occurrence highlighted"), review_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "replacement review did not identify and highlight occurrence one: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1bn")  # Alt+N: next occurrence, despite menu mnemonic overlap.
+            if not wait_for_screen_fragments((b"Match 2/3", b"second cat"), review_start, timeout=3.0):
+                raise AssertionError(
+                    "Alt+N did not navigate and scroll to occurrence two: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1bi")  # Alt+I: skip only this occurrence.
+            if not wait_for_screen_fragments((b"Match 2/3", b"skipped"), review_start, timeout=3.0):
+                raise AssertionError("Alt+I did not visibly mark occurrence two as skipped")
+            os.write(master, b"\r")  # Apply included matches only.
+            if not wait_for_screen_fragments((b"Applied 2 replacement(s) to 1 scene(s)",), review_start, timeout=3.0):
+                raise AssertionError("review did not report the two applied replacements")
+            read_for(0.2)
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after the Find and Replace review test")
+            print("PTY Find and Replace review passed: Alt+N navigates, Alt+I skips one highlighted match, and only included matches persist.")
             return
 
         if bulk_outline_insert:
