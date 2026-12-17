@@ -7436,6 +7436,13 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.set_custom_field_for_owner(owner, field, value)?)
     }
+    pub fn clear_custom_field_for_owner(
+        &mut self,
+        owner: CustomFieldOwner,
+        field: FieldId,
+    ) -> Result<()> {
+        Ok(self.store.clear_custom_field_for_owner(owner, field)?)
+    }
     pub fn list_scene_custom_field_sort_values(
         &self,
         field: FieldId,

@@ -1,3 +1,39 @@
+# Character metadata extension — working checkpoint, 17 December 2026
+
+The current uncommitted increment extends the existing typed custom metadata
+infrastructure to Characters for #121. Character-owned values use stable
+Character IDs and the existing custom field definitions; there is no parallel
+metadata store. Schema migration 70 rebuilds the two owner-constrained tables
+while copying their existing rows, and the normal verified pre-upgrade backup
+path runs before upgrade. New and existing characters receive applicable
+defaults; deleting a character clears its owner values. Enum metadata appears
+in the character profile and opens a keyboard value chooser, including Clear
+for optional fields. The shared field manager now exposes editing of Enum
+choices.
+
+Focused checks passed on the working tree:
+
+- `cargo check -p story-storage -p writers-ide-terminal --tests`
+- `cargo test -p story-storage migration_70_preserves_existing_owner_metadata_and_adds_character_scope -- --nocapture`
+- `cargo test -p story-storage migration_69_releases_inactive_book_root_positions -- --nocapture`
+- `cargo test -p story-storage character_custom_enum_metadata_applies_to_existing_and_new_characters_and_survives_reopen -- --nocapture`
+- `cargo test -p writers-ide-terminal --bin writers-ide-terminal character_profile_opens_shared_custom_metadata_editor -- --nocapture`
+- `cargo test -p writers-ide-terminal --test pty_smoke production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist -- --nocapture`
+- `cargo fmt --all`, `git diff --check`
+
+The three-pane production journey now creates/edits a character categorical
+field and verifies the persisted enum after closing and reopening. This is
+automated evidence only. No full T4 was run; human acceptance is open. The
+complete `story-storage` suite was not repeated after updating its schema-version
+expectations; the previous 11 failures were version-number assertions and each
+was individually rerun successfully.
+
+Worktree changes are not yet committed/pushed. Do not stage untracked `.serena/`,
+`UAT/`, Python caches or author data. Next: finish focused lint and diff checks,
+commit/push this metadata increment, then continue #121 virtual cast grouping
+and search. Alpha 136 remains the latest immutable UAT until a coherent later
+checkpoint is packaged.
+
 # Beta 1 continuation checkpoint — 17 December 2026
 
 ## Write or Die implementation checkpoint

@@ -5582,6 +5582,26 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
 
+            # The Characters inspector uses the same typed custom metadata
+            # store and field dialogue as the Outliner. Select its custom
+            # metadata row, assign a categorical value, and verify it is
+            # immediately visible before leaving the pane.
+            os.write(master, b"\x1b[B" * 6 + b"\r")
+            if not wait_for_screen_fragments((b"Custom Metadata", b"company:"), timeout=3.0):
+                raise AssertionError(
+                    "the character profile did not open its custom metadata fields; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Choose Custom Metadata Value", b"House Vale", b"House Orin"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "the character company field did not open its choice dialogue; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[B\r")
+
             # Associate this new cast member through the linked inspector.
             os.write(master, b"\x1c3\t" + b"\x1b[B" * 4 + b"\r")
             if not wait_for_screen_fragments((b"Edit Characters", b"Neris Vale"), timeout=4.0):

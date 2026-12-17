@@ -2572,6 +2572,7 @@ pub enum CustomFieldOwnerKind {
     Section,
     Chapter,
     Scene,
+    Character,
 }
 
 /// Stable identity of a manuscript object that can own custom metadata.
@@ -2581,6 +2582,7 @@ pub enum CustomFieldOwner {
     Section(NodeId),
     Chapter(NodeId),
     Scene(SceneId),
+    Character(CharacterId),
 }
 
 /// A manuscript object whose planned word target participates in the
@@ -2624,6 +2626,7 @@ impl CustomFieldOwner {
             Self::Section(_) => CustomFieldOwnerKind::Section,
             Self::Chapter(_) => CustomFieldOwnerKind::Chapter,
             Self::Scene(_) => CustomFieldOwnerKind::Scene,
+            Self::Character(_) => CustomFieldOwnerKind::Character,
         }
     }
 
@@ -2632,6 +2635,7 @@ impl CustomFieldOwner {
             Self::Book(id) => id.to_string(),
             Self::Section(id) | Self::Chapter(id) => id.to_string(),
             Self::Scene(id) => id.to_string(),
+            Self::Character(id) => id.to_string(),
         }
     }
 }

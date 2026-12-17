@@ -91,6 +91,7 @@ const MIGRATION_66: &str = include_str!("../migrations/0066_scope_root_structura
 const MIGRATION_67: &str = include_str!("../migrations/0067_scene_subtree_recovery.sql");
 const MIGRATION_68: &str = include_str!("../migrations/0068_character_workspace.sql");
 const MIGRATION_69: &str = include_str!("../migrations/0069_active_root_structural_order.sql");
+const MIGRATION_70: &str = include_str!("../migrations/0070_character_custom_metadata.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -2116,6 +2117,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_59}\nINSERT INTO schema_migrations(version,applied_at) VALUES(59,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\n{MIGRATION_65}\nINSERT INTO schema_migrations(version,applied_at) VALUES(65,'{}');\n{MIGRATION_66}\nINSERT INTO schema_migrations(version,applied_at) VALUES(66,'{}');\n{MIGRATION_67}\nINSERT INTO schema_migrations(version,applied_at) VALUES(67,'{}');\n{MIGRATION_68}\nINSERT INTO schema_migrations(version,applied_at) VALUES(68,'{}');\n{MIGRATION_69}\nINSERT INTO schema_migrations(version,applied_at) VALUES(69,'{}');\nCOMMIT;", now(), now(), now(), now(), now(), now(), now(), now(), now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_70}\nINSERT INTO schema_migrations(version,applied_at) VALUES(70,'{}');\nCOMMIT;", now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy,word_budget_mode) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13,?14)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str(),if cfg.target_words.is_some() { "manual" } else { "unallocated" }])?;
         let observed_database_version =
@@ -2143,7 +2145,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..69).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..70).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -2189,7 +2191,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 69 {
+        if version > 70 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2466,6 +2468,10 @@ impl ProjectStore {
         }
         if current_version == 68 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_69}\nINSERT INTO schema_migrations(version,applied_at) VALUES(69,'{}');\nCOMMIT;", now()))?;
+            current_version = 69;
+        }
+        if current_version == 69 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_70}\nINSERT INTO schema_migrations(version,applied_at) VALUES(70,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -9588,10 +9594,13 @@ impl ProjectStore {
                 "character name cannot be empty".into(),
             ));
         }
-        self.conn.execute(
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        tx.execute(
             "INSERT INTO character(id,name,preferred_name) VALUES(?1,?2,?2)",
             params![id.to_string(), name],
         )?;
+        insert_custom_field_owner_defaults(&tx, &id.to_string(), "character")?;
+        tx.commit()?;
         Ok(())
     }
     pub fn get_character(&self, id: CharacterId) -> Result<Character> {
@@ -9722,12 +9731,16 @@ impl ProjectStore {
         Ok(())
     }
     pub fn delete_character(&mut self, id: CharacterId) -> Result<()> {
-        let changed = self
-            .conn
-            .execute("DELETE FROM character WHERE id=?1", [id.to_string()])?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let changed = tx.execute("DELETE FROM character WHERE id=?1", [id.to_string()])?;
         if changed == 0 {
             return Err(StorageError::NotFound(format!("character {id}")));
         }
+        tx.execute(
+            "DELETE FROM custom_field_owner_value WHERE owner_kind='character' AND owner_id=?1",
+            [id.to_string()],
+        )?;
+        tx.commit()?;
         Ok(())
     }
     pub fn list_characters(&self) -> Result<Vec<CharacterSummary>> {
@@ -14248,7 +14261,7 @@ impl ProjectStore {
         self.define_custom_field_for_owners(def, &[CustomFieldOwnerKind::Scene])
     }
 
-    /// Define one typed custom field for one or more structural owner types.
+    /// Define one typed custom field for one or more supported owner types.
     /// The field definition, enum options and validation are shared; owner
     /// applicability is recorded separately from values.
     pub fn define_custom_field_for_owners(
@@ -14390,6 +14403,13 @@ impl ProjectStore {
                         )?;
                         statement
                             .query_map([owner_kind], |row| row.get(0))?
+                            .collect::<std::result::Result<_, _>>()?
+                    }
+                    CustomFieldOwnerKind::Character => {
+                        let mut statement =
+                            tx.prepare("SELECT id FROM character ORDER BY name COLLATE NOCASE,id")?;
+                        statement
+                            .query_map([], |row| row.get(0))?
                             .collect::<std::result::Result<_, _>>()?
                     }
                     CustomFieldOwnerKind::Scene => unreachable!(),
@@ -14889,7 +14909,7 @@ impl ProjectStore {
             .collect())
     }
 
-    /// Read typed values for a Book, Section, Chapter or Scene using the same
+    /// Read typed values for a Book, Section, Chapter, Scene or Character using the same
     /// field definitions and validation rules. Scene values continue to use
     /// their established scene tables while structural owners use the tagged
     /// owner-value table introduced in schema 62.
@@ -14966,6 +14986,43 @@ impl ProjectStore {
         Ok(())
     }
 
+    /// Clear an optional typed value for any supported metadata owner while
+    /// retaining the shared field definition and its applicability.
+    pub fn clear_custom_field_for_owner(
+        &mut self,
+        owner: CustomFieldOwner,
+        field: FieldId,
+    ) -> Result<()> {
+        self.validate_custom_field_owner(owner)?;
+        if let CustomFieldOwner::Scene(scene) = owner {
+            return self.clear_custom_field(scene, field);
+        }
+        let applicable = self
+            .custom_field_definitions_for_owner(owner.kind())?
+            .iter()
+            .any(|definition| definition.id == field);
+        if !applicable {
+            return Err(StorageError::Invalid(
+                "custom field does not apply to this manuscript item".into(),
+            ));
+        }
+        let definition = self
+            .list_custom_field_definitions()?
+            .into_iter()
+            .find(|definition| definition.id == field)
+            .ok_or_else(|| StorageError::NotFound(field.to_string()))?;
+        if definition.required {
+            return Err(StorageError::Invalid(
+                "a required custom field cannot be cleared".into(),
+            ));
+        }
+        self.conn.execute(
+            "DELETE FROM custom_field_owner_value WHERE owner_kind=?1 AND owner_id=?2 AND field_id=?3",
+            params![custom_field_owner_kind(owner.kind()), owner.id(), field.to_string()],
+        )?;
+        Ok(())
+    }
+
     fn validate_custom_field_owner(&self, owner: CustomFieldOwner) -> Result<()> {
         let id = owner.id();
         let exists = match owner {
@@ -14981,6 +15038,11 @@ impl ProjectStore {
             CustomFieldOwner::Scene(scene) => {
                 self.conn.query_row("SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1 AND archived=0)",[scene.to_string()],|row|row.get::<_,bool>(0))?
             }
+            CustomFieldOwner::Character(character) => self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM character WHERE id=?1)",
+                [character.to_string()],
+                |row| row.get::<_, bool>(0),
+            )?,
         };
         if !exists {
             return Err(StorageError::NotFound(format!(
@@ -17640,6 +17702,7 @@ fn custom_field_owner_kind(owner: CustomFieldOwnerKind) -> &'static str {
         CustomFieldOwnerKind::Section => "section",
         CustomFieldOwnerKind::Chapter => "chapter",
         CustomFieldOwnerKind::Scene => "scene",
+        CustomFieldOwnerKind::Character => "character",
     }
 }
 
@@ -17653,6 +17716,14 @@ fn insert_structural_custom_field_defaults(
         "chapter" => "chapter",
         _ => return Ok(()),
     };
+    insert_custom_field_owner_defaults(transaction, &node.to_string(), owner_kind)
+}
+
+fn insert_custom_field_owner_defaults(
+    transaction: &rusqlite::Transaction<'_>,
+    owner_id: &str,
+    owner_kind: &str,
+) -> Result<()> {
     let defaults = {
         let mut statement = transaction.prepare(
             "SELECT d.id,d.field_type,d.default_text,d.default_integer,d.default_decimal,d.default_boolean,d.reference_kind
@@ -17702,7 +17773,7 @@ fn insert_structural_custom_field_defaults(
             custom_field_value_columns(&value)?;
         transaction.execute(
             "INSERT INTO custom_field_owner_value(owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-            params![owner_kind,node.to_string(),field_id.to_string(),text,integer,decimal,boolean,entity_ref,entity_refs],
+            params![owner_kind,owner_id,field_id.to_string(),text,integer,decimal,boolean,entity_ref,entity_refs],
         )?;
     }
     Ok(())
@@ -18090,7 +18161,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            69
+            70
         );
     }
 
@@ -18709,7 +18780,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 69);
+        assert_eq!(version, 70);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -18768,7 +18839,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 69);
+        assert_eq!(schema_version, 70);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -19940,7 +20011,7 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
                    WHERE parent_id IS NULL AND parent_scene_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version=69;",
+                 DELETE FROM schema_migrations WHERE version IN (69,70);",
             )
             .unwrap();
         drop(database);
@@ -19968,8 +20039,104 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            69
+            70
         );
+    }
+
+    #[test]
+    fn migration_70_preserves_existing_owner_metadata_and_adds_character_scope() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Schema 69 Character Metadata");
+        let mut store = ProjectStore::create(&project, "Schema 69 Character Metadata").unwrap();
+        let book = store.get_project().unwrap().id;
+        let field = CustomFieldDefinition {
+            id: FieldId::new(),
+            name: "series-name".into(),
+            field_type: FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        };
+        store
+            .define_custom_field_for_owners(&field, &[CustomFieldOwnerKind::Book])
+            .unwrap();
+        store
+            .set_custom_field_for_owner(
+                CustomFieldOwner::Book(book),
+                field.id,
+                &FieldValue::Text("The Vale Cycle".into()),
+            )
+            .unwrap();
+        drop(store);
+
+        let database = Connection::open(project.join("story.db")).unwrap();
+        database
+            .execute_batch(
+                "PRAGMA foreign_keys=OFF;
+                 BEGIN IMMEDIATE;
+                 DROP TRIGGER custom_field_owner_validate_insert;
+                 DROP TRIGGER custom_field_owner_validate_update;
+                 ALTER TABLE custom_field_owner_value RENAME TO custom_field_owner_value_v70;
+                 ALTER TABLE custom_field_applicability RENAME TO custom_field_applicability_v70;
+                 CREATE TABLE custom_field_applicability (
+                   field_id TEXT NOT NULL REFERENCES custom_field_definition(id) ON DELETE CASCADE,
+                   owner_kind TEXT NOT NULL CHECK(owner_kind IN ('book','section','chapter','scene')),
+                   PRIMARY KEY(field_id,owner_kind)
+                 );
+                 INSERT INTO custom_field_applicability SELECT field_id,owner_kind FROM custom_field_applicability_v70;
+                 CREATE TABLE custom_field_owner_value (
+                   owner_kind TEXT NOT NULL CHECK(owner_kind IN ('book','section','chapter','scene')),
+                   owner_id TEXT NOT NULL,
+                   field_id TEXT NOT NULL REFERENCES custom_field_definition(id) ON DELETE RESTRICT,
+                   text_value TEXT, integer_value INTEGER, decimal_value TEXT,
+                   boolean_value INTEGER CHECK(boolean_value IS NULL OR boolean_value IN (0,1)),
+                   entity_ref TEXT, entity_refs TEXT,
+                   CHECK ((text_value IS NOT NULL) + (integer_value IS NOT NULL) +
+                          (decimal_value IS NOT NULL) + (boolean_value IS NOT NULL) +
+                          (entity_ref IS NOT NULL) + (entity_refs IS NOT NULL) = 1),
+                   PRIMARY KEY(owner_kind,owner_id,field_id),
+                   FOREIGN KEY(field_id,owner_kind) REFERENCES custom_field_applicability(field_id,owner_kind) ON DELETE CASCADE
+                 );
+                 INSERT INTO custom_field_owner_value SELECT owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value_v70;
+                 DROP TABLE custom_field_owner_value_v70;
+                 DROP TABLE custom_field_applicability_v70;
+                 DELETE FROM schema_migrations WHERE version=70;
+                 COMMIT;
+                 PRAGMA foreign_keys=ON;",
+            )
+            .unwrap();
+        drop(database);
+
+        let mut upgraded = ProjectStore::open(&project).unwrap();
+        assert!(upgraded.pre_upgrade_backup.is_some());
+        assert_eq!(
+            upgraded
+                .custom_field_values_for_owner(CustomFieldOwner::Book(book))
+                .unwrap(),
+            vec![(field, Some(FieldValue::Text("The Vale Cycle".into())))]
+        );
+        let character = CharacterId::new();
+        upgraded.add_character(character, "Mara").unwrap();
+        let character_field = CustomFieldDefinition {
+            id: FieldId::new(),
+            name: "faction".into(),
+            field_type: FieldType::Enum,
+            required: false,
+            default_value: Some(FieldValue::Enum("House Vale".into())),
+            enum_values: vec!["House Vale".into(), "House Orin".into()],
+            reference_kind: None,
+        };
+        upgraded
+            .define_custom_field_for_owners(&character_field, &[CustomFieldOwnerKind::Character])
+            .unwrap();
+        assert_eq!(
+            upgraded
+                .custom_field_values_for_owner(CustomFieldOwner::Character(character))
+                .unwrap(),
+            vec![(character_field, Some(FieldValue::Enum("House Vale".into())))]
+        );
+        upgraded.validate().unwrap();
     }
 
     #[test]
@@ -20440,7 +20607,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 69);
+        assert_eq!(version, 70);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -20797,7 +20964,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 69);
+        assert_eq!(schema_version, 70);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -20864,7 +21031,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 69);
+        assert_eq!(schema_version, 70);
         let tables: i64 = store
             .conn
             .query_row(
@@ -21546,6 +21713,75 @@ mod tests {
                 .unwrap(),
             Vec::<CustomFieldDefinition>::new()
         );
+    }
+
+    #[test]
+    fn character_custom_enum_metadata_applies_to_existing_and_new_characters_and_survives_reopen() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Character Metadata");
+        let mut store = ProjectStore::create(&project, "Character Metadata").unwrap();
+        let existing = CharacterId::new();
+        store.add_character(existing, "Mara").unwrap();
+        let field = FieldId::new();
+        let definition = CustomFieldDefinition {
+            id: field,
+            name: "company".into(),
+            field_type: FieldType::Enum,
+            required: false,
+            default_value: Some(FieldValue::Enum("House Vale".into())),
+            enum_values: vec!["House Vale".into(), "House Orin".into()],
+            reference_kind: None,
+        };
+        store
+            .define_custom_field_for_owners(&definition, &[CustomFieldOwnerKind::Character])
+            .unwrap();
+        assert_eq!(
+            store
+                .custom_field_values_for_owner(CustomFieldOwner::Character(existing))
+                .unwrap(),
+            vec![(
+                definition.clone(),
+                Some(FieldValue::Enum("House Vale".into()))
+            )]
+        );
+
+        let later = CharacterId::new();
+        store.add_character(later, "Orin").unwrap();
+        store
+            .set_custom_field_for_owner(
+                CustomFieldOwner::Character(later),
+                field,
+                &FieldValue::Enum("House Orin".into()),
+            )
+            .unwrap();
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened
+                .custom_field_values_for_owner(CustomFieldOwner::Character(later))
+                .unwrap(),
+            vec![(definition, Some(FieldValue::Enum("House Orin".into())))]
+        );
+        reopened
+            .clear_custom_field_for_owner(CustomFieldOwner::Character(later), field)
+            .unwrap();
+        assert_eq!(
+            reopened
+                .custom_field_values_for_owner(CustomFieldOwner::Character(later))
+                .unwrap()[0]
+                .1,
+            None
+        );
+        reopened.delete_character(later).unwrap();
+        assert!(!reopened
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM custom_field_owner_value WHERE owner_kind='character' AND owner_id=?1)",
+                [later.to_string()],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap());
     }
 
     #[test]
@@ -23095,7 +23331,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 69))
+            .map(|version| assert_eq!(version, 70))
             .unwrap();
     }
 
@@ -23517,7 +23753,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 69);
+        assert_eq!(version, 70);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -25935,7 +26171,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 69);
+        assert_eq!(version, 70);
     }
 
     #[test]
@@ -27229,7 +27465,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 69);
+        assert_eq!(version, 70);
     }
 
     #[test]
@@ -28137,7 +28373,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 69);
+        assert_eq!(version, 70);
     }
 
     #[test]

@@ -8281,6 +8281,19 @@ fn production_pty_three_pane_character_and_scene_metadata_workspaces_are_editabl
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "The archive door stood open.")
         .unwrap();
+    app.define_custom_field_for_owners(
+        &story_core::CustomFieldDefinition {
+            id: story_core::FieldId::new(),
+            name: "company".into(),
+            field_type: story_core::FieldType::Enum,
+            required: false,
+            default_value: None,
+            enum_values: vec!["House Vale".into(), "House Orin".into()],
+            reference_kind: None,
+        },
+        &[story_core::CustomFieldOwnerKind::Character],
+    )
+    .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -8313,6 +8326,16 @@ fn production_pty_three_pane_character_and_scene_metadata_workspaces_are_editabl
     assert_eq!(
         reopened.get_character(character.id).unwrap().goals,
         "Keep the archive safe"
+    );
+    assert_eq!(
+        reopened
+            .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character.id))
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.name == "company")
+            .and_then(|(_, value)| value),
+        Some(story_core::FieldValue::Enum("House Orin".into())),
+        "the character metadata value is stored through the shared typed metadata service"
     );
     assert!(
         reopened

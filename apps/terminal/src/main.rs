@@ -29628,9 +29628,19 @@ impl AppState {
     }
 
     fn selected_custom_metadata_owner(&self) -> Option<story_core::CustomFieldOwner> {
-        let pane = self
-            .focused_registered_pane()
-            .filter(|pane| pane.workspace == Workspace::Outline);
+        let pane = self.focused_registered_pane();
+        if let Some(pane) = pane.filter(|pane| {
+            pane.workspace == Workspace::Characters
+                && pane.source_key.eq_ignore_ascii_case("workspace:characters")
+        }) {
+            return self
+                .app
+                .list_characters()
+                .ok()?
+                .get(pane.selected)
+                .map(|character| story_core::CustomFieldOwner::Character(character.id));
+        }
+        let pane = pane.filter(|pane| pane.workspace == Workspace::Outline);
         let row = if let Some(pane) = pane {
             outline_rows_for_pane(self, pane)
                 .get(pane.selected)
@@ -29649,8 +29659,7 @@ impl AppState {
 
     fn open_outline_item_custom_metadata_picker(&mut self) {
         let Some(owner) = self.selected_custom_metadata_owner() else {
-            self.message =
-                "Select a Book, Section, Chapter or Scene to edit custom metadata".into();
+            self.message = "Select an item with custom metadata to edit its fields".into();
             return;
         };
         let fields = match self.app.custom_field_values_for_owner(owner) {
@@ -29679,7 +29688,7 @@ impl AppState {
         self.pending_owner_custom_field = None;
         self.pending_owner_custom_field_management = None;
         self.help_panel = Some(HelpPanel {
-            title: "Outline Item Custom Metadata".into(),
+            title: "Custom Metadata".into(),
             lines,
             scroll: 0,
         });
@@ -30857,6 +30866,10 @@ impl AppState {
         }
         if field == 7 {
             self.open_character_choice_picker(character, CharacterChoiceField::PrimaryPlotline)?;
+            return Ok(());
+        }
+        if field == 9 {
+            self.open_outline_item_custom_metadata_picker();
             return Ok(());
         }
         let record = self.app.get_character(character)?;
@@ -32041,6 +32054,7 @@ impl AppState {
                 story_core::CustomFieldOwnerKind::Section,
                 story_core::CustomFieldOwnerKind::Chapter,
                 story_core::CustomFieldOwnerKind::Scene,
+                story_core::CustomFieldOwnerKind::Character,
             ]
             .into_iter()
             .map(|kind| {
@@ -32059,7 +32073,7 @@ impl AppState {
                 lines,
                 scroll: 0,
             });
-            self.message = "Space toggles types · Enter continues · Esc cancels".into();
+            self.message = "Space toggles owner types · Enter continues · Esc cancels".into();
             return;
         }
         self.mode = Some('D');
@@ -32231,13 +32245,14 @@ impl AppState {
                     .map(str::trim)
                     .map(str::to_owned)
                     .collect::<Vec<_>>();
-                let (scene_id, field_id, field_name) = {
+                let (scene_id, owner, field_id, field_name) = {
                     let pending = self
                         .pending_custom_field_definition
                         .as_ref()
                         .ok_or("custom choice editor expired")?;
                     (
                         pending.scene_id,
+                        pending.owner,
                         pending.field_id.ok_or("custom field identity is missing")?,
                         pending.name.as_deref().unwrap_or("custom field").to_owned(),
                     )
@@ -32254,7 +32269,9 @@ impl AppState {
                 self.mode = None;
                 self.prompt.clear();
                 self.refresh()?;
-                self.select_scene_in_current_outliner(scene_id);
+                if matches!(owner, Some(story_core::CustomFieldOwner::Scene(_)) | None) {
+                    self.select_scene_in_current_outliner(scene_id);
+                }
                 self.message = format!("Updated choices for {field_name}");
             }
             CustomFieldDefinitionStage::EditDefault => {
@@ -46788,6 +46805,7 @@ fn custom_field_owner_label(owner: story_core::CustomFieldOwnerKind) -> &'static
         story_core::CustomFieldOwnerKind::Section => "Section",
         story_core::CustomFieldOwnerKind::Chapter => "Chapter",
         story_core::CustomFieldOwnerKind::Scene => "Scene",
+        story_core::CustomFieldOwnerKind::Character => "Character",
     }
 }
 
@@ -64079,7 +64097,7 @@ fn character_workspace_detail_for_pane(
         )
     };
     format!(
-        "{} · {}\n\nProfile · Tab to focus fields · ↑/↓ select · Enter edit · Esc return\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n\n{} directional relationship(s)\nAssociated scenes: {}\n\nCharacters menu: New Character · Edit Selected Character · Character Relationship Matrix · Browse Scenes",
+        "{} · {}\n\nProfile · Tab to focus fields · ↑/↓ select · Enter edit · Esc return\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n\n{} directional relationship(s)\nAssociated scenes: {}\n\nCharacters menu: New Character · Edit Selected Character · Character Relationship Matrix · Browse Scenes",
         character.preferred_name,
         character_role_label(&character.id, &s.app),
         field(0, "Preferred name", &character.preferred_name),
@@ -64103,6 +64121,22 @@ fn character_workspace_detail_for_pane(
         ),
         field(7, "Primary plotline", &plotline),
         field(8, "Notes", empty_as_dash(&character.notes)),
+        field(
+            9,
+            "Custom metadata",
+            &s.app
+                .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(
+                    character.id
+                ))
+                .map(|fields| {
+                    if fields.is_empty() {
+                        "None · Enter to add".to_owned()
+                    } else {
+                        format!("{} field(s) · Enter to edit", fields.len())
+                    }
+                })
+                .unwrap_or_else(|_| "Unavailable".to_owned()),
+        ),
         relations.len(),
         if scenes.is_empty() {
             "None".into()
@@ -66445,7 +66479,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
-        if panel_title == Some("Outline Item Custom Metadata") {
+        if panel_title == Some("Custom Metadata") {
             match k.code {
                 KeyCode::Esc => {
                     s.help_panel = None;
@@ -66478,13 +66512,35 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     } else if selected < fields.len() + empty_offset {
                         let field = &fields[selected - empty_offset];
                         s.pending_owner_custom_field = Some((owner, field.0.id));
-                        s.prompt = custom_field_prompt_value(s, &field.0, field.1.clone());
-                        s.prompt_cursor = grapheme_count(&s.prompt);
-                        s.mode = Some('E');
-                        s.message = format!(
-                            "Edit {} for selected outline item · Enter saves · Esc cancels",
-                            field.0.name
-                        );
+                        if field.0.field_type == story_core::FieldType::Enum {
+                            let mut lines = field.0.enum_values.clone();
+                            if !field.0.required {
+                                lines.push("Clear value".into());
+                            }
+                            let current = match field.1.as_ref() {
+                                Some(story_core::FieldValue::Enum(value)) => field
+                                    .0
+                                    .enum_values
+                                    .iter()
+                                    .position(|choice| choice == value),
+                                _ => None,
+                            };
+                            s.help_panel = Some(HelpPanel {
+                                title: "Choose Custom Metadata Value".into(),
+                                lines,
+                                scroll: current.unwrap_or(0),
+                            });
+                            s.message = format!(
+                                "{} · ↑/↓ choose a value · Enter applies · Esc cancels",
+                                field.0.name
+                            );
+                        } else {
+                            s.prompt = custom_field_prompt_value(s, &field.0, field.1.clone());
+                            s.prompt_cursor = grapheme_count(&s.prompt);
+                            s.mode = Some('E');
+                            s.message =
+                                format!("Edit {} · Enter saves · Esc cancels", field.0.name);
+                        }
                     } else if selected == fields.len() + empty_offset {
                         s.open_owner_custom_field_type_picker(owner);
                     } else if selected == fields.len() + empty_offset + 1 {
@@ -66492,7 +66548,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             s.message = "No custom fields are available to manage".into();
                         } else {
                             s.help_panel = Some(HelpPanel {
-                                title: "Select Outline Custom Field".into(),
+                                title: "Select Custom Field".into(),
                                 lines: fields
                                     .iter()
                                     .map(|(definition, _)| definition.name.clone())
@@ -66521,7 +66577,64 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
-        if panel_title == Some("Select Outline Custom Field") {
+        if panel_title == Some("Choose Custom Metadata Value") {
+            match k.code {
+                KeyCode::Esc => {
+                    s.pending_owner_custom_field = None;
+                    s.help_panel = None;
+                    s.message = "Custom metadata unchanged".into();
+                }
+                KeyCode::Up | KeyCode::Down => {
+                    if let Some(panel) = s.help_panel.as_mut() {
+                        let count = panel.lines.len();
+                        if count > 0 {
+                            panel.scroll = if k.code == KeyCode::Up {
+                                panel.scroll.saturating_sub(1)
+                            } else {
+                                (panel.scroll + 1).min(count - 1)
+                            };
+                        }
+                    }
+                }
+                KeyCode::Enter => {
+                    let Some((owner, field_id)) = s.pending_owner_custom_field else {
+                        s.help_panel = None;
+                        s.message = "Custom metadata selection expired · unchanged".into();
+                        return Ok(false);
+                    };
+                    let definition = s
+                        .app
+                        .custom_field_values_for_owner(owner)?
+                        .into_iter()
+                        .find(|(definition, _)| definition.id == field_id)
+                        .map(|(definition, _)| definition);
+                    let Some(definition) = definition else {
+                        s.pending_owner_custom_field = None;
+                        s.help_panel = None;
+                        s.message = "Custom metadata field is unavailable · unchanged".into();
+                        return Ok(false);
+                    };
+                    let selected = s.help_panel.as_ref().map(|panel| panel.scroll).unwrap_or(0);
+                    if selected < definition.enum_values.len() {
+                        let value =
+                            story_core::FieldValue::Enum(definition.enum_values[selected].clone());
+                        s.app.set_custom_field_for_owner(owner, field_id, &value)?;
+                    } else if !definition.required && selected == definition.enum_values.len() {
+                        s.app.clear_custom_field_for_owner(owner, field_id)?;
+                    } else {
+                        s.message = "Select a listed value · custom metadata unchanged".into();
+                        return Ok(false);
+                    }
+                    s.pending_owner_custom_field = None;
+                    s.help_panel = None;
+                    s.refresh()?;
+                    s.message = format!("{} saved", definition.name);
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
+        if panel_title == Some("Select Custom Field") {
             match k.code {
                 KeyCode::Esc => {
                     s.help_panel = None;
@@ -66556,9 +66669,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     let field_id = definition.id;
                     let field_name = definition.name.clone();
                     s.pending_owner_custom_field_management = Some((owner, field_id));
+                    let mut lines = vec!["Rename field…".into()];
+                    if definition.field_type == story_core::FieldType::Enum {
+                        lines.push("Edit choices…".into());
+                    }
+                    lines.push("Delete field…".into());
                     s.help_panel = Some(HelpPanel {
-                        title: "Manage Outline Custom Field".into(),
-                        lines: vec!["Rename field…".into(), "Delete field…".into()],
+                        title: "Manage Custom Field".into(),
+                        lines,
                         scroll: 0,
                     });
                     s.message = format!(
@@ -66569,7 +66687,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
-        if panel_title == Some("Manage Outline Custom Field") {
+        if panel_title == Some("Manage Custom Field") {
             match k.code {
                 KeyCode::Esc => {
                     s.pending_owner_custom_field_management = None;
@@ -66604,6 +66722,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.message = "Custom field no longer applies to the selected item".into();
                         return Ok(false);
                     };
+                    let choices_index =
+                        usize::from(definition.field_type == story_core::FieldType::Enum);
+                    let delete_index = 1 + choices_index;
                     match selected {
                         0 => {
                             s.pending_custom_field_definition =
@@ -66625,7 +66746,30 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             s.message =
                                 format!("Rename {} · Enter saves · Esc cancels", definition.name);
                         }
-                        1 => {
+                        index if index == choices_index && choices_index == 1 => {
+                            s.pending_custom_field_definition =
+                                Some(PendingCustomFieldDefinition {
+                                    scene_id: SceneId::new(),
+                                    owner: Some(owner),
+                                    applicable_owners: None,
+                                    field_id: Some(field_id),
+                                    field_type: Some(story_core::FieldType::Enum),
+                                    name: Some(definition.name.clone()),
+                                    enum_values: definition.enum_values.clone(),
+                                    reference_kind: None,
+                                    stage: CustomFieldDefinitionStage::EditChoices,
+                                });
+                            s.mode = Some('D');
+                            s.prompt = definition.enum_values.join("; ");
+                            s.prompt_cursor = grapheme_count(&s.prompt);
+                            s.prompt_selection_anchor = None;
+                            s.help_panel = None;
+                            s.message = format!(
+                                "Edit choices for {} · separate choices with semicolons · Enter saves · Esc cancels",
+                                definition.name
+                            );
+                        }
+                        index if index == delete_index => {
                             s.help_panel = Some(HelpPanel {
                                 title: "Delete Custom Field?".into(),
                                 lines: vec!["Cancel".into(), "Delete field (recoverable)".into()],
@@ -66644,11 +66788,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             return Ok(false);
         }
         if panel_title == Some("Custom Metadata Applicability") {
-            const KINDS: [story_core::CustomFieldOwnerKind; 4] = [
+            const KINDS: [story_core::CustomFieldOwnerKind; 5] = [
                 story_core::CustomFieldOwnerKind::Book,
                 story_core::CustomFieldOwnerKind::Section,
                 story_core::CustomFieldOwnerKind::Chapter,
                 story_core::CustomFieldOwnerKind::Scene,
+                story_core::CustomFieldOwnerKind::Character,
             ];
             match k.code {
                 KeyCode::Esc => {
@@ -70147,7 +70292,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 let count = if pane.source_key == "workspace:character-matrix" {
                     6
                 } else {
-                    9
+                    10
                 };
                 pane.outline_detail_field =
                     pane.outline_detail_field.saturating_sub(1).min(count - 1);
@@ -70162,7 +70307,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 let count = if pane.source_key == "workspace:character-matrix" {
                     6
                 } else {
-                    9
+                    10
                 };
                 pane.outline_detail_field = (pane.outline_detail_field + 1).min(count - 1);
             }
@@ -90482,10 +90627,7 @@ mod tests {
             Some(story_core::CustomFieldOwner::Book(book))
         );
         state.dispatch_registered_command_id("scene.field").unwrap();
-        assert_eq!(
-            state.help_panel.as_ref().unwrap().title,
-            "Outline Item Custom Metadata"
-        );
+        assert_eq!(state.help_panel.as_ref().unwrap().title, "Custom Metadata");
         state.open_owner_custom_field_type_picker(story_core::CustomFieldOwner::Book(book));
         state.select_scene_custom_field_type(2);
         assert_eq!(
@@ -90631,6 +90773,81 @@ mod tests {
                 .iter()
                 .any(|row| row.contains("Chapter One") && row.contains("planned-words 3500")),
             "Chapter custom metadata should be available as an Outliner column: {outline:?}"
+        );
+    }
+
+    #[test]
+    fn character_profile_opens_shared_custom_metadata_editor() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Character Metadata UI");
+        let mut app = WriterApp::create_project(project.clone(), "Character Metadata UI").unwrap();
+        let character = app.create_character("Mara").unwrap();
+        let definition = story_core::CustomFieldDefinition {
+            id: story_core::FieldId::new(),
+            name: "company".into(),
+            field_type: story_core::FieldType::Enum,
+            required: false,
+            default_value: None,
+            enum_values: vec!["House Vale".into(), "House Orin".into()],
+            reference_kind: None,
+        };
+        app.define_custom_field_for_owners(
+            &definition,
+            &[story_core::CustomFieldOwnerKind::Character],
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .switch_view_in_focused_window(Workspace::Characters)
+            .unwrap();
+        state.refresh().unwrap();
+        let pane = state.focused_registered_pane_mut().unwrap();
+        pane.selected = 0;
+        pane.outline_detail_focused = true;
+        pane.outline_detail_field = 9;
+        assert_eq!(
+            state.selected_custom_metadata_owner(),
+            Some(story_core::CustomFieldOwner::Character(character))
+        );
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.help_panel.as_ref().unwrap().title, "Custom Metadata");
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().lines[0],
+            "company: (not set)"
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Choose Custom Metadata Value"
+        );
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().lines,
+            vec!["House Vale", "House Orin", "Clear value"]
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let detail = character_workspace_detail(&state, 0);
+        assert!(detail.contains("Custom metadata: 1 field(s)"), "{detail}");
+        assert_eq!(
+            state
+                .app
+                .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character))
+                .unwrap()[0]
+                .1,
+            Some(story_core::FieldValue::Enum("House Orin".into()))
         );
     }
 
