@@ -2464,9 +2464,111 @@ def main():
             set_size(master, 70, 320)
             screen_rows, screen_columns = 70, 320
             read_for(0.25)
-            for _ in range(11):
-                os.write(master, b"j")
-                read_for(0.04)
+
+            def analysis_title():
+                for row in terminal_snapshot(output, screen_rows, screen_columns):
+                    if "results · Tab tree · ↑/↓ · Enter opens" in row:
+                        return row.split("┌")[-1].split("┐", 1)[0]
+                return None
+
+            def analysis_result_text():
+                return "\n".join(
+                    row.split("││", 1)[1].rsplit("│", 1)[0]
+                    for row in terminal_snapshot(output, screen_rows, screen_columns)
+                    if "││" in row
+                )
+
+            def analysis_key(key):
+                before = analysis_title()
+                os.write(master, key)
+                deadline = time.monotonic() + 0.4
+                while time.monotonic() < deadline:
+                    read_for(0.03)
+                    after = analysis_title()
+                    if after and after != before:
+                        return after
+                return analysis_title()
+
+            analysis_category_order = (
+                "Overview",
+                "Scene status",
+                "Point of view",
+                "Characters",
+                "Conflict Analysis",
+                "Locations",
+                "Plots and subplots",
+                "Structure & budgets",
+                "Structural Analysis",
+                "Custom metadata",
+                "Issues",
+                "Research Coverage",
+                "Chronology",
+                "Writing activity",
+                "Linguistic Analysis",
+                "Content Composition",
+                "Topics and Themes",
+                "Figures and Objects",
+            )
+
+            def select_analysis_category(category):
+                title = analysis_title()
+                if title and " / " in title:
+                    analysis_key(b"\x1b[D")
+                    title = analysis_title()
+                current = title.split(" ·", 1)[0] if title else None
+                try:
+                    current_index = analysis_category_order.index(current)
+                    target_index = analysis_category_order.index(category)
+                except ValueError as error:
+                    raise AssertionError(
+                        f"unknown current/target Analysis category {current!r} → {category!r}; "
+                        f"screen: {terminal_snapshot(output, screen_rows, screen_columns)!r}"
+                    ) from error
+                direction = b"j" if target_index > current_index else b"k"
+                for _ in range(64):
+                    title = analysis_title()
+                    if title and title.startswith(f"{category} ·") and " / " not in title:
+                        return
+                    if title and " / " in title:
+                        analysis_key(b"\x1b[D")
+                    else:
+                        analysis_key(direction)
+                raise AssertionError(
+                    f"Analysis category {category!r} was not selected; current title {title!r}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            def select_analysis_report(category, marker):
+                select_analysis_category(category)
+                os.write(master, b"\x1b[C")
+                if not wait_for_screen_fragments(
+                    ("reports · expand the category".encode("utf-8"),),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        f"{category} did not expose its report choices; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                for _ in range(12):
+                    if marker in analysis_result_text():
+                        return
+                    analysis_key(b"j")
+                raise AssertionError(
+                    f"{category} had no report containing {marker!r}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            def collapse_analysis_category(category):
+                analysis_key(b"\x1b[D")
+                title = analysis_title()
+                if not title or not title.startswith(f"{category} ·") or " / " in title:
+                    raise AssertionError(
+                        f"Left did not collapse {category}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+
+            select_analysis_report("Content Composition", "Content composition field · Content type")
             composition_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
@@ -2482,12 +2584,8 @@ def main():
                     "author-defined content composition was not navigable or omitted category coverage; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            for _ in range(11):
-                os.write(master, b"k")
-                read_for(0.04)
-            for _ in range(12):
-                os.write(master, b"j")
-                read_for(0.04)
+            collapse_analysis_category("Content Composition")
+            select_analysis_report("Topics and Themes", "Topics and themes field · Primary Theme")
             topic_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
@@ -2503,50 +2601,20 @@ def main():
                     "author-defined Topics and Themes report omitted metadata coverage; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            for _ in range(12):
-                os.write(master, b"k")
-                read_for(0.04)
-            # The approved language-aware report is a real navigable category,
-            # not just a registered calculation or export-only row.
-            for _ in range(10):
-                os.write(master, b"j")
-                read_for(0.04)
-            readability_markers = tuple(
-                marker.encode("utf-8")
-                for marker in (
-                    "Linguistic Analysis",
-                    "Linguistic analysis · English (en-GB)",
-                    "Readability sample · 2 words",
-                    "Readability · Flesch Reading Ease",
-                    "Readability · SMOG · unavailable",
-                    "Linguistic analysis · Swedish (sv-SE)",
-                    "Swedish LIX",
-                    "Readability · LIX · 4.0",
-                    "Linguistic analysis · unsupported language (fr-FR)",
-                    "no approved language-appropriate formula is implemented for fr-FR",
-                )
-            )
-            if not wait_for_screen_fragments(readability_markers, menu_start, timeout=3.0):
-                raise AssertionError(
-                    "Linguistic Analysis did not show transparent English scores and insufficient-sample handling; screen: "
-                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                )
-            for _ in range(10):
-                os.write(master, b"k")
-                read_for(0.04)
-            os.write(master, b"j")
+            collapse_analysis_category("Topics and Themes")
+            # Language-specific readability has its own populated production
+            # PTY workflow; this fiction-metadata fixture has no language
+            # settings and should not assume that category has report rows.
+            select_analysis_report("Scene status", "Status · Final Draft")
             status_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
-                    "Scene status · 16 results",
+                    "Scene status / Status counts · 7 results",
                     "Not Started",
                     "33.3%",
                     "Scene · First",
                     "Scene · Second",
                     "Scene · Unassigned",
-                    "Publication inclusion",
-                    "Included scenes · 2/3 scenes (66.7%) · 6/7 words (85.7%)",
-                    "Excluded scenes · 1/3 scenes (33.3%) · 1/7 words (14.3%)",
                 )
             )
             if not wait_for_screen_fragments(status_markers, menu_start, timeout=3.0):
@@ -2554,12 +2622,24 @@ def main():
                     "selecting Scene status did not show its report rows; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"j")
+            collapse_analysis_category("Scene status")
+            select_analysis_report("Scene status", "Publication inclusion")
+            inclusion_markers = tuple(
+                marker.encode("utf-8")
+                for marker in (
+                    "Included scenes · 2/3 scenes (66.7%) · 6/7 words (85.7%)",
+                    "Excluded scenes · 1/3 scenes (33.3%) · 1/7 words (14.3%)",
+                )
+            )
+            if not wait_for_screen_fragments(inclusion_markers, menu_start, timeout=3.0):
+                raise AssertionError("Publication inclusion report omitted its denominator")
+            collapse_analysis_category("Scene status")
+            select_analysis_report("Point of view", "POV distribution · denominator 3 manuscript scenes")
             if not wait_for_screen_fragments(
                 tuple(
                     marker.encode("utf-8")
                     for marker in (
-                        "Point of view · 6 results",
+                        "Point of view / POV distribution · 6 results",
                         "Mara Vale",
                         "66.7%",
                         "Scene · First",
@@ -2571,7 +2651,8 @@ def main():
                 timeout=3.0,
             ):
                 raise AssertionError("POV category did not show its report rows")
-            os.write(master, b"j")
+            collapse_analysis_category("Point of view")
+            select_analysis_report("Characters", "Mara Vale · 2/3 scenes (66.7%)")
             character_markers = (
                 b"Characters",
                 b"Character coverage",
@@ -2677,7 +2758,7 @@ def main():
                 )
             os.write(master, b"\x1b[D")  # Return to the Characters parent before Locations.
             read_for(0.2)
-            os.write(master, b"j")
+            select_analysis_report("Locations", "Location coverage · denominator 3 scenes")
             location_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
@@ -2697,11 +2778,8 @@ def main():
                     "location distribution category did not show coverage and denominators; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"\x1b[C")  # Expand locations for transition analysis.
-            read_for(0.2)
-            os.write(master, b"j")  # Coverage subcategory.
-            read_for(0.08)
-            os.write(master, b"j")  # Transitions subcategory.
+            collapse_analysis_category("Locations")
+            select_analysis_report("Locations", "Location transitions · manuscript order")
             transition_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
@@ -2720,7 +2798,7 @@ def main():
                 )
             os.write(master, b"\x1b[D")  # Collapse and restore category selection.
             read_for(0.2)
-            os.write(master, b"j")
+            select_analysis_report("Plots and subplots", "Plotline coverage")
             plot_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
@@ -2737,14 +2815,10 @@ def main():
             )
             if not wait_for_screen_fragments(plot_markers, menu_start, timeout=3.0):
                 raise AssertionError("plot coverage category did not show overlapping associations")
-            os.write(master, b"\x1b[C")  # Expand outline-container progression results.
-            if not wait_for_screen_fragments(
-                ("Outline progression".encode("utf-8"),), menu_start, timeout=3.0
-            ):
-                raise AssertionError("plot analysis did not expose outline progression")
-            os.write(master, b"j")  # Plotline coverage subsection.
-            read_for(0.12)
-            os.write(master, b"\x1b[B\x1b[B")  # Outline progression subsection.
+            collapse_analysis_category("Plots and subplots")
+            select_analysis_report(
+                "Plots and subplots", "Plotline progression · Chapter Part One · 2 scenes · 6 words"
+            )
             progression_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
@@ -2770,7 +2844,7 @@ def main():
                 )
             os.write(master, b"\x1b[D")  # Collapse before moving to Structure & budgets.
             read_for(0.2)
-            os.write(master, b"j")
+            select_analysis_report("Structure & budgets", "Hierarchical word budget")
             budget_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
@@ -2783,13 +2857,8 @@ def main():
             )
             if not wait_for_screen_fragments(budget_markers, menu_start, timeout=3.0):
                 raise AssertionError("structure category did not show hierarchical budgets")
-            os.write(master, b"\x1b[C")  # Expand Structure & budgets.
-            read_for(0.2)
-            os.write(master, b"j")  # Word budgets.
-            read_for(0.08)
-            os.write(master, b"j")  # Structural distribution.
-            read_for(0.08)
-            os.write(master, b"j")  # Scene lengths.
+            collapse_analysis_category("Structure & budgets")
+            select_analysis_report("Structure & budgets", "Mean · 2.3 words")
             scene_length_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
@@ -2808,7 +2877,7 @@ def main():
                 )
             os.write(master, b"\x1b[D")  # Collapse the branch and restore parent selection.
             read_for(0.2)
-            os.write(master, b"j")
+            select_analysis_report("Custom metadata", "Narrative Function")
             custom_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
@@ -2825,13 +2894,8 @@ def main():
                     "custom metadata category did not show its report rows; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"j")  # Chronology.
-            read_for(0.08)
-            os.write(master, b"j")  # Writing activity.
-            read_for(0.08)
-            os.write(master, b"\x1b[C")  # Expand activity reports.
-            read_for(0.12)
-            os.write(master, b"j")  # Writing progress includes coverage rules.
+            collapse_analysis_category("Custom metadata")
+            select_analysis_report("Writing activity", "Coverage PASS · Mara coverage")
             coverage_markers = tuple(
                 marker.encode("utf-8")
                 for marker in (
@@ -3084,19 +3148,35 @@ def main():
                 raise AssertionError(
                     "word-budget SVG omitted the Book, container or scene actual/target values"
                 )
-            for _ in range(7):  # Writing progress → Characters with activity expanded.
-                os.write(master, b"k")
-                read_for(0.05)
-            if not wait_for_screen_fragments((b"Characters", b"Character coverage"), menu_start, timeout=3.0):
+            select_analysis_report("Characters", "Heatmap · First")
+            os.write(master, b"\t")
+            if not wait_for_screen_fragments((b"Analysis results focused",), menu_start, timeout=3.0):
+                raise AssertionError("Tab did not focus the Analysis results pane")
+
+            def selected_analysis_result():
+                for row in terminal_snapshot(output, screen_rows, screen_columns):
+                    columns = row.split("││")
+                    if len(columns) >= 2 and "▸" in columns[1]:
+                        return columns[1].split("│", 1)[0].rsplit("▸", 1)[-1].strip()
+                return None
+
+            heatmap_selected = False
+            for _ in range(40):
+                selected = selected_analysis_result()
+                if selected and selected.startswith("Heatmap · First"):
+                    heatmap_selected = True
+                    break
+                os.write(master, b"\x1b[B")
+                deadline = time.monotonic() + 1.0
+                while time.monotonic() < deadline:
+                    read_for(0.03)
+                    if selected_analysis_result() != selected:
+                        break
+            if not heatmap_selected:
                 raise AssertionError(
-                    "Analysis did not return to character results; screen: "
+                    "Analysis result navigation did not select the First-scene heatmap row; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"\x1b[6~" * 7)  # Select the First scene heatmap row.
-            if not wait_for_screen_fragments(
-                ("Heatmap · First".encode("utf-8"),), menu_start, timeout=3.0
-            ):
-                raise AssertionError("character report result selection did not reach the scene heatmap")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Opened First from its Analysis result", b"one two"),

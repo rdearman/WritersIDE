@@ -1,25 +1,23 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `cda5bccc`; latest package: Alpha 158 at `b875c3a0`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `17c29082`; latest package: Alpha 158 at `b875c3a0`)
 
-## Analysis category PTY navigation — current increment
+## Narrative Analytics production navigation — current increment
 
-The retained #102 production readability journey was still asserting that
-scene totals appeared in the collapsed Overview. The current Analysis browser
-intentionally opens with a category tree and an Overview placeholder. The PTY
-now follows the visible controls: select Linguistic Analysis, expand it,
-select Document comparisons, Tab into results, move to the exact Opening Scene
-source row, and press Enter. The production PTY passed (1/1, 12.41 seconds),
-including language-specific scores, chapter/document distinctions, exact
-source navigation and clean exit.
+The broad #102 production PTY was corrected to navigate the hierarchical
+Analysis browser through its actual category and report controls, rather than
+assuming flat result rows. Its first rerun exposed a real display-grouping bug:
+scene evidence under Location coverage was being assigned to the Transitions
+subsection. Location scene rows now remain with their coverage report, while
+transition evidence remains under Transitions. A regression unit test covers
+both groups. The first PTY rerun also exposed a stale key direction in the
+new drill-down assertion (it sent Up from the first result); the corrected
+workflow now selects the First-scene heatmap row and drills into its manuscript
+source in the production terminal.
 
-The same bounded inspection reran
-`production_pty_analysis_shows_plot_coverage_from_the_author_menu`; it still
-fails in the harness because that journey selects Content Composition then
-expects detailed rows without expanding the category or selecting a child
-report. The rendered Content Composition screen shows “1 reports · expand the
-category and select a report.” This is an obsolete test route, not evidence of
-a calculation defect; the failure remains recorded and the broader journey
-must be updated against the hierarchical UI. No application behavior changed
-and no T4 was run. Human analytics acceptance remains open.
+Verification: the corrected broad PTY passed (1/1, 105.71 seconds), the focused
+location subsection unit test passed (1/1), `cargo fmt --all -- --check`,
+`git diff --check`, and Python syntax passed. This is targeted verification,
+not T4; human analytics acceptance and denominator/reference-dataset review
+remain open.
 
 ## B33 conversion metadata preservation — current increment
 

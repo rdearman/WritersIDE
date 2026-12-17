@@ -58671,7 +58671,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                     || trimmed.starts_with("Unassigned endpoints ·")
                     || trimmed.starts_with("Within ·")
                     || trimmed.starts_with("Between ·")
-                    || trimmed.starts_with("Scene ·") =>
+                    || (trimmed.starts_with("Scene ·") && current == "Transitions") =>
             {
                 "Transitions"
             }
@@ -106529,6 +106529,43 @@ mod tests {
             .unwrap();
         assert!(transitions.rows.iter().any(|row| row == "  Scene · First"));
         assert!(transitions.rows.iter().any(|row| row == "  Scene · Third"));
+    }
+
+    #[test]
+    fn analytics_location_scene_evidence_stays_with_its_coverage_subsection() {
+        let rows = vec![
+            "Location coverage · denominator 3 scenes".into(),
+            "Location · Harbor · 2/3 scenes (66.7%) · 8 associated words (66.7% of scene words)"
+                .into(),
+            "  Scene · First".into(),
+            "  Scene · Second".into(),
+            "No-location scenes · 1/3".into(),
+            "  Unassigned scene · Third".into(),
+            "Location transitions · manuscript order".into(),
+            "Within-scene · 1/3 changes".into(),
+            "Within · Harbor → Archive · 1".into(),
+            "  Scene · Second".into(),
+        ];
+        let subsections = analytics_subsections("Locations", &rows);
+        let coverage = subsections
+            .iter()
+            .find(|subsection| subsection.title == "Location coverage")
+            .unwrap();
+        assert!(coverage.rows.iter().any(|row| row == "  Scene · First"));
+        assert!(coverage.rows.iter().any(|row| row == "  Scene · Second"));
+        assert!(
+            coverage
+                .rows
+                .iter()
+                .any(|row| row == "  Unassigned scene · Third")
+        );
+
+        let transitions = subsections
+            .iter()
+            .find(|subsection| subsection.title == "Transitions")
+            .unwrap();
+        assert!(transitions.rows.iter().any(|row| row == "  Scene · Second"));
+        assert!(!transitions.rows.iter().any(|row| row == "  Scene · First"));
     }
 
     #[test]
