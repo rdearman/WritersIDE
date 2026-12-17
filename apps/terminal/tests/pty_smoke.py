@@ -295,6 +295,7 @@ def main():
     challenge_buffer = modes == ["challenge-buffer"]
     challenge_setup = modes == ["challenge-setup"]
     challenge_kamikaze = modes == ["challenge-kamikaze"]
+    challenge_recovery = modes == ["challenge-recovery"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
     startup_project_open = modes == ["startup-project-open"]
@@ -9275,6 +9276,44 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after saving the reopened scene")
             print("PTY dirty-pane close passed: closing a view retained its unsaved document buffer.")
+            return
+
+        if challenge_recovery:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            start = len(output)
+            open_global_menu_category("Tools")
+            select_visible_menu_item("Review Challenge Drafts…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Review Recovered Writing Drafts", b"kamikaze", b"3 words"),
+                start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Tools → Review Challenge Drafts did not show the recovery picker; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"s")
+            if not wait_for_screen_fragments(
+                (b"Save Challenge Draft as a New Scene", b"Chapter: Chapter One", b"Scene title:"),
+                start,
+                timeout=3.0,
+            ):
+                raise AssertionError("recovery picker did not offer the new Scene save dialogue")
+            os.write(master, b"\t\x01Recovered Challenge\r")
+            if not wait_for_screen_fragments((b"Recovered draft saved as",), start, timeout=3.0):
+                raise AssertionError("recovered challenge draft was not saved through the dialogue")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after recovered-draft save")
+            print("PTY challenge recovery passed: Tools picker saved the isolated draft as a new Scene.")
             return
 
         if challenge_buffer or challenge_setup or challenge_kamikaze:

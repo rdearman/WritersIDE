@@ -423,6 +423,24 @@ struct ChallengeSetupDialog {
 }
 
 #[derive(Clone, Debug)]
+struct ChallengeDraftPicker {
+    drafts: Vec<ChallengeDraftFile>,
+    selected: usize,
+    confirming_discard: bool,
+}
+
+#[derive(Clone, Debug)]
+struct ChallengeDraftSaveDialog {
+    draft: ChallengeDraftFile,
+    chapters: Vec<(story_core::NodeId, String)>,
+    selected_chapter: usize,
+    title: String,
+    title_cursor: usize,
+    title_selection_anchor: Option<usize>,
+    editing_title: bool,
+}
+
+#[derive(Clone, Debug)]
 struct SceneStatusPicker {
     scenes: Vec<SceneId>,
     title: String,
@@ -679,6 +697,8 @@ struct AppState {
     structural_conversion: Option<StructuralConversionDialog>,
     bulk_node_insert: Option<BulkNodeInsertDialog>,
     challenge_setup: Option<ChallengeSetupDialog>,
+    challenge_draft_picker: Option<ChallengeDraftPicker>,
+    challenge_draft_save: Option<ChallengeDraftSaveDialog>,
     scene_open_picker: Option<SceneOpenPicker>,
     character_choice_picker: Option<CharacterChoicePicker>,
     scene_status_picker: Option<SceneStatusPicker>,
@@ -1804,6 +1824,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
     ],
     &[
         "challenge.start",
+        "challenge.recoveries",
         "command.palette-open",
         "analysis.inspect-unicode",
         "analysis.unicode-policy",
@@ -6792,6 +6813,14 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 35,
             advanced: false,
         },
+        legacy_command(
+            "challenge.recoveries",
+            "Review Challenge Drafts…",
+            "Recover, save or discard isolated writing challenge drafts",
+            "Tools",
+            "challenge-recoveries",
+            false,
+        ),
         legacy_command("challenge.finish", "Finish Writing Challenge", "Record words written and finish the active timed challenge", "Tools", "challenge-finish", false),
         legacy_command("challenge.idle", "Set Kamikaze Idle Threshold", "Set the project-local inactivity threshold for Kamikaze mode", "Tools", "challenge-idle", true),
         legacy_command(
@@ -7274,6 +7303,8 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.analytics_export_picker.is_some()
         || state.structural_conversion.is_some()
         || state.bulk_node_insert.is_some()
+        || state.challenge_draft_picker.is_some()
+        || state.challenge_draft_save.is_some()
         || state.scene_status_picker.is_some()
         || state.unicode_scope_picker.is_some()
         || state.unicode_paste_review.is_some()
@@ -11286,7 +11317,8 @@ impl AppState {
         .ok()
         .filter(|notice| notice != "No recoverable challenge drafts")
         .map(|_| {
-            "Recoverable isolated challenge draft(s) found; use challenge-list-drafts".to_owned()
+            "Recoverable isolated challenge draft(s) found; choose Tools → Review Challenge Drafts…"
+                .to_owned()
         });
         let (tools, tools_error) = match load_editor_tools(app.project_root()) {
             Ok(tools) => (tools, String::new()),
@@ -11473,6 +11505,8 @@ impl AppState {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -23828,6 +23862,126 @@ impl AppState {
             destination: None,
             focus: 0,
         });
+        Ok(())
+    }
+
+    fn open_challenge_draft_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.active_challenge.is_some() {
+            self.message =
+                "Finish the active Write or Die session before reviewing saved drafts".into();
+            return Ok(());
+        }
+        let drafts = load_challenge_draft_files(self.app.project_root())?;
+        if drafts.is_empty() {
+            self.message = "No recoverable challenge drafts".into();
+            return Ok(());
+        }
+        self.menu = None;
+        self.command_palette = None;
+        self.challenge_draft_picker = Some(ChallengeDraftPicker {
+            drafts,
+            selected: 0,
+            confirming_discard: false,
+        });
+        Ok(())
+    }
+
+    fn start_challenge_draft_save(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(draft) = self
+            .challenge_draft_picker
+            .as_ref()
+            .and_then(|picker| picker.drafts.get(picker.selected))
+            .cloned()
+        else {
+            self.message = "Select a recovered draft first".into();
+            return Ok(());
+        };
+        let chapters = self
+            .app
+            .list_structural_nodes()?
+            .into_iter()
+            .filter(|node| node.kind == "chapter" && !node.archived)
+            .map(|node| (node.id, node.title))
+            .collect::<Vec<_>>();
+        if chapters.is_empty() {
+            self.message = "Create a Chapter before saving this draft as a new Scene".into();
+            return Ok(());
+        }
+        self.challenge_draft_save = Some(ChallengeDraftSaveDialog {
+            draft,
+            chapters,
+            selected_chapter: 0,
+            title: "Recovered Challenge Draft".into(),
+            title_cursor: grapheme_count("Recovered Challenge Draft"),
+            title_selection_anchor: None,
+            editing_title: false,
+        });
+        self.challenge_draft_picker = None;
+        Ok(())
+    }
+
+    fn save_challenge_draft_as_scene(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(dialog) = self.challenge_draft_save.as_ref().cloned() else {
+            return Ok(());
+        };
+        let Some((chapter, _)) = dialog.chapters.get(dialog.selected_chapter) else {
+            self.message = "Choose a Chapter for the recovered draft".into();
+            return Ok(());
+        };
+        let title = dialog.title.trim();
+        if title.is_empty() {
+            self.message = "Enter a Scene title before saving the recovered draft".into();
+            return Ok(());
+        }
+        let draft = read_challenge_draft(self.app.project_root(), &dialog.draft.challenge_id)?;
+        let position = self
+            .app
+            .list_structural_nodes()?
+            .iter()
+            .filter(|node| {
+                node.kind == "scene" && node.parent_id == Some(*chapter) && !node.archived
+            })
+            .count() as u32;
+        let scene = self.app.create_scene(*chapter, title, position)?;
+        let (_, hash) = self.app.load_scene_text(scene)?;
+        if let Err(error) = self.app.save_scene_text(scene, Some(&hash), &draft.text) {
+            let _ = self.app.archive_scene(scene);
+            return Err(error.into());
+        }
+        remove_challenge_draft(self.app.project_root(), &draft.challenge_id)?;
+        self.challenge_draft_save = None;
+        self.refresh()?;
+        self.message = format!(
+            "Recovered draft saved as ‘{}’ in Chapter ‘{}’",
+            title, dialog.chapters[dialog.selected_chapter].1
+        );
+        Ok(())
+    }
+
+    fn append_challenge_draft_to_scene(
+        &mut self,
+        draft: &ChallengeDraftFile,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(scene) = draft.destination_scene else {
+            self.message =
+                "This draft has no associated destination Scene; use Save as New Scene".into();
+            return Ok(());
+        };
+        let draft = read_challenge_draft(self.app.project_root(), &draft.challenge_id)?;
+        let (existing, expected_hash) = self.app.load_scene_text(scene)?;
+        let combined = if existing.is_empty() {
+            draft.text.clone()
+        } else if draft.text.is_empty() {
+            existing
+        } else {
+            format!("{existing}\n\n{}", draft.text)
+        };
+        self.app
+            .save_scene_text(scene, Some(&expected_hash), &combined)?;
+        remove_challenge_draft(self.app.project_root(), &draft.challenge_id)?;
+        self.refresh()?;
+        self.message =
+            "Recovered draft appended to its associated Scene; existing prose was preserved".into();
         Ok(())
     }
 
@@ -36403,10 +36557,8 @@ impl AppState {
             self.persist_challenge_draft()?;
         } else if cmd == "challenge-finish" {
             self.finish_active_challenge("quit")?;
-        } else if cmd == "challenge-list-drafts" {
-            self.message = list_challenge_drafts(self.app.project_root(), |scene_id| {
-                self.word_count_policy_for_scene(scene_id)
-            })?;
+        } else if matches!(cmd, "challenge-recoveries" | "challenge-list-drafts") {
+            self.open_challenge_draft_picker()?;
         } else if let Some(rest) = cmd.strip_prefix("challenge-save-new ") {
             let (draft_id, rest) = rest
                 .split_once(' ')
@@ -42234,18 +42386,18 @@ impl AppState {
             u64::from(challenge.duration_seconds).saturating_sub(seconds_remaining);
         self.message = if success {
             format!(
-                "Success: {written}/{} words in {elapsed_seconds}s; {} lost and {} pauses used. Draft kept separately; use challenge-save-new to save it.",
+                "Success: {written}/{} words in {elapsed_seconds}s; {} lost and {} pauses used. Draft kept separately · Tools → Review Challenge Drafts… to save or discard.",
                 challenge.target_words, challenge.words_deleted, challenge.pauses_consumed
             )
         } else if outcome == "quit" {
             format!(
-                "YOU HAVE FAILED. {} {} words lost in {elapsed_seconds}s. Your pitiful effort is recoverable; use challenge-save-new to save it or challenge-discard to remove it.",
+                "YOU HAVE FAILED. {} {} words lost in {elapsed_seconds}s. The draft is recoverable · Tools → Review Challenge Drafts… to save or discard.",
                 render_challenge_taunt(&challenge.failure_taunt, written, challenge.words_deleted,),
                 challenge.words_deleted,
             )
         } else {
             format!(
-                "YOU HAVE FAILED: {} {written}/{} words in {elapsed_seconds}s; {} lost and {} pauses used. Draft preserved separately; use challenge-save-new to save it.",
+                "YOU HAVE FAILED: {} {written}/{} words in {elapsed_seconds}s; {} lost and {} pauses used. Draft preserved · Tools → Review Challenge Drafts… to save or discard.",
                 render_challenge_taunt(&challenge.failure_taunt, written, challenge.words_deleted,),
                 challenge.target_words,
                 challenge.words_deleted,
@@ -51267,6 +51419,12 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.challenge_setup.is_some() {
         draw_challenge_setup_overlay(f, s);
     }
+    if s.challenge_draft_picker.is_some() {
+        draw_challenge_draft_picker_overlay(f, s);
+    }
+    if s.challenge_draft_save.is_some() {
+        draw_challenge_draft_save_overlay(f, s);
+    }
     if s.scene_open_picker.is_some() {
         draw_scene_open_picker_overlay(f, s);
     }
@@ -51763,6 +51921,143 @@ fn draw_challenge_setup_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         ),
         rows[9],
     );
+}
+
+fn draw_challenge_draft_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(picker) = &s.challenge_draft_picker else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.saturating_sub(4).min(76);
+    let height = area.height.saturating_sub(2).min(18);
+    if width < 36 || height < 8 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Review Recovered Writing Drafts ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(3), Constraint::Length(2)])
+        .split(inner);
+    let items = picker
+        .drafts
+        .iter()
+        .map(|draft| {
+            let words = story_core::count_words(&draft.text);
+            ListItem::new(format!(
+                "{} · {words} words · {} · {} deleted · {} pauses",
+                time::OffsetDateTime::from_unix_timestamp(draft.started_at)
+                    .map(|stamp| format!(
+                        "{:04}-{:02}-{:02} {:02}:{:02}",
+                        stamp.year(),
+                        u8::from(stamp.month()),
+                        stamp.day(),
+                        stamp.hour(),
+                        stamp.minute()
+                    ))
+                    .unwrap_or_else(|_| "Recovered session".into()),
+                draft.mode,
+                draft.words_deleted,
+                draft.pauses_consumed,
+            ))
+        })
+        .collect::<Vec<_>>();
+    let list = List::new(items)
+        .highlight_symbol("▸ ")
+        .highlight_style(Style::default().fg(Color::White).bg(Color::Blue));
+    let mut state = ListState::default().with_selected(Some(
+        picker.selected.min(picker.drafts.len().saturating_sub(1)),
+    ));
+    f.render_stateful_widget(list, rows[0], &mut state);
+    let instructions = if picker.confirming_discard {
+        "Discard this recovered draft permanently? Y confirms · N/Esc cancels"
+    } else {
+        "↑/↓ choose · S save as new Scene · A append to associated Scene · D discard · Esc close"
+    };
+    f.render_widget(
+        Paragraph::new(instructions).wrap(Wrap { trim: false }),
+        rows[1],
+    );
+}
+
+fn draw_challenge_draft_save_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(dialog) = &s.challenge_draft_save else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.saturating_sub(4).min(68);
+    let height = area.height.saturating_sub(2).min(10);
+    if width < 34 || height < 7 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Save Challenge Draft as a New Scene ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
+        ])
+        .split(inner);
+    let chapter = dialog
+        .chapters
+        .get(dialog.selected_chapter)
+        .map(|(_, title)| title.as_str())
+        .unwrap_or("No Chapter selected");
+    let chapter_style = if dialog.editing_title {
+        Style::default()
+    } else {
+        Style::default().fg(Color::White).bg(Color::Blue)
+    };
+    let title_style = if dialog.editing_title {
+        Style::default().fg(Color::White).bg(Color::Blue)
+    } else {
+        Style::default()
+    };
+    f.render_widget(
+        Paragraph::new(format!("Chapter: {chapter}")).style(chapter_style),
+        rows[0],
+    );
+    f.render_widget(
+        Paragraph::new(format!("Scene title: {}", dialog.title)).style(title_style),
+        rows[1],
+    );
+    f.render_widget(
+        Paragraph::new("↑/↓ choose Chapter · Tab title · Enter saves recovered text · Esc returns"),
+        rows[2],
+    );
+    if dialog.editing_title && rows[1].width > 12 {
+        let cursor = single_line_cursor(&dialog.title, dialog.title_cursor);
+        let cursor_cells = dialog.title[..grapheme_byte_offset(&dialog.title, cursor)].width();
+        let x = rows[1]
+            .x
+            .saturating_add(12)
+            .saturating_add(cursor_cells.min(rows[1].width.saturating_sub(13) as usize) as u16);
+        f.set_cursor_position((x.min(rows[1].right().saturating_sub(1)), rows[1].y));
+    }
 }
 
 fn draw_scene_open_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
@@ -64665,8 +64960,14 @@ fn challenge_draft_path(directory: &Path, id: &str) -> std::path::PathBuf {
 }
 
 fn remove_challenge_draft(root: &Path, id: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let root = root.canonicalize()?;
     let directory = root.join(".writers-ide/recovery");
+    ensure_project_managed_directory(&root, &directory)?;
     let path = challenge_draft_path(&directory, id);
+    let metadata = fs::symlink_metadata(&path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("challenge recovery record must be a regular project file".into());
+    }
     fs::remove_file(path)?;
     fs::File::open(directory)?.sync_all()?;
     Ok(())
@@ -64677,7 +64978,14 @@ fn read_challenge_draft(
     id: &str,
 ) -> Result<ChallengeDraftFile, Box<dyn std::error::Error>> {
     let id = uuid::Uuid::parse_str(id)?.to_string();
-    let path = challenge_draft_path(&root.join(".writers-ide/recovery"), &id);
+    let root = root.canonicalize()?;
+    let directory = root.join(".writers-ide/recovery");
+    ensure_project_managed_directory(&root, &directory)?;
+    let path = challenge_draft_path(&directory, &id);
+    let metadata = fs::symlink_metadata(&path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("challenge recovery record must be a regular project file".into());
+    }
     let draft: ChallengeDraftFile = serde_json::from_slice(&fs::read(path)?)?;
     if draft.version != 1
         || draft.challenge_id != id
@@ -64694,12 +65002,39 @@ fn list_challenge_drafts(
     root: &Path,
     policy_for_scene: impl Fn(Option<SceneId>) -> story_core::WordCountPolicy,
 ) -> Result<String, Box<dyn std::error::Error>> {
+    let drafts = load_challenge_draft_files(root)?;
+    if drafts.is_empty() {
+        return Ok("No recoverable challenge drafts".into());
+    }
+    Ok(drafts
+        .iter()
+        .map(|draft| {
+            format!(
+                "Recovered challenge · {} words · {} · {} words lost · {} pauses · open Tools → Review Challenge Drafts… to save or discard",
+                story_core::count_words_with_policy(
+                    &draft.text,
+                    policy_for_scene(draft.destination_scene),
+                ),
+                draft.mode,
+                draft.words_deleted,
+                draft.pauses_consumed,
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+fn load_challenge_draft_files(
+    root: &Path,
+) -> Result<Vec<ChallengeDraftFile>, Box<dyn std::error::Error>> {
+    let root = root.canonicalize()?;
     let directory = root.join(".writers-ide/recovery");
+    if fs::symlink_metadata(&directory).is_ok() {
+        ensure_project_managed_directory(&root, &directory)?;
+    }
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok("No recoverable challenge drafts".into());
-        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error.into()),
     };
     let mut drafts = Vec::new();
@@ -64712,29 +65047,15 @@ fn list_challenge_drafts(
         else {
             continue;
         };
-        match read_challenge_draft(root, id) {
-            Ok(draft) => drafts.push(format!(
-                "{} · {} words · {} · {} lost · {} pauses · use challenge-save-new {} CHAPTER-UUID TITLE or challenge-discard {}",
-                draft.challenge_id,
-                story_core::count_words_with_policy(
-                    &draft.text,
-                    policy_for_scene(draft.destination_scene),
-                ),
-                draft.mode,
-                draft.words_deleted,
-                draft.pauses_consumed,
-                draft.challenge_id,
-                draft.challenge_id
-            )),
-            Err(error) => drafts.push(format!("{id} · recovery record needs inspection: {error}")),
+        match read_challenge_draft(&root, id) {
+            Ok(draft) => drafts.push(draft),
+            Err(error) => {
+                return Err(format!("challenge recovery record {id} is invalid: {error}").into());
+            }
         }
     }
-    drafts.sort();
-    if drafts.is_empty() {
-        Ok("No recoverable challenge drafts".into())
-    } else {
-        Ok(drafts.join("\n"))
-    }
+    drafts.sort_by_key(|draft| (draft.started_at, draft.updated_at));
+    Ok(drafts)
 }
 
 fn load_challenge_config(root: &Path) -> Result<ChallengeConfig, Box<dyn std::error::Error>> {
@@ -66685,6 +67006,141 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
             }
             KeyCode::Enter => s.finish_scene_open_picker()?,
+            _ => {}
+        }
+        return Ok(false);
+    }
+    if s.challenge_draft_picker.is_some() {
+        match k.code {
+            KeyCode::Esc => {
+                s.challenge_draft_picker = None;
+                s.message = "Recovered drafts left unchanged".into();
+            }
+            KeyCode::Up | KeyCode::Down => {
+                if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                    if picker.confirming_discard {
+                        picker.confirming_discard = false;
+                    } else if !picker.drafts.is_empty() {
+                        picker.selected = if k.code == KeyCode::Up {
+                            picker.selected.saturating_sub(1)
+                        } else {
+                            (picker.selected + 1).min(picker.drafts.len() - 1)
+                        };
+                    }
+                }
+            }
+            KeyCode::Char('s' | 'S')
+                if !s
+                    .challenge_draft_picker
+                    .as_ref()
+                    .is_some_and(|p| p.confirming_discard) =>
+            {
+                s.start_challenge_draft_save()?;
+            }
+            KeyCode::Char('a' | 'A')
+                if !s
+                    .challenge_draft_picker
+                    .as_ref()
+                    .is_some_and(|p| p.confirming_discard) =>
+            {
+                let draft = s
+                    .challenge_draft_picker
+                    .as_ref()
+                    .and_then(|picker| picker.drafts.get(picker.selected))
+                    .cloned();
+                if let Some(draft) = draft {
+                    s.append_challenge_draft_to_scene(&draft)?;
+                    if draft.destination_scene.is_some() {
+                        s.challenge_draft_picker = None;
+                    }
+                }
+            }
+            KeyCode::Char('d' | 'D') => {
+                if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                    picker.confirming_discard = true;
+                }
+            }
+            KeyCode::Char('y' | 'Y')
+                if s.challenge_draft_picker
+                    .as_ref()
+                    .is_some_and(|p| p.confirming_discard) =>
+            {
+                let id = s
+                    .challenge_draft_picker
+                    .as_ref()
+                    .and_then(|picker| picker.drafts.get(picker.selected))
+                    .map(|draft| draft.challenge_id.clone());
+                if let Some(id) = id {
+                    remove_challenge_draft(s.app.project_root(), &id)?;
+                    if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                        picker.drafts.remove(picker.selected);
+                        picker.confirming_discard = false;
+                        if picker.selected >= picker.drafts.len() {
+                            picker.selected = picker.drafts.len().saturating_sub(1);
+                        }
+                        if picker.drafts.is_empty() {
+                            s.challenge_draft_picker = None;
+                            s.message = "Recovered challenge draft discarded".into();
+                        }
+                    }
+                }
+            }
+            KeyCode::Char('n' | 'N')
+                if s.challenge_draft_picker
+                    .as_ref()
+                    .is_some_and(|p| p.confirming_discard) =>
+            {
+                if let Some(picker) = s.challenge_draft_picker.as_mut() {
+                    picker.confirming_discard = false;
+                }
+            }
+            _ => {}
+        }
+        return Ok(false);
+    }
+    if s.challenge_draft_save.is_some() {
+        let editing_title = s
+            .challenge_draft_save
+            .as_ref()
+            .is_some_and(|d| d.editing_title);
+        match k.code {
+            KeyCode::Esc => {
+                s.challenge_draft_save = None;
+                s.open_challenge_draft_picker()?;
+            }
+            KeyCode::Tab | KeyCode::BackTab => {
+                if let Some(dialog) = s.challenge_draft_save.as_mut() {
+                    dialog.editing_title = !dialog.editing_title;
+                }
+            }
+            KeyCode::Up | KeyCode::Down if !editing_title => {
+                if let Some(dialog) = s.challenge_draft_save.as_mut()
+                    && !dialog.chapters.is_empty()
+                {
+                    dialog.selected_chapter = if k.code == KeyCode::Up {
+                        dialog.selected_chapter.saturating_sub(1)
+                    } else {
+                        (dialog.selected_chapter + 1).min(dialog.chapters.len() - 1)
+                    };
+                }
+            }
+            KeyCode::Enter if editing_title => s.save_challenge_draft_as_scene()?,
+            KeyCode::Enter => {
+                if let Some(dialog) = s.challenge_draft_save.as_mut() {
+                    dialog.editing_title = true;
+                }
+            }
+            _ if editing_title => {
+                if let Some(dialog) = s.challenge_draft_save.as_mut() {
+                    let _ = edit_single_line(
+                        &mut dialog.title,
+                        &mut dialog.title_cursor,
+                        &mut dialog.title_selection_anchor,
+                        k,
+                        &mut s.clipboard,
+                    );
+                }
+            }
             _ => {}
         }
         return Ok(false);
@@ -79426,15 +79882,12 @@ mod tests {
         assert_eq!(ledger[0].raw_delta, 2);
         assert_eq!(ledger[0].real_delta, 0);
         let draft_id = &challenges[0].id;
-        assert!(
-            list_challenge_drafts(state.app.project_root(), |_| state
-                .app
-                .get_project()
-                .unwrap()
-                .word_count_policy,)
-            .unwrap()
-            .contains(draft_id)
-        );
+        let recovery_notice = list_challenge_drafts(state.app.project_root(), |_| {
+            state.app.get_project().unwrap().word_count_policy
+        })
+        .unwrap();
+        assert!(recovery_notice.contains("Tools → Review Challenge Drafts"));
+        assert!(!recovery_notice.contains(draft_id));
         state.prompt = format!("challenge-save-new {draft_id} {chapter} Challenge draft");
         state.command().unwrap();
         let saved_id = state
@@ -79786,18 +80239,20 @@ mod tests {
             .unwrap();
         assert_eq!(interrupted.status, "abandoned");
         assert_eq!(interrupted.outcome, "quit");
-        assert!(
-            list_challenge_drafts(reopened.project_root(), |scene_id| scene_id
+        let notice = list_challenge_drafts(reopened.project_root(), |scene_id| {
+            scene_id
                 .and_then(|scene| reopened.get_scene(scene).ok())
                 .map(|record| {
                     record
                         .scene
                         .effective_word_count_policy(&reopened.get_project().unwrap())
                 })
-                .unwrap_or_else(|| reopened.get_project().unwrap().word_count_policy),)
-            .unwrap()
-            .contains(&format!("{challenge_id} · 3 words"))
-        );
+                .unwrap_or_else(|| reopened.get_project().unwrap().word_count_policy)
+        })
+        .unwrap();
+        assert!(notice.contains("3 words"));
+        assert!(notice.contains("Tools → Review Challenge Drafts"));
+        assert!(!notice.contains(&challenge_id));
     }
 
     #[test]
@@ -86298,6 +86753,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -99048,6 +99505,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -99205,6 +99664,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -99482,6 +99943,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -99643,6 +100106,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -99958,6 +100423,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -100119,6 +100586,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -102391,6 +102860,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -102769,6 +103240,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -107173,6 +107646,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -107344,6 +107819,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,
@@ -107567,6 +108044,8 @@ mod tests {
             structural_conversion: None,
             bulk_node_insert: None,
             challenge_setup: None,
+            challenge_draft_picker: None,
+            challenge_draft_save: None,
             scene_open_picker: None,
             character_choice_picker: None,
             scene_status_picker: None,

@@ -1,5 +1,25 @@
 # Beta 1 development checkpoint — 17 December 2026
 
+## Write or Die recovery workflow — current implementation increment
+
+Recovered challenge drafts are now discoverable from **Tools → Review
+Challenge Drafts…** and the command palette. The picker hides internal draft
+identifiers and offers Save as New Scene, explicit append to the draft's
+associated Scene, and confirmed discard. Save as New Scene provides Chapter
+selection and an editable title; it persists through the normal scene service
+and removes the recovery record only after the manuscript write succeeds.
+Startup recovery notices point to the same menu action. Recovery reads and
+deletes reject symlinks/non-regular records within the project recovery
+directory.
+
+Verification: production PTY opened the Tools command and saved a recovered
+draft as a new titled Scene, exited, reopened and verified exact text plus
+removal of the recovery file. `cargo test --offline --locked
+-p writers-ide-terminal challenge -- --nocapture` passed 10 relevant terminal
+unit tests; the three `write_or_die` production PTYs passed. Strict terminal
+Clippy, formatting, Python syntax and diff checks pass. This does not verify
+all #3 acceptance items or close human acceptance. No T4 was run.
+
 ## Targeted authoring workflow verification — 17 December 2026
 
 The production three-pane character/scene-metadata journey exposed stale PTY

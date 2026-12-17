@@ -10068,6 +10068,81 @@ fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_produ
 
 #[cfg(target_os = "linux")]
 #[test]
+fn recovered_write_or_die_draft_can_be_saved_from_the_visible_tools_dialogue() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Challenge Draft Recovery");
+    let mut app = WriterApp::create_project(&project, "Challenge Draft Recovery").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let _anchor = app.create_scene(chapter, "Anchor Scene", 0).unwrap();
+    drop(app);
+    let challenge_id = uuid::Uuid::new_v4().to_string();
+    let recovery = project.join(".writers-ide/recovery");
+    std::fs::create_dir_all(&recovery).unwrap();
+    let draft = serde_json::json!({
+        "version": 1,
+        "challenge_id": challenge_id,
+        "text": "recovered fixture words",
+        "target_words": 100,
+        "mode": "kamikaze",
+        "duration_seconds": 600,
+        "words_deleted": 2,
+        "pauses_consumed": 1,
+        "destination_scene": null,
+        "started_at": time::OffsetDateTime::now_utc().unix_timestamp(),
+        "updated_at": time::OffsetDateTime::now_utc().unix_timestamp()
+    });
+    std::fs::write(
+        recovery.join(format!("challenge-{challenge_id}.json")),
+        serde_json::to_vec_pretty(&draft).unwrap(),
+    )
+    .unwrap();
+
+    let result = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("challenge-recovery")
+        .output()
+        .expect("review and save the challenge recovery through the production PTY");
+    assert!(
+        result.status.success(),
+        "challenge recovery PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let scenes = reopened.list_scenes(false).unwrap();
+    let saved = scenes
+        .iter()
+        .find(|row| row.scene.title == "Recovered Challenge")
+        .unwrap_or_else(|| {
+            panic!(
+                "recovered scene not found; scenes: {:?}; PTY: {}",
+                scenes
+                    .iter()
+                    .map(|row| &row.scene.title)
+                    .collect::<Vec<_>>(),
+                String::from_utf8_lossy(&result.stdout)
+            )
+        });
+    assert_eq!(
+        reopened.load_scene_text(saved.scene.id).unwrap().0,
+        "recovered fixture words"
+    );
+    assert!(
+        !recovery
+            .join(format!("challenge-{challenge_id}.json"))
+            .exists()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn split_editor_panes_switch_and_save_independent_scenes_in_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
