@@ -1,11 +1,12 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-Latest pushed revision: `b0f8b1e5d95ab2f48a5ba17df2f1b58acf06e508`.
-Alpha UAT 143 (`test-builds/alpha-uat-143-b0f8b1e`) was built from this exact
-revision and `test-builds/current-test/run.sh` launches it. Package integrity,
-checksums, launch, sample-open, clean-exit, pane/diagnostic smoke and package
-verification passed. The generated checklist includes the rendered image
-placeholder acceptance step. No T4 was run; human acceptance remains open.
+Latest pushed revision: `759e8507a06e1ebe7247d51623089b728d6a8c22`.
+Alpha UAT 144 (`test-builds/alpha-uat-144-759e850`) was built from this exact
+revision; `test-builds/current-test/run.sh` launches it. Release build, sample
+project integrity, launch/sample-open/clean-exit, prefix restore/create, pane
+regression, diagnostic startup/forced-exit, manifest and checksums passed. Its
+checklist heredoc interpolation is guarded by a focused packaging regression.
+Full T4 was not run and human acceptance remains open.
 
 Recent Character workspace work covers pane-local role/alphabetical/plotline/
 custom Enum grouping, alias search, Insert-create, optional Gender metadata,
@@ -22,9 +23,17 @@ placeholder boundaries map to the image syntax. Focused StoryDocument and
 terminal tests, Clippy, and a production PTY journey pass. The PTY inserts an
 image, saves/quits, reopens the project, and verifies identical image bytes in
 EPUB and DOCX. GitHub #105/#67/#84 were updated. No T4 or human acceptance is
-claimed. The package checklist-generation correction is committed/pushed in
-`b0f8b1e5`; Alpha 143 now carries the complete acceptance wording. Next:
-continue retained Beta 1 work. The Write or Die runtime was additionally
+claimed. Alpha 143 (`b0f8b1e`) carried that image workflow. Alpha 144 also
+contains the Format-menu mnemonic correction in `6d216e98`: Format → Bold,
+Italic, Underline and Strikethrough entries now provide working item mnemonics
+after Alt+O. The actual Linux PTY test exposed that those menu entries had no
+mnemonics despite the documented Alt+O sequence. Tests remove each style from
+already formatted rendered text and verify exact saved source. Ctrl+I remains
+terminal-dependent because legacy protocols report Tab; the menu route works
+and does not consume Tab. The package checklist now instructs the author to
+retest this route on Windows Terminal/SSH. A template regression now rejects
+unescaped Markdown backticks in its expanded heredoc. Next: continue retained
+Beta 1 work. The Write or Die runtime was additionally
 exercised through a new real-timer production PTY journey: configured via the
 visible dialogue, grace pause observed, repeated exact one-word penalties,
 typing resumed before the next tick, penalty re-armed, challenge finished, and
