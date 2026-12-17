@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `5489da03`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `0cba282c`; latest package: Alpha 157 at `3215e987`)
 
 ## B33 conversion metadata preservation — current increment
 
