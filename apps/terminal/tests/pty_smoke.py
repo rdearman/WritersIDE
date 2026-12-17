@@ -8495,7 +8495,20 @@ def main():
                 (b"Import Scrivener", b"Folder contents"), menu_start, timeout=5.0
             ):
                 raise AssertionError("File > Import Scrivener did not open the file browser")
-            os.write(master, b"\t\r")  # select .scriv folder; Enter imports directly into staging
+            # Reproduce the reported Alpha UAT file-picker state: navigate
+            # inside the .scriv folder, select its .scrivx manifest, move focus
+            # to the name field, and activate the advertised F5 import action.
+            os.write(master, b"\x1b[13~")  # F3 path entry
+            if not wait_for_screen_fragments((b"Path entry",), timeout=3.0):
+                raise AssertionError("Scrivener browser did not open its path field")
+            source_directory = os.path.join(isolated_home, "0 Import.scriv")
+            os.write(master, b"\x15" + source_directory.encode("utf-8") + b"\r")
+            if not wait_for_screen_fragments((b"Folder contents", b"0 Import.scrivx"), timeout=3.0):
+                raise AssertionError(
+                    "the shared browser did not navigate to the Scrivener manifest; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\t\x1b[B\x1b[B\t\x1b[15~")
             deadline = time.monotonic() + 120.0
             imported_workspace_ready = False
             imported_in_outline = False
