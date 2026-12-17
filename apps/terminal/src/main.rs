@@ -48197,7 +48197,14 @@ fn run(
                         clear_terminal_for_redraw(t)?;
                     }
                     if s.active_challenge.is_some() {
+                        let checkpoint_started = render_trace_path.as_ref().map(|_| Instant::now());
                         s.persist_challenge_draft()?;
+                        if let Some(started) = checkpoint_started {
+                            persistence_samples.push(serde_json::json!({
+                                "operation": "challenge_draft_checkpoint",
+                                "duration_us": started.elapsed().as_micros(),
+                            }));
+                        }
                     }
                     let now = Instant::now();
                     if s.editor.has_dirty_manuscript_buffers() {

@@ -11706,6 +11706,8 @@ fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_produ
 
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Write or Die Kamikaze");
+    let isolated_home = root.path().join("isolated-home");
+    let render_trace = isolated_home.join("render-latency.json");
     let mut app = WriterApp::create_project(&project, "Write or Die Kamikaze").unwrap();
     let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
     let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
@@ -11718,8 +11720,9 @@ fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_produ
         .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
-        .arg(root.path().join("isolated-home"))
+        .arg(&isolated_home)
         .arg("challenge-kamikaze")
+        .env("WIDE_RENDER_TRACE", &render_trace)
         .output()
         .expect("exercise repeated Kamikaze inactivity through the production PTY");
     assert!(
@@ -11727,6 +11730,31 @@ fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_produ
         "Kamikaze PTY failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
+    );
+    let trace: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(&render_trace).expect("Kamikaze PTY writes its opt-in render trace"),
+    )
+    .expect("Kamikaze render trace is valid JSON");
+    let checkpoint_durations = trace["persistence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|sample| sample["operation"] == "challenge_draft_checkpoint")
+        .filter_map(|sample| sample["duration_us"].as_u64())
+        .collect::<Vec<_>>();
+    assert!(
+        !checkpoint_durations.is_empty(),
+        "Kamikaze input writes bounded draft checkpoints; trace: {trace}"
+    );
+    eprintln!(
+        "Kamikaze PTY challenge draft checkpoint durations: count={}, max={}ms",
+        checkpoint_durations.len(),
+        checkpoint_durations
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or_default()
+            / 1_000
     );
 
     let reopened = WriterApp::open_project(&project).unwrap();

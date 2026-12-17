@@ -1,6 +1,6 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `9c222c36`; latest package: Alpha 162)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `d38f3bf3`; latest package: Alpha 162)
 
-Latest implementation commit: `9c222c36bba878a4cba22b6039129d848d90b49f`, pushed to `origin/master`. It fixes Write or Die target-success input routing after a PTY reproduced queued keystrokes entering the source manuscript. Focused unit and serial PTY verification pass; no T4 or human acceptance is claimed. Alpha 162 predates this correction. The working tree also contains pre-existing untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
+Latest implementation commit: `d38f3bf3` (full hash recorded in Git), pushed to `origin/master`. It adds the production Write or Die append-conflict workflow on top of the target-success, timeout, early-exit and Hall of Shame regressions below. Focused PTYs and strict terminal Clippy pass; no T4 or human acceptance is claimed. Alpha 162 predates these corrections. The working tree also contains pre-existing untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
 ## Alpha UAT 162 package checkpoint
 
@@ -141,11 +141,24 @@ browser route, visible success, and actual manuscript content in the output;
 
 ## Write or Die author workflow recheck — current code
 
-The focused production `write_or_die` PTY group at the earlier checkpoint
-passed 3/3 (30.85s): visible recovery, setup, and repeated Kamikaze penalties.
-Subsequent current-source tests now cover success, timeout, early Save/Discard,
-and Hall of Shame; see the latest dated entries below. Human acceptance remains
-open; no T4 is claimed.
+The latest serialized `write_or_die` group passed 5/6 (147.05s); its Kamikaze
+journey failed once because the screen showed only `alpha beta` when the
+two-second inactivity threshold fired. This is a genuine observed input loss
+under that run, but the cause is not established. The exact journey passed in
+three subsequent isolated runs, including a trace-enabled run. Opt-in timing
+recorded 77 challenge-draft checkpoints with a maximum synchronous checkpoint
+duration of 5 ms, which does not explain the two-second gap. Preserve
+`/tmp/wide-wod-focused-group.log`, `/tmp/wide-wod-kamikaze-isolated.log`,
+`/tmp/wide-wod-kamikaze-repeat.log` and `/tmp/wide-wod-kamikaze-trace.log`.
+No application defect has been ruled out; reproduce under controlled PTY load
+before closing this regression. Human acceptance remains open and no T4 is
+claimed.
+
+Other current-source checks still pass individually: target success,
+one-minute timeout, early Save/Discard, Hall of Shame, and recovered-draft
+append conflict. The new trace measures challenge checkpoint latency only
+when `WIDE_RENDER_TRACE` is set; it does not change the normal persistence
+schedule.
 
 ## Basic illustration insertion — retained Beta 1 workflow check
 
