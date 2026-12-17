@@ -221,6 +221,7 @@ def main():
     backup_preferences = modes == ["backup-preferences"]
     backup_exit = modes == ["backup-exit"]
     backup_close = modes == ["backup-close"]
+    backup_close_failure = modes == ["backup-close-failure"]
     backup_exit_failure = modes == ["backup-exit-failure"]
     restore_backup = modes == ["restore-backup"]
     authoring_audit = modes == ["authoring-audit"]
@@ -7507,6 +7508,49 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after project-close backup")
             print("PTY project-close backup passed: File > Close Project completes a verified archive before returning to the start screen.")
+            return
+
+        if backup_close_failure:
+            failure_choice = (b"Retry Backup", b"Close Anyway", b"Cancel Close")
+            os.write(master, b"\x1b[21~")  # File menu
+            select_visible_menu_item("Close Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(failure_choice, timeout=5.0):
+                raise AssertionError(
+                    "unsafe close backup did not offer Close Anyway and Cancel Close; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments(
+                (b"Project close cancelled", b"Current Scene"), timeout=3.0
+            ):
+                raise AssertionError("Cancel Close did not retain the current project")
+            os.write(master, b"\x1b[21~")
+            select_visible_menu_item("Close Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(failure_choice, timeout=5.0):
+                raise AssertionError("Close Anyway retry did not show the backup failure choice")
+            os.write(master, b"x")
+            if not wait_for_screen_fragments((b"Project closed",), timeout=4.0):
+                raise AssertionError(
+                    "explicit Close Anyway did not return to the start screen; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x11")
+            if not wait_for_screen_fragments(
+                (b"Quit Without Saving (d)",), timeout=3.0
+            ):
+                raise AssertionError("closed-project start screen did not offer a clean quit choice")
+            os.write(master, b"d")
+            deadline = time.monotonic() + 8.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after Close Anyway")
+            print("PTY failed project-close backup choices passed: Cancel Close retained the project; explicit Close Anyway returned to start without touching the unsafe destination.")
             return
 
         if backup_exit_failure:

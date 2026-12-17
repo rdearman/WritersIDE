@@ -7194,6 +7194,58 @@ fn production_pty_verifies_a_whole_project_backup_before_project_close() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Close Backup Failure Project");
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut app = WriterApp::create_project(&project, "Close Backup Failure Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Current Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The project remains recoverable.")
+        .unwrap();
+    drop(app);
+
+    let unsafe_destination = project.join("forbidden-backups");
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        format!(
+            "[editor]\nbackup_destination = {:?}\n",
+            unsafe_destination.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("backup-close-failure")
+        .output()
+        .expect("run failed project-close backup choices through the Linux PTY");
+    assert!(
+        result.status.success(),
+        "project-close backup failure PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!unsafe_destination.exists());
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The project remains recoverable."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_requires_an_explicit_choice_when_exit_backup_fails() {
     let _guard = lock_pty_test();
     use std::process::Command;
