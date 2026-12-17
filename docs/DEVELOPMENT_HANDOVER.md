@@ -8,6 +8,29 @@ regression, diagnostic startup/forced-exit, manifest and checksums passed. Its
 checklist heredoc interpolation is guarded by a focused packaging regression.
 Full T4 was not run and human acceptance remains open.
 
+## Character relationship matrix scaling — 17 December 2026
+
+Current uncommitted correction removes the dense `character_relationship_pairs`
+allocation, which expanded an `n`-character cast into `n²` stored pairs.
+Relationship matrix cells now map the selected linear index directly to
+source/target indices with checked arithmetic. The renderer builds only the
+visible source rows and queries sparse relationship records for those rows,
+rather than constructing every row and querying the database for every
+character on each redraw. Existing directional relationship storage and
+selection semantics are unchanged.
+
+Focused verification passed: `relationship_matrix_maps_large_sparse_cells_without_materializing_pair_rows`
+covers up to 10,000-character index space and overflow/empty bounds;
+`relationship_matrix_renders_a_large_cast_from_the_visible_sparse_viewport`
+renders 256 characters, including a sparse bottom-right relationship; the
+production `production_pty_character_authoring_workflow_is_discoverable_and_persistent`
+passes. Focused terminal Clippy, `cargo fmt --all -- --check` and
+`git diff --check` pass. Human acceptance remains open; terminal responsiveness
+with a thousand-character project has not yet been measured. Next: commit this
+bounded #121 correction, publish its evidence to #121, then continue retained
+Beta 1 author workflows. Do not stage `.serena/`, `UAT/`, Python caches, or
+other user-owned files.
+
 Recent Character workspace work covers pane-local role/alphabetical/plotline/
 custom Enum grouping, alias search, Insert-create, optional Gender metadata,
 multiline caret visibility, context-sensitive Alt+C, and directional relationship

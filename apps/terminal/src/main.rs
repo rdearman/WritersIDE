@@ -31058,8 +31058,8 @@ impl AppState {
         let field = pane.outline_detail_field;
         let matrix = pane.source_key == "workspace:character-matrix";
         if matrix {
-            let pairs = character_relationship_pairs(&self.app)?;
-            let Some((source, target)) = pairs.get(self.selected).copied() else {
+            let Some((source, target)) = character_relationship_pair_at(&self.app, self.selected)?
+            else {
                 self.message = "Select a relationship cell first".into();
                 return Ok(());
             };
@@ -31151,10 +31151,7 @@ impl AppState {
             )
         };
         if matrix {
-            let pairs = character_relationship_pairs(&self.app)?;
-            let (source, target) = pairs
-                .get(self.selected)
-                .copied()
+            let (source, target) = character_relationship_pair_at(&self.app, self.selected)?
                 .ok_or("select a relationship cell first")?;
             if source == target {
                 self.message = "The matrix diagonal is not applicable".into();
@@ -38411,10 +38408,7 @@ impl AppState {
             let (field, value) = rest
                 .split_once('|')
                 .ok_or("select a relationship field in the Characters inspector and press Enter")?;
-            let pairs = character_relationship_pairs(&self.app)?;
-            let (source, target) = pairs
-                .get(self.selected)
-                .copied()
+            let (source, target) = character_relationship_pair_at(&self.app, self.selected)?
                 .ok_or("select a relationship cell first")?;
             if source == target {
                 self.message =
@@ -38454,10 +38448,7 @@ impl AppState {
             self.refresh()?;
             self.selected = selected_cell;
         } else if cmd == "character-relationship-delete" {
-            let pairs = character_relationship_pairs(&self.app)?;
-            let (source, target) = pairs
-                .get(self.selected)
-                .copied()
+            let (source, target) = character_relationship_pair_at(&self.app, self.selected)?
                 .ok_or("select a relationship cell first")?;
             if source == target {
                 self.message =
@@ -64458,8 +64449,18 @@ fn draw_character_relationship_matrix(f: &mut ratatui::Frame<'_>, area: Rect, s:
         height: inner.height.saturating_sub(1),
         ..inner
     };
-    let mut lines = Vec::with_capacity(n);
-    for (source_index, source) in characters.iter().enumerate() {
+    let first_visible_source =
+        selected_source.saturating_sub(rows_area.height.saturating_sub(1) as usize);
+    let last_visible_source = first_visible_source
+        .saturating_add(rows_area.height as usize)
+        .min(n);
+    let mut lines = Vec::with_capacity(last_visible_source.saturating_sub(first_visible_source));
+    for (source_index, source) in characters
+        .iter()
+        .enumerate()
+        .take(last_visible_source)
+        .skip(first_visible_source)
+    {
         let mut spans = vec![Span::styled(
             format!(
                 "{:>label_width$} │",
@@ -64473,14 +64474,17 @@ fn draw_character_relationship_matrix(f: &mut ratatui::Frame<'_>, area: Rect, s:
                 Style::default()
             },
         )];
-        let relations = s.app.character_relationships(source.id).unwrap_or_default();
+        let related_targets = s
+            .app
+            .character_relationships(source.id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|item| item.target_character_id)
+            .collect::<BTreeSet<_>>();
         for (target_index, target) in characters.iter().enumerate().take(end).skip(start) {
             let value = if source.id == target.id {
                 "N/A"
-            } else if relations
-                .iter()
-                .any(|item| item.target_character_id == target.id)
-            {
+            } else if related_targets.contains(&target.id) {
                 "●"
             } else {
                 "·"
@@ -64499,21 +64503,30 @@ fn draw_character_relationship_matrix(f: &mut ratatui::Frame<'_>, area: Rect, s:
         }
         lines.push(Line::from(spans));
     }
-    let scroll = selected_source.saturating_sub(rows_area.height.saturating_sub(1) as usize);
-    f.render_widget(
-        Paragraph::new(lines).scroll((scroll.min(u16::MAX as usize) as u16, 0)),
-        rows_area,
-    );
+    f.render_widget(Paragraph::new(lines), rows_area);
 }
 
-fn character_relationship_pairs(
+fn character_relationship_pair_at(
     app: &WriterApp,
-) -> Result<Vec<(story_core::CharacterId, story_core::CharacterId)>, Box<dyn std::error::Error>> {
+    selected: usize,
+) -> Result<Option<(story_core::CharacterId, story_core::CharacterId)>, Box<dyn std::error::Error>>
+{
     let characters = app.list_characters()?;
-    Ok(characters
-        .iter()
-        .flat_map(|source| characters.iter().map(move |target| (source.id, target.id)))
-        .collect())
+    let Some((source, target)) = relationship_matrix_pair_indices(characters.len(), selected)
+    else {
+        return Ok(None);
+    };
+    Ok(Some((characters[source].id, characters[target].id)))
+}
+
+fn relationship_matrix_pair_indices(
+    character_count: usize,
+    selected: usize,
+) -> Option<(usize, usize)> {
+    if character_count == 0 || selected >= character_count.checked_mul(character_count)? {
+        return None;
+    }
+    Some((selected / character_count, selected % character_count))
 }
 
 fn character_workspace_profile_selection(s: &AppState) -> usize {
@@ -64900,8 +64913,10 @@ fn empty_as_dash(value: &str) -> &str {
 }
 
 fn character_relationship_detail(s: &AppState, selected: usize) -> String {
-    let pairs = character_relationship_pairs(&s.app).unwrap_or_default();
-    let Some((source, target)) = pairs.get(selected).copied() else {
+    let Some((source, target)) = character_relationship_pair_at(&s.app, selected)
+        .ok()
+        .flatten()
+    else {
         return "Select a matrix cell to inspect or create a directional relationship.".into();
     };
     let characters = s.app.list_characters().unwrap_or_default();
@@ -71648,11 +71663,20 @@ mod tests {
         .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.switch(Workspace::Characters);
-        let selected = character_relationship_pairs(&state.app)
-            .unwrap()
+        let characters = state.app.list_characters().unwrap();
+        let source_index = characters
             .iter()
-            .position(|pair| *pair == (source, target))
+            .position(|character| character.id == source)
             .unwrap();
+        let target_index = characters
+            .iter()
+            .position(|character| character.id == target)
+            .unwrap();
+        let selected = source_index * characters.len() + target_index;
+        assert_eq!(
+            character_relationship_pair_at(&state.app, selected).unwrap(),
+            Some((source, target))
+        );
         let detail = character_relationship_detail(&state, selected);
         assert!(detail.contains("Mara → Ivo"), "{detail}");
         assert!(
@@ -71679,6 +71703,57 @@ mod tests {
             detail.contains("Delete removes only this direction"),
             "{detail}"
         );
+    }
+
+    #[test]
+    fn relationship_matrix_maps_large_sparse_cells_without_materializing_pair_rows() {
+        assert_eq!(relationship_matrix_pair_indices(1_000, 0), Some((0, 0)));
+        assert_eq!(
+            relationship_matrix_pair_indices(1_000, 999_999),
+            Some((999, 999))
+        );
+        assert_eq!(
+            relationship_matrix_pair_indices(10_000, 73_042_019),
+            Some((7_304, 2_019))
+        );
+        assert_eq!(relationship_matrix_pair_indices(1_000, 1_000_000), None);
+        assert_eq!(relationship_matrix_pair_indices(0, 0), None);
+        assert_eq!(relationship_matrix_pair_indices(usize::MAX, 0), None);
+    }
+
+    #[test]
+    fn relationship_matrix_renders_a_large_cast_from_the_visible_sparse_viewport() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut cast = Vec::with_capacity(256);
+        for index in 0..256 {
+            cast.push(app.create_character(&format!("C{index:04}")).unwrap());
+        }
+        app.set_character_relationship(&empty_character_relationship(cast[255], cast[254]))
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Characters);
+        let selected = 256 * 256 - 2;
+        let focused_id = state.pane_states.focused_id();
+        let pane = state.pane_states.get_mut(focused_id).unwrap();
+        pane.source_key = "workspace:character-matrix".into();
+        pane.selected = selected;
+        state.selected = selected;
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("C0255"), "{rendered}");
+        assert!(rendered.contains("C0254"), "{rendered}");
+        assert!(rendered.contains("●"), "{rendered}");
+        assert!(rendered.contains("Relationship Matrix"), "{rendered}");
     }
 
     #[test]
