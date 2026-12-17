@@ -10,7 +10,7 @@ Full T4 was not run and human acceptance remains open.
 
 ## Character relationship matrix scaling — 17 December 2026
 
-Current uncommitted correction removes the dense `character_relationship_pairs`
+Commit `19ff6aa4` removes the dense `character_relationship_pairs`
 allocation, which expanded an `n`-character cast into `n²` stored pairs.
 Relationship matrix cells now map the selected linear index directly to
 source/target indices with checked arithmetic. The renderer builds only the
@@ -22,14 +22,14 @@ selection semantics are unchanged.
 Focused verification passed: `relationship_matrix_maps_large_sparse_cells_without_materializing_pair_rows`
 covers up to 10,000-character index space and overflow/empty bounds;
 `relationship_matrix_renders_a_large_cast_from_the_visible_sparse_viewport`
-renders 256 characters, including a sparse bottom-right relationship; the
+now renders 1,000 characters, including a sparse bottom-right relationship
+(2.75 seconds for fixture creation and draw in this local test run); the
 production `production_pty_character_authoring_workflow_is_discoverable_and_persistent`
 passes. Focused terminal Clippy, `cargo fmt --all -- --check` and
 `git diff --check` pass. Human acceptance remains open; terminal responsiveness
-with a thousand-character project has not yet been measured. Next: commit this
-bounded #121 correction, publish its evidence to #121, then continue retained
-Beta 1 author workflows. Do not stage `.serena/`, `UAT/`, Python caches, or
-other user-owned files.
+on the author's Windows Terminal/SSH session has not been measured. The test
+expansion and corresponding register wording are staged for a follow-up commit.
+Do not stage `.serena/`, `UAT/`, Python caches, or other user-owned files.
 
 Recent Character workspace work covers pane-local role/alphabetical/plotline/
 custom Enum grouping, alias search, Insert-create, optional Gender metadata,

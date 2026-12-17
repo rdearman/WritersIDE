@@ -71725,15 +71725,15 @@ mod tests {
     fn relationship_matrix_renders_a_large_cast_from_the_visible_sparse_viewport() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
-        let mut cast = Vec::with_capacity(256);
-        for index in 0..256 {
+        let mut cast = Vec::with_capacity(1_000);
+        for index in 0..1_000 {
             cast.push(app.create_character(&format!("C{index:04}")).unwrap());
         }
-        app.set_character_relationship(&empty_character_relationship(cast[255], cast[254]))
+        app.set_character_relationship(&empty_character_relationship(cast[999], cast[998]))
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.switch(Workspace::Characters);
-        let selected = 256 * 256 - 2;
+        let selected = 1_000 * 1_000 - 2;
         let focused_id = state.pane_states.focused_id();
         let pane = state.pane_states.get_mut(focused_id).unwrap();
         pane.source_key = "workspace:character-matrix".into();
@@ -71750,8 +71750,8 @@ mod tests {
             .iter()
             .map(|cell| cell.symbol())
             .collect::<String>();
-        assert!(rendered.contains("C0255"), "{rendered}");
-        assert!(rendered.contains("C0254"), "{rendered}");
+        assert!(rendered.contains("C0999"), "{rendered}");
+        assert!(rendered.contains("C0998"), "{rendered}");
         assert!(rendered.contains("●"), "{rendered}");
         assert!(rendered.contains("Relationship Matrix"), "{rendered}");
     }
