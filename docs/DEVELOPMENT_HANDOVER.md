@@ -28,6 +28,15 @@ external file in the existing pane, cross-pane copy/paste, explicit save,
 focus/view changes, and persisted target-document checks. Alpha 161 remains
 the latest package; this increment is not yet in a UAT bundle.
 
+## Structural subtree conversion — current code
+
+The production PTY `populated_subtree_conversion_round_trips_through_the_production_pty`
+passes 1/1 (27.02s). It converts a populated Section to Chapter and back
+through the rendered Outline command, saving/reopening between operations and
+checking retained hierarchy, prose, metadata, budget and associations. This is
+a Linux synthetic-project retest; author acceptance remains open, Scenes stay
+leaf nodes for Beta 1, and no full T4 is claimed.
+
 ## Fiction/nonfiction workflow integration checks — current code
 
 `cargo test --offline -p writers-ide-terminal --test author_workflows --
