@@ -280,6 +280,8 @@ def main():
     shared_buffer_peer_edit = modes in (["shared-buffer-peer-edit"], ["shared-buffer-peer-formatted"])
     three_pane_author_journey = modes == ["three-pane-author-journey"]
     three_pane_reopen = modes == ["three-pane-reopen"]
+    three_pane_character_metadata = modes == ["three-pane-character-metadata"]
+    three_pane_character_reopen = modes == ["three-pane-character-reopen"]
     research_context_menu = modes == ["research-context-menu"]
     split_research_context = modes == ["split-research-context"]
     split_workspace_switch = modes == ["split-workspace-switch"]
@@ -466,6 +468,8 @@ def main():
         or split_workspace_switch
         or three_pane_author_journey
         or three_pane_reopen
+        or three_pane_character_metadata
+        or three_pane_character_reopen
         or research_context_menu
         or split_research_context
         or no_function_authoring
@@ -5456,6 +5460,144 @@ def main():
             print("PTY three-pane reopen passed: outline and both manuscript editor documents restored.")
             return
 
+        if three_pane_character_reopen:
+            set_size(master, 42, 150)
+            screen_rows, screen_columns = 42, 150
+            read_for(0.3)
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            for pane_number, title in ((1, "Editor"), (2, "Characters"), (3, "Scene Metadata")):
+                os.write(master, b"\x1c" + str(pane_number).encode())
+                if not wait_for_focused_pane(pane_number, (title,), timeout=4.0):
+                    raise AssertionError(
+                        f"reopened pane {pane_number} lost its {title} identity; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+            if not wait_for_pane_fragments(1, ("THREE-PANE-RETURN-POINT",), timeout=2.0):
+                raise AssertionError("reopened manuscript pane lost its return-point prose")
+            if not wait_for_pane_fragments(2, ("Neris Vale", "Keep the archive safe"), timeout=2.0):
+                raise AssertionError(
+                    "reopened Characters pane lost the saved dossier; pane: "
+                    + repr(current_pane_text(2))
+                    + "; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_fragments(3, ("Synopsis", "Scene One"), timeout=2.0):
+                raise AssertionError("reopened Scene Metadata pane lost its linked scene")
+            request_saved_quit()
+            print("PTY three-pane reopen passed: editor, character dossier and linked scene metadata identities restored.")
+            return
+
+        if three_pane_character_metadata:
+            set_size(master, 42, 150)
+            screen_rows, screen_columns = 42, 150
+            read_for(0.3)
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                raise AssertionError("three-pane authoring workflow could not select its manuscript scene")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(1, "Scene One", timeout=4.0):
+                raise AssertionError("the selected scene did not open in the manuscript pane")
+            os.write(master, b"\x1b[F\x1b[200~ PRE-SWITCH-DRAFT\x1b[201~")
+            if not wait_for_pane_fragments(1, ("PRE-SWITCH-DRAFT",), timeout=3.0):
+                raise AssertionError("the manuscript editor did not accept unsaved prose before pane switching")
+            os.write(master, b"\x1cV")
+            if not wait_for_pane_title(2, "Scene One", timeout=3.0):
+                raise AssertionError("splitting the manuscript did not create the Characters pane")
+            os.write(master, b"\x1c2")
+            choose_pane_view(2, "Characters")
+            os.write(master, b"\x1cH")
+            if not wait_for_pane_title(3, "Scratch buffer", timeout=3.0):
+                raise AssertionError("splitting Characters did not create the third independent pane")
+            os.write(master, b"\x1c3")
+            view_start = open_global_menu_category("View")
+            select_visible_menu_item("Open Scene Metadata Pane")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(3, "Scene Metadata", timeout=4.0):
+                raise AssertionError(
+                    "View > Open Scene Metadata Pane did not create the editable scene workspace; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            geometry = [
+                pane_frame_bounds(number, terminal_snapshot(output, screen_rows, screen_columns))
+                for number in (1, 2, 3)
+            ]
+            if not (
+                geometry[0][1] < geometry[1][1]
+                and geometry[1][1] == geometry[2][1]
+                and geometry[0][0] == geometry[1][0] < geometry[2][0]
+            ):
+                raise AssertionError(
+                    "the requested manuscript-left / Characters-upper-right / "
+                    "Scene-Metadata-lower-right layout was not rendered; geometry: "
+                    + repr(geometry)
+                    + "; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_fragments(3, ("Synopsis", "Purpose", "Characters"), timeout=3.0):
+                raise AssertionError("Scene Metadata pane did not render the scene inspector fields")
+
+            # Create and edit the character from the other registered pane.
+            os.write(master, b"\x1c2\x1bu")
+            if not wait_for_screen_fragments((b"Characters", b"New Character"), timeout=3.0):
+                raise AssertionError("the Characters pane did not expose its contextual menu")
+            select_visible_menu_item("New Character")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Create a character record",), timeout=3.0):
+                raise AssertionError("Characters > New Character did not open its name dialogue")
+            os.write(master, b"Neris Vale\r")
+            if not wait_for_pane_fragments(2, ("Neris Vale",), timeout=3.0):
+                raise AssertionError(
+                    "new character was not selected in Pane 2; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\t\x1b[B\r")
+            if not wait_for_screen_fragments((b"Character role",), timeout=3.0):
+                raise AssertionError("the role field did not open its choice dialogue")
+            os.write(master, b"\r")
+            read_for(0.25)
+            os.write(master, b"\x1b[B" * 2 + b"\r")
+            if not wait_for_screen_fragments((b"Goals",), timeout=3.0):
+                raise AssertionError("the Goals field was not available through the inspector")
+            os.write(master, b"Keep the archive safe")
+            read_for(0.15)
+            os.write(master, b"\x13")
+            if not wait_for_pane_fragments(2, ("Keep the archive safe",), timeout=4.0):
+                raise AssertionError(
+                    "Goals did not save in the focused Characters pane; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            # Associate this new cast member through the linked inspector.
+            os.write(master, b"\x1c3\t" + b"\x1b[B" * 4 + b"\r")
+            if not wait_for_screen_fragments((b"Edit Characters", b"Neris Vale"), timeout=4.0):
+                raise AssertionError(
+                    "Scene Metadata did not open its character association picker; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b" \r")
+            if not wait_for_screen_fragments((b"Saved character participation",), timeout=4.0):
+                raise AssertionError("the scene inspector did not save character participation")
+
+            # Return to precisely the editor buffer, add prose, then save and
+            # reopen the project to verify all three pane identities.
+            os.write(master, b"\x1c1")
+            if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                raise AssertionError("pane focus did not return to the manuscript editor")
+            if not wait_for_pane_fragments(1, ("PRE-SWITCH-DRAFT",), timeout=3.0):
+                raise AssertionError("switching workspaces lost unsaved manuscript prose")
+            os.write(master, b"\x1b[200~ THREE-PANE-RETURN-POINT\x1b[201~")
+            if not wait_for_pane_fragments(1, ("PRE-SWITCH-DRAFT", "THREE-PANE-RETURN-POINT"), timeout=3.0):
+                raise AssertionError("manuscript cursor did not return to its prior insertion point")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
+                raise AssertionError("Save did not persist the three-pane authoring session")
+            request_saved_quit()
+            print("PTY three-pane author workflow passed: editable Characters and Scene Metadata, shared scene identity, save and reopen.")
+            return
+
         if three_pane_author_journey:
             # This task checks whether distinct pane identities remain
             # actionable, so give the production UI room for three panes.
@@ -5871,6 +6013,7 @@ def main():
                 passage = "Scene One passage." if scene_title == "Scene One" else "Scene Two passage."
                 if not wait_for_pane_fragments(pane_number, (passage, marker), timeout=3.0):
                     raise AssertionError(f"pane {pane_number} lost {scene_title}'s identity or edits")
+
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

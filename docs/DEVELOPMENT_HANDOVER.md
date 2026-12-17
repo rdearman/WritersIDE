@@ -1,4 +1,41 @@
-# Beta 1 continuation checkpoint — 16 December 2026
+# Beta 1 continuation checkpoint — 17 December 2026
+
+## Three-pane authoring workspace (#105 132-013)
+
+Implemented a registered, linked Scene Metadata workspace and corrected inactive
+Characters pane rendering. A non-focused Characters pane now keeps its cast
+list and selected dossier visible instead of showing the generic “Characters
+view” reference placeholder. The Scene Metadata pane follows the focused
+manuscript scene, presents the existing scene inspector without a duplicate
+Outline tree, and accepts normal Tab/arrow/Enter editing.
+
+Verification: the focused production PTY
+`cargo test -p writers-ide-terminal
+production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist
+-- --nocapture` passed (1/1). It creates the panes through the terminal UI,
+creates and edits a character in Pane 2, associates that character from Pane 3,
+returns to Pane 1, saves and reopens; storage checks verify the original scene,
+character dossier, association, prose and restored pane identities. The
+existing three-pane editor/clipboard journey also passed (1/1, 121.20 s).
+The focused linked metadata unit test passed (1/1). `cargo check -p
+writers-ide-terminal --tests`, affected-terminal Clippy with the two unchanged
+baseline lint allowances, `cargo fmt --check`, Python syntax and `git diff
+--check` passed. The first attempt embedded this test in the 2-minute legacy
+journey and failed at an opaque Goals assertion; the separate test isolated
+the interactions. A reopen-only test initially held its own WriterApp lock;
+the test now releases that verification handle before launching the terminal.
+No full T4 was run. Human acceptance remains open.
+
+Worktree state: changes to `apps/terminal/src/main.rs`, the focused production
+PTY harness/tests, this handover and the Beta 1 register are not yet committed
+or pushed. Preserve untracked `.serena/`, `UAT/`, and Python cache directories.
+Next: commit and push this coherent #132-013 increment, create a verified
+exploratory UAT package from the pushed revision, then continue with Write or
+Die (#3/#132-015/016), the remaining approved character workspace changes
+(#121), basic image insertion (#132-011), and other retained #120 defects.
+Alpha 134 remains the latest packaged fallback until a new package succeeds.
+
+## Previous checkpoint — Alpha UAT 134
 
 ## New implementation checkpoint — pane viewport restoration (#105 132-012)
 

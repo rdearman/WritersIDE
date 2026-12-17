@@ -1730,6 +1730,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "view.follow-scene-card",
         "view.pin-reference",
         "view.reference-outline",
+        "view.reference-scene-metadata",
         "view.reference-timeline",
         "view.reference-diagnostics",
         "window.prefix",
@@ -5901,6 +5902,14 @@ fn command_registry() -> Vec<CommandSpec> {
             "Show the manuscript hierarchy in a read-only reference pane",
             "View",
             "reference-outline",
+            false,
+        ),
+        legacy_command(
+            "view.reference-scene-metadata",
+            "Open Scene Metadata Pane",
+            "Open an editable scene inspector that follows the manuscript scene",
+            "View",
+            "reference-scene-metadata",
             false,
         ),
         legacy_command(
@@ -12832,6 +12841,13 @@ impl AppState {
                         (None, "Scene Cards".into(), content)
                     })
                 }
+                "workspace" if source_id == "scene-metadata-linked" => Some((
+                    None,
+                    saved_view
+                        .and_then(|pane| pane.title.clone())
+                        .unwrap_or_else(|| "Scene Metadata".into()),
+                    String::new(),
+                )),
                 "workspace" => source_id
                     .split(':')
                     .next()
@@ -21333,6 +21349,32 @@ impl AppState {
             }
         }
         self.sync_focused_window(pane_id);
+        // Keyboard dispatch and the focused workspace renderer follow the
+        // registered pane. A focus change must not leave application-wide
+        // handlers attached to the workspace that happened to be active
+        // before the click or pane-prefix command.
+        self.workspace = target_workspace;
+        if let Some((selected, scroll, cursor, selection, narrowed, extra_cursors)) =
+            self.pane_states.get(pane_id).map(|pane| {
+                (
+                    pane.selected,
+                    pane.scroll,
+                    pane.cursor,
+                    pane.editor_selection,
+                    pane.narrowed_passage,
+                    pane.extra_cursors.clone(),
+                )
+            })
+        {
+            self.selected = selected;
+            self.scroll = scroll;
+            if target_workspace == Workspace::Editor {
+                self.cursor = cursor;
+                self.editor_selection = selection;
+                self.narrowed_passage = narrowed;
+                self.extra_cursors = extra_cursors;
+            }
+        }
         let invalid_target_view = if target_workspace == Workspace::Editor
             && is_editable_buffer_key(&target_source)
         {
@@ -21462,6 +21504,9 @@ impl AppState {
         }
         let row = self.app.get_scene(scene)?;
         let character_reference = character_reference_text(&self.app, Some(scene));
+        let scene_metadata_row = outline_rows(self)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(scene));
         for pane_id in pane_ids {
             let pane = self
                 .pane_states
@@ -21471,6 +21516,14 @@ impl AppState {
             if pane.workspace == Workspace::CharacterReference {
                 pane.title = "Character Reference · linked scene".into();
                 pane.content = character_reference.clone();
+            } else if pane.source_key == "workspace:scene-metadata-linked" {
+                pane.title = "Scene Metadata · linked scene".into();
+                if let Some(selected) = scene_metadata_row {
+                    pane.selected = selected;
+                    pane.selection_key = Some(format!("scene:{scene}"));
+                    pane.scroll = selected;
+                }
+                pane.collapsed_outline_nodes.clear();
             } else {
                 pane.source_key = format!("scene-card:{scene}");
                 pane.title = row.scene.title.clone();
@@ -21522,6 +21575,60 @@ impl AppState {
             self.focus_manual_pane(author_pane);
         }
         self.message = "Character Reference opened beside the manuscript · follows the active scene · focus remains in the manuscript".into();
+        self.save_session()?;
+        Ok(())
+    }
+    fn open_scene_metadata_pane(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let manuscript_scene = self
+            .focused_scene_id()
+            .or_else(|| {
+                self.pane_states
+                    .panes
+                    .iter()
+                    .find(|pane| pane.workspace == Workspace::Editor)
+                    .and_then(|pane| pane.scene_id)
+            })
+            .or_else(|| self.active_scene())
+            .ok_or("Open a manuscript scene before opening Scene Metadata")?;
+        let pane_id = self.pane_states.focused_id();
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            pane.scene_id = Some(manuscript_scene);
+        }
+        self.switch_view_in_focused_window(Workspace::Outline)?;
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            // The linked inspector must reveal its target even when the
+            // author's Outline pane has collapsed an ancestor.
+            pane.collapsed_outline_nodes.clear();
+            pane.collapsed_outline_scenes.clear();
+        }
+        outline_cache::clear();
+        let rows = self
+            .pane_states
+            .get(pane_id)
+            .map(|pane| outline_rows_for_pane(self, pane))
+            .unwrap_or_default();
+        let selected = rows
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(manuscript_scene))
+            .ok_or("the current manuscript scene is not available in the Outline")?;
+        let pane = self
+            .pane_states
+            .get_mut(pane_id)
+            .ok_or("the focused pane is no longer registered")?;
+        pane.workspace = Workspace::Outline;
+        pane.source_key = "workspace:scene-metadata-linked".into();
+        pane.title = "Scene Metadata".into();
+        pane.scene_id = Some(manuscript_scene);
+        pane.selected = selected;
+        pane.selection_key = Some(format!("scene:{manuscript_scene}"));
+        pane.follow_context = true;
+        pane.shared_scene = false;
+        pane.outline_detail_focused = false;
+        pane.outline_detail_field = 0;
+        pane.collapsed_outline_nodes.clear();
+        pane.scroll = selected;
+        self.selected = selected;
+        self.message = "Scene Metadata opened in this pane · follows the focused manuscript scene · Tab focuses fields · Pin Reference keeps this scene".into();
         self.save_session()?;
         Ok(())
     }
@@ -27317,6 +27424,7 @@ impl AppState {
                 "view.follow-scene-card" => editor && self.focused_scene_id().is_some(),
                 "view.pin-reference" => editor && focused_reference && multiple_windows,
                 "view.reference-outline"
+                | "view.reference-scene-metadata"
                 | "view.reference-timeline"
                 | "view.reference-diagnostics" => editor,
                 // Keep pane operations discoverable in the single-pane state.
@@ -39202,6 +39310,8 @@ impl AppState {
                 .ok_or("object reference did not open in a registered pane")?;
             self.focus_editor_pane();
             self.message = format!("Object reference opened in pane {pane_number}");
+        } else if cmd == "reference-scene-metadata" {
+            self.open_scene_metadata_pane()?;
         } else if cmd == "reference-outline" {
             self.open_reference_buffer(
                 "outline:project".into(),
@@ -47750,6 +47860,77 @@ fn draw_outline_preview(
     draw_selected_outline_item_panel(f, state, pane, body[1]);
 }
 
+fn is_scene_metadata_pane(pane: &PaneState) -> bool {
+    pane.source_key == "workspace:scene-metadata-linked"
+}
+
+fn draw_scene_metadata_pane(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+    focused: bool,
+) {
+    let outer = pane_frame(number, &pane.title, focused);
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    draw_selected_outline_item_panel(frame, state, pane, inner);
+}
+
+fn draw_character_workspace_pane(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+    focused: bool,
+) {
+    let outer = pane_frame(number, "Characters", focused);
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(34), Constraint::Percentage(66)])
+        .split(inner);
+    let rows = character_workspace_rows(state);
+    let items = rows
+        .iter()
+        .map(|row| ListItem::new(row.as_str()))
+        .collect::<Vec<_>>();
+    let mut selection = ListState::default();
+    if !items.is_empty() {
+        selection.select(Some(pane.selected.min(items.len() - 1)));
+    }
+    frame.render_stateful_widget(
+        List::new(items)
+            .highlight_style(
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .highlight_symbol("› ")
+            .block(Block::default().title("Cast").borders(Borders::ALL)),
+        columns[0],
+        &mut selection,
+    );
+    let detail = character_workspace_detail_for_pane(
+        state,
+        pane.selected,
+        pane.outline_detail_focused,
+        pane.outline_detail_field,
+    );
+    frame.render_widget(
+        Paragraph::new(detail).wrap(Wrap { trim: false }).block(
+            Block::default()
+                .title("Character profile")
+                .borders(Borders::ALL),
+        ),
+        columns[1],
+    );
+}
+
 fn draw_selected_outline_item_panel(
     frame: &mut ratatui::Frame<'_>,
     state: &AppState,
@@ -47790,9 +47971,17 @@ fn draw_selected_outline_item_panel(
             .block(
                 Block::default()
                     .title(if pane.outline_detail_focused {
-                        "Selected Outline Item · ↑/↓ choose · Enter edit · Tab outline"
+                        if pane.source_key == "workspace:scene-metadata-linked" {
+                            "Scene Metadata · ↑/↓ choose · Enter edit · Tab next field"
+                        } else {
+                            "Selected Outline Item · ↑/↓ choose · Enter edit · Tab outline"
+                        }
                     } else {
-                        "Selected Outline Item · Tab to focus fields"
+                        if pane.source_key == "workspace:scene-metadata-linked" {
+                            "Scene Metadata · Tab to focus fields"
+                        } else {
+                            "Selected Outline Item · Tab to focus fields"
+                        }
                     })
                     .borders(Borders::TOP),
             ),
@@ -48133,6 +48322,17 @@ fn draw_manual_pane_layout(
             f.render_widget(editor.clone(), area);
             continue;
         }
+        if is_scene_metadata_pane(pane) {
+            draw_scene_metadata_pane(
+                f,
+                state,
+                pane,
+                area,
+                layout.number(pane_id).unwrap_or(0),
+                false,
+            );
+            continue;
+        }
         if pane.workspace == Workspace::Outline {
             draw_outline_preview(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
             continue;
@@ -48143,6 +48343,17 @@ fn draw_manual_pane_layout(
         }
         if pane.workspace == Workspace::Search {
             draw_search_pane(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
+            continue;
+        }
+        if pane.workspace == Workspace::Characters && pane.source_key == "workspace:characters" {
+            draw_character_workspace_pane(
+                f,
+                state,
+                pane,
+                area,
+                layout.number(pane_id).unwrap_or(0),
+                false,
+            );
             continue;
         }
         let pane_workspace = pane.workspace;
@@ -48278,6 +48489,17 @@ fn draw_inactive_workspace_panes(
         }
         let pane_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
         let pane_state = state.pane_states.get(pane_id);
+        if let Some(pane) = pane_state.filter(|pane| is_scene_metadata_pane(pane)) {
+            draw_scene_metadata_pane(
+                f,
+                state,
+                pane,
+                pane_area,
+                layout.number(pane_id).unwrap_or(0),
+                false,
+            );
+            continue;
+        }
         if let Some(pane) = pane_state.filter(|pane| pane.workspace == Workspace::Outline) {
             draw_outline_preview(
                 f,
@@ -48305,6 +48527,19 @@ fn draw_inactive_workspace_panes(
                 pane,
                 pane_area,
                 layout.number(pane_id).unwrap_or(0),
+            );
+            continue;
+        }
+        if let Some(pane) = pane_state.filter(|pane| {
+            pane.workspace == Workspace::Characters && pane.source_key == "workspace:characters"
+        }) {
+            draw_character_workspace_pane(
+                f,
+                state,
+                pane,
+                pane_area,
+                layout.number(pane_id).unwrap_or(0),
+                false,
             );
             continue;
         }
@@ -48520,11 +48755,19 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     {
         let pane_number = layout.number(pane_id).unwrap_or(1);
         let pane_area = Rect::new(pane_rect.x, pane_rect.y, pane_rect.width, pane_rect.height);
-        let pane_block = pane_frame(pane_number, s.workspace.pane_title(), true);
+        let pane_title = s
+            .focused_registered_pane()
+            .filter(|pane| is_scene_metadata_pane(pane))
+            .map(|pane| pane.title.as_str())
+            .unwrap_or_else(|| s.workspace.pane_title());
+        let pane_block = pane_frame(pane_number, pane_title, true);
         active_workspace_area = pane_block.inner(pane_area);
         f.render_widget(pane_block, pane_area);
     }
-    let content_ratio = if s.workspace == Workspace::Analytics {
+    let focused_scene_metadata = s
+        .focused_registered_pane()
+        .is_some_and(is_scene_metadata_pane);
+    let content_ratio = if s.workspace == Workspace::Analytics || focused_scene_metadata {
         100
     } else if pane_direction(active_workspace_area.width as usize) == Direction::Vertical {
         s.vertical_split_ratio
@@ -49222,7 +49465,11 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 .block(board_block);
             f.render_widget(canvas, body[1]);
         } else {
-            if s.workspace == Workspace::Outline {
+            if focused_scene_metadata {
+                if let Some(pane) = s.focused_registered_pane() {
+                    draw_selected_outline_item_panel(f, s, pane, body[0]);
+                }
+            } else if s.workspace == Workspace::Outline {
                 if let Some(pane) = s.focused_registered_pane() {
                     draw_selected_outline_item_panel(f, s, pane, body[1]);
                 } else {
@@ -63539,6 +63786,21 @@ fn character_role_label(id: &story_core::CharacterId, app: &WriterApp) -> String
 }
 
 fn character_workspace_detail(s: &AppState, selected: usize) -> String {
+    let pane = s.focused_registered_pane();
+    character_workspace_detail_for_pane(
+        s,
+        selected,
+        pane.is_some_and(|pane| pane.outline_detail_focused),
+        pane.map_or(0, |pane| pane.outline_detail_field),
+    )
+}
+
+fn character_workspace_detail_for_pane(
+    s: &AppState,
+    selected: usize,
+    focused: bool,
+    selected_field: usize,
+) -> String {
     let characters = s.app.list_characters().unwrap_or_default();
     let Some(summary) = characters.get(selected) else {
         return "Characters\n\nOpen the Characters menu and choose New Character to add a cast member. Select a name, then press Tab to edit the profile.".into();
@@ -63575,9 +63837,6 @@ fn character_workspace_detail(s: &AppState, selected: usize) -> String {
         })
         .map(|scene| scene.scene.title)
         .collect::<Vec<_>>();
-    let pane = s.focused_registered_pane();
-    let focused = pane.is_some_and(|pane| pane.outline_detail_focused);
-    let selected_field = pane.map_or(0, |pane| pane.outline_detail_field);
     let field = |index: usize, label: &str, value: &str| {
         format!(
             "{}{}: {}",
@@ -69069,6 +69328,31 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
         }
         KeyCode::Tab if s.workspace == Workspace::Outline => {
+            let metadata_only = s
+                .focused_registered_pane()
+                .is_some_and(is_scene_metadata_pane);
+            if metadata_only {
+                let initial_field = s
+                    .focused_registered_pane()
+                    .map(|pane| outline_detail_initial_field(s, pane))
+                    .unwrap_or_default();
+                let count = s
+                    .focused_registered_pane()
+                    .map(|pane| outline_detail_field_count(s, pane))
+                    .unwrap_or_default();
+                if let Some(pane) = s.focused_registered_pane_mut()
+                    && count > 0
+                {
+                    if pane.outline_detail_focused {
+                        pane.outline_detail_field = (pane.outline_detail_field + 1) % count;
+                    } else {
+                        pane.outline_detail_focused = true;
+                        pane.outline_detail_field = initial_field;
+                    }
+                }
+                s.message = "Scene Metadata · ↑/↓ choose a field · Enter edits · Tab next field · Shift+Tab previous field".into();
+                return Ok(false);
+            }
             let selected = s
                 .focused_registered_pane()
                 .is_some_and(|pane| pane.outline_detail_focused);
@@ -69089,6 +69373,27 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             };
         }
         KeyCode::BackTab if s.workspace == Workspace::Outline => {
+            let metadata_only = s
+                .focused_registered_pane()
+                .is_some_and(is_scene_metadata_pane);
+            if metadata_only {
+                let count = s
+                    .focused_registered_pane()
+                    .map(|pane| outline_detail_field_count(s, pane))
+                    .unwrap_or_default();
+                if let Some(pane) = s.focused_registered_pane_mut()
+                    && count > 0
+                {
+                    if pane.outline_detail_focused {
+                        pane.outline_detail_field = (pane.outline_detail_field + count - 1) % count;
+                    } else {
+                        pane.outline_detail_focused = true;
+                        pane.outline_detail_field = count - 1;
+                    }
+                }
+                s.message = "Scene Metadata · ↑/↓ choose a field · Enter edits · Tab next field · Shift+Tab previous field".into();
+                return Ok(false);
+            }
             if let Some(pane) = s.focused_registered_pane_mut() {
                 pane.outline_detail_focused = false;
             }
@@ -69617,8 +69922,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         KeyCode::Up
             if s.workspace == Workspace::Outline
-                && s.focused_registered_pane()
-                    .is_some_and(|pane| pane.outline_detail_focused) =>
+                && s.focused_registered_pane().is_some_and(|pane| {
+                    pane.outline_detail_focused || is_scene_metadata_pane(pane)
+                }) =>
         {
             let count = s
                 .focused_registered_pane()
@@ -69627,14 +69933,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             if let Some(pane) = s.focused_registered_pane_mut()
                 && count > 0
             {
+                pane.outline_detail_focused = true;
                 pane.outline_detail_field =
                     pane.outline_detail_field.saturating_sub(1).min(count - 1);
             }
         }
         KeyCode::Down
             if s.workspace == Workspace::Outline
-                && s.focused_registered_pane()
-                    .is_some_and(|pane| pane.outline_detail_focused) =>
+                && s.focused_registered_pane().is_some_and(|pane| {
+                    pane.outline_detail_focused || is_scene_metadata_pane(pane)
+                }) =>
         {
             let count = s
                 .focused_registered_pane()
@@ -69643,6 +69951,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             if let Some(pane) = s.focused_registered_pane_mut()
                 && count > 0
             {
+                pane.outline_detail_focused = true;
                 pane.outline_detail_field = (pane.outline_detail_field + 1).min(count - 1);
             }
         }
@@ -78051,6 +78360,7 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(first).unwrap();
+        state.refresh().unwrap();
         let first_buffer_id = format!("scene:{first}");
         let first_buffer = state.editor.get_buffer_mut(&first_buffer_id).unwrap();
         first_buffer.replace_lines(vec![
@@ -88974,6 +89284,7 @@ mod tests {
         let second = app.create_scene(chapter, "Second", 1).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(first).unwrap();
+        state.refresh().unwrap();
         state.pane_bounds = pane_layout::PaneRect {
             x: 0,
             y: 1,
@@ -89512,6 +89823,172 @@ mod tests {
         assert!(
             rendered.contains("Chapter: Chapter One") && rendered.contains("Enter to edit"),
             "{rendered}"
+        );
+    }
+
+    #[test]
+    fn linked_scene_metadata_pane_is_metadata_only_interactive_and_follows_scene() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let first = app.create_scene(chapter, "Opening", 0).unwrap();
+        let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+        let mut first_metadata = app.get_scene(first).unwrap().scene;
+        first_metadata.synopsis = "The author begins beside the water.".into();
+        app.update_scene_metadata(&first_metadata).unwrap();
+        let mut metadata = app.get_scene(second).unwrap().scene;
+        metadata.synopsis = "A visitor reaches the harbour.".into();
+        app.update_scene_metadata(&metadata).unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state.refresh().unwrap();
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let character_pane_id = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(character_pane_id));
+        state
+            .switch_view_in_focused_window(Workspace::Characters)
+            .unwrap();
+        let character = state.app.create_character("Mara Venn").unwrap();
+        state.refresh().unwrap();
+        assert!(
+            state.pane_states.get(character_pane_id).unwrap().workspace == Workspace::Characters
+        );
+
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+        let metadata_pane_id = *state.pane_layout.as_ref().unwrap().panes().last().unwrap();
+        assert!(state.focus_manual_pane(metadata_pane_id));
+        state
+            .dispatch_registered_command_id("view.reference-scene-metadata")
+            .unwrap();
+
+        let pane = state.pane_states.get(metadata_pane_id).unwrap();
+        assert!(is_scene_metadata_pane(pane));
+        assert_eq!(pane.workspace, Workspace::Outline);
+        assert_eq!(pane.scene_id, Some(first));
+        assert_eq!(state.workspace, Workspace::Outline);
+        let rows = outline_rows(&state);
+        assert_eq!(rows[pane.selected], OutlineRow::Scene(first));
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .chunks(160)
+            .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(rendered.contains("Pane 3 · Scene Metadata"), "{rendered}");
+        assert!(rendered.contains("Synopsis:"), "{rendered}");
+        assert!(
+            rendered.contains("The author begins beside the water."),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("Outline · Scene Metadata"), "{rendered}");
+
+        handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
+        assert!(
+            state
+                .pane_states
+                .get(metadata_pane_id)
+                .unwrap()
+                .outline_detail_focused
+        );
+        let field_count =
+            outline_detail_field_count(&state, state.pane_states.get(metadata_pane_id).unwrap());
+        let initial_field = state
+            .pane_states
+            .get(metadata_pane_id)
+            .unwrap()
+            .outline_detail_field;
+        handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
+        assert_eq!(
+            state
+                .pane_states
+                .get(metadata_pane_id)
+                .unwrap()
+                .outline_detail_field,
+            (initial_field + 1) % field_count
+        );
+
+        assert!(state.focus_manual_pane(character_pane_id));
+        assert_eq!(state.workspace, Workspace::Characters);
+        assert!(state.app.get_character(character).is_ok());
+
+        assert!(state.focus_manual_pane(1));
+        for character in "Draft retained across pane switches.".chars() {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
+        let manuscript_cursor = state.cursor;
+        assert!(state.focus_manual_pane(metadata_pane_id));
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(state.cursor, manuscript_cursor);
+        assert!(
+            state
+                .editor
+                .join("\n")
+                .contains("Draft retained across pane switches.")
+        );
+        state.save().unwrap();
+        state.open_scene(second).unwrap();
+        state.refresh_following_scene_cards().unwrap();
+        assert_eq!(
+            state.pane_states.get(metadata_pane_id).unwrap().scene_id,
+            Some(second)
+        );
+        assert_eq!(
+            state
+                .pane_states
+                .get(metadata_pane_id)
+                .unwrap()
+                .selection_key,
+            Some(format!("scene:{second}"))
+        );
+        state.save_session().unwrap();
+        let project_path = directory.path().join("Book");
+        drop(state);
+        let mut reopened = AppState::new(
+            WriterApp::open_project(&project_path).unwrap(),
+            default_bindings(),
+        );
+        reopened.restore_session().unwrap();
+        assert!(
+            reopened
+                .app
+                .load_scene_text(first)
+                .unwrap()
+                .0
+                .contains("Draft retained across pane switches.")
+        );
+        assert!(
+            reopened
+                .pane_states
+                .panes
+                .iter()
+                .any(|pane| pane.source_key == "workspace:scene-metadata-linked")
         );
     }
 

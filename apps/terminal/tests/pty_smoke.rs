@@ -8268,6 +8268,80 @@ fn production_pty_three_pane_author_journey_preserves_outline_editors_and_clipbo
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Three Pane Character Authoring");
+    let mut app = WriterApp::create_project(&project, "Three Pane Character Authoring").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The archive door stood open.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let home = root.path().join("isolated-home");
+    let run_mode = |mode: &str| {
+        Command::new("python3")
+            .arg(&harness)
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(&home)
+            .arg(mode)
+            .output()
+            .expect("run the three-pane author workflow through the production Linux PTY")
+    };
+    let result = run_mode("three-pane-character-metadata");
+    assert!(
+        result.status.success(),
+        "three-pane character authoring failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let character = reopened
+        .list_characters()
+        .unwrap()
+        .into_iter()
+        .find(|character| character.name == "Neris Vale")
+        .expect("character created in Pane 2 is persisted");
+    assert_eq!(
+        reopened.get_character(character.id).unwrap().goals,
+        "Keep the archive safe"
+    );
+    assert!(
+        reopened
+            .scene_character_analytics(scene)
+            .unwrap()
+            .iter()
+            .any(|(id, name, role)| {
+                id == &character.id.to_string() && name == "Neris Vale" && role == "major"
+            }),
+        "the new character remains associated with the manuscript scene"
+    );
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The archive door stood open. PRE-SWITCH-DRAFT THREE-PANE-RETURN-POINT",
+        "unsaved prose, the pane-local cursor and its original manuscript buffer survive switching"
+    );
+    drop(reopened);
+
+    let reopen_result = run_mode("three-pane-character-reopen");
+    assert!(
+        reopen_result.status.success(),
+        "three-pane authoring session did not reopen\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&reopen_result.stdout),
+        String::from_utf8_lossy(&reopen_result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_contextual_research_menu_creates_a_persistent_note() {
     let _guard = lock_pty_test();
     use std::process::Command;
