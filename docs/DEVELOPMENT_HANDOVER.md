@@ -1,47 +1,34 @@
-# Beta 1 character workspace checkpoint — 17 December 2026
+# Beta 1 development checkpoint — 17 December 2026
 
-Latest pushed cast grouping/search implementation: `80045aae8222548cb04da818d7efaf5ccf9dee7c`.
-Alpha UAT 137 (`test-builds/alpha-uat-137-80045aa`) is packaged from this
-revision and `current-test` points to it. The current uncommitted increment
-adds an optional Character Gender field through shared typed metadata. It uses
-an `Unspecified` default for existing and new characters; the author can edit
-its Enum choices through the shared Custom Metadata manager, and WIDE does not
-impose an unapproved vocabulary.
+Latest pushed revision: `98efd15571dfb058dcc153ad51b31dec0164dbae`.
+Alpha UAT 138 (`test-builds/alpha-uat-138-98efd15`) is built from this exact
+revision; `test-builds/current-test/run.sh` launches it. Package integrity,
+checksums, launch, sample-open, clean-exit and pane/diagnostic smoke checks
+passed. Full T4 and human acceptance remain open.
 
-The pushed cast workspace supports pane-local virtual grouping by role, flat
-alphabetical order, primary plotline and author-defined Enum categories;
-unassigned values are retained under Unassigned. Name/alias filtering is
-SQL-backed. Insert creates in the selected role group. Changing grouping keeps
-the selected Character identity; clearing a filter restores the pre-search
-selection. Group, expansion and query preferences are in pane session state.
-Character summaries and Enum values are batched; relationship records remain
-sparse.
+Character workspace support now includes pane-local virtual role, alphabetical,
+primary-plotline and author-defined Enum grouping; SQL-backed name/alias search;
+stable selection through regrouping and filter clearing; Insert creation in the
+selected role; and the optional shared-metadata Gender Enum with `Unspecified`
+default. Relationship records remain sparse. These changes have focused unit,
+StoryApp and production PTY coverage, but large-cast performance and author UAT
+remain outstanding.
 
-Focused verification on this working tree:
+Current uncommitted work addresses #105 132-006: the multiline Character and
+synopsis editor previously wrapped rendered text while calculating the caret
+against unwrapped logical lines. The caret mapping now uses display-cell wraps,
+including wide Unicode. Its unit test passes, and the production character PTY
+types a long wrapped goal, moves the caret within it, inserts a marker, saves,
+quits, reopens, and verifies the exact stored value. Do not stage the untracked
+`.serena/`, `UAT/` or generated Python caches.
 
-- `cargo check -p story-storage -p story-app -p writers-ide-terminal --tests`
-- `cargo test -p writers-ide-terminal --bin writers-ide-terminal character_cast_supports_role_custom_category_and_alias_search_groups -- --nocapture`
-- `cargo test -p writers-ide-terminal --bin writers-ide-terminal character_profile_opens_shared_custom_metadata_editor -- --nocapture`
-- `cargo test -p writers-ide-terminal --test pty_smoke production_pty_character_authoring_workflow_is_discoverable_and_persistent -- --nocapture`
-- `cargo test -p writers-ide-terminal --test pty_smoke production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist -- --nocapture`
-- `cargo test -p story-app optional_character_gender_uses_shared_enum_metadata_and_defaults_existing_and_new_cast -- --nocapture`
-- `cargo clippy -p writers-ide-terminal --tests -- -D warnings -A clippy::too_many_arguments -A clippy::type_complexity -A clippy::manual_clamp`
-- `cargo fmt --all`, `git diff --check`, `python3 -m py_compile apps/terminal/tests/character_workspace_pty.py`
-
-The current uncommitted Gender change passed `cargo check -p story-app -p
-writers-ide-terminal --tests`, its focused StoryApp default/reopen test, and a
-rerun of the production Characters PTY with an assertion that every new cast
-record exposes one optional Gender metadata field. The pushed grouping checks
-passed after correcting the production journey to
-select the visible menu item by its rendered cursor, preserve the relationship
-matrix's original two-character indices, and allow the profile selection to
-survive regrouping. The Clippy allowance for `manual_clamp` is an existing
-unrelated warning. No full T4 was run; no human acceptance is claimed. The
-earlier in-progress PTY attempts exposed harness sequencing assumptions and
-were corrected; the final exact journey passes. Gender changes are not yet
-committed or in a package. Next: complete contextual relationship guidance and
-multiline caret visibility, exercise author-defined Gender categories and a
-large synthetic cast, then commit/push and package a coherent UAT checkpoint.
+Focused checks passed for Gender defaults/editability/reopen, cast
+grouping/search/session restore, grouping and character authoring PTY, the
+three-pane character/scene metadata PTY, and both multiline caret unit and
+production PTY tests. Formatting and diff checks passed; focused Clippy is
+passed. No full T4 was run and no human acceptance is claimed. Next: commit
+and push the caret correction, update issues, then continue the retained Beta
+1 editor and authoring defects. Alpha 138 remains a verified fallback.
 
 # Character metadata extension — working checkpoint, 17 December 2026
 

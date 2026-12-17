@@ -163,9 +163,19 @@ try:
     send(b"\r")  # Major
     send(b"\x1b[B" * 2 + b"\r")  # Goals
     wait("Goals")
-    send(b"Find the lost atlas")
+    goal = "Find the lost atlas " + "across the moonlit harbour " * 3
+    send(goal.encode())
+    read_for(6)  # Let the production event loop consume the long key sequence.
+    # Move back into the wrapped text and insert at the caret. This exercises
+    # the actual editing path and confirms the wrapped content remains visible
+    # in the production terminal overlay.
+    send(b"\x1b[D" * 6)
+    send(b"MARKER")
+    wait("MARKER", timeout=8)
+    if not any("MARKER" in row for row in screen()):
+        raise AssertionError(f"caret insertion in wrapped dossier text was not rendered: {screen()!r}")
     send(b"\x13")  # Save multiline field without submitting internal syntax.
-    wait("Find the lost atlas")
+    wait("Find the lost atlas", "MARKER")
     send(b"\x1b[B" * 4 + b"\r")  # Primary plotline
     wait("Primary plotline")
     send(b"\x1b[B\r")  # The Main Thread

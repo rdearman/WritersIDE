@@ -50634,39 +50634,98 @@ fn draw_synopsis_editor_overlay(frame: &mut ratatui::Frame<'_>, state: &AppState
         .border_style(Style::default().fg(Color::Cyan));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
-    let lines = state.prompt.split('\n').collect::<Vec<_>>();
-    let mut remaining = state.prompt_cursor;
-    let mut cursor_line = 0usize;
-    let mut cursor_column = 0usize;
-    for (index, line) in lines.iter().enumerate() {
-        let length = grapheme_count(line);
-        if remaining <= length || index + 1 == lines.len() {
-            cursor_line = index;
-            cursor_column = remaining.min(length);
-            break;
-        }
-        remaining = remaining.saturating_sub(length + 1);
-    }
-    let scroll = cursor_line.saturating_sub(inner.height.saturating_sub(1) as usize);
+    let (visual_lines, cursor_row, cursor_column) =
+        wrap_multiline_editor_text(&state.prompt, state.prompt_cursor, inner.width as usize);
+    let scroll = cursor_row.saturating_sub(inner.height.saturating_sub(1) as usize);
     frame.render_widget(
-        Paragraph::new(state.prompt.as_str())
-            .wrap(Wrap { trim: false })
-            .scroll((scroll.min(u16::MAX as usize) as u16, 0)),
+        Paragraph::new(
+            visual_lines
+                .iter()
+                .map(|line| Line::from(line.as_str()))
+                .collect::<Vec<_>>(),
+        )
+        .scroll((scroll.min(u16::MAX as usize) as u16, 0)),
         inner,
     );
-    let prefix = lines[cursor_line]
-        .graphemes(true)
-        .take(cursor_column)
-        .collect::<String>();
-    let x = inner.x.saturating_add(
-        UnicodeWidthStr::width(prefix.as_str()).min(inner.width.saturating_sub(1) as usize) as u16,
-    );
+    let x = inner
+        .x
+        .saturating_add(cursor_column.min(inner.width.saturating_sub(1) as usize) as u16);
     let y = inner.y.saturating_add(
-        cursor_line
+        cursor_row
             .saturating_sub(scroll)
             .min(inner.height.saturating_sub(1) as usize) as u16,
     );
     frame.set_cursor_position((x, y));
+}
+
+/// Wrap editable multiline text by terminal display cells and return the
+/// cursor position in that exact rendered representation. This keeps the
+/// caret visible for long Character dossier fields and synopses, including
+/// combining and double-width Unicode graphemes.
+fn wrap_multiline_editor_text(
+    text: &str,
+    cursor: usize,
+    width: usize,
+) -> (Vec<String>, usize, usize) {
+    let width = width.max(1);
+    let logical_lines = text.split('\n').collect::<Vec<_>>();
+    let mut visual_lines = vec![String::new()];
+    let (mut row, mut column, mut consumed) = (0usize, 0usize, 0usize);
+    let mut cursor_position = (0usize, 0usize);
+    let mut cursor_mapped = false;
+
+    for (line_index, line) in logical_lines.iter().enumerate() {
+        for grapheme in line.graphemes(true) {
+            let cells = UnicodeWidthStr::width(grapheme).min(width);
+            if column > 0 && column.saturating_add(cells) > width {
+                visual_lines.push(String::new());
+                row += 1;
+                column = 0;
+            }
+            if consumed == cursor && !cursor_mapped {
+                cursor_position = (row, column);
+                cursor_mapped = true;
+            }
+            visual_lines[row].push_str(grapheme);
+            column = column.saturating_add(cells);
+            consumed += 1;
+        }
+
+        if consumed == cursor && !cursor_mapped {
+            if column >= width {
+                // A terminal cursor cannot sit just beyond the right edge.
+                // Place it at the start of the next wrapped row, creating an
+                // empty row when the text ends exactly on the boundary.
+                if line_index + 1 == logical_lines.len() {
+                    visual_lines.push(String::new());
+                }
+                cursor_position = (row + 1, 0);
+            } else {
+                cursor_position = (row, column);
+            }
+            cursor_mapped = true;
+        }
+        if line_index + 1 < logical_lines.len() {
+            visual_lines.push(String::new());
+            row += 1;
+            column = 0;
+            consumed += 1;
+            if consumed == cursor && !cursor_mapped {
+                cursor_position = (row, 0);
+                cursor_mapped = true;
+            }
+        }
+    }
+
+    if !cursor_mapped {
+        if column >= width {
+            visual_lines.push(String::new());
+            cursor_position = (row + 1, 0);
+        } else {
+            cursor_position = (row, column);
+        }
+    }
+    (visual_lines, cursor_position.0, cursor_position.1)
 }
 
 fn draw_unicode_paste_review_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
@@ -71291,6 +71350,30 @@ fn handle_wordstar_editor_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiline_editor_wrap_maps_cursor_to_visible_display_cells() {
+        let (lines, row, column) = wrap_multiline_editor_text("abcdefghij", 9, 4);
+        assert_eq!(lines, ["abcd", "efgh", "ij"]);
+        assert_eq!((row, column), (2, 1));
+
+        // A cursor at a hard wrap belongs at the beginning of the next row,
+        // not clipped onto the final cell of the previous row.
+        let (lines, row, column) = wrap_multiline_editor_text("abcdx", 4, 4);
+        assert_eq!(lines, ["abcd", "x"]);
+        assert_eq!((row, column), (1, 0));
+
+        let (lines, row, column) = wrap_multiline_editor_text("abcd", 4, 4);
+        assert_eq!(lines, ["abcd", ""]);
+        assert_eq!((row, column), (1, 0));
+
+        let (lines, row, column) = wrap_multiline_editor_text("ab界e\nxy", 3, 4);
+        assert_eq!(lines, ["ab界", "e", "xy"]);
+        assert_eq!((row, column), (1, 0));
+
+        let (_, row, column) = wrap_multiline_editor_text("a界b", 2, 8);
+        assert_eq!((row, column), (0, 3));
+    }
 
     #[test]
     fn custom_numeric_query_input_parses_comparison_prefixes() {

@@ -47,9 +47,10 @@ fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() 
         .iter()
         .find(|character| character.name == "Ilyra Sen")
         .expect("the original selected profile remains intact");
+    let expected_goal = "Find the lost atlas across the moonlit harbour across the moonlit harbour across the moonlit haMARKERrbour ";
     assert_eq!(
         reopened.get_character(ilyra.id).unwrap().goals,
-        "Find the lost atlas"
+        expected_goal
     );
 }
 
