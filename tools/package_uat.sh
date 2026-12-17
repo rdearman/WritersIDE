@@ -213,6 +213,12 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Launch with ./run.sh; Resume Last Project opens the sample.
 - [ ] Create or import a project; write, autosave, explicitly save, close and reopen.
 - [ ] Open outline and manuscript in independent panes; test focus, editing and clipboard.
+- [ ] Open Navigate → Characters and confirm the visible Alt+C mnemonic opens the contextual Characters menu; Alt+U should remain the Outline mnemonic when Outline is active.
+- [ ] In Characters, create two profiles, Tab to dossier fields, select/edit them, use plotline and custom Enum metadata choosers, and save/reopen; verify the same stable character remains selected during repeated edits.
+- [ ] Edit a long multiline character Goal or Notes value that wraps in the dialogue; move the caret across wrapped rows, insert and delete text, and verify the exact value after save/reopen. Check the caret remains visible in narrow panes and with wide Unicode.
+- [ ] Group the cast by role, switch to flat alphabetical and an author-defined categorical field, collapse/reopen groups, search by alias, clear search, and verify stable selection and Insert-create role behavior. Confirm Gender remains optional and author-editable.
+- [ ] Open the Character Relationship Matrix from the Characters menu, edit one directional relationship, inspect its reciprocal perspective, and confirm changing one direction leaves the reverse direction unchanged after save/reopen.
+- [ ] Configure Editor + Characters + Scene Metadata as three editable panes; create a character while prose is unsaved, associate it with the selected Scene, edit scene metadata, return to the prior manuscript insertion point, and save/reopen the layout and contents.
 - [ ] Reorganise manuscript items and verify the outline after reopening.
 - [ ] Retest Alpha 121 Book/Section/Chapter collapse and expansion, including the selected item remaining visible and the displayed Left/Right instructions.
 - [ ] Retest Alpha 121 multiline Synopsis fields with blank paragraphs; navigate by Tab through Synopsis and Custom Metadata and confirm focus highlights the field being edited after save/reopen.
@@ -269,6 +275,7 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Retest #105 Chapter-to-Scene conversion; confirm a leaf Chapter converts without cancellation and preserves content, identity, metadata, associations and order.
 - [ ] Retest #105 scratch lifecycle: repeated open/split/switch/close uses one shared scratch identity; Save As preserves content into a named document and leaves one clean scratch; dirty scratch prompts safely on quit.
 - [ ] Retest #105 per-Book Quick Compile defaults from Book metadata, including format persistence after reopen, project-name output in the project folder, repeat compilation and no silent overwrite of unrelated files.
+- [ ] Use Tools → Write or Die to configure a short isolated Kamikaze session. Verify labelled units, two grace pauses, one word per penalty tick, continued deletion during sustained inactivity, immediate stop/reset on resumed typing, a second inactivity episode and a fresh following session; verify the source manuscript is unchanged and Save/Discard/recovery works.
 EOF
 
 # Alpha 129 is an explicitly scoped corrective checkpoint. Keep its detailed

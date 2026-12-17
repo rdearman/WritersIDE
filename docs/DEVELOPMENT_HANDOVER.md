@@ -1,10 +1,11 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-Latest pushed revision: `98efd15571dfb058dcc153ad51b31dec0164dbae`.
-Alpha UAT 138 (`test-builds/alpha-uat-138-98efd15`) is built from this exact
+Latest pushed revision: `d1ec6b259f4c65284701800e0771c1e3fa1027fd`.
+Alpha UAT 139 (`test-builds/alpha-uat-139-d1ec6b2`) is built from this exact
 revision; `test-builds/current-test/run.sh` launches it. Package integrity,
 checksums, launch, sample-open, clean-exit and pane/diagnostic smoke checks
-passed. Full T4 and human acceptance remain open.
+passed. Full T4 and human acceptance remain open. Alpha 138 and 137 remain
+retained fallbacks.
 
 Character workspace support now includes pane-local virtual role, alphabetical,
 primary-plotline and author-defined Enum grouping; SQL-backed name/alias search;
@@ -14,21 +15,29 @@ default. Relationship records remain sparse. These changes have focused unit,
 StoryApp and production PTY coverage, but large-cast performance and author UAT
 remain outstanding.
 
-Current uncommitted work addresses #105 132-006: the multiline Character and
-synopsis editor previously wrapped rendered text while calculating the caret
-against unwrapped logical lines. The caret mapping now uses display-cell wraps,
-including wide Unicode. Its unit test passes, and the production character PTY
-types a long wrapped goal, moves the caret within it, inserts a marker, saves,
-quits, reopens, and verifies the exact stored value. Do not stage the untracked
-`.serena/`, `UAT/` or generated Python caches.
+The pushed #105 132-006 correction aligns the caret with display-cell wrapping
+in multiline Character and synopsis fields. Its unit test covers hard wraps,
+line ends, and wide Unicode. The production character PTY types a long wrapped
+goal, moves the caret, inserts a marker, then saves, quits, reopens and verifies
+the exact stored value.
+
+Current uncommitted work addresses #105 132-001: on the Characters workspace,
+the Outline-contextual menu now exposes Alt+C and highlights the C in the
+rendered `Characters` label. The existing Alt+U Outline mnemonic remains in the
+Outline workspace. User keymap overrides are preserved; if Alt+C is claimed,
+the default fallback stays Alt+U. A focused registry/render unit test passed,
+and the production Character PTY now opens the menu with Alt+C. The reusable
+UAT packaging checklist includes character and three-pane author retests. Do
+not stage the untracked `.serena/`, `UAT/` or generated Python caches.
 
 Focused checks passed for Gender defaults/editability/reopen, cast
 grouping/search/session restore, grouping and character authoring PTY, the
-three-pane character/scene metadata PTY, and both multiline caret unit and
-production PTY tests. Formatting and diff checks passed; focused Clippy is
-passed. No full T4 was run and no human acceptance is claimed. Next: commit
-and push the caret correction, update issues, then continue the retained Beta
-1 editor and authoring defects. Alpha 138 remains a verified fallback.
+three-pane character/scene metadata PTY, and multiline caret unit and
+production PTY tests. The Alt+C menu route/style unit test and production
+character workflow PTY pass; formatting, diff and focused Clippy checks pass;
+the packaging script passes shell syntax validation. No full T4 was run and no
+human acceptance is claimed. Next: commit/push #132-001, update issues, then
+continue retained Beta 1 editor and authoring defects.
 
 # Character metadata extension — working checkpoint, 17 December 2026
 

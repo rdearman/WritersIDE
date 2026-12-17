@@ -99,7 +99,7 @@ def palette(command, arguments=None, expected=None):
 
 
 def character_menu():
-    send(b"\x1bu")  # Context-sensitive Outline/Characters menu.
+    send(b"\x1bc")  # Characters exposes its contextual Alt+C mnemonic.
     wait("Characters · actions", "New Character")
 
 

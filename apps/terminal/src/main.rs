@@ -10350,6 +10350,28 @@ fn effective_command_shortcuts(state: &AppState, command: CommandSpec) -> Vec<St
     if !configured.is_empty() {
         return configured;
     }
+    if command.id == MENU_CATEGORY_COMMAND_IDS[OUTLINE_MENU_INDEX]
+        && focused_workspace(state) == Workspace::Characters
+    {
+        let character_mnemonic = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT);
+        let globally_claimed = state.command_bindings.iter().any(|(event, id)| {
+            same_keycode(event.code, character_mnemonic.code)
+                && event.modifiers == character_mnemonic.modifiers
+                && id != command.id
+        });
+        let context = active_keybinding_context(state);
+        let context_claimed = state.context_command_bindings.iter().any(|binding| {
+            binding.context == context
+                && binding.sequence.first().is_some_and(|event| {
+                    same_keycode(event.code, character_mnemonic.code)
+                        && event.modifiers == character_mnemonic.modifiers
+                })
+                && binding.command_id != command.id
+        });
+        if !globally_claimed && !context_claimed {
+            return vec!["Alt+C".to_owned()];
+        }
+    }
     if matches!(
         focused_workspace(state),
         Workspace::Outline | Workspace::Cards
@@ -71373,6 +71395,40 @@ mod tests {
 
         let (_, row, column) = wrap_multiline_editor_text("a界b", 2, 8);
         assert_eq!((row, column), (0, 3));
+    }
+
+    #[test]
+    fn character_workspace_uses_visible_conflict_free_menu_mnemonic() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Characters);
+        let menu_command = command_by_id("menu.scene").unwrap();
+        assert_eq!(effective_command_shortcuts(&state, menu_command), ["Alt+C"]);
+        assert_eq!(
+            registered_global_command_for_key(
+                &state,
+                KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT),
+            )
+            .map(|command| command.id),
+            Some("menu.scene")
+        );
+        let menu = menu_bar_line(&state, 200);
+        assert!(menu.spans.iter().any(|span| {
+            span.content.as_ref() == "C"
+                && span.style.fg == Some(Color::Blue)
+                && span.style.add_modifier.contains(Modifier::UNDERLINED)
+        }));
+
+        state.command_bindings.push((
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT),
+            "help.context".into(),
+        ));
+        assert_eq!(
+            effective_command_shortcuts(&state, menu_command),
+            ["Alt+U"],
+            "a user-assigned shortcut keeps Alt+C available for that command"
+        );
     }
 
     #[test]
