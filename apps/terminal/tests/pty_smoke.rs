@@ -4487,6 +4487,65 @@ fn inline_format_commands_toggle_off_through_the_format_menu_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn existing_inline_formatting_can_be_removed_from_rendered_selection_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::fs;
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    for (mode, word, formatted) in [
+        ("bold", "BOLD", "**BOLD**"),
+        ("italic", "ITALIC", "*ITALIC*"),
+        ("underline", "UNDERLINE", "[UNDERLINE]{.underline}"),
+        ("strikethrough", "STRIKE", "~~STRIKE~~"),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Existing Formatting Project");
+        let mut app = WriterApp::create_project(&project, "Existing Formatting").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Existing style", 0).unwrap();
+        let source =
+            format!("{formatted} remains plain.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |");
+        let expected =
+            format!("{word} remains plain.\n\n| Name | Value |\n| --- | --- |\n| Ada | 42 |");
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), &source).unwrap();
+        drop(app);
+        fs::create_dir_all(project.join(".writers-ide")).unwrap();
+        fs::write(
+            project.join(".writers-ide/editor-preferences.toml"),
+            "[editor]\nline_ending = 'lf'\nindentation = 'tabs'\nindent_width = 4\ncontextual_help = true\n",
+        )
+        .unwrap();
+
+        let result = Command::new("python3")
+            .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path())
+            .arg(format!("rendered-remove-existing-{mode}"))
+            .output()
+            .expect("remove existing semantic formatting through the production terminal");
+        assert!(
+            result.status.success(),
+            "removing existing {mode} formatting failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            WriterApp::open_project(&project)
+                .unwrap()
+                .load_scene_text(scene)
+                .unwrap()
+                .0,
+            expected,
+            "removing {mode} must preserve adjacent manuscript prose and unsupported table source"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn active_insertion_formatting_combines_toggles_off_and_persists_in_a_real_pty() {
     use std::process::Command;
     use story_app::WriterApp;

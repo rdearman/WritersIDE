@@ -426,11 +426,16 @@ def main():
         ["rendered-fallback-italic"],
         ["rendered-fallback-underline"],
         ["rendered-fallback-strikethrough"],
+        ["rendered-remove-existing-bold"],
+        ["rendered-remove-existing-italic"],
+        ["rendered-remove-existing-underline"],
+        ["rendered-remove-existing-strikethrough"],
     )
     active_insertion_format = modes == ["active-insertion-format"]
-    rendered_fallback_bold = modes == ["rendered-fallback-bold"]
-    rendered_fallback_italic = modes == ["rendered-fallback-italic"]
-    rendered_fallback_underline = modes == ["rendered-fallback-underline"]
+    rendered_remove_existing_format = modes[0].startswith("rendered-remove-existing-") if modes else False
+    rendered_fallback_bold = modes in (["rendered-fallback-bold"], ["rendered-remove-existing-bold"])
+    rendered_fallback_italic = modes in (["rendered-fallback-italic"], ["rendered-remove-existing-italic"])
+    rendered_fallback_underline = modes in (["rendered-fallback-underline"], ["rendered-remove-existing-underline"])
     rendered_newlines = modes == ["rendered-newlines"]
     startup_chooser = modes == ["startup-chooser"]
     startup_auto_resume = modes == ["startup-auto-resume"]
@@ -7033,27 +7038,34 @@ def main():
                 if rendered_fallback_underline
                 else ("STRIKE", "strikethrough", "Strikethrough Selection", "~~STRIKE~~")
             )
-            os.write(master, b"\x1b[1;2C" * len(word))  # Select the word at the document start.
+            os.write(master, b"\x1b[1;2C" * len(word))  # Select the visible word at the document start.
             read_for(0.2)
-            os.write(master, b"\x10")
-            palette_start = len(output)
-            if not wait_for_screen_fragments((b"Command Palette",), palette_start, timeout=3.0):
-                raise AssertionError("command palette did not open for the formatting workflow")
-            os.write(master, command.encode("ascii") + b"\r")
-            if not wait_for_screen_absence(b"Command Palette", timeout=3.0):
-                raise AssertionError(f"{command.title()} command did not leave the command palette")
-            read_for(0.3)
-            rows = terminal_snapshot(output, 24, 80)
-            visible = "\n".join(rows)
-            if word not in visible or delimiters in visible:
-                raise AssertionError(f"{command.title()} command did not render selected pasted text: " + repr(rows))
+            if not rendered_remove_existing_format:
+                os.write(master, b"\x10")
+                palette_start = len(output)
+                if not wait_for_screen_fragments((b"Command Palette",), palette_start, timeout=3.0):
+                    raise AssertionError("command palette did not open for the formatting workflow")
+                os.write(master, command.encode("ascii") + b"\r")
+                if not wait_for_screen_absence(b"Command Palette", timeout=3.0):
+                    raise AssertionError(f"{command.title()} command did not leave the command palette")
+                read_for(0.3)
+                rows = terminal_snapshot(output, 24, 80)
+                visible = "\n".join(rows)
+                if word not in visible or delimiters in visible:
+                    raise AssertionError(f"{command.title()} command did not render selected pasted text: " + repr(rows))
 
             # The formatting command leaves the formatted range selected.
             # Invoke the contextual Format menu without changing that
             # selection: the same command must remove the semantic style.
-            remove_start = open_global_menu_category("Format")
-            select_visible_menu_item(menu_command)
-            os.write(master, b"\r")
+            if rendered_remove_existing_format:
+                remove_start = len(output)
+                # Exercise the documented replacement for Ctrl+I on legacy
+                # terminals: Alt+O opens Format, then the item mnemonic runs it.
+                os.write(master, b"\x1bo" + command[0].encode("ascii"))
+            else:
+                remove_start = open_global_menu_category("Format")
+                select_visible_menu_item(menu_command)
+                os.write(master, b"\r")
             if not wait_for_screen_fragments((b"formatting updated",), remove_start, timeout=3.0):
                 raise AssertionError(f"Format menu could not toggle {command.title()} off")
             read_for(0.3)
