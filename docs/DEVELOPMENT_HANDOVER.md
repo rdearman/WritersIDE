@@ -1,5 +1,31 @@
 # Beta 1 continuation checkpoint — 17 December 2026
 
+## Alpha UAT 135 — packaged three-pane authoring checkpoint
+
+Alpha UAT 135 is packaged at `test-builds/alpha-uat-135-acd604f` from exact
+pushed source `acd604fc677482fca911e65667f4f747a46839c1`. The
+`test-builds/current-test` symlink points to this bundle. Its immutable
+`UAT-CHECKLIST.md` contains the three-pane authoring retest steps.
+
+Package evidence: clean offline locked workspace release build; privacy input
+capture tests 3/3; generated sample database integrity 2/2; startup and
+sample-open/clean-exit PTY smoke; diagnostics sidebar PTYs; pane prefix
+create/restore PTYs; package integrity and SHA-256 checks passed. The first
+staged attempt from `f721c47` was not published because the prefix-release
+smoke still expected the former quit prompt. Harness correction `acd604f`
+now resolves the project-level choice then explicitly keeps the separate
+Scratch recovery buffer; the focused test passes both create/restore modes.
+The successful second build advanced no prior bundle and applied managed
+retention only after verification. This is an exploratory Alpha snapshot, not
+a complete T4 run or human acceptance.
+
+Author retest priority: execute the exact layout workflow in the checklist,
+especially unsaved text and insertion-point preservation, then save/reopen and
+verify the character association. Continue development while UAT is pending.
+Next implementation priority: Write or Die (#3 and #105 132-015/016); then
+the remaining author-approved character workspace amendments (#121), basic
+illustration insertion (#105 132-011), and other retained #120 defects.
+
 ## Three-pane authoring workspace (#105 132-013)
 
 Implemented a registered, linked Scene Metadata workspace and corrected inactive
@@ -33,7 +59,7 @@ Next: commit and push this coherent #132-013 increment, create a verified
 exploratory UAT package from the pushed revision, then continue with Write or
 Die (#3/#132-015/016), the remaining approved character workspace changes
 (#121), basic image insertion (#132-011), and other retained #120 defects.
-Alpha 134 remains the latest packaged fallback until a new package succeeds.
+Alpha 135 is the latest package; Alpha 134 remains a fallback.
 
 ## Packaging regression follow-up — explicit Scratch recovery in prefix PTY
 
@@ -50,7 +76,7 @@ production_pty_prefix_release_regression_preserves_panes_across_restore_and_clos
 -- --nocapture` passes (1/1; both create and restore modes). This is a
 test-harness expectation update for #132-014, not an application behavior
 change. The incomplete first bundle was not published and did not advance the
-Alpha counter; rebuild from the next pushed checkpoint.
+Alpha counter; the corrected second build succeeded as Alpha 135.
 
 ## Previous checkpoint — Alpha UAT 134
 
