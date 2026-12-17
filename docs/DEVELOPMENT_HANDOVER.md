@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest source checkpoint: `b354c421`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `3ec25afb`; latest application-code change: `d93c4f76`; latest package: Alpha 157 at `3215e987`)
 
 ## Find and Replace one-shot replacement regression — current increment
 
@@ -10,9 +10,10 @@ confirms the exact text `The fox! waits.`. The one-shot PTY passed (1/1,
 12.34 seconds); the adjacent focused group also passed four unit tests and
 three production PTYs for pre-search field editing/caret, case controls,
 individual-match navigation/skip/apply, and one-shot replacement. No
-application code changed. `cargo fmt`, Python syntax, and `git diff --check`
-are also required before commit. This closes a production regression-test
-gap, not the human acceptance gate for #43.
+application code changed. `cargo fmt --all -- --check`, Python syntax, and
+`git diff --check` pass. The test and register update are pushed as
+`3ec25afb`. This closes a production regression-test gap, not the human
+acceptance gate for #43.
 
 ## Last verified backup status — current increment
 
