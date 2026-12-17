@@ -1,4 +1,21 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation: project-close backup gate in progress; latest pushed implementation before this increment: `24eb5105`; latest packaged application: Alpha 156 at `a3fdf641`)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation: configurable changed-only backup in progress; latest pushed implementation: `6b838a53`; latest packaged application: Alpha 156 at `a3fdf641`)
+
+## Changed-only backup preference — current increment
+
+File → Automatic Backup Preferences now exposes the approved **Create backup
+only when project data changed** toggle (default On). When disabled, a due,
+close or exit backup creates a fresh verified archive even when its SHA-256
+project fingerprint matches the previous backup. This reuses the existing
+backup engine and does not change the archive format.
+
+The focused preference unit test verifies the default and persisted Off state;
+the production PTY changes periodic interval, retention, destination, normal
+exit, project close and changed-only settings through the visible dialog and
+reopens the saved configuration. The focused backup test group previously
+passed 6 unit/helper and 6 PTY tests. After this change, preference unit and
+PTY tests, formatting and warnings-denied terminal/storage Clippy pass. No T4
+or human acceptance. Project replacement, tiered retention, backup history,
+timed-trigger UAT and cross-platform checks remain open.
 
 ## Project-close backup gate — current increment
 
@@ -18,8 +35,8 @@ the implemented wording resolved it. No full T4 was run; human acceptance is
 pending.
 
 Still outstanding under #70: transition to another project currently bypasses
-the explicit Close Project backup gate; changed-only has no opt-out; retention
-is flat-count rather than tiered; backup history, timed-trigger UAT and
+the explicit Close Project backup gate; retention is flat-count rather than
+tiered; backup history, timed-trigger UAT and
 cross-platform verification remain. These are not represented as complete.
 
 ## Whole-project backup restoration UI — current implementation increment

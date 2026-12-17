@@ -7085,6 +7085,7 @@ fn production_pty_edits_and_persists_automatic_backup_preferences() {
     assert_eq!(editor["backup_retention"].as_integer(), Some(24));
     assert_eq!(editor["backup_on_exit"].as_bool(), Some(false));
     assert_eq!(editor["backup_on_close"].as_bool(), Some(false));
+    assert_eq!(editor["backup_changed_only"].as_bool(), Some(false));
 }
 
 #[cfg(target_os = "linux")]

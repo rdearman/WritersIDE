@@ -2963,6 +2963,8 @@ struct EditorPreferences {
     backup_on_exit: bool,
     #[serde(default = "default_backup_on_close")]
     backup_on_close: bool,
+    #[serde(default = "default_backup_changed_only")]
+    backup_changed_only: bool,
 }
 
 fn default_automatic_backups() -> bool {
@@ -2978,6 +2980,9 @@ fn default_backup_on_exit() -> bool {
     true
 }
 fn default_backup_on_close() -> bool {
+    true
+}
+fn default_backup_changed_only() -> bool {
     true
 }
 
@@ -3017,6 +3022,7 @@ impl Default for EditorPreferences {
             backup_destination: String::new(),
             backup_on_exit: default_backup_on_exit(),
             backup_on_close: default_backup_on_close(),
+            backup_changed_only: default_backup_changed_only(),
         }
     }
 }
@@ -20720,7 +20726,7 @@ impl AppState {
                 return Ok(());
             }
             KeyCode::Up | KeyCode::BackTab => dialog.selected = dialog.selected.saturating_sub(1),
-            KeyCode::Down | KeyCode::Tab => dialog.selected = (dialog.selected + 1).min(15),
+            KeyCode::Down | KeyCode::Tab => dialog.selected = (dialog.selected + 1).min(16),
             KeyCode::Enter if dialog.selected == 6 => dialog.editing_custom_date = true,
             KeyCode::Enter if dialog.selected == 13 => {
                 dialog.backup_destination_cursor =
@@ -20837,6 +20843,7 @@ impl AppState {
                     }
                     14 => dialog.staged.backup_on_exit = !dialog.staged.backup_on_exit,
                     15 => dialog.staged.backup_on_close = !dialog.staged.backup_on_close,
+                    16 => dialog.staged.backup_changed_only = !dialog.staged.backup_changed_only,
                     _ => {}
                 }
             }
@@ -47656,7 +47663,11 @@ fn run(
                     let state_file = backup_policy::state_path(&destination_dir, &project_id);
                     let prior = backup_policy::load_state(&destination_dir, &project_id)
                         .unwrap_or_default();
-                    let prior_fingerprint = prior.last_fingerprint.clone();
+                    let prior_fingerprint = s
+                        .editor_preferences
+                        .backup_changed_only
+                        .then(|| prior.last_fingerprint.clone())
+                        .flatten();
                     let retention = s.editor_preferences.backup_retention;
                     let (sender, receiver) = mpsc::channel();
                     thread::spawn(move || {
@@ -53122,7 +53133,7 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
     };
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(74);
-    let height = 19.min(area.height.saturating_sub(2));
+    let height = 20.min(area.height.saturating_sub(2));
     if width < 36 || height < 12 {
         return;
     }
@@ -53214,6 +53225,10 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
         format!(
             "Verified backup on project close: {}",
             if p.backup_on_close { "On" } else { "Off" }
+        ),
+        format!(
+            "Create backup only when project data changed: {}",
+            if p.backup_changed_only { "On" } else { "Off" }
         ),
     ];
     let mut lines = values
@@ -114229,6 +114244,7 @@ mod tests {
         assert_eq!(loaded.backup_retention, 24);
         assert!(loaded.backup_on_exit);
         assert!(loaded.backup_on_close);
+        assert!(loaded.backup_changed_only);
     }
 
     #[test]
@@ -114260,6 +114276,7 @@ mod tests {
         dialog.staged.automatic_backups = false;
         dialog.staged.backup_on_exit = false;
         dialog.staged.backup_on_close = false;
+        dialog.staged.backup_changed_only = false;
         state
             .handle_editor_preferences_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
@@ -114270,6 +114287,7 @@ mod tests {
         assert_eq!(stored.backup_destination, external.to_string_lossy());
         assert!(!stored.backup_on_exit);
         assert!(!stored.backup_on_close);
+        assert!(!stored.backup_changed_only);
     }
 
     #[test]

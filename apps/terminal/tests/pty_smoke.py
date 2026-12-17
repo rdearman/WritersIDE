@@ -7432,6 +7432,8 @@ def main():
             os.write(master, b"\x1b[C")  # turn backup on exit off
             os.write(master, b"\x1b[B")  # project-close backup
             os.write(master, b"\x1b[C")  # turn backup on close off
+            os.write(master, b"\x1b[B")  # changed-only backup
+            os.write(master, b"\x1b[C")  # turn changed-only off
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Saved editor preferences for this project",), timeout=3.0
@@ -7446,7 +7448,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("backup preferences workflow did not exit cleanly")
-            print("PTY automatic backup preferences passed: File menu opens the policy controls and saves enabled/interval changes.")
+            print("PTY automatic backup preferences passed: File menu exposes periodic, interval, retention, destination, exit, close and changed-only controls; selections persist.")
             return
 
         if backup_exit:
