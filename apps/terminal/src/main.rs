@@ -1142,6 +1142,7 @@ struct ProofreadingAction {
     expected_text: String,
     suggestion: Option<String>,
     category: String,
+    severity: String,
     message: String,
     status: ProofreadingActionStatus,
 }
@@ -11304,6 +11305,7 @@ impl AppState {
                             expected_text,
                             suggestion: finding.suggestions.into_iter().next(),
                             category: finding.category,
+                            severity: finding.severity,
                             message: finding.message,
                             status: ProofreadingActionStatus::Pending,
                         });
@@ -41576,6 +41578,7 @@ impl AppState {
                                 expected_text,
                                 suggestion: finding.suggestions.into_iter().next(),
                                 category: finding.category,
+                                severity: finding.severity,
                                 message: finding.message,
                                 status: ProofreadingActionStatus::Pending,
                             });
@@ -55438,9 +55441,10 @@ fn proofreading_review_text(review: &ProofreadingReview) -> String {
                 .map(|value| format!(" · Suggestion: {value}"))
                 .unwrap_or_default();
             format!(
-                "{marker} {} [{}] bytes {}..{} · {}: {}{}",
+                "{marker} {} [{} · {}] bytes {}..{} · {}: {}{}",
                 finding.scene_title,
                 finding.language,
+                finding.severity,
                 finding.byte_range.start,
                 finding.byte_range.end,
                 finding.category,
@@ -110738,6 +110742,12 @@ mod tests {
                 .content
                 .contains("Suggestion: are")
         );
+        assert!(
+            state.pane_states.additional()[0]
+                .content
+                .contains("[en-GB · suggestion]"),
+            "grammar review should expose severity alongside finding category"
+        );
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, original);
     }
 
@@ -111123,6 +111133,7 @@ mod tests {
             expected_text: "teh".into(),
             suggestion: Some("the".into()),
             category: "spelling".into(),
+            severity: "suggestion".into(),
             message: "Possible spelling mistake".into(),
             status: ProofreadingActionStatus::Pending,
         };

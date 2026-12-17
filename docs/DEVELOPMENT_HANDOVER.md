@@ -1,4 +1,17 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `77b0d9fd`; latest package: Alpha 158 at `b875c3a0`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `abcab61b`; latest package: Alpha 158 at `b875c3a0`)
+
+## Grammar diagnostic severity in the review pane — 17 December 2026
+
+The review pane now retains and displays each local grammar engine finding's
+severity alongside its language and category. The Harper finding severity is
+carried through both on-demand and background result construction instead of
+being dropped before rendering. A terminal UI assertion and the production
+Grammar review PTY verify that `en-GB` and the configured severity appear with
+the suggestion; the same workflow applies and persists the correction while
+leaving the separate Outline unchanged. Targeted unit and production PTYs pass;
+formatting, strict terminal Clippy, Python syntax and diff checks pass. No T4 or
+human acceptance is claimed. Rule identifiers are not supplied by the current
+engine API, and grammar/language breadth remains incomplete.
 
 ## Spell Check keyboard action controls — 17 December 2026
 

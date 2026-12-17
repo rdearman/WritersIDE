@@ -9195,7 +9195,12 @@ def main():
             if not wait_for_screen_fragments((b"Grammar check started",), menu_start, timeout=2.0):
                 raise AssertionError("Review > Grammar Check did not return control with progress feedback")
             if not wait_for_screen_fragments(
-                (b"Grammar review", b"Suggestion: are", b"a apply"),
+                (
+                    b"Grammar review",
+                    b"Suggestion: are",
+                    b"[en-GB \xc2\xb7 suggestion]",
+                    b"a apply",
+                ),
                 menu_start,
                 timeout=60.0,
             ):
