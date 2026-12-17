@@ -1,4 +1,24 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `aefdbd06`; latest verified package: Alpha 161 at `b0ede05`)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `74b337a0`; latest package: Alpha 162)
+
+## Alpha UAT 162 package checkpoint
+
+Alpha 162 is published at `test-builds/alpha-uat-162-74b337a` from exact
+pushed revision `74b337a022217206ebe89df4131b64cad652fe17`. The reusable
+packager completed the isolated locked release build, synthetic-project
+integrity checks, checksum verification, atomic relocation, launch/sample-open/
+clean-exit smoke, pane-prefix regression smoke and diagnostic-sidebar
+production PTY. `test-builds/current-test` points to Alpha 162. Retention has
+left Alpha 160–162 as the three current managed packages. No complete T4 was
+run; this is an exploratory snapshot and human acceptance is pending. The
+package's `VERIFICATION.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`
+record the exact evidence and limitations. The source worktree has only the
+pre-existing protected untracked `.serena/`, `UAT/` and Python cache paths.
+
+Latest GitHub check: #105 has no author UAT report newer than its 21:52 UTC
+comment on 17 December 2026. #120 remains the controlling reduced Beta 1
+scope; the reviewed #121 amendments are reflected in the completion register.
+Continue with independently actionable retained author workflows; do not wait
+for human acceptance or treat package smoke as T4 or acceptance.
 
 ## Research report drill-down and backup verification race — current increment
 
