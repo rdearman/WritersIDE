@@ -1,49 +1,29 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-Latest pushed revision: `f8098b5f0637905f503cf73f5dfa6bd1d8ac4659`.
-Alpha UAT 140 (`test-builds/alpha-uat-140-f8098b5`) is built from this exact
-revision; `test-builds/current-test/run.sh` launches it. Package integrity,
+Latest pushed revision: `a5c931d67feb52b3f15eab02847224414b928b44`.
+Alpha UAT 141 (`test-builds/alpha-uat-141-a5c931d`) is built from this exact
+revision and `test-builds/current-test/run.sh` launches it. Package integrity,
 checksums, launch, sample-open, clean-exit and pane/diagnostic smoke checks
-passed. Full T4 and human acceptance remain open. Alpha 139 and 138 remain
-retained fallbacks.
+passed. No T4 was run; human acceptance remains open.
 
-Character workspace support now includes pane-local virtual role, alphabetical,
-primary-plotline and author-defined Enum grouping; SQL-backed name/alias search;
-stable selection through regrouping and filter clearing; Insert creation in the
-selected role; and the optional shared-metadata Gender Enum with `Unspecified`
-default. Relationship records remain sparse. These changes have focused unit,
-StoryApp and production PTY coverage, but large-cast performance and author UAT
-remain outstanding.
+Recent Character workspace work covers pane-local role/alphabetical/plotline/
+custom Enum grouping, alias search, Insert-create, optional Gender metadata,
+multiline caret visibility, context-sensitive Alt+C, and directional relationship
+semantics/help. Focused unit and production PTY evidence is recorded under #105
+and #121. Large-cast acceptance and all human UAT gates remain open.
 
-The pushed #105 132-006 correction aligns the caret with display-cell wrapping
-in multiline Character and synopsis fields. Its unit test covers hard wraps,
-line ends, and wide Unicode. The production character PTY types a long wrapped
-goal, moves the caret, inserts a marker, then saves, quits, reopens and verifies
-the exact stored value.
-
-The pushed #105 132-001 correction gives the contextual Characters menu Alt+C
-with a highlighted C; Alt+U remains the Outline mnemonic. User overrides win,
-and conflicts fall back to Alt+U. A focused route/style/conflict unit test and
-the production Character PTY opening the menu with Alt+C pass. Alpha 140
-includes these checks and the focused character/three-pane UAT checklist.
-
-Current uncommitted work addresses #105 132-002: the relationship inspector
-now explains source-to-target direction, public relationship, source
-attitude/agenda, leverage ownership, and the trust scale including unrated vs
-zero. Its focused inspector unit test passes. The production PTY has been
-extended to assert the visible direction help while editing asymmetric
-relationships; this retest is running. Do not stage untracked `.serena/`,
-`UAT/` or generated Python caches.
-
-Focused checks passed for Gender defaults/editability/reopen, cast
-grouping/search/session restore, grouping and character authoring PTY, the
-three-pane character/scene metadata PTY, and multiline caret unit and
-production PTY tests. The Alt+C menu route/style unit test and production
-character workflow PTY pass; formatting, diff, focused Clippy and
-packaging-script syntax checks pass. The relationship semantics unit test
-passes; its amended production PTY is running. No full T4 was run and no human
-acceptance is claimed. Next: finish that PTY, commit/push #132-002 if it passes,
-update issues, then continue retained Beta 1 editor and authoring defects.
+The current uncommitted increment addresses the bounded #105 132-011 basic
+illustration requirement. Insert → Picture opens the existing file browser,
+accepts PNG/JPEG files, copies them into a managed `attachments/` location,
+requests alt text, and inserts a semantic Markdown image reference with undo.
+The terminal displays `[Image: alt text]` without the raw destination; selecting
+the placeholder maps back to the complete image syntax. Focused StoryDocument
+and terminal tests pass; a production PTY test inserts an image, saves/quits,
+reopens the project, and verifies the same bytes are embedded in EPUB and DOCX.
+Remaining: run focused Clippy, final PTY rerun after final source edits, commit
+and push, update #105/#67, then package a coherent Alpha checkpoint. No T4 or
+human acceptance is claimed. Do not stage `.serena/`, `UAT/`, Python caches or
+user-owned UAT data.
 
 # Character metadata extension — working checkpoint, 17 December 2026
 

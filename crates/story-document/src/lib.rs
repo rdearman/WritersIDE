@@ -544,6 +544,7 @@ impl SemanticDocument {
 
         let mut hidden = Vec::<Range<usize>>::new();
         let mut styled = Vec::<(Range<usize>, ProjectionStyle)>::new();
+        let mut images = Vec::<(Range<usize>, Option<Range<usize>>, String)>::new();
         let mut descendant_text = vec![None::<Range<usize>>; self.nodes.len()];
         for (index, node) in self.nodes.iter().enumerate() {
             if matches!(node.kind, SemanticKind::Text { .. }) {
@@ -584,6 +585,28 @@ impl SemanticDocument {
             if matches!(node.kind, SemanticKind::Text { .. }) && style != ProjectionStyle::default()
             {
                 styled.push((node.source.start..node.source.end, style));
+            }
+
+            // Terminal editors cannot draw embedded bitmaps. Keep the image
+            // semantic and its alt text visible without exposing Markdown
+            // delimiters or destination paths. The alt text retains its
+            // canonical source mapping; the generated label maps to the
+            // image boundary so ordinary cursor movement remains stable.
+            if let SemanticKind::Image { destination, .. } = &node.kind {
+                let alt = descendant_text[index]
+                    .as_ref()
+                    .filter(|range| range.start < range.end)
+                    .cloned();
+                let fallback_alt = std::path::Path::new(destination)
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .filter(|stem| !stem.is_empty())
+                    .unwrap_or("illustration");
+                let label = alt
+                    .as_ref()
+                    .map(|range| self.source[range.clone()].to_owned())
+                    .unwrap_or_else(|| fallback_alt.to_owned());
+                images.push((node.source.start..node.source.end, alt, label));
             }
 
             if !matches!(
@@ -635,12 +658,62 @@ impl SemanticDocument {
         }
         hidden.sort_by_key(|range| range.start);
         styled.sort_by_key(|(range, _)| range.start);
+        images.sort_by_key(|(range, _, _)| range.start);
 
         let mut hidden_index = 0;
         let mut styled_index = 0;
+        let mut image_index = 0;
+        let mut image_skip_until = 0;
         let mut active_styles = Vec::<(Range<usize>, ProjectionStyle)>::new();
         for (source_start, grapheme) in self.source.grapheme_indices(true) {
             let source_end = source_start + grapheme.len();
+            while image_index < images.len() && images[image_index].0.start == source_start {
+                let (image_range, alt_range, label) = &images[image_index];
+                let append_generated =
+                    |projection: &mut RenderedProjection, text: &str, source_offset: usize| {
+                        for shown in text.graphemes(true) {
+                            let display_start = projection.text.len();
+                            projection.text.push_str(shown);
+                            projection.graphemes.push(ProjectionGrapheme {
+                                display: SourceRange {
+                                    start: display_start,
+                                    end: projection.text.len(),
+                                },
+                                source: SourceRange {
+                                    start: source_offset,
+                                    end: source_offset,
+                                },
+                                style: ProjectionStyle::default(),
+                            });
+                        }
+                    };
+                append_generated(&mut projection, "[Image: ", image_range.start);
+                if let Some(alt_range) = alt_range {
+                    for (offset, shown) in self.source[alt_range.clone()].grapheme_indices(true) {
+                        let display_start = projection.text.len();
+                        projection.text.push_str(shown);
+                        projection.graphemes.push(ProjectionGrapheme {
+                            display: SourceRange {
+                                start: display_start,
+                                end: projection.text.len(),
+                            },
+                            source: SourceRange {
+                                start: alt_range.start + offset,
+                                end: alt_range.start + offset + shown.len(),
+                            },
+                            style: ProjectionStyle::default(),
+                        });
+                    }
+                } else {
+                    append_generated(&mut projection, label, image_range.start);
+                }
+                append_generated(&mut projection, "]", image_range.end);
+                image_skip_until = image_range.end;
+                image_index += 1;
+            }
+            if source_start < image_skip_until {
+                continue;
+            }
             while hidden_index < hidden.len() && hidden[hidden_index].end <= source_start {
                 hidden_index += 1;
             }
@@ -4076,7 +4149,6 @@ output = "exports/old.md"
         for source in [
             "An &amp; entity and \\*escaped stars\\*.\n",
             "| Name | Value |\n| --- | --- |\n| Ada | 42 |\n",
-            "![alt](figure.png)\n",
             "1. first\n2. second\n",
         ] {
             let projection = SemanticDocument::parse(source).rendered_projection();
@@ -4086,6 +4158,31 @@ output = "exports/old.md"
                 source[item.source.start..item.source.end]
                     == projection.text[item.display.start..item.display.end]
             }));
+        }
+
+        let source = "Before ![alt text](attachments/figure.png) after\n";
+        let projection = SemanticDocument::parse(source).rendered_projection();
+        assert_eq!(projection.text, "Before [Image: alt text] after\n");
+        assert!(!projection.text.contains("attachments/"));
+        let placeholder_start = projection.text.find("[Image:").unwrap();
+        let placeholder_end = placeholder_start + "[Image: alt text]".len();
+        assert_eq!(
+            projection.display_to_source(placeholder_start, ProjectionBias::Before),
+            Some(source.find("![").unwrap())
+        );
+        assert_eq!(
+            projection.display_to_source(placeholder_end, ProjectionBias::Before),
+            Some(source.find(")").unwrap() + 1),
+            "selecting the complete placeholder maps to the complete semantic image"
+        );
+        for item in projection.graphemes.iter().filter(|item| {
+            item.display.start >= projection.text.find("alt text").unwrap()
+                && item.display.end <= projection.text.find("alt text").unwrap() + 8
+        }) {
+            assert!(
+                source[item.source.start..item.source.end]
+                    == projection.text[item.display.start..item.display.end]
+            );
         }
     }
 

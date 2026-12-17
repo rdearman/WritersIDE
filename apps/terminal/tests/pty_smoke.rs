@@ -54,6 +54,85 @@ fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() 
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn production_pty_picture_insert_imports_and_compiles_managed_image() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_document::CompileFormat;
+
+    const PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00, 0x00, 0xb5,
+        0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc,
+        0xff, 0x1f, 0x00, 0x03, 0x03, 0x02, 0x00, 0xef, 0xa3, 0x35, 0x2b, 0x00, 0x00, 0x00, 0x00,
+        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Illustrated Nonfiction");
+    let mut app = story_app::WriterApp::create_project(&project, "Illustrated Nonfiction").unwrap();
+    let chapter = app.create_chapter(None, "Field Guide", 0).unwrap();
+    let scene = app.create_scene(chapter, "Tidal Gardens", 0).unwrap();
+    let hash = app.load_scene_text(scene).unwrap().1;
+    app.save_scene_text(scene, Some(&hash), "The tide turns.")
+        .unwrap();
+    drop(app);
+
+    let home = root.path().join("image-picker-home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("red-sail.png"), PNG).unwrap();
+    let config = root.path().join("isolated-config");
+    let harness =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/insert_picture_pty.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg(config)
+        .output()
+        .expect("run Insert Picture in the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "Insert Picture PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = story_app::WriterApp::open_project(&project).unwrap();
+    let source = reopened.load_scene_text(scene).unwrap().0;
+    assert!(source.contains("![A red sail against the dawn](attachments/illustration-"));
+    let attachment = std::fs::read_dir(project.join("attachments"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|extension| extension == "png"))
+        .expect("inserted illustration is a managed project attachment");
+    assert_eq!(std::fs::read(attachment).unwrap(), PNG);
+
+    for format in [CompileFormat::Epub, CompileFormat::Docx] {
+        let artifact = reopened.compile_artifact(format, false).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(artifact.bytes)).unwrap();
+        let media = archive
+            .file_names()
+            .find(|name| name.ends_with(".png"))
+            .map(str::to_owned)
+            .expect("compiled publication contains the inserted illustration");
+        let mut image = Vec::new();
+        use std::io::Read;
+        archive
+            .by_name(&media)
+            .unwrap()
+            .read_to_end(&mut image)
+            .unwrap();
+        assert_eq!(
+            image,
+            PNG,
+            "compiled {} preserves exact image bytes",
+            format.extension()
+        );
+    }
+}
+
 struct PtyTestPermit;
 
 impl Drop for PtyTestPermit {

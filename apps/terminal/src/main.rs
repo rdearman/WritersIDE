@@ -1153,6 +1153,7 @@ enum FileBrowserPurpose {
     OpenProject,
     OpenTextFile,
     InsertFile,
+    InsertPicture,
     ImportDocument,
     ImportScrivenerSource,
     ImportScrivenerCurrent,
@@ -1708,6 +1709,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "edit.insert-time",
         "edit.insert-date-time",
         "edit.insert-file",
+        "edit.insert-picture",
         "edit.insert-special-character",
         "link.create",
         "link.delete",
@@ -2961,6 +2963,7 @@ enum CommandAction {
     InsertTime,
     InsertDateTime,
     InsertFile,
+    InsertPicture,
     OpenSpecialCharacterPicker,
     UndoEdit,
     RedoEdit,
@@ -4628,6 +4631,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 11,
             advanced: false,
             action: CommandAction::InsertFile,
+        },
+        CommandSpec {
+            id: "edit.insert-picture",
+            label: "Picture…",
+            description: "Import a PNG or JPEG into project attachments and insert it at the manuscript cursor",
+            category: "Insert",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["insert picture", "insert image", "illustration"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Editor Insertion",
+            menu_priority: 13,
+            advanced: false,
+            action: CommandAction::InsertPicture,
         },
         CommandSpec {
             id: "structure.section",
@@ -15168,6 +15186,7 @@ impl AppState {
                 .unwrap_or(fallback),
             FileBrowserPurpose::OpenProject
             | FileBrowserPurpose::InsertFile
+            | FileBrowserPurpose::InsertPicture
             | FileBrowserPurpose::ImportDocument
             | FileBrowserPurpose::ImportScrivenerSource
             | FileBrowserPurpose::ImportScrivenerCurrent
@@ -15199,6 +15218,7 @@ impl AppState {
             FileBrowserPurpose::OpenProject
             | FileBrowserPurpose::OpenTextFile
             | FileBrowserPurpose::InsertFile
+            | FileBrowserPurpose::InsertPicture
             | FileBrowserPurpose::ImportDocument
             | FileBrowserPurpose::ImportScrivenerSource
             | FileBrowserPurpose::ImportScrivenerCurrent
@@ -15290,6 +15310,8 @@ impl AppState {
             "Directory tree focused · Tab moves to folder contents · Enter opens a folder or imports a Scrivener project · Esc cancels".into()
         } else if purpose == FileBrowserPurpose::OpenTextFile {
             "Choose a text file · Enter opens a read-only reference · Esc cancels".into()
+        } else if purpose == FileBrowserPurpose::InsertPicture {
+            "Choose a PNG/JPEG · Enter selects it · edit Alternative text · Enter inserts · Esc cancels".into()
         } else if purpose == FileBrowserPurpose::ImportScrivenerDestination {
             "Choose a writable parent · Tab to the folder name · Enter selects this destination"
                 .into()
@@ -16154,7 +16176,26 @@ impl AppState {
                             }
                         }
                     } else {
-                        browser.name = name;
+                        if browser.purpose == FileBrowserPurpose::InsertPicture {
+                            let extension = Path::new(&name)
+                                .extension()
+                                .and_then(|value| value.to_str())
+                                .unwrap_or_default()
+                                .to_ascii_lowercase();
+                            if !matches!(extension.as_str(), "png" | "jpg" | "jpeg") {
+                                self.message = "Choose a PNG or JPEG image file".into();
+                                self.file_browser = Some(browser);
+                                return Ok(());
+                            }
+                            browser.name = Path::new(&name)
+                                .file_stem()
+                                .and_then(|value| value.to_str())
+                                .unwrap_or("Illustration")
+                                .to_owned();
+                            self.message = "Edit Alternative text · Enter inserts the image at the manuscript cursor".into();
+                        } else {
+                            browser.name = name;
+                        }
                         browser.name_cursor = grapheme_count(&browser.name);
                         browser.name_selection_anchor = None;
                         browser.focus = 2;
@@ -16184,6 +16225,7 @@ impl AppState {
                             FileBrowserPurpose::OpenProject
                                 | FileBrowserPurpose::OpenTextFile
                                 | FileBrowserPurpose::InsertFile
+                                | FileBrowserPurpose::InsertPicture
                                 | FileBrowserPurpose::ImportDocument
                                 | FileBrowserPurpose::ImportScrivenerSource
                                 | FileBrowserPurpose::ImportScrivenerCurrent
@@ -16290,6 +16332,34 @@ impl AppState {
                                 self.file_browser = Some(browser);
                                 return Ok(());
                             }
+                        }
+                    }
+                    FileBrowserPurpose::InsertPicture => {
+                        let Some(source) =
+                            browser
+                                .entries
+                                .get(browser.selected)
+                                .and_then(|(item, is_dir)| {
+                                    (!is_dir).then(|| browser.current_dir.join(item))
+                                })
+                        else {
+                            self.message = "Select a PNG or JPEG image, then press Enter".into();
+                            self.file_browser = Some(browser);
+                            return Ok(());
+                        };
+                        let alt_text = if browser.name.trim().is_empty() {
+                            source
+                                .file_stem()
+                                .and_then(|stem| stem.to_str())
+                                .unwrap_or("Illustration")
+                        } else {
+                            browser.name.trim()
+                        };
+                        if self.import_and_insert_picture(&source, alt_text) {
+                            close = true;
+                        } else {
+                            self.file_browser = Some(browser);
+                            return Ok(());
                         }
                     }
                     FileBrowserPurpose::ImportDocument => {
@@ -27797,6 +27867,7 @@ impl AppState {
                 | "edit.insert-time"
                 | "edit.insert-date-time"
                 | "edit.insert-file"
+                | "edit.insert-picture"
                 | "edit.insert-special-character"
                 | "edit.indent"
                 | "edit.unindent"
@@ -27828,6 +27899,7 @@ impl AppState {
                 | "edit.insert-time"
                 | "edit.insert-date-time"
                 | "edit.insert-file"
+                | "edit.insert-picture"
                 | "edit.insert-special-character"
                 | "edit.indent"
                 | "edit.unindent"
@@ -33477,6 +33549,9 @@ impl AppState {
             CommandAction::InsertTime => self.insert_current_time(),
             CommandAction::InsertDateTime => self.insert_current_datetime(),
             CommandAction::InsertFile => self.start_file_browser(FileBrowserPurpose::InsertFile)?,
+            CommandAction::InsertPicture => {
+                self.start_file_browser(FileBrowserPurpose::InsertPicture)?
+            }
             CommandAction::OpenSpecialCharacterPicker => self.open_special_character_picker(),
             CommandAction::UndoEdit => {
                 if self.workspace == Workspace::Editor
@@ -43610,6 +43685,121 @@ impl AppState {
             return false;
         }
         self.insert_text_direct_undoably(text, success)
+    }
+    fn import_and_insert_picture(&mut self, source: &Path, alt_text: &str) -> bool {
+        let fail = |state: &mut AppState, message: String| {
+            state.message = message;
+            false
+        };
+        let metadata = match fs::symlink_metadata(source) {
+            Ok(metadata) if metadata.file_type().is_file() => metadata,
+            Ok(_) => {
+                return fail(
+                    self,
+                    "Choose a regular image file, not a symbolic link".into(),
+                );
+            }
+            Err(error) => return fail(self, format!("Could not inspect image file: {error}")),
+        };
+        if metadata.len() > 50 * 1024 * 1024 {
+            return fail(self, "Images larger than 50 MiB are not supported".into());
+        }
+        let extension = source
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let extension = match extension.as_str() {
+            "png" => "png",
+            "jpg" | "jpeg" => "jpg",
+            _ => return fail(self, "Only PNG and JPEG image files can be inserted".into()),
+        };
+        let bytes = match fs::read(source) {
+            Ok(bytes) => bytes,
+            Err(error) => return fail(self, format!("Could not read image file: {error}")),
+        };
+        let valid_signature = if extension == "png" {
+            bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        } else {
+            bytes.starts_with(&[0xff, 0xd8, 0xff])
+        };
+        if !valid_signature {
+            return fail(
+                self,
+                "The selected file extension does not match a valid PNG or JPEG image".into(),
+            );
+        }
+        if alt_text.trim().is_empty() {
+            return fail(self, "Enter alternative text describing the image".into());
+        }
+
+        let root = self.app.project_root().to_owned();
+        let attachments = root.join("attachments");
+        match fs::symlink_metadata(&attachments) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return fail(
+                    self,
+                    "Project attachments folder is a symbolic link; image was not imported".into(),
+                );
+            }
+            Ok(metadata) if !metadata.is_dir() => {
+                return fail(
+                    self,
+                    "Project attachments path is not a folder; image was not imported".into(),
+                );
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if let Err(error) = fs::create_dir(&attachments) {
+                    return fail(
+                        self,
+                        format!("Could not create project attachments folder: {error}"),
+                    );
+                }
+            }
+            Err(error) => {
+                return fail(
+                    self,
+                    format!("Could not inspect project attachments folder: {error}"),
+                );
+            }
+        }
+        let file_name = format!("illustration-{}.{}", uuid::Uuid::new_v4(), extension);
+        let relative = format!("attachments/{file_name}");
+        let target = attachments.join(file_name);
+        let mut output = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+        {
+            Ok(file) => file,
+            Err(error) => {
+                return fail(
+                    self,
+                    format!("Could not create managed image attachment: {error}"),
+                );
+            }
+        };
+        use std::io::Write;
+        if let Err(error) = output.write_all(&bytes).and_then(|()| output.sync_all()) {
+            let _ = fs::remove_file(&target);
+            return fail(
+                self,
+                format!("Could not save managed image attachment: {error}"),
+            );
+        }
+        let escaped_alt = alt_text
+            .trim()
+            .replace('\\', "\\\\")
+            .replace('[', "\\[")
+            .replace(']', "\\]");
+        let markdown = format!("![{escaped_alt}]({relative})");
+        if self.insert_text_undoably(&markdown, "Picture inserted · Undo available") {
+            true
+        } else {
+            let _ = fs::remove_file(&target);
+            false
+        }
     }
     fn insert_text_direct_undoably(&mut self, text: &str, success: &str) -> bool {
         let continuous_selection = self
@@ -55269,6 +55459,7 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         FileBrowserPurpose::OpenProject => "Open Project · choose a Writer's IDE project folder",
         FileBrowserPurpose::OpenTextFile => "Open Text File · read-only reference",
         FileBrowserPurpose::InsertFile => "Insert File · choose UTF-8 text to insert",
+        FileBrowserPurpose::InsertPicture => "Insert Picture · choose a PNG or JPEG",
         FileBrowserPurpose::ImportDocument => "Import Document · choose a source file",
         FileBrowserPurpose::ImportScrivenerSource => {
             "Import Scrivener · choose a .scriv folder or .scrivx manifest"
@@ -55424,6 +55615,8 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     if browser.purpose != FileBrowserPurpose::OpenProject {
         let title_label = if browser.purpose == FileBrowserPurpose::NewProject {
             "Project title"
+        } else if browser.purpose == FileBrowserPurpose::InsertPicture {
+            "Alternative text"
         } else {
             "Name"
         };
@@ -55503,6 +55696,11 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         (
             "Enter Open Read-only Reference or browse folder · Esc Cancel",
             "Tab/Shift+Tab: panes · Home: Home · /: Root · Backspace: Parent",
+        )
+    } else if browser.purpose == FileBrowserPurpose::InsertPicture {
+        (
+            "Enter Insert Picture · Esc Cancel",
+            "Choose a PNG or JPEG, then provide alternative text · selection inserts at the manuscript cursor",
         )
     } else if matches!(
         browser.purpose,
@@ -111091,6 +111289,103 @@ mod tests {
             assert_eq!(state.editor, ["Temporary container text"]);
             assert!(state.message.contains("document first"));
         }
+    }
+
+    #[test]
+    fn picture_command_imports_managed_image_with_alt_text_and_undo_support() {
+        const PNG: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00,
+            0x00, 0xb5, 0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0xda, 0x63, 0xfc, 0xff, 0x1f, 0x00, 0x03, 0x03, 0x02, 0x00, 0xef, 0xa3, 0x35, 0x2b,
+            0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&hash), "Opening").unwrap();
+        let source = directory.path().join("red-sail.png");
+        fs::write(&source, PNG).unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, "Opening".graphemes(true).count());
+        state.open_menu_category(2);
+        let command = state
+            .menu_visible_entries()
+            .iter()
+            .position(|command| command.id == "edit.insert-picture")
+            .expect("Insert menu exposes Picture");
+        state.menu.as_mut().unwrap().selected = command;
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(
+            state.file_browser.as_ref().unwrap().purpose,
+            FileBrowserPurpose::InsertPicture
+        );
+
+        let browser = state.file_browser.as_mut().unwrap();
+        browser.current_dir = directory.path().to_owned();
+        browser.entries = file_browser_entries(directory.path()).unwrap();
+        browser.selected = browser
+            .entries
+            .iter()
+            .position(|(name, is_dir)| name == "red-sail.png" && !is_dir)
+            .unwrap();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        let browser = state.file_browser.as_mut().unwrap();
+        assert_eq!(browser.focus, 2);
+        assert_eq!(browser.name, "red-sail");
+        browser.name = "A red sail against the dawn".into();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+
+        assert!(state.file_browser.is_none());
+        let source_text = state.editor.join("\n");
+        assert!(
+            source_text
+                .starts_with("Opening![A red sail against the dawn](attachments/illustration-")
+        );
+        let relative = source_text
+            .split_once("](")
+            .unwrap()
+            .1
+            .trim_end_matches(')');
+        assert_eq!(fs::read(project_path.join(relative)).unwrap(), PNG);
+        let projection =
+            story_document::SemanticDocument::parse(&source_text).rendered_projection();
+        assert!(
+            projection
+                .text
+                .contains("[Image: A red sail against the dawn]")
+        );
+        assert!(!projection.text.contains("attachments/illustration-"));
+
+        state.save_all_dirty_buffers().unwrap();
+        assert!(
+            state
+                .app
+                .load_scene_text(scene)
+                .unwrap()
+                .0
+                .contains("![A red sail")
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.editor.join("\n"), "Opening");
     }
 
     #[test]
