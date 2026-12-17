@@ -28,6 +28,16 @@ external file in the existing pane, cross-pane copy/paste, explicit save,
 focus/view changes, and persisted target-document checks. Alpha 161 remains
 the latest package; this increment is not yet in a UAT bundle.
 
+## Proofreading author workflows — current code
+
+The current-source Spell Check PTY group passes 4/4 (13.22s), including the
+visible action controls, non-first suggestion, Ignore All without altering
+prose, and broader document scope while review focus remains active. The
+production Grammar correction/reopen journey passes 1/1 (19.45s), and selected
+text Thesaurus replacement/reopen passes 1/1 (35.39s). These do not establish
+human acceptance of the Word-style workflow, terminal input compatibility,
+multilingual coverage or full T4.
+
 ## Publication and Quick Compile author journeys — current code
 
 The publication heading/TOC production PTY passes (1/1, 21.40s), verifying
