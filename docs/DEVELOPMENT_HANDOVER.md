@@ -1,10 +1,31 @@
 # Beta 1 development checkpoint — 17 December 2026
 
+## Find/Replace occurrence review correction — 17 December 2026
+
+Commit `b22b622a` corrects the Alpha 128-007 individual-match workflow. The
+Find/Replace dialog advertised Alt+N and Alt+I, but registered top-level menu
+shortcuts were dispatched first, so Alt+N could open Navigate instead of
+advancing to the next replacement and Alt+I could open Insert instead of
+skipping one occurrence. Dialog-local controls now take precedence while the
+dialog is open. Replacement review highlights the current occurrence in both
+the original and proposed text and scrolls it into view as the author moves
+between matches. Case sensitivity was already implemented as a visible Alt+C
+checkbox; no new case behavior was introduced.
+
+Verification: focused terminal tests pass for replacement review, Find/Replace
+case toggle and editable fields. A production PTY journey passes through the
+real Edit menu, uses Alt+N to reach occurrence 2, Alt+I to skip it, applies the
+remaining matches, quits, reopens and verifies exact saved prose. Terminal
+test compilation, strict Clippy, formatting and diff checks pass. This is
+targeted evidence, not a full T4 run or human acceptance. Alpha 151 remains the
+latest package; package a later coherent revision for author retest.
+
 ## Latest pushed and packaged checkpoint
 
 - Previous package source: `267f386fd5f992822a0d3846a25863c88881143b` for Alpha 150.
-- Latest pushed source: `86df084300f48ef355ed4daa706143fde01837bf` on
-  `origin/master` and in Alpha 151.
+- Latest pushed implementation source: `b22b622a` on `origin/master`; it adds the
+  Find/Replace occurrence review correction. The latest package remains Alpha 151
+  from `86df084300f48ef355ed4daa706143fde01837bf`.
 - Current package: `test-builds/alpha-uat-151-86df084`; the
   `test-builds/current-test` launcher targets this package.
 - `BUILD-MANIFEST.md`, `VERIFICATION.md`, `KNOWN-LIMITATIONS.md`,
@@ -65,11 +86,13 @@ in 700 seconds. Three stale keymap/menu expectation failures were corrected and
 their targeted tests now pass. Three more failures were stale expectations
 after Scratch exit safeguards and optional Gender metadata were added; the
 Scratch, character profile and cast-grouping tests now pass with assertions
-that check the current author-facing choices. Ten failures remain
-unclassified and are not claimed fixed or harness-related: compact resize,
-direct-prose counts, dirty-buffer navigation, guided tutorial, manuscript
-counts, non-fiction outline, pane reordering, scene menu, Unicode inspection
-and Switch View. Exact suite command:
+that check the current author-facing choices. Subsequent focused work also
+fixed and passed the compact resize/maximize regression and corrected stale
+live word-count expectations in the direct-prose and manuscript-count tests.
+The historical full-suite failure total is not a current result; seven of its
+previously unclassified cases still need targeted classification: dirty-buffer
+navigation, guided tutorial, non-fiction outline, pane reordering, scene menu,
+Unicode inspection and Switch View. Exact suite command:
 `cargo test --offline --locked -p writers-ide-terminal --bin writers-ide-terminal`.
 
 Known B31 gaps: merge is limited to adjacent same-parent Scenes; one-step
