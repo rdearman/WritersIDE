@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `1b93b77c`; latest package: Alpha 158 at `b875c3a0`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `517c4bc3`; latest package: Alpha 158 at `b875c3a0`)
 
 ## Narrative Analytics production navigation — current increment
 
@@ -29,6 +29,18 @@ explicit grammar correction still updates and persists only the intended
 source. The focused production PTY passes (1/1, 25.40 seconds); Python syntax
 and diff checks pass. This adds regression evidence without changing
 application behavior. Human acceptance and full T4 remain open.
+
+## Spell Check scope instructions — current increment
+
+Replaced the cryptic `B scope`/`B change` labels with an explicit `Change
+Scope` action and expanded “N/P docs” to “next/previous document” in the
+review notice. Focused unit coverage checks the visible scope command; the
+current-document production PTY checks the rendered action and verifies
+selection/follow, replacement, undo/redo, save, clean exit and reopened text.
+The PTY passes (1/1, 9.25 seconds); the focused spelling state unit passes
+(1/1), as do formatting, Python syntax and diff checks. This test fixture
+disables only project exit backup because that independent safety path has its
+own production PTYs. Human #33 acceptance and T4 remain open.
 
 ## B33 conversion metadata preservation — current increment
 
