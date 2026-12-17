@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed revision: `aefdbd06`; latest verified package: Alpha 161 at `b0ede05`)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `aefdbd06`; latest verified package: Alpha 161 at `b0ede05`)
 
 ## Research report drill-down and backup verification race — current increment
 
@@ -27,6 +27,16 @@ reference journey passes (1/1, 156.25s), including opening/replacing an
 external file in the existing pane, cross-pane copy/paste, explicit save,
 focus/view changes, and persisted target-document checks. Alpha 161 remains
 the latest package; this increment is not yet in a UAT bundle.
+
+## Basic illustration insertion — retained Beta 1 workflow check
+
+The existing Insert Picture path passes its focused production PTY workflow:
+choose a PNG from the author-facing file browser, enter alternative text,
+insert the semantic image reference at the manuscript caret, verify the
+managed attachment and undo/persistence behavior, then compile EPUB and DOCX
+and verify both output files contain the image. `production_pty_picture_insert_imports_and_compiles_managed_image`
+passes 1/1 (6.11s). This is automated synthetic-project evidence only; the
+author-facing workflow and visual output remain open for human acceptance.
 
 ## Periodic whole-project backup trigger — current increment
 
