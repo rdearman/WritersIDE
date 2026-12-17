@@ -219,6 +219,8 @@ def main():
     revision_unsaved = modes == ["revision-unsaved"]
     backup_archive = modes == ["backup-archive"]
     backup_preferences = modes == ["backup-preferences"]
+    backup_exit = modes == ["backup-exit"]
+    backup_exit_failure = modes == ["backup-exit-failure"]
     restore_backup = modes == ["restore-backup"]
     authoring_audit = modes == ["authoring-audit"]
     cross_document_clipboard = modes == ["cross-document-clipboard"]
@@ -7425,6 +7427,8 @@ def main():
             os.write(master, b"\x1b[C")  # turn periodic backups off
             os.write(master, b"\x1b[B")  # select interval
             os.write(master, b"\x1b[C")  # 15 -> 30 minutes
+            os.write(master, b"\x1b[B" * 3)  # retention, destination, exit backup
+            os.write(master, b"\x1b[C")  # turn backup on exit off
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Saved editor preferences for this project",), timeout=3.0
@@ -7440,6 +7444,75 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("backup preferences workflow did not exit cleanly")
             print("PTY automatic backup preferences passed: File menu opens the policy controls and saves enabled/interval changes.")
+            return
+
+        if backup_exit:
+            os.write(master, b"\x11")  # Ctrl+Q
+            if not wait_for_screen_fragments(
+                (b"Creating required whole-project backup", b"Esc cancels exit"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "normal exit did not display its required backup progress state; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            deadline = time.monotonic() + 15.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("normal exit backup workflow did not finish cleanly")
+            print("PTY normal-exit backup passed: verified backup progress is shown before the process exits.")
+            return
+
+        if backup_exit_failure:
+            initial_failure_start = len(output)
+            os.write(master, b"\x11")  # Ctrl+Q
+            if not wait_for_screen_fragments(
+                (b"Retry Backup (r)", b"Exit Anyway (x)", b"Cancel Exit (Esc)"),
+                initial_failure_start,
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "unsafe backup destination did not block normal exit; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            cancel_start = len(output)
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments(
+                (b"Exit cancelled; the project remains open after backup failure",),
+                cancel_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Cancel Exit did not keep the project open")
+            second_failure_start = len(output)
+            os.write(master, b"\x11")
+            if not wait_for_screen_fragments(
+                (b"Retry Backup (r)", b"Exit Anyway (x)", b"Cancel Exit (Esc)"),
+                second_failure_start,
+                timeout=5.0,
+            ):
+                raise AssertionError("second backup failure prompt was not shown")
+            retry_start = len(output)
+            os.write(master, b"r")
+            if not wait_for_screen_fragments(
+                (b"Retry Backup (r)", b"Exit Anyway (x)", b"Cancel Exit (Esc)"),
+                retry_start,
+                timeout=5.0,
+            ):
+                raise AssertionError("Retry did not report the repeated backup failure")
+            os.write(master, b"x")
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("explicit Exit Anyway did not finish cleanly")
+            print("PTY backup failure choices passed: Cancel retained the open project; Retry repeated the failure; Exit Anyway was explicit.")
             return
 
         if restore_backup:

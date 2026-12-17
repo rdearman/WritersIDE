@@ -7083,6 +7083,116 @@ fn production_pty_edits_and_persists_automatic_backup_preferences() {
     assert_eq!(editor["automatic_backups"].as_bool(), Some(false));
     assert_eq!(editor["backup_interval_minutes"].as_integer(), Some(30));
     assert_eq!(editor["backup_retention"].as_integer(), Some(24));
+    assert_eq!(editor["backup_on_exit"].as_bool(), Some(false));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn production_pty_verifies_a_whole_project_backup_before_normal_exit() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Exit Backup Project");
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut app = WriterApp::create_project(&project, "Exit Backup Project").unwrap();
+    let project_id = app.get_project().unwrap().id.to_string();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "A project protected at normal exit.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("backup-exit")
+        .output()
+        .expect("run normal exit through the Linux PTY");
+    assert!(
+        result.status.success(),
+        "normal-exit backup PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let backup_directory = home.join("data/writers-ide/backups").join(project_id);
+    let archive = std::fs::read_dir(&backup_directory)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|extension| extension == "zip"))
+        .expect("normal exit creates a verified backup archive");
+    let restored_path = root.path().join("Restored Exit Backup");
+    story_storage::ProjectStore::restore_archive_to(&archive, &restored_path).unwrap();
+    let restored = WriterApp::open_project(&restored_path).unwrap();
+    assert_eq!(
+        restored.load_scene_text(scene).unwrap().0,
+        "A project protected at normal exit."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn production_pty_requires_an_explicit_choice_when_exit_backup_fails() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Exit Backup Failure Project");
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut app = WriterApp::create_project(&project, "Exit Backup Failure Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(
+        scene,
+        Some(&hash),
+        "The failed backup must not damage this draft.",
+    )
+    .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        format!(
+            "[editor]\nbackup_destination = {:?}\n",
+            project
+                .join("forbidden-backup-inside-project")
+                .to_string_lossy()
+        ),
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("backup-exit-failure")
+        .output()
+        .expect("run failed backup exit choices through the Linux PTY");
+    assert!(
+        result.status.success(),
+        "backup failure-choice PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!project.join("forbidden-backup-inside-project").exists());
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The failed backup must not damage this draft."
+    );
 }
 
 #[cfg(target_os = "linux")]

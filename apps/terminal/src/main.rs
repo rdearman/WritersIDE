@@ -2931,6 +2931,8 @@ struct EditorPreferences {
     backup_retention: usize,
     #[serde(default)]
     backup_destination: String,
+    #[serde(default = "default_backup_on_exit")]
+    backup_on_exit: bool,
 }
 
 fn default_automatic_backups() -> bool {
@@ -2941,6 +2943,9 @@ fn default_backup_interval_minutes() -> u16 {
 }
 fn default_backup_retention() -> usize {
     24
+}
+fn default_backup_on_exit() -> bool {
+    true
 }
 
 fn default_date_format() -> String {
@@ -2977,6 +2982,7 @@ impl Default for EditorPreferences {
             backup_interval_minutes: default_backup_interval_minutes(),
             backup_retention: default_backup_retention(),
             backup_destination: String::new(),
+            backup_on_exit: default_backup_on_exit(),
         }
     }
 }
@@ -20680,7 +20686,7 @@ impl AppState {
                 return Ok(());
             }
             KeyCode::Up | KeyCode::BackTab => dialog.selected = dialog.selected.saturating_sub(1),
-            KeyCode::Down | KeyCode::Tab => dialog.selected = (dialog.selected + 1).min(13),
+            KeyCode::Down | KeyCode::Tab => dialog.selected = (dialog.selected + 1).min(14),
             KeyCode::Enter if dialog.selected == 6 => dialog.editing_custom_date = true,
             KeyCode::Enter if dialog.selected == 13 => {
                 dialog.backup_destination_cursor =
@@ -20795,6 +20801,7 @@ impl AppState {
                             grapheme_count(&dialog.staged.backup_destination);
                         dialog.editing_backup_destination = true;
                     }
+                    14 => dialog.staged.backup_on_exit = !dialog.staged.backup_on_exit,
                     _ => {}
                 }
             }
@@ -47358,6 +47365,10 @@ fn run(
     let mut automatic_backup_job: Option<Receiver<backup_policy::BackupWorkerCompletion>> = None;
     let mut automatic_backup_retry_at: Option<Instant> = None;
     let mut last_author_activity = Instant::now();
+    let mut pending_exit_backup: Option<bool> = None;
+    let mut backup_exit_ready = false;
+    let mut backup_job_is_exit = false;
+    let mut backup_exit_bypass = false;
     let mut mouse_capture_enabled = false;
     loop {
         let initial_message = s.message.clone();
@@ -47424,7 +47435,14 @@ fn run(
                 Ok(completed) => completed,
                 Err(()) => {
                     s.message = "Automatic project backup worker ended unexpectedly; existing backups were preserved".into();
-                    automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
+                    if backup_job_is_exit && pending_exit_backup.is_some() {
+                        s.mode = Some('b');
+                        s.prompt = "Retry Backup (r) · Exit Anyway (x) · Cancel Exit (Esc)".into();
+                    } else if !backup_job_is_exit {
+                        automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
+                    }
+                    backup_job_is_exit = false;
+                    needs_redraw = true;
                     diagnostics::refresh(s);
                     continue;
                 }
@@ -47438,6 +47456,9 @@ fn run(
                         s.message = format!(
                             "Automatic backup check completed, but its state could not be recorded: {error}"
                         );
+                    }
+                    if backup_job_is_exit && pending_exit_backup.is_some() {
+                        backup_exit_ready = true;
                     }
                 }
                 Ok(backup_policy::BackupTaskResult::Created {
@@ -47477,37 +47498,58 @@ fn run(
                             format!("Verified automatic backup created at {}", archive.display())
                         }
                     };
+                    if backup_job_is_exit && pending_exit_backup.is_some() {
+                        backup_exit_ready = true;
+                    }
                 }
                 Err(error) => {
                     s.message = format!(
                         "Automatic project backup failed; previous backups were preserved: {error}"
                     );
-                    automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
+                    if backup_job_is_exit && pending_exit_backup.is_some() {
+                        s.mode = Some('b');
+                        s.prompt = "Retry Backup (r) · Exit Anyway (x) · Cancel Exit (Esc)".into();
+                    } else if !backup_job_is_exit {
+                        automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
+                    }
                 }
             }
+            backup_job_is_exit = false;
+            needs_redraw = true;
+        }
+        if backup_exit_ready {
+            let discard_temporary = pending_exit_backup.take().unwrap_or(false);
+            prepare_to_quit(s, discard_temporary)?;
+            break;
         }
         let backup_interval =
             Duration::from_secs(u64::from(s.editor_preferences.backup_interval_minutes) * 60);
-        if s.editor_preferences.automatic_backups
+        let exit_backup_due = pending_exit_backup.is_some()
+            && automatic_backup_job.is_none()
+            && !matches!(s.mode, Some('b'));
+        let periodic_backup_due = s.editor_preferences.automatic_backups
             && automatic_backup_job.is_none()
             && !s.temporary_project
             && s.active_challenge.is_none()
             && last_author_activity.elapsed() >= Duration::from_secs(3)
             && (automatic_backup_retry_at.is_some_and(|deadline| Instant::now() >= deadline)
-                || (automatic_backup_retry_at.is_none() && Instant::now() >= automatic_backup_due))
-        {
+                || (automatic_backup_retry_at.is_none() && Instant::now() >= automatic_backup_due));
+        if exit_backup_due || periodic_backup_due {
+            backup_job_is_exit = exit_backup_due;
             automatic_backup_due = Instant::now() + backup_interval;
             automatic_backup_retry_at = None;
             let preparation = (|| -> Result<(), Box<dyn std::error::Error>> {
-                s.save_all_dirty_buffers()?;
-                let assembly_buffers = s
-                    .editor
-                    .dirty_buffer_ids()
-                    .into_iter()
-                    .filter(|id| id.starts_with("assembly-draft:"))
-                    .collect::<Vec<_>>();
-                for id in assembly_buffers {
-                    s.save_assembly_buffer(&id)?;
+                if !backup_job_is_exit {
+                    s.save_all_dirty_buffers()?;
+                    let assembly_buffers = s
+                        .editor
+                        .dirty_buffer_ids()
+                        .into_iter()
+                        .filter(|id| id.starts_with("assembly-draft:"))
+                        .collect::<Vec<_>>();
+                    for id in assembly_buffers {
+                        s.save_assembly_buffer(&id)?;
+                    }
                 }
                 s.save_session()?;
                 s.app.save_project_state()?;
@@ -47515,9 +47557,15 @@ fn run(
             })();
             if let Err(error) = preparation {
                 s.message = format!(
-                    "Automatic backup postponed because project changes could not be saved safely: {error}"
+                    "Automatic backup could not prepare a consistent project snapshot: {error}"
                 );
-                automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
+                if backup_job_is_exit {
+                    s.mode = Some('b');
+                    s.prompt = "Retry Backup (r) · Exit Anyway (x) · Cancel Exit (Esc)".into();
+                    backup_job_is_exit = false;
+                } else {
+                    automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
+                }
             } else {
                 let project_root = s.app.project_root().to_path_buf();
                 let project_id = s.app.get_project()?.id.to_string();
@@ -47530,6 +47578,11 @@ fn run(
                     validate_backup_destination(&project_root, &destination_dir.to_string_lossy())
                 {
                     s.message = format!("Automatic backup destination is not safe: {error}");
+                    if backup_job_is_exit {
+                        s.mode = Some('b');
+                        s.prompt = "Retry Backup (r) · Exit Anyway (x) · Cancel Exit (Esc)".into();
+                        backup_job_is_exit = false;
+                    }
                 } else {
                     let state_file = backup_policy::state_path(&destination_dir, &project_id);
                     let prior = backup_policy::load_state(&destination_dir, &project_id)
@@ -47552,8 +47605,15 @@ fn run(
                         });
                     });
                     automatic_backup_job = Some(receiver);
-                    s.message =
-                        "Creating a verified whole-project backup in the background…".into();
+                    s.message = if backup_job_is_exit {
+                        "Verifying a whole-project backup before exit…".into()
+                    } else {
+                        "Creating a verified whole-project backup in the background…".into()
+                    };
+                    if backup_job_is_exit {
+                        s.mode = Some('b');
+                        s.prompt = "Creating required whole-project backup; Esc cancels exit (backup continues)".into();
+                    }
                 }
             }
         }
@@ -47590,12 +47650,23 @@ fn run(
             match terminal_event {
                 Event::Key(k) => {
                     diagnostics::key(s, k);
+                    let previous_mode = s.mode;
                     let discard_temporary = matches!(s.mode, Some('q' | 'c'))
                         && matches!(k.code, KeyCode::Char('d' | 'D'))
                         && is_staged_project(s.app.project_root());
                     let previous_render_context = render_context_key(s);
                     let input_started = render_trace_path.as_ref().map(|_| Instant::now());
                     let should_quit = handle_interactive_key(s, k);
+                    if previous_mode == Some('b') {
+                        match k.code {
+                            KeyCode::Esc => pending_exit_backup = None,
+                            KeyCode::Char('r' | 'R') => {
+                                automatic_backup_retry_at = Some(Instant::now());
+                            }
+                            KeyCode::Char('x' | 'X') if should_quit => backup_exit_bypass = true,
+                            _ => {}
+                        }
+                    }
                     if let Some(input_started) = input_started {
                         pending_key_render =
                             Some((input_started, input_started.elapsed(), format!("{k:?}")));
@@ -47638,6 +47709,40 @@ fn run(
                         *session_save_max_deadline.get_or_insert(now + Duration::from_secs(2));
                     session_save_deadline = Some((now + Duration::from_millis(500)).min(maximum));
                     if should_quit {
+                        if backup_exit_bypass {
+                            backup_exit_bypass = false;
+                            let discard_temporary = pending_exit_backup.take().unwrap_or(false);
+                            let session_exit_started =
+                                render_trace_path.as_ref().map(|_| Instant::now());
+                            if let Err(error) = prepare_to_quit(s, discard_temporary) {
+                                s.message = format!(
+                                    "Could not quit; the project and buffers remain open. Changes may already have been saved or discarded: {error}"
+                                );
+                                s.quit_requested = false;
+                                needs_redraw = true;
+                                continue;
+                            }
+                            if let Some(started) = session_exit_started {
+                                persistence_samples.push(serde_json::json!({
+                                    "operation": "exit_session",
+                                    "duration_us": started.elapsed().as_micros(),
+                                }));
+                            }
+                            break;
+                        }
+                        if pending_exit_backup.is_none()
+                            && s.editor_preferences.backup_on_exit
+                            && !discard_temporary
+                        {
+                            if s.active_challenge.is_some() {
+                                s.finish_active_challenge("quit")?;
+                            }
+                            pending_exit_backup = Some(discard_temporary);
+                            s.quit_requested = false;
+                            s.message = "Verifying a whole-project backup before exit…".into();
+                            needs_redraw = true;
+                            continue;
+                        }
                         let session_exit_started =
                             render_trace_path.as_ref().map(|_| Instant::now());
                         if let Err(error) = prepare_to_quit(s, discard_temporary) {
@@ -53009,6 +53114,10 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
         format!("Backup interval: {} minutes", p.backup_interval_minutes),
         format!("Retain managed backups: {}", p.backup_retention),
         format!("Backup destination: {destination}"),
+        format!(
+            "Verified backup on normal application exit: {}",
+            if p.backup_on_exit { "On" } else { "Off" }
+        ),
     ];
     let mut lines = values
         .into_iter()
@@ -70101,7 +70210,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     };
     if !matches!(
         s.mode,
-        Some('a' | 'q' | 'Q' | 'R' | 'K' | 'X' | 'D' | 'E' | 'w' | 'j')
+        Some('a' | 'b' | 'q' | 'Q' | 'R' | 'K' | 'X' | 'D' | 'E' | 'w' | 'j')
     ) && s.handle_context_command_key(k, context)?
     {
         return Ok(false);
@@ -70878,6 +70987,41 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         return Ok(true);
                     }
                     s.finish_quit_after_scratch_resolution()?;
+                    return Ok(true);
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
+        if s.mode == Some('b') {
+            if s.prompt
+                .starts_with("Creating required whole-project backup")
+            {
+                if k.code == KeyCode::Esc {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.message =
+                        "Exit cancelled; the verified backup will finish in the background".into();
+                }
+                return Ok(false);
+            }
+            match k.code {
+                KeyCode::Esc => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.message =
+                        "Exit cancelled; the project remains open after backup failure".into();
+                }
+                KeyCode::Char('r' | 'R') => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.message = "Retrying the required whole-project backup…".into();
+                }
+                KeyCode::Char('x' | 'X') => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.quit_requested = true;
+                    s.message = "Exiting without the requested backup by explicit choice".into();
                     return Ok(true);
                 }
                 _ => {}
@@ -113970,6 +114114,7 @@ mod tests {
         assert!(loaded.automatic_backups);
         assert_eq!(loaded.backup_interval_minutes, 15);
         assert_eq!(loaded.backup_retention, 24);
+        assert!(loaded.backup_on_exit);
     }
 
     #[test]
@@ -113999,6 +114144,7 @@ mod tests {
         dialog.staged.backup_retention = 12;
         dialog.staged.backup_destination = external.to_string_lossy().into_owned();
         dialog.staged.automatic_backups = false;
+        dialog.staged.backup_on_exit = false;
         state
             .handle_editor_preferences_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
@@ -114007,6 +114153,7 @@ mod tests {
         assert_eq!(stored.backup_interval_minutes, 30);
         assert_eq!(stored.backup_retention, 12);
         assert_eq!(stored.backup_destination, external.to_string_lossy());
+        assert!(!stored.backup_on_exit);
     }
 
     #[test]
