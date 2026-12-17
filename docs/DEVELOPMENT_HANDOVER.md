@@ -9,7 +9,9 @@ Enter-to-follow behavior. Existing direct action keys remain available. The
 pane owns this input regardless of the originating workspace, and conventional
 Ctrl+I/Tab encoding is treated as Tab only while the Spell Check pane is
 focused. The compact control layout preserves room for the active word,
-suggestions and error-navigation instructions in a split pane.
+suggestions and error-navigation instructions in a split pane. The production
+PTy additionally drives the conventional Shift+Tab escape sequence backwards
+to Custom replacement, then returns to Ignore Once with Tab before activation.
 
 Verification: `cargo test --offline -p writers-ide-terminal spell_check -- --nocapture` passes four production PTY journeys (current-document review, Ignore All with no suggestions, non-first suggestion selection, and broader scope/document navigation); the focused Ignore Once state test passes 1/1 and
 asserts that the source remains unchanged before Enter activates the selected

@@ -9090,6 +9090,32 @@ def main():
                         "the keyboard-selected Ignore once control was not visible; screen: "
                         + repr(action_rows.splitlines())
                     )
+                # Shift+Tab must move selection back without activating the
+                # action, and Tab must return to Ignore Once before Enter.
+                backward_start = len(output)
+                os.write(master, b"\x1b[Z")
+                if not wait_for_screen_fragments(
+                    ("› Custom replacement".encode("utf-8"),),
+                    backward_start,
+                    timeout=2.0,
+                ):
+                    raise AssertionError(
+                        "Shift+Tab did not visibly select Custom replacement"
+                    )
+                backward_rows = "\n".join(terminal_snapshot(output, 24, 80))
+                if "› Custom replacement" not in backward_rows:
+                    raise AssertionError(
+                        "Shift+Tab selection was not visible; screen: "
+                        + repr(backward_rows.splitlines())
+                    )
+                forward_start = len(output)
+                os.write(master, b"\t")
+                if not wait_for_screen_fragments(
+                    ("› Ignore once".encode("utf-8"),),
+                    forward_start,
+                    timeout=2.0,
+                ):
+                    raise AssertionError("Tab did not restore Ignore Once selection")
                 os.write(master, b"\r")
                 if not wait_for_screen_fragments(
                     (b"Error 1/1", b"column 12"),
