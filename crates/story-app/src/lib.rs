@@ -41,6 +41,7 @@ pub struct ProjectSymbolDefinition {
     pub source_path: Option<PathBuf>,
 }
 
+#[derive(Clone)]
 struct SceneMergeCheckpoint {
     primary: SceneId,
     metadata: Scene,
@@ -50,6 +51,77 @@ struct SceneMergeCheckpoint {
     plots: Vec<ScenePlotline>,
     events: Vec<(EventId, String)>,
     custom: Vec<(CustomFieldDefinition, Option<FieldValue>)>,
+}
+
+#[derive(Clone)]
+struct SceneMergeUndoState {
+    checkpoint: SceneMergeCheckpoint,
+    scene_ids: Vec<SceneId>,
+    archived_sources: Vec<SceneId>,
+    source_states: Vec<SceneMergeSceneState>,
+    merged_metadata: Scene,
+    merged_characters: Vec<(CharacterId, ParticipationRole)>,
+    merged_plots: Vec<ScenePlotline>,
+    merged_events: Vec<(EventId, String)>,
+    merged_custom: Vec<(CustomFieldDefinition, Option<FieldValue>)>,
+    included: bool,
+    applied: bool,
+}
+
+#[derive(Clone)]
+struct SceneMergeSceneState {
+    metadata: Scene,
+    text: String,
+    chapter_id: Option<NodeId>,
+    parent_scene_id: Option<SceneId>,
+    position: Option<u32>,
+    characters: Vec<(CharacterId, ParticipationRole)>,
+    plots: Vec<ScenePlotline>,
+    events: Vec<(EventId, String)>,
+    custom: Vec<(CustomFieldDefinition, Option<FieldValue>)>,
+    included: bool,
+}
+
+fn scene_merge_metadata_matches(left: &Scene, right: &Scene) -> bool {
+    left.id == right.id
+        && left.title == right.title
+        && left.synopsis == right.synopsis
+        && left.status == right.status
+        && left.target_words == right.target_words
+        && left.purpose == right.purpose
+        && left.goal == right.goal
+        && left.outcome == right.outcome
+        && left.start_time == right.start_time
+        && left.end_time == right.end_time
+        && left.pov_character == right.pov_character
+        && left.start_location == right.start_location
+        && left.end_location == right.end_location
+        && left.language_code == right.language_code
+        && left.word_count_policy == right.word_count_policy
+        && left.archived == right.archived
+}
+
+fn scene_plotlines_match(left: &[ScenePlotline], right: &[ScenePlotline]) -> bool {
+    left.len() == right.len()
+        && left.iter().all(|plot| {
+            right.iter().any(|candidate| {
+                candidate.plotline_id == plot.plotline_id
+                    && candidate.role == plot.role
+                    && candidate.share_basis_points == plot.share_basis_points
+            })
+        })
+}
+
+fn custom_field_values_match(
+    left: &[(CustomFieldDefinition, Option<FieldValue>)],
+    right: &[(CustomFieldDefinition, Option<FieldValue>)],
+) -> bool {
+    left.len() == right.len()
+        && left.iter().all(|(definition, value)| {
+            right
+                .iter()
+                .any(|(candidate, other_value)| candidate == definition && other_value == value)
+        })
 }
 
 /// Stable identity of one prose source participating in an authoring view.
@@ -1701,6 +1773,7 @@ pub struct EntityMentionAppearance {
 pub struct WriterApp {
     store: ProjectStore,
     compile_recovery_notice: RefCell<Option<String>>,
+    last_scene_merge_undo: Option<SceneMergeUndoState>,
 }
 impl WriterApp {
     /// Return externally changed manuscript text for read-only review. This
@@ -2030,6 +2103,7 @@ impl WriterApp {
         Ok(Self {
             store: ProjectStore::create_for(path, project)?,
             compile_recovery_notice: RefCell::new(None),
+            last_scene_merge_undo: None,
         })
     }
     pub fn get_project(&self) -> Result<Project> {
@@ -2243,6 +2317,7 @@ impl WriterApp {
         Ok(Self {
             store,
             compile_recovery_notice: RefCell::new(recovery_notice),
+            last_scene_merge_undo: None,
         })
     }
 
@@ -2693,6 +2768,147 @@ impl WriterApp {
         })
     }
 
+    /// Reverse the most recently completed Scene merge while its resulting
+    /// manuscript and metadata are unchanged. The archive records and the
+    /// pre-merge snapshots remain the durable recovery path after this
+    /// process exits; this operation provides immediate, conflict-checked
+    /// Ctrl+Z behavior in the current session.
+    pub fn has_scene_merge_undo(&self) -> bool {
+        self.last_scene_merge_undo
+            .as_ref()
+            .is_some_and(|undo| undo.applied)
+    }
+
+    pub fn has_scene_merge_redo(&self) -> bool {
+        self.last_scene_merge_undo
+            .as_ref()
+            .is_some_and(|undo| !undo.applied)
+    }
+
+    pub fn undo_last_scene_merge(&mut self) -> Result<Option<SceneId>> {
+        let Some(undo) = self.last_scene_merge_undo.clone() else {
+            return Ok(None);
+        };
+        if !undo.applied {
+            return Ok(None);
+        }
+        if !self.scene_merge_matches_undo(&undo)? {
+            return Err(AppError::Domain(
+                "the merged Scene changed after the merge; Undo was not applied, and the archived source Scenes remain available for recovery".into(),
+            ));
+        }
+        let records = self.list_scenes(true)?;
+        if undo.archived_sources.iter().any(|source| {
+            !records
+                .iter()
+                .any(|record| record.scene.id == *source && record.scene.archived)
+        }) {
+            return Err(AppError::Domain(
+                "an archived source Scene changed state after the merge; Undo was not applied"
+                    .into(),
+            ));
+        }
+        self.rollback_scene_merge(&undo.archived_sources, &undo.checkpoint)?;
+        if let Some(undo) = self.last_scene_merge_undo.as_mut() {
+            undo.applied = false;
+        }
+        Ok(Some(undo.checkpoint.primary))
+    }
+
+    pub fn redo_last_scene_merge(&mut self) -> Result<Option<SceneId>> {
+        let Some(undo) = self.last_scene_merge_undo.clone() else {
+            return Ok(None);
+        };
+        if undo.applied {
+            return Ok(None);
+        }
+        if !self.scene_merge_matches_original(&undo)? {
+            return Err(AppError::Domain(
+                "a Scene changed after merge Undo; Redo was not applied".into(),
+            ));
+        }
+        let hashes = undo
+            .scene_ids
+            .iter()
+            .map(|scene| self.load_scene_text(*scene).map(|(_, hash)| hash))
+            .collect::<Result<Vec<_>>>()?;
+        self.merge_scene_documents(&undo.scene_ids, &hashes, true)
+            .map(Some)
+    }
+
+    fn scene_merge_matches_undo(&self, undo: &SceneMergeUndoState) -> Result<bool> {
+        let primary = undo.checkpoint.primary;
+        let (text, _) = self.load_scene_text(primary)?;
+        let metadata = self.get_scene_metadata(primary)?;
+        if text != undo.checkpoint.merged_text
+            || !scene_merge_metadata_matches(&metadata, &undo.merged_metadata)
+            || self.scene_character_participation(primary)? != undo.merged_characters
+            || !scene_plotlines_match(&self.scene_plotline_links(primary)?, &undo.merged_plots)
+            || self.scene_event_links(primary)? != undo.merged_events
+            || !custom_field_values_match(
+                &self.scene_custom_field_values(primary)?,
+                &undo.merged_custom,
+            )
+            || self.scene_is_included(primary)? != undo.included
+        {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn scene_merge_matches_original(&self, undo: &SceneMergeUndoState) -> Result<bool> {
+        let primary = undo.checkpoint.primary;
+        let (text, _) = self.load_scene_text(primary)?;
+        let metadata = self.get_scene_metadata(primary)?;
+        if text != undo.checkpoint.original_text
+            || !scene_merge_metadata_matches(&metadata, &undo.checkpoint.metadata)
+            || self.scene_character_participation(primary)? != undo.checkpoint.characters
+            || !scene_plotlines_match(&self.scene_plotline_links(primary)?, &undo.checkpoint.plots)
+            || self.scene_event_links(primary)? != undo.checkpoint.events
+            || !custom_field_values_match(
+                &self.scene_custom_field_values(primary)?,
+                &undo.checkpoint.custom,
+            )
+            || self.scene_is_included(primary)? != undo.included
+        {
+            return Ok(false);
+        }
+        for source in &undo.source_states {
+            if !self.scene_merge_source_state_matches(source)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn scene_merge_source_state_matches(&self, expected: &SceneMergeSceneState) -> Result<bool> {
+        let Some(record) = self
+            .list_scenes(true)?
+            .into_iter()
+            .find(|record| record.scene.id == expected.metadata.id)
+        else {
+            return Ok(false);
+        };
+        let (text, _) = self.load_scene_text(expected.metadata.id)?;
+        Ok(!record.scene.archived
+            && scene_merge_metadata_matches(&record.scene, &expected.metadata)
+            && text == expected.text
+            && record.chapter_id == expected.chapter_id
+            && record.parent_scene_id == expected.parent_scene_id
+            && record.position == expected.position
+            && self.scene_character_participation(expected.metadata.id)? == expected.characters
+            && scene_plotlines_match(
+                &self.scene_plotline_links(expected.metadata.id)?,
+                &expected.plots,
+            )
+            && self.scene_event_links(expected.metadata.id)? == expected.events
+            && custom_field_values_match(
+                &self.scene_custom_field_values(expected.metadata.id)?,
+                &expected.custom,
+            )
+            && self.scene_is_included(expected.metadata.id)? == expected.included)
+    }
+
     fn merge_scene_documents_with_hook(
         &mut self,
         scenes: &[SceneId],
@@ -2960,6 +3176,38 @@ impl WriterApp {
                 )));
             }
         }
+        let source_states = records
+            .iter()
+            .skip(1)
+            .enumerate()
+            .map(|(index, record)| {
+                Ok(SceneMergeSceneState {
+                    metadata: record.scene.clone(),
+                    text: texts[index + 1].clone(),
+                    chapter_id: record.chapter_id,
+                    parent_scene_id: record.parent_scene_id,
+                    position: record.position,
+                    characters: self.scene_character_participation(record.scene.id)?,
+                    plots: self.scene_plotline_links(record.scene.id)?,
+                    events: self.scene_event_links(record.scene.id)?,
+                    custom: self.scene_custom_field_values(record.scene.id)?,
+                    included: self.scene_is_included(record.scene.id)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.last_scene_merge_undo = Some(SceneMergeUndoState {
+            checkpoint,
+            scene_ids: scenes.to_vec(),
+            archived_sources: archived,
+            source_states,
+            merged_metadata: self.get_scene_metadata(primary)?,
+            merged_characters: self.scene_character_participation(primary)?,
+            merged_plots: self.scene_plotline_links(primary)?,
+            merged_events: self.scene_event_links(primary)?,
+            merged_custom: self.scene_custom_field_values(primary)?,
+            included: self.scene_is_included(primary)?,
+            applied: true,
+        });
         let _ = merged_hash;
         Ok(primary)
     }
@@ -12859,6 +13107,130 @@ unexpected_prose = "must not be silently discarded"
             2
         );
         assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn scene_merge_undo_and_redo_restore_source_identity_content_and_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Merge Undo");
+        let mut app = WriterApp::create_project(&project, "Merge Undo").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let (_, first_hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&first_hash), "First passage.")
+            .unwrap();
+        let (_, second_hash) = app.load_scene_text(second).unwrap();
+        app.save_scene_text(second, Some(&second_hash), "Second passage.")
+            .unwrap();
+        let mut second_metadata = app.get_scene_metadata(second).unwrap();
+        second_metadata.purpose = "Introduce the witness".into();
+        second_metadata.target_words = Some(500);
+        app.update_scene_metadata(&second_metadata).unwrap();
+        let witness = app.create_character("Witness").unwrap();
+        app.set_scene_characters(second, &[(witness, ParticipationRole::Major)])
+            .unwrap();
+        let field = FieldId::new();
+        app.define_custom_field(&CustomFieldDefinition {
+            id: field,
+            name: "Evidence".into(),
+            field_type: FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        })
+        .unwrap();
+        app.set_custom_field(second, field, &FieldValue::Text("wet footprints".into()))
+            .unwrap();
+
+        let hashes = [
+            app.load_scene_text(first).unwrap().1,
+            app.load_scene_text(second).unwrap().1,
+        ];
+        app.merge_scene_documents(&[first, second], &hashes, true)
+            .unwrap();
+        assert!(app.has_scene_merge_undo());
+        assert_eq!(app.list_scenes(false).unwrap().len(), 1);
+        assert_eq!(
+            app.load_scene_text(first).unwrap().0,
+            "First passage.\n\nSecond passage."
+        );
+
+        assert_eq!(app.undo_last_scene_merge().unwrap(), Some(first));
+        assert!(!app.has_scene_merge_undo());
+        assert!(app.has_scene_merge_redo());
+        let restored_scenes = app.list_scenes(false).unwrap();
+        assert_eq!(restored_scenes.len(), 2);
+        assert_eq!(
+            restored_scenes
+                .iter()
+                .map(|record| record.scene.id)
+                .collect::<Vec<_>>(),
+            [first, second],
+            "undo restores the original manuscript order"
+        );
+        assert_eq!(app.load_scene_text(first).unwrap().0, "First passage.");
+        assert_eq!(app.load_scene_text(second).unwrap().0, "Second passage.");
+        assert_eq!(
+            app.get_scene_metadata(second).unwrap().purpose,
+            "Introduce the witness"
+        );
+        assert_eq!(
+            app.scene_character_participation(second).unwrap(),
+            [(witness, ParticipationRole::Major)]
+        );
+        assert_eq!(
+            app.scene_custom_field_values(second).unwrap()[0].1,
+            Some(FieldValue::Text("wet footprints".into()))
+        );
+
+        assert_eq!(app.redo_last_scene_merge().unwrap(), Some(first));
+        assert!(app.has_scene_merge_undo());
+        assert!(!app.has_scene_merge_redo());
+        assert_eq!(app.list_scenes(false).unwrap().len(), 1);
+        assert_eq!(
+            app.load_scene_text(first).unwrap().0,
+            "First passage.\n\nSecond passage."
+        );
+    }
+
+    #[test]
+    fn scene_merge_undo_refuses_to_overwrite_post_merge_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app =
+            WriterApp::create_project(dir.path().join("Merge Conflict"), "Merge Conflict").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let (_, first_hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&first_hash), "First passage.")
+            .unwrap();
+        let (_, second_hash) = app.load_scene_text(second).unwrap();
+        app.save_scene_text(second, Some(&second_hash), "Second passage.")
+            .unwrap();
+        let hashes = [
+            app.load_scene_text(first).unwrap().1,
+            app.load_scene_text(second).unwrap().1,
+        ];
+        app.merge_scene_documents(&[first, second], &hashes, true)
+            .unwrap();
+        let (_, merged_hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&merged_hash), "Author's newer revision.")
+            .unwrap();
+
+        assert!(app.undo_last_scene_merge().is_err());
+        assert_eq!(app.list_scenes(false).unwrap().len(), 1);
+        assert_eq!(
+            app.load_scene_text(first).unwrap().0,
+            "Author's newer revision."
+        );
+        assert!(
+            app.list_scenes(true)
+                .unwrap()
+                .iter()
+                .any(|record| record.scene.id == second && record.scene.archived)
+        );
     }
 
     #[test]

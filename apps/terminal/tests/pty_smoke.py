@@ -14906,6 +14906,24 @@ def main():
                     "confirmed Scene merge did not complete visibly; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            # One-step structural Undo must restore both source identities,
+            # not merely unarchive one source while leaving merged prose.
+            os.write(master, b"\x1a")
+            if not wait_for_screen_fragments(
+                (b"Scene merge undone", b"Opening", b"Arrival"), timeout=4.0
+            ):
+                raise AssertionError(
+                    "Ctrl+Z did not restore the original Scene hierarchy; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x19")
+            if not wait_for_screen_fragments(
+                (b"Scene merge redone", b"Opening"), timeout=4.0
+            ):
+                raise AssertionError(
+                    "Ctrl+Y did not redo the Scene merge; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

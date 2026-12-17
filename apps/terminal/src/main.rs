@@ -28307,6 +28307,7 @@ impl AppState {
                         .ok()
                         .flatten()
                         .is_none()
+                    && !self.app.has_scene_merge_undo()
                     && self
                         .app
                         .latest_structural_removal(false)
@@ -28325,7 +28326,8 @@ impl AppState {
                         .latest_structural_removal(true)
                         .ok()
                         .flatten()
-                        .is_none() =>
+                        .is_none()
+                    && !self.app.has_scene_merge_redo() =>
             {
                 return Some("There is no edit or structural change to redo");
             }
@@ -45948,6 +45950,37 @@ impl AppState {
             );
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit undone".into();
+        } else if self.app.has_scene_merge_undo() {
+            match self.app.undo_last_scene_merge() {
+                Ok(Some(primary)) => {
+                    let buffer_id = format!("scene:{primary}");
+                    match self.app.load_scene_text(primary) {
+                        Ok((text, hash)) => {
+                            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                                buffer.replace_lines(manuscript_editor_lines(&text));
+                                buffer.saved_hash = hash;
+                                buffer.dirty = false;
+                                buffer.undo_stack.clear();
+                                buffer.redo_stack.clear();
+                            }
+                            let _ = self.refresh();
+                            let _ = self.switch_view_in_focused_window(Workspace::Outline);
+                            self.message =
+                                "Scene merge undone · original identities and content restored"
+                                    .into();
+                        }
+                        Err(error) => {
+                            self.message = format!(
+                                "Scene merge was undone, but its editor view could not refresh: {error}"
+                            )
+                        }
+                    }
+                }
+                Ok(None) => self.message = "No Scene merge is available to undo".into(),
+                Err(error) => {
+                    self.message = format!("Scene merge could not be undone safely: {error}")
+                }
+            }
         } else if let Ok(Some((removal_id, root_id))) = self.app.latest_structural_removal(false) {
             match self.app.restore_structural_subtree(removal_id) {
                 Ok(restored) if restored == root_id => {
@@ -46000,6 +46033,37 @@ impl AppState {
             );
             self.clamp_focused_editor_view_after_text_change(&buffer_id);
             self.message = "Edit redone".into();
+        } else if self.app.has_scene_merge_redo() {
+            match self.app.redo_last_scene_merge() {
+                Ok(Some(primary)) => {
+                    let buffer_id = format!("scene:{primary}");
+                    match self.app.load_scene_text(primary) {
+                        Ok((text, hash)) => {
+                            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                                buffer.replace_lines(manuscript_editor_lines(&text));
+                                buffer.saved_hash = hash;
+                                buffer.dirty = false;
+                                buffer.undo_stack.clear();
+                                buffer.redo_stack.clear();
+                            }
+                            let _ = self.refresh();
+                            let _ = self.switch_view_in_focused_window(Workspace::Outline);
+                            self.message =
+                                "Scene merge redone · archived source Scenes are recoverable"
+                                    .into();
+                        }
+                        Err(error) => {
+                            self.message = format!(
+                                "Scene merge was redone, but its editor view could not refresh: {error}"
+                            )
+                        }
+                    }
+                }
+                Ok(None) => self.message = "No Scene merge is available to redo".into(),
+                Err(error) => {
+                    self.message = format!("Scene merge could not be redone safely: {error}")
+                }
+            }
         } else if let Ok(Some((removal_id, _root_id))) = self.app.latest_structural_removal(true) {
             match self.app.redo_structural_removal(removal_id) {
                 Ok(_) => {

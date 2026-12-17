@@ -23,6 +23,27 @@ remains the latest package and does not include this test-only correction.
 The harness-only correction is pushed as `adb63898225d00625caa411affebf42ba070a20a`;
 Alpha 153 still uses its earlier exact source revision.
 
+## B31 Scene merge Undo/Redo — 17 December 2026
+
+The latest B31 implementation adds a session-local merge checkpoint to the
+application service. Ctrl+Z restores all archived source Scenes and the first
+Scene's prior prose, metadata, character/plot/event associations and custom
+fields. It validates the merged result before rollback and refuses when newer
+text, metadata, association, custom-field or inclusion changes are present.
+Ctrl+Y reapplies the same confirmed merge after validating that the original
+Scene state and order have not changed. Existing snapshots and Removed Scenes
+recovery remain the durable route across application restarts.
+
+Verification: three focused `story-app` merge tests pass, including Undo/Redo,
+restored order and refusal to overwrite a newer manuscript revision. The
+production merge PTY passes through menu selection, conflict confirmation,
+Ctrl+Z, Ctrl+Y, save, quit, reopen and persisted merged-result checks. The
+complete `story-app` suite passed 99/99; focused terminal structural-undo
+command test passed; affected-crate strict Clippy, formatting, Python syntax
+and diff checks pass. Full T4 and human acceptance remain open. Alpha 154 is
+the next suitable package; exact source and package evidence will be recorded
+after publication.
+
 ## B31 merge failure recovery — 17 December 2026
 
 Commit `d64c62ff` closes a rollback gap in Scene merge. Before this change, a
@@ -41,8 +62,9 @@ and both Scenes stay active. The normal adjacent-Scene merge/reopen test passes.
 Affected-crate T3: `story-storage` 196/196 and `story-app` 97/97 with four
 threads. Production PTY `production_pty_merges_selected_adjacent_scenes_and_persists_the_result`
 passes. Warnings-denied Clippy for both crates, formatting and diff checks pass.
-This does not implement one-step structural Undo; archived Scenes and snapshots
-remain the existing recovery route. Merge scope remains adjacent sibling
+The later Alpha 154 increment adds session-local one-step Undo/Redo, described
+above; archived Scenes and snapshots remain the recovery route across restart.
+Merge scope remains adjacent sibling
 Scenes, and human acceptance is still open.
 
 This correction is included in Alpha 153 below. Do not label it human accepted
