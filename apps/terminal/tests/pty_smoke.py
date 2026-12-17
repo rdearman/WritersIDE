@@ -391,6 +391,7 @@ def main():
     analytics_issue_coverage = modes == ["analysis-issue-coverage"]
     analytics_research_coverage = modes == ["analysis-research-coverage"]
     analytics_metadata_completeness = modes == ["analysis-metadata-completeness"]
+    analytics_challenge_hall = modes == ["analysis-challenge-hall"]
     analytics_character_events = modes == ["analysis-character-events"]
     analytics_scene_purpose = bool(modes and modes[0] == "analysis-scene-purpose")
     analytics_scene_purpose_svg = modes == ["analysis-scene-purpose-svg"]
@@ -1515,6 +1516,7 @@ def main():
             or analytics_issue_coverage
             or analytics_research_coverage
             or analytics_metadata_completeness
+            or analytics_challenge_hall
             or analytics_character_events
             or analytics_scene_purpose
             or analytics_scene_purpose_svg
@@ -1609,6 +1611,24 @@ def main():
                     )
                 )
             if analytics_metadata_completeness:
+                categories = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Overview",
+                        "Scene status",
+                        "Point of view",
+                        "Characters",
+                        "Locations",
+                        "Plots and subplots",
+                        "Structure & budgets",
+                        "Custom metadata",
+                        "Chronology",
+                        "Writing activity",
+                        "Linguistic Analysis",
+                        "Figures and Objects",
+                    )
+                )
+            if analytics_challenge_hall:
                 categories = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -2717,6 +2737,31 @@ def main():
                         f"Left did not collapse {category}; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
+
+            if analytics_challenge_hall:
+                select_analysis_report("Writing activity", "Hall of Shame")
+                if not wait_for_screen_fragments(
+                    (
+                        "Hall of Shame · 1 failed/quit · 2 words lost · personal best 0 words".encode("utf-8"),
+                    ),
+                    menu_start,
+                    timeout=4.0,
+                ):
+                    raise AssertionError(
+                        "Writing activity did not display the timed-out challenge in Hall of Shame; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                request_saved_quit()
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after the Hall of Shame report")
+                print("PTY challenge Hall of Shame passed: visible report lists timeout, words retained and deleted.")
+                return
 
             select_analysis_report("Content Composition", "Content composition field · Content type")
             composition_markers = tuple(

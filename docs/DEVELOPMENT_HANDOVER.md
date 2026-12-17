@@ -7516,5 +7516,18 @@ projects. Reopening after Save shows the `quit` record and exact recoverable
 draft; reopening after Discard shows no challenge record or recovery file. Both
 preserve the source Scene exactly. This PTY passes 1/1 in 21.69 seconds; the
 focused affected-terminal Clippy, formatting, Python syntax and diff checks
-pass. Human acceptance remains open. Remaining #3 evidence gaps include
-Statistics/Hall of Shame presentation and append-conflict handling.
+pass. Human acceptance remains open. At this checkpoint #3 still lacked
+Statistics/Hall of Shame presentation and append-conflict evidence.
+
+The visible statistics gap is now covered by
+`writing_activity_hall_of_shame_is_visible_from_the_analysis_menu`. Its
+production PTY seeds a timed-out challenge record, opens Analysis → Writing
+Progress, navigates to Writing activity, and checks the rendered Hall of Shame
+totals (one failed session, two words lost, no successful personal best) while
+confirming the source Scene remains unchanged. It passes 1/1 in 5.73 seconds.
+Initial runs exposed stale category and detail-row expectations in the test;
+the final assertion checks the aggregate actually rendered by the selected
+report. Preserve `/tmp/wide-challenge-hall-empty-categories.log` and
+`/tmp/wide-challenge-hall-detail-expectation.log` as harness diagnostics.
+The remaining #3 author checks are human acceptance and append-conflict
+handling.

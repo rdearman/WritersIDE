@@ -11570,6 +11570,52 @@ fn write_or_die_early_exit_save_and_discard_are_explicit_and_isolated() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn writing_activity_hall_of_shame_is_visible_from_the_analysis_menu() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Challenge Hall of Shame");
+    let mut app = WriterApp::create_project(&project, "Challenge Hall of Shame").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "FIRST-PROSE-ANCHOR")
+        .unwrap();
+    let id = app.start_writing_challenge(100, 60, "kamikaze").unwrap();
+    app.finish_writing_challenge_with_activity(&id, 4, 2, 1, "timeout", Some(scene))
+        .unwrap();
+    drop(app);
+
+    let result = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-challenge-hall")
+        .output()
+        .expect("open Hall of Shame from the production Analysis menu");
+    assert!(
+        result.status.success(),
+        "challenge Hall of Shame PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "FIRST-PROSE-ANCHOR"
+    );
+    let challenge = reopened.list_writing_challenges().unwrap();
+    assert_eq!(challenge.len(), 1);
+    assert_eq!(challenge[0].outcome, "timeout");
+    assert_eq!(challenge[0].words_deleted, 2);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
