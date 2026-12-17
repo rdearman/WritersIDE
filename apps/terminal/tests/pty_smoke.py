@@ -3501,7 +3501,7 @@ def main():
                     raise AssertionError("Tab did not focus structural metadata fields")
                 os.write(master, b"\x1b[B\r")  # Synopsis -> Custom metadata.
                 if not wait_for_screen_fragments(
-                    (b"Outline Item Custom Metadata", b"Add Custom Field"), timeout=2.0
+                    (b"Custom Metadata", b"Add Custom Field"), timeout=2.0
                 ):
                     raise AssertionError(
                         f"{title!r} custom metadata inspector did not open; screen: "
@@ -3532,7 +3532,7 @@ def main():
                 # and edit the newly created value through the author-facing panel.
                 os.write(master, b"\r")
                 if not wait_for_screen_fragments(
-                    (b"Outline Item Custom Metadata", field_name.encode("utf-8")), timeout=2.0
+                    (b"Custom Metadata", field_name.encode("utf-8")), timeout=2.0
                 ):
                     raise AssertionError("new structural field was not available for editing")
                 os.write(master, b"\r")
@@ -3551,13 +3551,16 @@ def main():
             # Structural owner fields share the project definition lifecycle:
             # rename, recoverably archive, and restore from the same inspector.
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Outline Item Custom Metadata", b"Section Theme"), timeout=2.0):
+            if not wait_for_screen_fragments((b"Custom Metadata", b"Section Theme"), timeout=2.0):
                 raise AssertionError("structural custom field could not be reopened for management")
             os.write(master, b"\x1b[B\x1b[B\r")  # Manage Custom Field Definitions.
-            if not wait_for_screen_fragments((b"Select Outline Custom Field", b"Section Theme"), timeout=2.0):
-                raise AssertionError("structural custom field definition selector did not open")
+            if not wait_for_screen_fragments((b"Select Custom Field", b"Section Theme"), timeout=2.0):
+                raise AssertionError(
+                    "structural custom field definition selector did not open; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Manage Outline Custom Field", b"Rename field"), timeout=2.0):
+            if not wait_for_screen_fragments((b"Manage Custom Field", b"Rename field"), timeout=2.0):
                 raise AssertionError("structural custom field management actions were not available")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Rename Section Theme",), timeout=2.0):
@@ -3566,10 +3569,10 @@ def main():
             if not wait_for_screen_fragments((b"Renamed custom field to", b"Section Focus"), timeout=3.0):
                 raise AssertionError("structural custom field rename was not applied")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Outline Item Custom Metadata", b"Section Focus"), timeout=2.0):
+            if not wait_for_screen_fragments((b"Custom Metadata", b"Section Focus"), timeout=2.0):
                 raise AssertionError("renamed structural field was not visible in its inspector")
             os.write(master, b"\x1b[B\x1b[B\r")  # Manage Custom Field Definitions.
-            if not wait_for_screen_fragments((b"Select Outline Custom Field", b"Section Focus"), timeout=2.0):
+            if not wait_for_screen_fragments((b"Select Custom Field", b"Section Focus"), timeout=2.0):
                 raise AssertionError("renamed structural field could not be selected for removal")
             os.write(master, b"\r")
             os.write(master, b"\x1b[B\r")  # Delete field.

@@ -28,6 +28,19 @@ external file in the existing pane, cross-pane copy/paste, explicit save,
 focus/view changes, and persisted target-document checks. Alpha 161 remains
 the latest package; this increment is not yet in a UAT bundle.
 
+## Structural custom metadata author workflow — current code
+
+The production Section/Chapter custom-metadata journey now passes (1/1,
+13.99s), covering field creation, value editing, rename, recoverable delete and
+restore through the rendered inspector. The structural-metadata Outliner filter
+journey passes (1/1, 30.05s). Initial PTY failures came from obsolete expected
+panel titles (“Outline Item Custom Metadata” / “Select Outline Custom Field”);
+the actual current UI consistently renders “Custom Metadata” / “Select Custom
+Field”. Assertions now match the visible labels and retain the interaction and
+persistence checks. This remains partial coverage: Book/Scene fields,
+applicability combinations, bulk editing and complete cross-view acceptance
+remain open.
+
 ## Structural subtree conversion — current code
 
 The production PTY `populated_subtree_conversion_round_trips_through_the_production_pty`
