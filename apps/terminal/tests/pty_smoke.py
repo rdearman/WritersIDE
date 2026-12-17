@@ -322,6 +322,8 @@ def main():
     date_time_insertion = modes == ["date-time-insertion"]
     date_time_unavailable = modes == ["date-time-unavailable"]
     find_replace_focus = modes == ["find-replace-focus"]
+    find_replace_zero_matches = modes == ["find-replace-zero-matches"]
+    find_replace_case_whole_word = modes == ["find-replace-case-whole-word"]
     find_replace_review = modes == ["find-replace-review"]
     find_replace_one_shot = modes == ["find-replace-one-shot"]
     find_replace_regex = modes == ["find-replace-regex"]
@@ -13258,6 +13260,83 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after the Find and Replace focus test")
             print("PTY Find and Replace focus passed: empty fields show a caret, replacement-first entry works, and Esc preserves prose.")
+            return
+
+        if find_replace_zero_matches:
+            zero_matches_start = len(output)
+            os.write(master, b"\x1b[21~")  # F10 opens the menu bar.
+            read_for(0.2)
+            os.write(master, b"\x1b[C")  # Edit menu.
+            select_visible_menu_item("Find and Replace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), zero_matches_start, timeout=3.0):
+                raise AssertionError("Find and Replace did not open for zero-match recovery")
+            os.write(master, b"unicorn\tfox\r")
+            if not wait_for_screen_fragments(
+                (b"Find: unicorn", b"Replace with: fox", b"Preview: no replacements found"),
+                zero_matches_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "a zero-match preview did not keep both fields available; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"!")  # Preview leaves focus in the editable replacement field.
+            if not wait_for_screen_fragments((b"Replace with: fox!",), zero_matches_start, timeout=3.0):
+                raise AssertionError(
+                    "replacement field became unusable after a zero-match search; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"The red fox waits.",), zero_matches_start, timeout=3.0):
+                raise AssertionError("zero-match recovery changed the manuscript")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after zero-match recovery")
+            print("PTY zero-match recovery passed: no-match preview leaves replacement editable and manuscript unchanged.")
+            return
+
+        if find_replace_case_whole_word:
+            case_word_start = len(output)
+            os.write(master, b"\x1b[21~")  # F10 opens the menu bar.
+            read_for(0.2)
+            os.write(master, b"\x1b[C")  # Edit menu.
+            select_visible_menu_item("Find and Replace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), case_word_start, timeout=3.0):
+                raise AssertionError("Find and Replace did not open for case/whole-word verification")
+            os.write(master, b"cat\tDOG\x1bc\x1bw\r")  # Case-insensitive, whole-word preview.
+            if not wait_for_screen_fragments(
+                (b"Match 1/2", b"Original", b"Cat cat cater.", b"DOG DOG cater."),
+                case_word_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "case and whole-word options did not constrain the visible replacement preview; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Applied 2 replacement(s) to 1 scene(s)",), case_word_start, timeout=4.0):
+                raise AssertionError("case/whole-word replacement did not apply the two whole-word matches")
+            os.write(master, b"\x13")  # Ctrl+S.
+            if not wait_for_screen_fragments((b"Saved",), case_word_start, timeout=4.0):
+                raise AssertionError("case/whole-word replacement did not save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after case/whole-word replacement")
+            print("PTY case/whole-word replacement passed: case-insensitive matching replaced two whole words and preserved the longer partial match.")
             return
 
         if find_replace_review:

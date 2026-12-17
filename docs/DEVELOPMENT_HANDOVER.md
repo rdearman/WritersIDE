@@ -21,13 +21,15 @@ replacement, saves, exits and reopens to verify `The [cat] waits.`. The first
 run found a stale assertion expecting the old “Replacement Preview” title; the
 rendered UI is “Review changes” and shows `Match 1/1`, Original and Proposed
 content. The corrected test passes. The expanded Find/Replace filter passes four unit
-tests and seven production PTYs (26.09 seconds for PTY cases). Production
-journeys now cover invalid-regex recovery without manuscript mutation,
+tests and nine production PTYs (36.44 seconds for PTY cases). Production
+journeys now cover no-match field editing without manuscript mutation,
+case-insensitive whole-word replacement (`Cat cat cater.` → `DOG DOG cater.`),
 author-facing wildcard replacement (`c?t` → `fox`), and reviewed zero-width
 Regex replacement (`\b` inserts six boundaries into `The cat waits.`), with
 save/reopen verification. The one-shot and invalid-regex fixtures disable exit
 backups to isolate editor behavior from the independently tested exit-backup
-workflow. Formatting, Python syntax and diff checks pass. These checks do not
+workflow. Formatting, warnings-denied terminal Clippy, Python syntax and diff
+checks pass. These checks do not
 establish human acceptance of all wildcard/regex edge cases or
 Windows Terminal/SSH/tmux behavior.
 

@@ -8765,6 +8765,100 @@ fn find_replace_fields_show_focus_caret_and_remain_editable_before_search_in_a_r
 
 #[cfg(target_os = "linux")]
 #[test]
+fn find_replace_zero_matches_keeps_replacement_editable_and_preserves_prose() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Find Replace Zero Matches PTY");
+    let mut app = WriterApp::create_project(&project, "Find Replace Zero Matches PTY").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The red fox waits.")
+        .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("find-replace-zero-matches")
+        .output()
+        .expect("run zero-match recovery through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Find and Replace zero-match PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The red fox waits.",
+        "zero-match recovery must not alter the original manuscript"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn find_replace_case_and_whole_word_options_apply_only_intended_matches() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Find Replace Case Whole Word PTY");
+    let mut app = WriterApp::create_project(&project, "Find Replace Case Whole Word PTY").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Cat cat cater.")
+        .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("find-replace-case-whole-word")
+        .output()
+        .expect("run case and whole-word replacement through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Find and Replace case/whole-word PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "DOG DOG cater.",
+        "case-insensitive whole-word replacement must skip the longer partial match"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn find_replace_review_navigates_highlights_skips_and_applies_individual_matches_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
