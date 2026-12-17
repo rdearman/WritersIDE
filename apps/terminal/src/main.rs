@@ -88128,7 +88128,7 @@ mod tests {
         for title in ["Prose section", "Prose chapter"] {
             assert!(
                 rows.iter()
-                    .any(|row| row.contains(title) && row.contains("2 words")),
+                    .any(|row| row.contains(title) && row.contains("[2 / —]")),
                 "{rows:?}"
             );
         }
@@ -88139,7 +88139,7 @@ mod tests {
         assert!(
             rows.iter()
                 .filter(|row| !row.contains("Book ·"))
-                .all(|row| row.contains("0 words")),
+                .all(|row| row.contains("[0 / —]")),
             "undo must immediately restore live aggregate word counts: {rows:?}"
         );
     }
@@ -88151,17 +88151,17 @@ mod tests {
             assert!(
                 rows.iter()
                     .any(|row| row.contains("Draft scene")
-                        && row.contains(&format!("{expected} words"))),
+                        && row.contains(&format!("[{expected} / —]"))),
                 "{rows:?}"
             );
             assert!(
                 rows.iter().any(|row| row.contains("Draft chapter")
-                    && row.contains(&format!("{expected} words"))),
+                    && row.contains(&format!("[{expected} / —]"))),
                 "{rows:?}"
             );
             assert!(
                 rows.iter().any(|row| row.contains("Draft section")
-                    && row.contains(&format!("{expected} words"))),
+                    && row.contains(&format!("[{expected} / —]"))),
                 "{rows:?}"
             );
             let cards = scene_card_rows(state, true);
