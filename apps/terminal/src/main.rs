@@ -48429,7 +48429,12 @@ fn run(
             }
         }
         s.tick_challenge()?;
-        if autosave_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        // A backup worker verifies the copied files against the live project.
+        // Keep scheduled writes out of that window so autosave cannot mutate
+        // a manuscript or session file after the worker has copied it.
+        if automatic_backup_job.is_none()
+            && autosave_deadline.is_some_and(|deadline| Instant::now() >= deadline)
+        {
             autosave_deadline = None;
             let previous_persistence_failure = s.project_persistence_failed;
             let previous_message = std::mem::take(&mut s.message);
@@ -48487,7 +48492,9 @@ fn run(
                 }
             }
         }
-        if session_save_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        if automatic_backup_job.is_none()
+            && session_save_deadline.is_some_and(|deadline| Instant::now() >= deadline)
+        {
             session_save_deadline = None;
             session_save_max_deadline = None;
             let session_started = render_trace_path.as_ref().map(|_| Instant::now());
@@ -59149,6 +59156,16 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                 "Source coverage"
             }
             "Research Coverage" if trimmed.starts_with("Uncited scenes") => "Uncited scenes",
+            "Research Coverage"
+                if trimmed.starts_with("Scene ·") && current == "Uncited scenes" =>
+            {
+                "Uncited scenes"
+            }
+            "Research Coverage"
+                if trimmed.starts_with("Scene ·") && current == "Source coverage" =>
+            {
+                "Source coverage"
+            }
             "Research Coverage" => "Evidence coverage",
             _ => current,
         };
@@ -106740,6 +106757,44 @@ mod tests {
                 "Hierarchical word budget · manual and calculated allocations",
                 "Book · 100/100 words",
             ]
+        );
+    }
+
+    #[test]
+    fn analytics_research_coverage_keeps_scene_rows_in_their_report() {
+        let rows = vec![
+            "Research coverage · explicit Cites links · denominator 3 active scenes · source associations overlap".into(),
+            "Evidence citation coverage · 2/3 scenes cite at least one research source (66.7%)".into(),
+            "Uncited scenes · 1/3 active scenes (33.3%)".into(),
+            "  Scene · Third".into(),
+            "Research item · Survey map · 2/3 citing scenes".into(),
+            "  Scene · First".into(),
+            "Unused research · Unused source".into(),
+        ];
+        let sections = analytics_sections(&rows);
+        let (category, category_rows) = sections
+            .iter()
+            .find(|(name, _)| name == "Research Coverage")
+            .unwrap();
+        let subsections = analytics_subsections(category, category_rows);
+        let uncited = subsections
+            .iter()
+            .find(|section| section.title == "Uncited scenes")
+            .unwrap();
+        assert!(
+            uncited.rows.iter().any(|row| row == "  Scene · Third"),
+            "uncited report rows: {uncited:#?}; all report sections: {subsections:#?}; grouped category rows: {category_rows:#?}"
+        );
+        let sources = subsections
+            .iter()
+            .find(|section| section.title == "Source coverage")
+            .unwrap();
+        assert!(sources.rows.iter().any(|row| row == "  Scene · First"));
+        assert!(
+            sources
+                .rows
+                .iter()
+                .any(|row| row == "Unused research · Unused source")
         );
     }
 

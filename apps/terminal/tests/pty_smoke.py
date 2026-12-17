@@ -2183,29 +2183,146 @@ def main():
             if analytics_research_coverage:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
-                for _ in range(8):
-                    os.write(master, b"j")
-                    read_for(0.04)
-                research_markers = tuple(
+                # Let the resize redraw complete before comparing selected
+                # titles; otherwise the first key can appear to change a title
+                # only because trailing header cells were added.
+                read_for(0.35)
+
+                def analysis_title():
+                    for row in terminal_snapshot(output, screen_rows, screen_columns):
+                        if "results · Tab tree · ↑/↓ · Enter opens" in row:
+                            return row.split("┌")[-1].split("┐", 1)[0]
+                    return None
+
+                def analysis_result_text():
+                    return "\n".join(
+                        row.split("││", 1)[1].rsplit("│", 1)[0]
+                        for row in terminal_snapshot(output, screen_rows, screen_columns)
+                        if "││" in row
+                    )
+
+                def analysis_key(key):
+                    before = analysis_title()
+                    os.write(master, key)
+                    deadline = time.monotonic() + 1.0
+                    while time.monotonic() < deadline:
+                        read_for(0.03)
+                        after = analysis_title()
+                        if after and after != before:
+                            return after
+                    raise AssertionError(
+                        f"Analysis navigation key {key!r} did not change the selected report from {before!r}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+
+                current = analysis_title()
+                category_navigation = [current]
+                for _ in range(24):
+                    if current and current.startswith("Research Coverage ·") and " / " not in current:
+                        break
+                    current = analysis_key(b"\x1b[B")
+                    category_navigation.append(current)
+                current = analysis_title()
+                if not current or not current.startswith("Research Coverage ·"):
+                    raise AssertionError(
+                        f"Research Coverage category was not selected; navigation={category_navigation!r}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                category_before_expand = analysis_title()
+                os.write(master, b"\x1b[C")
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    current = analysis_title()
+                    rows = terminal_snapshot(output, screen_rows, screen_columns)
+                    research_expanded = any("▾ Research Coverage" in row for row in rows)
+                    if (
+                        current
+                        and current.startswith("Research Coverage ·")
+                        and research_expanded
+                        and "3 reports" in analysis_result_text()
+                    ):
+                        break
+                    read_for(0.03)
+                else:
+                    raise AssertionError(
+                        f"Research Coverage did not expose its report categories; "
+                        f"category before Right={category_before_expand!r}, navigation={category_navigation!r}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+
+                def choose_research_report(label):
+                    current = analysis_title()
+                    report_navigation = [current]
+                    for _ in range(12):
+                        if current and f"/ {label} ·" in current:
+                            return
+                        current = analysis_key(b"\x1b[B")
+                        report_navigation.append(current)
+                    raise AssertionError(
+                        f"Research Coverage did not select the {label!r} report; navigation={report_navigation!r}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+
+                choose_research_report("Evidence coverage")
+                if not wait_for_screen_fragments(
+                    ("Evidence citation coverage · 2/3 scenes cite at least one research source (66.7%)".encode("utf-8"),),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("Evidence coverage report omitted the cited-scene calculation")
+                choose_research_report("Uncited scenes")
+                if not wait_for_screen_fragments(
+                    ("Uncited scenes · 1/3 active scenes (33.3%)".encode("utf-8"), "Scene · Third".encode("utf-8")),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "Uncited-scenes report omitted the exact uncited Scene; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                choose_research_report("Source coverage")
+                source_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
-                        "Research Coverage",
-                        "Evidence citation coverage · 2/3 scenes cite at least one research source (66.7%)",
-                        "Uncited scenes · 1/3 active scenes (33.3%)",
-                        "Scene · Third",
                         "Research item · Survey map · 2/3 citing scenes",
                         "Research item · Census · 1/3 citing scenes",
                         "Unused research · Unused source",
+                        "Scene · First",
                     )
                 )
-                if not wait_for_screen_fragments(research_markers, menu_start, timeout=3.0):
+                if not wait_for_screen_fragments(source_markers, menu_start, timeout=3.0):
                     raise AssertionError(
-                        "Research Coverage omitted citation, source, or uncited-scene results; screen: "
+                        "Source coverage omitted overlapping citations or the unused source; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-                for _ in range(5):
-                    os.write(master, b"\x1b[6~")
-                    read_for(0.04)
+                os.write(master, b"\t")
+                if not wait_for_screen_fragments((b"Analysis results focused",), menu_start, timeout=3.0):
+                    raise AssertionError("Tab did not focus Research Coverage results")
+
+                def selected_research_result():
+                    for row in terminal_snapshot(output, screen_rows, screen_columns):
+                        columns = row.split("││")
+                        if len(columns) >= 2 and "▸" in columns[1]:
+                            return columns[1].split("│", 1)[0].rsplit("▸", 1)[-1].strip()
+                    return None
+
+                target_selected = False
+                for _ in range(50):
+                    selected = selected_research_result()
+                    if selected == "Scene · First":
+                        target_selected = True
+                        break
+                    os.write(master, b"\x1b[B")
+                    deadline = time.monotonic() + 1.0
+                    while time.monotonic() < deadline:
+                        read_for(0.03)
+                        if selected_research_result() != selected:
+                            break
+                if not target_selected:
+                    raise AssertionError(
+                        "Source coverage did not expose a selectable cited Scene result; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
                     (b"Primary evidence in this scene.",), menu_start, timeout=3.0
@@ -2215,7 +2332,10 @@ def main():
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
                 if not request_saved_quit():
-                    raise AssertionError("Research Coverage workflow did not quit cleanly")
+                    raise AssertionError(
+                        "Research Coverage workflow did not quit cleanly; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 quit_deadline = time.monotonic() + 5.0
                 finished_pid = 0
                 status = 0
@@ -6709,6 +6829,10 @@ def main():
             return
 
         if split_research_context:
+            # Keep enough width to capture the complete backup failure reason
+            # if the mandatory exit checkpoint cannot be created.
+            set_size(master, 50, 220)
+            screen_rows, screen_columns = 50, 220
             show_outline_tree_presentation()
             if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
                 raise AssertionError("Scene One was not selectable before splitting the workspace")
@@ -6805,7 +6929,7 @@ def main():
                 (b"PRIMARY-PANE-ANCHOR",), timeout=3.0
             ):
                 raise AssertionError("returning from pane 2 changed pane 1's independent document")
-            request_saved_quit()
+            quit_requested = request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -6813,7 +6937,13 @@ def main():
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("the mixed-workspace pane workflow did not exit cleanly")
+                raise AssertionError(
+                    "the mixed-workspace pane workflow did not exit cleanly; "
+                    f"quit requested={quit_requested}, finished pid={finished_pid}, status={status}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; output tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1600:]))
+                )
             print("PTY mixed-workspace pane workflow passed: independent editors and contextual Research actions coexist across focus changes.")
             return
 

@@ -1,4 +1,25 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed revision: `b0ede05f`; latest verified package: Alpha 161 at `b0ede05`)
+# Beta 1 development checkpoint — 17 December 2026 (latest verified source pending commit; latest verified package: Alpha 161 at `b0ede05`)
+
+## Research report drill-down and backup verification race — current increment
+
+The Research Coverage result classifier had assigned Scene evidence following
+the “Uncited scenes” and “Source coverage” summaries to the default “Evidence
+coverage” report. It now keeps those rows with their visible report. A focused
+unit regression verifies the uncited Scene, cited Scene and unused source are
+grouped correctly. The production Analysis PTY follows the visible category →
+report → Tab to results → cited Scene → manuscript workflow and verifies the
+reported 2/3 citation coverage, 1/3 uncited scenes and source coverage.
+
+The same focused pane run exposed a real backup race at application exit: a
+deferred autosave/session checkpoint could write `.writers-ide/session.json`
+while the required exit backup worker was copying and verifying project files.
+Scheduled autosave and session writes now wait until the backup worker finishes.
+The exact mixed-workspace production PTY passes after this correction; the
+three related Research production PTYs also pass together (3/3, 33.88s).
+Focused Research unit test passes 1/1; strict terminal Clippy, formatting,
+Python syntax and diff checks pass. An earlier grouped run failed at the exit
+backup with the session-file conflict above; retain that failure as evidence
+for the correction. No T4 or human acceptance is claimed.
 
 ## Periodic whole-project backup trigger — current increment
 
