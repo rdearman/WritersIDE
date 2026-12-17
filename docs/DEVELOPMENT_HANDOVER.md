@@ -1,13 +1,11 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-Latest pushed revision: `8adcef5695d755240aa99f342ad88d2ee5352bbc`.
-Alpha UAT 142 (`test-builds/alpha-uat-142-8adcef5`) was built from this exact
+Latest pushed revision: `b0f8b1e5d95ab2f48a5ba17df2f1b58acf06e508`.
+Alpha UAT 143 (`test-builds/alpha-uat-143-b0f8b1e`) was built from this exact
 revision and `test-builds/current-test/run.sh` launches it. Package integrity,
-checksums, launch, sample-open, clean-exit and pane/diagnostic smoke passed.
-Its generated checklist omitted the image-placeholder phrase because the
-unquoted shell heredoc evaluated Markdown backticks; the template fix is being
-committed and Alpha 143 will carry the complete checklist. No T4 was run; human
-acceptance remains open.
+checksums, launch, sample-open, clean-exit, pane/diagnostic smoke and package
+verification passed. The generated checklist includes the rendered image
+placeholder acceptance step. No T4 was run; human acceptance remains open.
 
 Recent Character workspace work covers pane-local role/alphabetical/plotline/
 custom Enum grouping, alias search, Insert-create, optional Gender metadata,
@@ -24,8 +22,10 @@ placeholder boundaries map to the image syntax. Focused StoryDocument and
 terminal tests, Clippy, and a production PTY journey pass. The PTY inserts an
 image, saves/quits, reopens the project, and verifies identical image bytes in
 EPUB and DOCX. GitHub #105/#67/#84 were updated. No T4 or human acceptance is
-claimed. Next: commit/push the checklist fix, package Alpha 143, then continue
-Beta 1 work. Do not stage `.serena/`, `UAT/`, Python caches or user-owned data.
+claimed. The package checklist-generation correction is committed/pushed in
+`b0f8b1e5`; Alpha 143 now carries the complete acceptance wording. Next:
+continue retained Beta 1 work, starting with the mandatory Write or Die
+workflow. Do not stage `.serena/`, `UAT/`, Python caches or user-owned data.
 
 # Character metadata extension — working checkpoint, 17 December 2026
 
