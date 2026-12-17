@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation: `b2d52df8`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest source checkpoint: `89a9adcd`; latest package: Alpha 157 at `3215e987`)
 
 ## Failed project-close backup choice regression — current increment
 
@@ -11,8 +11,9 @@ destination. The focused PTY passed (1/1, 7.57 seconds); `cargo fmt --all
 -- --check`, Python syntax compilation and `git diff --check` pass. This is
 regression coverage only, not a human acceptance result. No T4 was run.
 
-The test change is not yet committed. The latest packaged source remains
-Alpha 157 at `3215e987`; the current pushed implementation is `eb3a7157`.
+This test/documentation increment is pushed as `89a9adcd`. The latest
+packaged source remains Alpha 157 at `3215e987`; the package does not include
+the newer project-switch and close-failure prompt regression cases.
 
 ## Project-switch backup recovery choices — current increment
 
