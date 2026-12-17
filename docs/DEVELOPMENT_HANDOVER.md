@@ -24,7 +24,11 @@ unimplemented; no human acceptance is claimed. Commit `51e7be7c` is pushed to
 `origin/master`. The last UAT package remains Alpha 146 until a new package is
 verified. Do not stage `.serena/`, `UAT/`, Python caches or user-owned data.
 
-Latest pushed revision remains `637347c7`; Alpha UAT 146 is the latest package.
+Latest pushed revision is `154a4569`; Alpha UAT 147 is the latest package at
+`test-builds/alpha-uat-147-154a456`, and `test-builds/current-test/run.sh`
+launches it. Its isolated release build, fresh sample integrity, launcher,
+sample-open/clean-exit, diagnostic sidebar, pane regression and prefix create/
+restore checks passed. Full T4 was not run; human acceptance remains pending.
 
 ## Application clipboard OSC 52 correction — current work
 

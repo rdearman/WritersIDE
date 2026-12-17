@@ -2,7 +2,7 @@
 
 **Controlling scope:** GitHub issue [#120](https://github.com/rdearman/WritersIDE/issues/120), supplemented by the author-approved amendments in [#105](https://github.com/rdearman/WritersIDE/issues/105), [#121](https://github.com/rdearman/WritersIDE/issues/121), and [#3](https://github.com/rdearman/WritersIDE/issues/3). This register does not change scope. Recursive Scene descendants, B22–25, B29–30, B32 (except B31/B33), B34, B37–39, B41–43, B45, B47–51 except the narrowly authorized basic image insertion, B53–55, B58, and B60–66 remain deferred per #120 unless a later explicit decision retains a subset.
 
-**Current packaged UAT:** Alpha 146 source `4b246d649a4fd31539795c8ba4804b04478bf675` at `test-builds/alpha-uat-146-4b246d6`; `test-builds/current-test/run.sh` launches it. Package integrity, checksums, launch/sample-open/clean-exit, diagnostic, pane and prefix smoke passed. Full T4 was not run; human acceptance is pending. Package smoke is not a full regression or human acceptance.
+**Current packaged UAT:** Alpha 147 source `154a4569155f7040ec3369018b274bfa89d74791` at `test-builds/alpha-uat-147-154a456`; `test-builds/current-test/run.sh` launches it. Package integrity, checksums, launch/sample-open/clean-exit, diagnostic, pane and prefix smoke passed. Full T4 was not run; human acceptance is pending. Package smoke is not a full regression or human acceptance.
 
 ## Release-blocking and recent UAT work
 
