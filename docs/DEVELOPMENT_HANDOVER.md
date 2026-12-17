@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-## Write or Die menu discoverability correction — current work
+## Write or Die menu discoverability correction — Alpha 145
 
 The latest production PTY check exposed that the registered Write or Die
 command was available through the command palette but omitted from the
@@ -9,14 +9,18 @@ the production PTY enters through that menu, opens the labelled setup dialogue,
 and starts the challenge. The focused test
 `write_or_die_setup_is_discoverable_and_starts_from_the_production_pty` passes.
 This preserves the existing palette/Kamikaze journey. Human acceptance remains
-open. The correction and test harness update are in the current worktree and
-must be committed before packaging. Do not stage `.serena/`, `UAT/`, Python
+open. The correction is commit `aed5ae8d`; Alpha 145 is packaged from exact
+revision `09b37dc9d27546e16a7a9fb5b7a747cc8764c5cb` at
+`test-builds/alpha-uat-145-09b37dc`; `test-builds/current-test/run.sh` launches
+it. The isolated release build, sample DB integrity (2/2), launch/sample-open/
+clean-exit, diagnostic, pane-prefix and checksum checks passed. Full T4 was not
+run. Managed retention ran only after package verification; Alpha 142 was
+removed after its registered data-preservation checks, and unsafe/missing
+registered paths were left unchanged. Do not stage `.serena/`, `UAT/`, Python
 caches or user-owned data.
 
-Latest pushed revision before this uncommitted correction:
-`c3d414d3` (full hash in Git). Alpha UAT 144 is from
-`759e8507a06e1ebe7247d51623089b728d6a8c22` at
-`test-builds/alpha-uat-144-759e850`; it remains the latest packaged candidate.
+Latest pushed revision: `09b37dc9d27546e16a7a9fb5b7a747cc8764c5cb`.
+Alpha UAT 145 is the current packaged candidate.
 Alpha UAT 144 (`test-builds/alpha-uat-144-759e850`) was built from this exact
 revision; `test-builds/current-test/run.sh` launches it. Release build, sample
 project integrity, launch/sample-open/clean-exit, prefix restore/create, pane
