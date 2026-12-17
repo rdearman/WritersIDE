@@ -7494,3 +7494,17 @@ Human acceptance remains open, Alpha 162 predates this change, and no T4 run
 was performed. Next: commit/push this correction, update #3/#105, then proceed
 to the next retained Beta 1 authoring requirement; do not treat this checkpoint
 as completion.
+
+The retained #3 timeout acceptance gap now has a production PTY journey. It
+starts Write or Die through Tools, sets the minimum one-minute duration in the
+visible setup dialogue, writes into the isolated draft, waits for the actual
+timer, exits, reopens the project, and verifies `outcome=timeout`, the persisted
+60-second deadline, unchanged original prose, and exact recoverable draft. It
+passes 1/1 in 69.47 seconds; terminal Clippy, formatting, harness syntax and
+diff checks pass. The initial harness attempt mistakenly passed `1` to the
+command API (seconds, not minutes), which immediately expired and typed into
+the manuscript; that failure is preserved at
+`/tmp/wide-wod-timeout-command-seconds.log`, and the final test uses the
+author-facing duration field. This is a harness correction, not a product
+regression. Human acceptance, early save/discard, Hall of Shame/Statistics,
+append-conflict handling and T4 remain open.

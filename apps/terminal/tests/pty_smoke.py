@@ -305,6 +305,7 @@ def main():
     challenge_setup = modes == ["challenge-setup"]
     challenge_kamikaze = modes == ["challenge-kamikaze"]
     challenge_success = modes == ["challenge-success"]
+    challenge_timeout = modes == ["challenge-timeout"]
     challenge_recovery = modes == ["challenge-recovery"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
@@ -10059,7 +10060,7 @@ def main():
             print("PTY challenge recovery passed: Tools picker saved the isolated draft as a new Scene.")
             return
 
-        if challenge_buffer or challenge_setup or challenge_kamikaze or challenge_success:
+        if challenge_buffer or challenge_setup or challenge_kamikaze or challenge_success or challenge_timeout:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
@@ -10072,7 +10073,7 @@ def main():
                 raise AssertionError("Scene One did not open in the manuscript editor")
 
             challenge_start = len(output)
-            if challenge_setup or challenge_success:
+            if challenge_setup or challenge_success or challenge_timeout:
                 challenge_start = open_global_menu_category("Tools")
                 select_visible_menu_item("Write or Die…")
                 os.write(master, b"\r")
@@ -10090,6 +10091,10 @@ def main():
                     # duration/mode defaults and move through the visible
                     # controls to Start.
                     os.write(master, b"\x01" + b"2" + b"\t" * 7 + b"\r")
+                elif challenge_timeout:
+                    # Set target=100 and the visible duration field to one
+                    # minute; the command-palette API uses seconds instead.
+                    os.write(master, b"\x01" + b"100\t\x01" + b"1" + b"\t" * 6 + b"\r")
                 else:
                     os.write(master, b"\t" * 7 + b"\r")
                 expected_start = b"Writing Challenge"
@@ -10148,6 +10153,29 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit cleanly after successful challenge")
                 print("PTY Write or Die success passed: menu configuration, isolated target completion and return to manuscript.")
+                return
+            if challenge_timeout:
+                os.write(master, b"timeout draft remains isolated")
+                wait_for_challenge_text("timeout draft remains isolated", (), "before session timeout")
+                if not wait_for_screen_fragments(
+                    (b"YOU HAVE FAILED", b"FIRST-PROSE-ANCHOR"),
+                    challenge_start,
+                    timeout=65.0,
+                ):
+                    raise AssertionError(
+                        "the configured one-minute challenge did not time out and restore the original manuscript; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                request_saved_quit()
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after challenge timeout")
+                print("PTY Write or Die timeout passed: configured duration, source isolation and recoverable draft.")
                 return
             if challenge_kamikaze:
                 os.write(master, b"alpha beta gamma delta")

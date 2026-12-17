@@ -11450,6 +11450,58 @@ fn write_or_die_successful_target_is_recorded_and_draft_remains_recoverable() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn write_or_die_real_timeout_restores_manuscript_and_preserves_isolated_draft() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Write or Die Timeout");
+    let mut app = WriterApp::create_project(&project, "Write or Die Timeout").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "FIRST-PROSE-ANCHOR")
+        .unwrap();
+    drop(app);
+
+    let result = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("challenge-timeout")
+        .output()
+        .expect("exercise one-minute Write or Die timeout in production PTY");
+    assert!(
+        result.status.success(),
+        "challenge timeout PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "FIRST-PROSE-ANCHOR"
+    );
+    let challenges = reopened.list_writing_challenges().unwrap();
+    assert_eq!(challenges.len(), 1);
+    let challenge = &challenges[0];
+    assert_eq!(challenge.outcome, "timeout");
+    assert_eq!(challenge.status, "completed");
+    assert_eq!(challenge.target_words, 100);
+    assert_eq!(challenge.deadline_at - challenge.started_at, 60);
+    let draft_path = project
+        .join(".writers-ide/recovery")
+        .join(format!("challenge-{}.json", challenge.id));
+    let draft: serde_json::Value = serde_json::from_slice(&std::fs::read(draft_path).unwrap())
+        .expect("the timed-out isolated draft remains reviewable");
+    assert_eq!(draft["text"], "timeout draft remains isolated");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
