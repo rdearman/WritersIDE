@@ -19,6 +19,17 @@ location subsection unit test passed (1/1), `cargo fmt --all -- --check`,
 not T4; human analytics acceptance and denominator/reference-dataset review
 remain open.
 
+## Grammar activity Escape lifecycle — current increment
+
+Extended the existing production Grammar/Outline workflow to press Escape while
+the temporary Grammar pane is focused. The PTY verifies that the activity pane
+is removed, focus returns to the originating manuscript editor, the separate
+Outline pane retains its selected item, Grammar can be reopened, and an
+explicit grammar correction still updates and persists only the intended
+source. The focused production PTY passes (1/1, 25.40 seconds); Python syntax
+and diff checks pass. This adds regression evidence without changing
+application behavior. Human acceptance and full T4 remain open.
+
 ## B33 conversion metadata preservation — current increment
 
 A production PTY round-trip for a populated Section exposed a real metadata

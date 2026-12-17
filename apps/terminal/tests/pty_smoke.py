@@ -1392,6 +1392,31 @@ def main():
             ):
                 raise AssertionError("the unfocused Outline did not retain its Later selection")
 
+            os.write(master, b"\x1b")
+            if not wait_for_focused_pane(1, ("Editor", "They is ready."), timeout=3.0):
+                raise AssertionError("Esc did not close Grammar and return focus to its source editor")
+            pane_absent_deadline = time.monotonic() + 3.0
+            while time.monotonic() < pane_absent_deadline:
+                if pane_heading(3, terminal_snapshot(output, screen_rows, screen_columns)) is None:
+                    break
+                read_for(0.1)
+            if pane_heading(3, terminal_snapshot(output, screen_rows, screen_columns)) is not None:
+                raise AssertionError("Esc left the temporary Grammar pane registered")
+            if not wait_for_pane_fragments(
+                2, ("Later", "Scene: Later"), timeout=3.0
+            ):
+                raise AssertionError("closing Grammar changed the independent Outline pane")
+
+            menu_start = open_global_menu_category("Review")
+            select_visible_menu_item("Grammar Check")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Grammar review", b"Suggestion: are"), menu_start, timeout=20.0
+            ):
+                raise AssertionError("Grammar could not be reopened after Escape")
+            if not wait_for_focused_pane(3, ("Grammar · Arrival",), timeout=3.0):
+                raise AssertionError("reopened Grammar did not receive focus")
+
             os.write(master, b"a")
             if not wait_for_pane_fragments(1, ("They are ready.",), timeout=5.0):
                 raise AssertionError("Grammar correction did not update the source editor")
@@ -1412,7 +1437,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Grammar/Outline workflow")
-            print("PTY Grammar/Outline isolation passed: applying an editor correction preserved the independent Outline pane.")
+            print("PTY Grammar/Outline isolation passed: Escape retired only Grammar, and applying a correction preserved the independent Outline pane.")
             return
 
         if keybinding_menu_route:
