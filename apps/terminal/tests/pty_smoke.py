@@ -325,6 +325,7 @@ def main():
     find_replace_zero_matches = modes == ["find-replace-zero-matches"]
     find_replace_case_whole_word = modes == ["find-replace-case-whole-word"]
     find_replace_replace_all_undo = modes == ["find-replace-replace-all-undo"]
+    find_replace_session_restore = modes == ["find-replace-session-restore"]
     find_replace_review = modes == ["find-replace-review"]
     find_replace_one_shot = modes == ["find-replace-one-shot"]
     find_replace_regex = modes == ["find-replace-regex"]
@@ -13312,7 +13313,22 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), case_word_start, timeout=3.0):
                 raise AssertionError("Find and Replace did not open for case/whole-word verification")
-            os.write(master, b"cat\tDOG\x1bc\x1bw\r")  # Case-insensitive, whole-word preview.
+            os.write(master, b"cat")
+            if not wait_for_screen_fragments((b"Find: cat",), case_word_start, timeout=2.0):
+                raise AssertionError("case/whole-word query was not rendered before replacement entry")
+            os.write(master, b"\t")
+            if not wait_for_screen_fragments((b"Replace with: ",), case_word_start, timeout=2.0):
+                raise AssertionError("Find and Replace did not focus its replacement field")
+            os.write(master, b"DOG")
+            if not wait_for_screen_fragments((b"Replace with: DOG",), case_word_start, timeout=2.0):
+                raise AssertionError("replacement text was not rendered before changing options")
+            os.write(master, b"\x1bc")  # Case-insensitive.
+            if not wait_for_screen_fragments((b"Case-sensitive matching: [ ]",), case_word_start, timeout=2.0):
+                raise AssertionError("Alt+C did not toggle case sensitivity in the dialog")
+            os.write(master, b"\x1bw")  # Whole-word mode.
+            if not wait_for_screen_fragments((b"whole words on",), case_word_start, timeout=2.0):
+                raise AssertionError("Alt+W did not toggle whole-word matching in the dialog")
+            os.write(master, b"\r")  # Preview the selected options.
             if not wait_for_screen_fragments(
                 (b"Match 1/2", b"Original", b"Cat cat cater.", b"DOG DOG cater."),
                 case_word_start,
@@ -13383,6 +13399,50 @@ def main():
             print("PTY Replace All undo passed: bulk replacement closes, Ctrl+Z restores the original prose, and the result persists.")
             return
 
+        if find_replace_session_restore:
+            session_start = len(output)
+            os.write(master, b"\x1b[21~")  # F10 opens the menu bar.
+            read_for(0.2)
+            os.write(master, b"\x1b[C")  # Edit menu.
+            select_visible_menu_item("Find and Replace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), session_start, timeout=3.0):
+                raise AssertionError("Find and Replace did not open for session persistence")
+            os.write(master, b"cat\tfox\x1bc\x1bw\x1b")  # Persist terms, case and whole-word options; close.
+            if not wait_for_screen_fragments((b"The cat waits.",), session_start, timeout=3.0):
+                raise AssertionError("Find and Replace did not close before reopening")
+            os.write(master, b"\x1b[21~")  # Reopen through the Edit menu.
+            read_for(0.2)
+            os.write(master, b"\x1b[C")
+            select_visible_menu_item("Find and Replace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Find: cat", b"Replace with: fox", b"Case-sensitive matching: [ ]", b"whole words on"),
+                session_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "reopened Find and Replace did not restore its terms/options; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"The cat waits.",), session_start, timeout=3.0):
+                raise AssertionError("closing the restored Find and Replace panel changed the manuscript")
+            os.write(master, b"\x13")  # Ctrl+S.
+            if not wait_for_screen_fragments((b"Saved",), session_start, timeout=4.0):
+                raise AssertionError("the unchanged manuscript did not save after the persistence check")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after Find and Replace persistence verification")
+            print("PTY Find and Replace session persistence passed: terms and case/whole-word options restore after panel close and reopen without changing prose.")
+            return
+
         if find_replace_review:
             review_start = len(output)
             os.write(master, b"\x1b[21~")  # F10 opens the menu bar.
@@ -13434,7 +13494,16 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), replace_start, timeout=3.0):
                 raise AssertionError("Find and Replace did not open for one-shot replacement")
-            os.write(master, b"cat\tfox\x1br")  # Alt+R: Replace This.
+            os.write(master, b"cat")
+            if not wait_for_screen_fragments((b"Find: cat",), replace_start, timeout=2.0):
+                raise AssertionError("one-shot search text was not rendered before replacement entry")
+            os.write(master, b"\t")
+            if not wait_for_screen_fragments((b"Replace with: ",), replace_start, timeout=2.0):
+                raise AssertionError("one-shot replacement field did not receive focus")
+            os.write(master, b"fox")
+            if not wait_for_screen_fragments((b"Replace with: fox",), replace_start, timeout=2.0):
+                raise AssertionError("one-shot replacement text was not rendered before activation")
+            os.write(master, b"\x1br")  # Alt+R: Replace This.
             if not wait_for_screen_fragments(
                 (b"Replaced one match", b"Find and Replace closed", b"The fox waits."),
                 replace_start,
@@ -13511,7 +13580,16 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), invalid_start, timeout=3.0):
                 raise AssertionError("Find and Replace did not open for invalid-regex recovery")
-            os.write(master, b"(\x1bt\x1bt\r")  # Invalid group in Regex mode.
+            os.write(master, b"(")
+            if not wait_for_screen_fragments((b"Find: (",), invalid_start, timeout=2.0):
+                raise AssertionError("invalid-regex query was not rendered before changing mode")
+            os.write(master, b"\x1bt")  # Normal → Wildcard.
+            if not wait_for_screen_fragments((b"Wildcard",), invalid_start, timeout=2.0):
+                raise AssertionError("Find and Replace did not enter Wildcard mode")
+            os.write(master, b"\x1bt")  # Wildcard → Regex.
+            if not wait_for_screen_fragments((b"Regex",), invalid_start, timeout=2.0):
+                raise AssertionError("Find and Replace did not enter Regex mode")
+            os.write(master, b"\r")  # Invalid group in Regex mode.
             if not wait_for_screen_fragments(
                 (b"Find: (", b"Replace with:", b"Regex"),
                 invalid_start,

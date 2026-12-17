@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed implementation/test checkpoint: `6183c6be`; latest application-code change: `d93c4f76`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (prior pushed test checkpoint: `f3ee7dee`; latest application-code change: `d93c4f76`; latest package: Alpha 157 at `3215e987`)
 
 ## Find and Replace one-shot replacement regression — current increment
 
@@ -21,9 +21,10 @@ replacement, saves, exits and reopens to verify `The [cat] waits.`. The first
 run found a stale assertion expecting the old “Replacement Preview” title; the
 rendered UI is “Review changes” and shows `Match 1/1`, Original and Proposed
 content. The corrected test passes. The expanded Find/Replace filter passes four unit
-tests and ten production PTYs (37.39 seconds for PTY cases). Production
-journeys now cover no-match field editing without manuscript mutation, undo
-after applying Replace All,
+tests and eleven production PTYs (38.01 seconds for PTY cases). Production
+journeys now cover no-match field editing without manuscript mutation,
+persisting terms and match options across panel close/reopen, undo after
+applying Replace All,
 case-insensitive whole-word replacement (`Cat cat cater.` → `DOG DOG cater.`),
 author-facing wildcard replacement (`c?t` → `fox`), and reviewed zero-width
 Regex replacement (`\b` inserts six boundaries into `The cat waits.`), with
@@ -36,6 +37,16 @@ Windows Terminal/SSH/tmux behavior.
 
 The active-match review PTY also passes at the harness's larger 30×180 terminal
 size (`WIDE_PTY_DEBUG=1`); the focused group uses the normal 24×80 size.
+
+One expanded group run exposed harness timing coupling under load: burst input
+was sent before rendered field updates, causing missing characters in three
+PTY cases, and a field-only case sometimes exceeded its 5-second exit wait
+while running the unrelated default whole-project exit backup. Those cases
+passed individually. The harness now waits for rendered input and option state
+before sending dependent keys; all editor-only Find/Replace PTY fixtures disable
+exit backup, which is independently covered by dedicated backup PTYs. The
+complete focused group then passed 4 unit tests and 11 PTYs. No assertions or
+coverage were removed, and no application source was changed.
 
 ## Last verified backup status — current increment
 
