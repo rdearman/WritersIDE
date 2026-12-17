@@ -72970,7 +72970,7 @@ mod tests {
         assert!(detail.contains("Locations: Harbour → —"), "{detail}");
 
         state.dispatch_registered_command_id("scene.field").unwrap();
-        for _ in 0..9 {
+        for _ in 0..7 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
         handle(
@@ -72978,6 +72978,10 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().title,
+            "Choose End Location"
+        );
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
@@ -75726,7 +75730,7 @@ mod tests {
         assert!(
             workspace_items(&state)
                 .iter()
-                .any(|row| row == "▾ Part One · 0 words")
+                .any(|row| row == "▾ Part One · [0 / —]")
         );
 
         state.selected = chapter_row;
@@ -75746,7 +75750,7 @@ mod tests {
         assert!(
             outline_workspace_items(&state)
                 .iter()
-                .any(|row| row == "▾ Part One · 5 words")
+                .any(|row| row == "▾ Part One · [5 / —]")
         );
         assert!(state.app.list_scenes(false).unwrap().is_empty());
 
@@ -90064,11 +90068,19 @@ mod tests {
     fn pane_reordering_moves_geometry_without_privileging_the_first_pane() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Book");
-        let app = WriterApp::create_project(&project, "Book").unwrap();
+        let mut app = WriterApp::create_project(&project, "Book").unwrap();
+        let chapter = app.create_chapter(None, "Drafts", 0).unwrap();
+        let scenes = (1..=3)
+            .map(|number| {
+                app.create_scene(chapter, &format!("Draft {number}"), number - 1)
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
         let mut state = AppState::new(app, default_bindings());
-        state
-            .dispatch_registered(CommandAction::NewScratchBuffer)
-            .unwrap();
+        // Scratch is a singleton shared buffer. Use distinct manuscript
+        // documents here so this test verifies pane reordering without
+        // accidentally asserting that duplicated scratch views are isolated.
+        state.open_scene(scenes[0]).unwrap();
         state.pane_bounds = pane_layout::PaneRect {
             x: 0,
             y: 1,
@@ -90079,11 +90091,13 @@ mod tests {
             .split_focused_window(pane_layout::Orientation::Vertical)
             .unwrap();
         state.focus_window_number(2).unwrap();
+        state.open_scene(scenes[1]).unwrap();
         state
             .split_focused_window(pane_layout::Orientation::Horizontal)
             .unwrap();
         for number in [1, 2, 3] {
             state.focus_window_number(number).unwrap();
+            state.open_scene(scenes[usize::from(number - 1)]).unwrap();
             state.paste_text(&format!("Draft {number}"));
             assert_eq!(
                 state.focused_registered_buffer().unwrap().join("\n"),
@@ -90146,6 +90160,7 @@ mod tests {
             reordered.panes(),
             [original_order[0], original_order[2], original_order[1]]
         );
+        state.save_project().unwrap();
         let mut restored = AppState::new(
             WriterApp::open_project(&project).unwrap(),
             default_bindings(),
@@ -90159,7 +90174,7 @@ mod tests {
                 format!("Draft {number}")
             );
             assert_eq!(restored.cursor, (0, 7));
-            assert!(restored.focused_registered_buffer().unwrap().dirty);
+            assert!(!restored.focused_registered_buffer().unwrap().dirty);
         }
     }
 
