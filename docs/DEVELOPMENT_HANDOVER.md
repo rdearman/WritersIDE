@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed: `aff15923`; latest packaged application: Alpha 156 at `a3fdf641`)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation: `36b2ff98`; latest packaged application: Alpha 156 at `a3fdf641`)
 
 ## Whole-project backup restoration UI — current implementation increment
 
@@ -48,13 +48,30 @@ an attachment while the source writer lock remains held; archive verification
 and no-replace tests pass. Warnings-denied Clippy passed for terminal and
 storage. No T4 was run. Human acceptance is pending.
 
-Still outstanding under #70: backup-on-open/close/normal-exit preferences and
-Retry/Cancel/Proceed prompts, tiered 24-hourly/7-daily/4-weekly retention,
-backup history and actual timed-trigger UAT. Current retention is a configurable
-flat archive count (default 24), not the proposed tiered policy. Background
-backup failure is reported in the status line and retries after one minute;
-the close/exit choices have not been implemented. Alpha 156 does not include
-this new periodic scheduler; package it at the next suitable UAT checkpoint.
+Still outstanding under #70: backup-on-project-close behavior, tiered
+24-hourly/7-daily/4-weekly retention, backup history and actual timed-trigger
+UAT. Current retention is a configurable flat archive count (default 24), not
+the proposed tiered policy. Periodic failures are reported in the status line
+and retried after one minute. Alpha 156 does not include the periodic scheduler;
+package the latest coherent revision at a suitable UAT checkpoint.
+
+## Normal-exit backup gate — `36b2ff98`
+
+Normal application exit now defaults to a verified whole-project backup and
+the preference is independently configurable under File → Automatic Backup
+Preferences. The same background snapshot/verification path is used. If setup or
+archive creation fails, the application remains open and offers Retry, Exit
+Anyway or Cancel Exit; Escape during backup cancels exit while allowing the
+already-started backup to finish. The explicit Exit Anyway choice is clearly
+reported. The destination is still revalidated outside the project. Project
+close has not yet been wired to this gate.
+
+Verification: focused production PTYs cover a verified archive restored
+with the expected manuscript content at normal exit, and an unsafe in-project
+destination followed by Cancel, Retry, then explicit Exit Anyway without
+changing the source manuscript. A focused unit test and PTY verify the on-exit
+preference persists. Terminal/storage warnings-denied Clippy, formatting and
+diff checks pass. Human acceptance and T4 remain open.
 
 ## Consecutive Write or Die session regression — 17 December 2026
 
