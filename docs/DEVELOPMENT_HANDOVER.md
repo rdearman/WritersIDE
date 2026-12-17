@@ -18,24 +18,23 @@ real Edit menu, uses Alt+N to reach occurrence 2, Alt+I to skip it, applies the
 remaining matches, quits, reopens and verifies exact saved prose. Terminal
 test compilation, strict Clippy, formatting and diff checks pass. This is
 targeted evidence, not a full T4 run or human acceptance. Alpha 151 remains the
-latest package; package a later coherent revision for author retest.
+predecessor package; Alpha 152 is now available for author retest.
 
 ## Latest pushed and packaged checkpoint
 
-- Previous package source: `267f386fd5f992822a0d3846a25863c88881143b` for Alpha 150.
-- Latest pushed implementation source: `b22b622a` on `origin/master`; it adds the
-  Find/Replace occurrence review correction. The latest package remains Alpha 151
-  from `86df084300f48ef355ed4daa706143fde01837bf`.
-- Current package: `test-builds/alpha-uat-151-86df084`; the
-  `test-builds/current-test` launcher targets this package.
+- Latest package: Alpha 152 at `test-builds/alpha-uat-152-ab6c3ce`, built from
+  exact pushed revision `ab6c3ce255e456e03b6697a4e9ba0188a3973d31`.
+- Latest source: `4b068a37` on `origin/master`. This is a focused test-only
+  correction to the guided tutorial regression; Alpha 152 already contains the
+  tested Find/Replace correction from `b22b622a`.
+- `test-builds/current-test` points to Alpha 152; launch with
+  `./test-builds/current-test/run.sh`.
 - `BUILD-MANIFEST.md`, `VERIFICATION.md`, `KNOWN-LIMITATIONS.md`,
   `UAT-CHECKLIST.md` and `SHA256SUMS` are included. Hash verification passed.
-- Isolated locked release build, two generated sample DB integrity checks,
-  startup/sample-open/clean-exit, diagnostic, pane/prefix, relocation and
-  checksum smokes passed. A direct run without a terminal is unsupported; it
-  returned “No such device or address”. This does not contradict the successful
-  packaging PTY launch smoke.
-- Full T4 and human acceptance were not run; Alpha 151 is exploratory.
+  Isolated locked release build, two synthetic DB integrity checks,
+  startup/sample-open/clean-exit, diagnostics, pane-prefix, relocation and
+  checksum smokes passed. Full T4 and human acceptance were not run.
+- Previous packages: Alpha 151 (`86df084`) and Alpha 150 (`267f386`).
 
 ## Pane viewport restoration correction — included in Alpha 151
 
@@ -89,10 +88,12 @@ Scratch, character profile and cast-grouping tests now pass with assertions
 that check the current author-facing choices. Subsequent focused work also
 fixed and passed the compact resize/maximize regression and corrected stale
 live word-count expectations in the direct-prose and manuscript-count tests.
-The historical full-suite failure total is not a current result; seven of its
-previously unclassified cases still need targeted classification: dirty-buffer
-navigation, guided tutorial, non-fiction outline, pane reordering, scene menu,
-Unicode inspection and Switch View. Exact suite command:
+The historical full-suite failure total is not a current result. The guided
+tutorial test now passes after it closes the tutorial overlay and Find/Replace
+before Compile, relying on the Book's EPUB default. Six previously
+unclassified cases still need targeted classification: dirty-buffer
+navigation, non-fiction outline, pane reordering, scene menu, Unicode
+inspection and Switch View. Exact suite command:
 `cargo test --offline --locked -p writers-ide-terminal --bin writers-ide-terminal`.
 
 Known B31 gaps: merge is limited to adjacent same-parent Scenes; one-step
