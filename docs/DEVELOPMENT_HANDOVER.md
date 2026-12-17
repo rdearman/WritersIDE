@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest source checkpoint: `b0441a24`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest source checkpoint: `b354c421`; latest package: Alpha 157 at `3215e987`)
 
 ## Last verified backup status — current increment
 
@@ -16,6 +16,18 @@ Clippy with warnings denied, formatting, Python syntax and `git diff --check`
 pass. No T4 or human acceptance. The implementation is pushed as `d93c4f76`
 and this handover correction as `b0441a24`. Alpha 157 remains the latest
 package and does not include Backup Status.
+
+## SSH hangup recovery check — 17 December 2026
+
+Re-ran the existing production PTY regression
+`staged_working_project_recovers_autosaved_text_after_sighup` after the
+backup-status change. It passed (1/1, 5.01 seconds): typed unsaved prose is
+autosaved, the PTY sends SIGHUP, restart offers the recovered draft, and the
+test explicitly discards that recovery copy after checking it. This verifies
+the application’s autosave/recovery path for a simulated terminal hangup; it
+does not claim an exit-time backup can run on SIGHUP, nor does it reproduce an
+actual Windows Terminal/SSH disconnect. Human UAT and cross-terminal testing
+remain open.
 
 ## Failed project-close backup choice regression — current increment
 
