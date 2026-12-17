@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `3ec25afb`; latest application-code change: `d93c4f76`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest application-code change: `d93c4f76`; latest package: Alpha 157 at `3215e987`)
 
 ## Find and Replace one-shot replacement regression — current increment
 
@@ -20,9 +20,14 @@ menu it toggles Regex mode, previews `(cat)` → `[$1]`, applies the reviewed
 replacement, saves, exits and reopens to verify `The [cat] waits.`. The first
 run found a stale assertion expecting the old “Replacement Preview” title; the
 rendered UI is “Review changes” and shows `Match 1/1`, Original and Proposed
-content. The corrected test passes. The combined Find/Replace filter passes
-four unit tests and four production PTYs. This does not establish human
-acceptance of wildcard/regex edge cases or Windows Terminal/tmux behavior.
+content. The corrected test passes. The expanded Find/Replace filter passes four unit
+tests and five production PTYs (25.58 seconds for PTY cases). The invalid-regex
+PTY verifies that malformed Regex input leaves the Find and Replace fields
+editable and that Escape preserves the manuscript through quit and reopen.
+The one-shot and invalid-regex fixtures disable exit backups to isolate editor
+behavior from the independently tested exit-backup workflow. These checks do
+not establish human acceptance of all wildcard/regex edge cases or
+Windows Terminal/tmux behavior.
 
 ## Last verified backup status — current increment
 

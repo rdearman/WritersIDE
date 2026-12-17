@@ -325,6 +325,7 @@ def main():
     find_replace_review = modes == ["find-replace-review"]
     find_replace_one_shot = modes == ["find-replace-one-shot"]
     find_replace_regex = modes == ["find-replace-regex"]
+    find_replace_invalid_regex = modes == ["find-replace-invalid-regex"]
     delete_sentence = modes == ["delete-sentence"]
     same_chapter_move = modes == ["same-chapter-move"]
     structural_move = modes == ["structural-move"]
@@ -13374,6 +13375,43 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after regex replacement")
             print("PTY regex replacement passed: the Edit menu workflow toggles Regex mode, applies a capture-group replacement through review, and persists the exact manuscript.")
+            return
+
+        if find_replace_invalid_regex:
+            invalid_start = len(output)
+            os.write(master, b"\x1b[21~")  # F10 opens the menu bar.
+            read_for(0.2)
+            os.write(master, b"\x1b[C")  # Edit menu.
+            select_visible_menu_item("Find and Replace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), invalid_start, timeout=3.0):
+                raise AssertionError("Find and Replace did not open for invalid-regex recovery")
+            os.write(master, b"(\x1bt\x1bt\r")  # Invalid group in Regex mode.
+            if not wait_for_screen_fragments(
+                (b"Find: (", b"Replace with:", b"Regex"),
+                invalid_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "invalid regex closed or stranded the editable fields; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\tfixed")
+            if not wait_for_screen_fragments((b"Replace with: fixed",), invalid_start, timeout=3.0):
+                raise AssertionError("replacement field became unusable after invalid regex")
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"The cat waits.",), invalid_start, timeout=3.0):
+                raise AssertionError("invalid regex changed the manuscript")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after invalid-regex recovery")
+            print("PTY invalid-regex recovery passed: malformed regex leaves both fields usable and does not alter manuscript content.")
             return
 
         if bulk_outline_insert:
