@@ -11616,6 +11616,89 @@ fn writing_activity_hall_of_shame_is_visible_from_the_analysis_menu() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn recovered_challenge_append_conflict_preserves_external_prose_and_draft() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Challenge Append Conflict");
+    let mut app = WriterApp::create_project(&project, "Challenge Append Conflict").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "FIRST-PROSE-ANCHOR")
+        .unwrap();
+    let challenge_id = app.start_writing_challenge(100, 600, "pressure").unwrap();
+    app.finish_writing_challenge_with_activity(&challenge_id, 3, 0, 0, "quit", Some(scene))
+        .unwrap();
+    let started_at = app
+        .list_writing_challenges()
+        .unwrap()
+        .into_iter()
+        .find(|record| record.id == challenge_id)
+        .unwrap()
+        .started_at;
+    let recovery = project.join(".writers-ide/recovery");
+    std::fs::create_dir_all(&recovery).unwrap();
+    let draft = serde_json::json!({
+        "version": 1,
+        "challenge_id": challenge_id,
+        "text": "RECOVERABLE DRAFT TEXT",
+        "target_words": 100,
+        "mode": "pressure",
+        "duration_seconds": 600,
+        "words_deleted": 0,
+        "pauses_consumed": 0,
+        "destination_scene": scene.to_string(),
+        "started_at": started_at,
+        "updated_at": started_at,
+    });
+    std::fs::write(
+        recovery.join(format!("challenge-{challenge_id}.json")),
+        serde_json::to_vec_pretty(&draft).unwrap(),
+    )
+    .unwrap();
+    drop(app);
+
+    let result = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("challenge-append-conflict")
+        .output()
+        .expect("exercise recovered-draft append after external manuscript modification");
+    assert!(
+        result.status.success(),
+        "challenge append-conflict PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.read_external_scene_text(scene).unwrap().0,
+        "EXTERNAL AUTHOR UPDATE"
+    );
+    assert!(
+        reopened.load_scene_text(scene).is_err(),
+        "the external revision remains a conflict rather than being silently adopted or overwritten"
+    );
+    let challenges = reopened.list_writing_challenges().unwrap();
+    assert_eq!(challenges.len(), 1);
+    let challenge = &challenges[0];
+    assert_eq!(challenge.outcome, "quit");
+    let draft_path = project
+        .join(".writers-ide/recovery")
+        .join(format!("challenge-{}.json", challenge.id));
+    let draft: serde_json::Value = serde_json::from_slice(&std::fs::read(draft_path).unwrap())
+        .expect("recovered draft remains available after the failed append");
+    assert_eq!(draft["text"], "RECOVERABLE DRAFT TEXT");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

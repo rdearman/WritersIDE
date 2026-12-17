@@ -309,6 +309,7 @@ def main():
     challenge_quit_save = modes == ["challenge-quit-save"]
     challenge_quit_discard = modes == ["challenge-quit-discard"]
     challenge_recovery = modes == ["challenge-recovery"]
+    challenge_append_conflict = modes == ["challenge-append-conflict"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
     startup_project_open = modes == ["startup-project-open"]
@@ -10067,6 +10068,51 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after saving the reopened scene")
             print("PTY dirty-pane close passed: closing a view retained its unsaved document buffer.")
+            return
+
+        if challenge_append_conflict:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            start = len(output)
+            open_global_menu_category("Tools")
+            select_visible_menu_item("Review Challenge Drafts…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Review Recovered Writing Drafts", b"3 words"),
+                start,
+                timeout=3.0,
+            ):
+                raise AssertionError("the append-conflict fixture did not show its recoverable challenge draft")
+            project_path = pathlib.Path(project)
+            external_candidates = [
+                path
+                for path in project_path.rglob("*.md")
+                if path.is_file()
+                and ".writers-ide" not in path.parts
+                and b"FIRST-PROSE-ANCHOR" in path.read_bytes()
+            ]
+            if len(external_candidates) != 1:
+                raise AssertionError(
+                    f"expected one synthetic Scene manuscript file to modify, found {external_candidates!r}"
+                )
+            external_path = external_candidates[0]
+            external_path.write_text("EXTERNAL AUTHOR UPDATE", encoding="utf-8")
+            os.write(master, b"a")
+            if not wait_for_screen_fragments(
+                (b"external edit detected", b"3 words"),
+                start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "append conflict did not report the external edit and preserve the recovery draft; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.killpg(child_pid, signal.SIGTERM)
+            try:
+                os.waitpid(child_pid, 0)
+            except ChildProcessError:
+                pass
+            print("PTY challenge append conflict passed: external manuscript edit was reported without consuming the recovery draft.")
             return
 
         if challenge_recovery:

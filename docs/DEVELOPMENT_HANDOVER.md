@@ -141,12 +141,11 @@ browser route, visible success, and actual manuscript content in the output;
 
 ## Write or Die author workflow recheck — current code
 
-The focused production `write_or_die` PTY group passes 3/3 (30.85s): visible
-challenge-draft recovery into a titled Scene, discoverable setup through Tools,
-and repeated Kamikaze inactivity penalties across consecutive challenges.
-Human acceptance for successful completion/timeout, early Save/Discard,
-statistics/Hall of Shame and append-conflict handling remains open; no T4 is
-claimed.
+The focused production `write_or_die` PTY group at the earlier checkpoint
+passed 3/3 (30.85s): visible recovery, setup, and repeated Kamikaze penalties.
+Subsequent current-source tests now cover success, timeout, early Save/Discard,
+and Hall of Shame; see the latest dated entries below. Human acceptance remains
+open; no T4 is claimed.
 
 ## Basic illustration insertion — retained Beta 1 workflow check
 
@@ -7506,8 +7505,8 @@ command API (seconds, not minutes), which immediately expired and typed into
 the manuscript; that failure is preserved at
 `/tmp/wide-wod-timeout-command-seconds.log`, and the final test uses the
 author-facing duration field. This is a harness correction, not a product
-regression. Human acceptance, early save/discard, Hall of Shame/Statistics,
-append-conflict handling and T4 remain open.
+regression. At this checkpoint, early save/discard, Hall of Shame/Statistics,
+append-conflict handling and T4 remained open; see the follow-up entries below.
 
 The production early-exit path is also now covered in commit `ede15ede`: the
 PTY starts a real challenge, writes an isolated draft, invokes Ctrl+Q, verifies
@@ -7529,5 +7528,17 @@ Initial runs exposed stale category and detail-row expectations in the test;
 the final assertion checks the aggregate actually rendered by the selected
 report. Preserve `/tmp/wide-challenge-hall-empty-categories.log` and
 `/tmp/wide-challenge-hall-detail-expectation.log` as harness diagnostics.
-The remaining #3 author checks are human acceptance and append-conflict
-handling.
+The remaining #3 author check is human acceptance. The append-conflict path
+now has its own production PTY, `recovered_challenge_append_conflict_preserves_external_prose_and_draft`.
+It seeds a realistic recoverable challenge record, opens Tools → Review
+Challenge Drafts, externally modifies the synthetic Scene file while WIDE is
+running, then attempts Append. WIDE reports the external-edit conflict; after
+the process is safely stopped and the project reopened, the external revision
+and the exact challenge recovery draft both remain, and managed `load_scene`
+continues to report the unresolved conflict. It passes 1/1 in 3.47 seconds.
+Two initial test-fixture issues were corrected without changing product code:
+the integration test now seeds the recovery JSON via the existing service
+record, and its file lookup excludes protected project-backup copies. Retain
+`/tmp/wide-challenge-conflict-private-state-attempt.log` and
+`/tmp/wide-challenge-conflict-backup-copy-ambiguity.log` as diagnostics. This
+is targeted Linux PTY evidence only; human acceptance and T4 remain open.
