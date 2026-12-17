@@ -119,6 +119,7 @@ def create_character(name):
     wait("Create a character record")
     send(name.encode() + b"\r")
     wait(name)
+    wait("Custom metadata: 1 field(s)")  # optional Gender defaults to Unspecified
 
 
 def save_and_quit():

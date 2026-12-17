@@ -32957,6 +32957,11 @@ impl AppState {
         if self.active_challenge.is_some() {
             return Err("finish the active writing challenge before changing views".into());
         }
+        let character_gender_field_status = if workspace == Workspace::Characters {
+            Some(self.app.ensure_standard_character_gender_field())
+        } else {
+            None
+        };
         if self.pane_layout.is_none() && self.pane_states.panes.len() > 1 {
             self.ensure_manual_pane_layout()?;
         }
@@ -32969,6 +32974,10 @@ impl AppState {
                     }))
         {
             self.message = format!("{} is already open in this pane", workspace.title());
+            if let Some(Err(error)) = character_gender_field_status.as_ref() {
+                self.message
+                    .push_str(&format!(" · Gender field unavailable: {error}"));
+            }
             return Ok(());
         }
         let previous_workspace = self.workspace;
@@ -33118,6 +33127,16 @@ impl AppState {
             }
         }
         self.message = format!("{} opened in the focused pane", workspace.title());
+        match character_gender_field_status {
+            Some(Ok(true)) => self.message.push_str(
+                " · optional Gender field added with Unspecified default; edit its categories in Custom Metadata",
+            ),
+            Some(Err(error)) => {
+                self.message
+                    .push_str(&format!(" · Gender field unavailable: {error}"));
+            }
+            _ => {}
+        }
         self.save_session()?;
         Ok(())
     }

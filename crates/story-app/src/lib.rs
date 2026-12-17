@@ -7381,6 +7381,43 @@ impl WriterApp {
         }
         Ok(created)
     }
+
+    /// Ensure the optional Character Gender field exists using the shared
+    /// typed metadata model. Only "Unspecified" is seeded because the
+    /// author's approved amendment leaves the choice vocabulary configurable.
+    pub fn ensure_standard_character_gender_field(&mut self) -> Result<bool> {
+        let characters =
+            self.custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)?;
+        if characters
+            .iter()
+            .any(|definition| definition.name.eq_ignore_ascii_case("Gender"))
+        {
+            return Ok(false);
+        }
+        if self
+            .list_custom_field_definitions()?
+            .into_iter()
+            .chain(self.list_archived_custom_field_definitions()?)
+            .any(|definition| definition.name.eq_ignore_ascii_case("Gender"))
+        {
+            return Err(AppError::Domain(
+                "a non-Character or archived field already uses the name Gender; rename or restore it before adding the standard Character field".into(),
+            ));
+        }
+        self.define_custom_field_for_owners(
+            &CustomFieldDefinition {
+                id: FieldId::new(),
+                name: "Gender".into(),
+                field_type: FieldType::Enum,
+                required: false,
+                default_value: Some(FieldValue::Enum("Unspecified".into())),
+                enum_values: vec!["Unspecified".into()],
+                reference_kind: None,
+            },
+            &[CustomFieldOwnerKind::Character],
+        )?;
+        Ok(true)
+    }
     pub fn rename_custom_field(&mut self, field: FieldId, name: &str) -> Result<()> {
         Ok(self.store.rename_custom_field(field, name)?)
     }
@@ -10391,6 +10428,72 @@ unexpected_prose = "must not be silently discarded"
         assert!(persisted.iter().any(|(definition, value)| {
             definition.name == "publication-year" && value == &Some(FieldValue::Integer(2026))
         }));
+    }
+
+    #[test]
+    fn optional_character_gender_uses_shared_enum_metadata_and_defaults_existing_and_new_cast() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Character Gender Metadata");
+        let mut app = WriterApp::create_project(&project_path, "A Novel").unwrap();
+        let first = app.create_character("Mara Vale").unwrap();
+        let second = app.create_character("Eli Orin").unwrap();
+
+        assert!(app.ensure_standard_character_gender_field().unwrap());
+        assert!(!app.ensure_standard_character_gender_field().unwrap());
+        let field = app
+            .custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)
+            .unwrap()
+            .into_iter()
+            .find(|field| field.name == "Gender")
+            .expect("standard optional Gender metadata is available to Characters");
+        assert_eq!(field.field_type, FieldType::Enum);
+        assert!(!field.required);
+        assert_eq!(field.enum_values, vec!["Unspecified"]);
+        for character in [first, second] {
+            assert_eq!(
+                app.custom_field_values_for_owner(CustomFieldOwner::Character(character))
+                    .unwrap()
+                    .into_iter()
+                    .find(|(definition, _)| definition.id == field.id)
+                    .and_then(|(_, value)| value),
+                Some(FieldValue::Enum("Unspecified".into()))
+            );
+        }
+
+        // Authors can define the category vocabulary through the existing
+        // custom-field manager; no gender taxonomy is imposed by WIDE.
+        app.update_custom_field_enum_values(
+            field.id,
+            &["Unspecified".into(), "Woman".into(), "Man".into()],
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            CustomFieldOwner::Character(first),
+            field.id,
+            &FieldValue::Enum("Woman".into()),
+        )
+        .unwrap();
+        let third = app.create_character("Noa").unwrap();
+        assert_eq!(
+            app.custom_field_values_for_owner(CustomFieldOwner::Character(third))
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field.id)
+                .and_then(|(_, value)| value),
+            Some(FieldValue::Enum("Unspecified".into()))
+        );
+        drop(app);
+
+        let reopened = WriterApp::open_project(&project_path).unwrap();
+        assert_eq!(
+            reopened
+                .custom_field_values_for_owner(CustomFieldOwner::Character(first))
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == field.id)
+                .and_then(|(_, value)| value),
+            Some(FieldValue::Enum("Woman".into()))
+        );
     }
 
     #[test]
