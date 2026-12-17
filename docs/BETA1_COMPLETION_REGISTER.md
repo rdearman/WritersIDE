@@ -2,7 +2,7 @@
 
 **Controlling scope:** GitHub issue [#120](https://github.com/rdearman/WritersIDE/issues/120), supplemented by the author-approved amendments in [#105](https://github.com/rdearman/WritersIDE/issues/105), [#121](https://github.com/rdearman/WritersIDE/issues/121), and [#3](https://github.com/rdearman/WritersIDE/issues/3). This register does not change scope. Recursive Scene descendants, B22–25, B29–30, B32 (except B31/B33), B34, B37–39, B41–43, B45, B47–51 except the narrowly authorized basic image insertion, B53–55, B58, and B60–66 remain deferred per #120 unless a later explicit decision retains a subset.
 
-**Current packaged UAT:** Alpha 148 source `59c5a8fc3d6290c1eeba8053139b0ab622b1f826` at `test-builds/alpha-uat-148-59c5a8f`; `test-builds/current-test/run.sh` launches it. Package integrity, checksums, launch/sample-open/clean-exit, diagnostic, pane and prefix smoke passed. Full T4 was not run; human acceptance is pending. Package smoke is not a full regression or human acceptance. Alpha 149 is being prepared from a focused split rollback and selected-text regression increment; it is not yet a package.
+**Current packaged UAT:** Alpha 149 source `7a47d8a606aae44ec6da45003b6b4c65699e7c8a` at `test-builds/alpha-uat-149-7a47d8a`; `test-builds/current-test/run.sh` launches it. Isolated release build, fresh sample DB integrity, startup/sample-open/clean-exit, diagnostic, pane/prefix, checksum and package relocation smokes passed. Full T4 was not run; human acceptance is pending. Package smoke is not a full regression or human acceptance. Alpha 147 and 148 remain available as previous packages.
 
 ## Release-blocking and recent UAT work
 

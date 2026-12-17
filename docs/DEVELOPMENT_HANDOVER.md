@@ -15,15 +15,20 @@ the source target still equals this split's allocation.
 Verification: production PTY split journey 1/1; `story-app` split tests 2/2;
 strict affected-crate Clippy, formatting, diff checks, packaging script syntax,
 and packaging-state tests 14 passed / 1 skipped (retired Alpha 107 fixture).
-Full T4 was not run. Alpha 149 packaging remains outstanding at this point in
-the handover; do not describe this source as a full regression pass or human
-accepted. New checklist: `tools/ALPHA_149_UAT_CHECKLIST.md`.
+Alpha 149 is built from exact pushed revision
+`7a47d8a606aae44ec6da45003b6b4c65699e7c8a` at
+`test-builds/alpha-uat-149-7a47d8a`; `test-builds/current-test/run.sh` launches
+it. The clean isolated release build, fresh sample database integrity,
+checksum, launch/sample-open/clean-exit, diagnostic, pane and prefix checks
+passed. T4 was not run; human acceptance remains open. Alpha 147 and 148 are
+preserved. Detailed Alpha 149 acceptance steps are in
+`tools/ALPHA_149_UAT_CHECKLIST.md` and the package's `UAT-CHECKLIST.md`.
 
-Next: package the committed revision as Alpha 149, verify the immutable bundle
-and `current-test`, update this handover with exact commit/package evidence,
-then continue the retained Beta 1 backlog. B31 remains incomplete: selected
-document merge, one-step structural undo and merge-time metadata/association
-conflict resolution still need implementation and author acceptance.
+Next: continue retained Beta 1 requirements, prioritizing completing B31
+merge/undo and then the outstanding writing/editor and publication workflows.
+B31 remains incomplete: selected document merge, one-step structural undo and
+merge-time metadata/association conflict resolution still need implementation
+and author acceptance.
 
 ## B31 Scene split — corrective implementation in progress
 
