@@ -1,4 +1,26 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation: `36b2ff98`; latest packaged application: Alpha 156 at `a3fdf641`)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation: project-close backup gate in progress; latest pushed implementation before this increment: `24eb5105`; latest packaged application: Alpha 156 at `a3fdf641`)
+
+## Project-close backup gate — current increment
+
+Explicit **File → Close Project** now waits for a verified whole-project
+backup by default, using the same background snapshot and failure choices as
+normal application exit. The preference is visible and configurable alongside
+the normal-exit setting. Cancellation leaves the project open; an unsafe
+destination offers Retry, Close Anyway or Cancel. Successful close returns to
+the start screen only after the archive is verified.
+
+Focused production PTY verification passed for project close and normal exit;
+both tests restore the generated archive and verify the manuscript text.
+The exit failure-choice PTY and preference persistence test passed. Formatting
+and warnings-denied Clippy for terminal/storage passed. The first exit PTY
+attempt exposed a stale harness prompt expectation; updating the assertion to
+the implemented wording resolved it. No full T4 was run; human acceptance is
+pending.
+
+Still outstanding under #70: transition to another project currently bypasses
+the explicit Close Project backup gate; changed-only has no opt-out; retention
+is flat-count rather than tiered; backup history, timed-trigger UAT and
+cross-platform verification remain. These are not represented as complete.
 
 ## Whole-project backup restoration UI — current implementation increment
 
@@ -48,8 +70,9 @@ an attachment while the source writer lock remains held; archive verification
 and no-replace tests pass. Warnings-denied Clippy passed for terminal and
 storage. No T4 was run. Human acceptance is pending.
 
-Still outstanding under #70: backup-on-project-close behavior, tiered
-24-hourly/7-daily/4-weekly retention, backup history and actual timed-trigger
+Still outstanding under #70: project-replacement transitions bypass the
+explicit Close Project backup gate; tiered 24-hourly/7-daily/4-weekly
+retention, backup history and actual timed-trigger
 UAT. Current retention is a configurable flat archive count (default 24), not
 the proposed tiered policy. Periodic failures are reported in the status line
 and retried after one minute. Alpha 156 does not include the periodic scheduler;
@@ -63,8 +86,9 @@ Preferences. The same background snapshot/verification path is used. If setup or
 archive creation fails, the application remains open and offers Retry, Exit
 Anyway or Cancel Exit; Escape during backup cancels exit while allowing the
 already-started backup to finish. The explicit Exit Anyway choice is clearly
-reported. The destination is still revalidated outside the project. Project
-close has not yet been wired to this gate.
+reported. The destination is still revalidated outside the project. Explicit
+File → Close Project is wired to this gate; replacing the current project
+through Open/Recent still needs review.
 
 Verification: focused production PTYs cover a verified archive restored
 with the expected manuscript content at normal exit, and an unsafe in-project

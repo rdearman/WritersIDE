@@ -220,6 +220,7 @@ def main():
     backup_archive = modes == ["backup-archive"]
     backup_preferences = modes == ["backup-preferences"]
     backup_exit = modes == ["backup-exit"]
+    backup_close = modes == ["backup-close"]
     backup_exit_failure = modes == ["backup-exit-failure"]
     restore_backup = modes == ["restore-backup"]
     authoring_audit = modes == ["authoring-audit"]
@@ -7429,6 +7430,8 @@ def main():
             os.write(master, b"\x1b[C")  # 15 -> 30 minutes
             os.write(master, b"\x1b[B" * 3)  # retention, destination, exit backup
             os.write(master, b"\x1b[C")  # turn backup on exit off
+            os.write(master, b"\x1b[B")  # project-close backup
+            os.write(master, b"\x1b[C")  # turn backup on close off
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Saved editor preferences for this project",), timeout=3.0
@@ -7449,7 +7452,7 @@ def main():
         if backup_exit:
             os.write(master, b"\x11")  # Ctrl+Q
             if not wait_for_screen_fragments(
-                (b"Creating required whole-project backup", b"Esc cancels exit"),
+                (b"Creating required exit backup", b"Esc cancels exit"),
                 timeout=5.0,
             ):
                 raise AssertionError(
@@ -7465,6 +7468,42 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("normal exit backup workflow did not finish cleanly")
             print("PTY normal-exit backup passed: verified backup progress is shown before the process exits.")
+            return
+
+        if backup_close:
+            os.write(master, b"\x1b[21~")  # File menu
+            select_visible_menu_item("Close Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Creating required project-close backup", b"Esc cancels close"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "project close did not display required backup progress; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_screen_fragments(
+                (b"Project closed",), timeout=15.0
+            ):
+                raise AssertionError(
+                    "project did not close after verified backup; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x11")  # Quit the temporary start project.
+            if not wait_for_screen_fragments(
+                (b"Quit Without Saving (d)",), timeout=3.0
+            ):
+                raise AssertionError("closed-project start screen did not offer a clean quit choice")
+            os.write(master, b"d")
+            deadline = time.monotonic() + 8.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after project-close backup")
+            print("PTY project-close backup passed: File > Close Project completes a verified archive before returning to the start screen.")
             return
 
         if backup_exit_failure:
