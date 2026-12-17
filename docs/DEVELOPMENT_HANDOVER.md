@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (prior pushed test checkpoint: `f3ee7dee`; latest application-code change: `d93c4f76`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest focused test checkpoint: `bd96ed9f`; latest application-code change: `d93c4f76`; latest package: Alpha 157 at `3215e987`)
 
 ## Find and Replace one-shot replacement regression — current increment
 
