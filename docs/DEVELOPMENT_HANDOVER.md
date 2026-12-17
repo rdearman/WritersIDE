@@ -28,6 +28,17 @@ external file in the existing pane, cross-pane copy/paste, explicit save,
 focus/view changes, and persisted target-document checks. Alpha 161 remains
 the latest package; this increment is not yet in a UAT bundle.
 
+## Scene planning metadata and associations — current code
+
+The comprehensive production scene-planning workflow passes (1/1, 308.82s),
+including multiline synopsis, Goal and Outcome edits, custom field creation and
+management, plotline and character associations, status, saved metadata and
+reopen assertions. Its five-minute duration is measured PTY interaction with
+multiple dialogues and fixed terminal waits; coverage was not reduced. The
+separate selected-Scenes custom-metadata clear/save/reopen workflow passes
+(1/1, 17.90s). This strengthens Scene-level evidence but does not establish
+Book/Section/Chapter parity, all applicability rules or human acceptance.
+
 ## Structural custom metadata author workflow — current code
 
 The production Section/Chapter custom-metadata journey now passes (1/1,
