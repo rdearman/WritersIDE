@@ -1000,6 +1000,7 @@ struct SpellCheckReview {
     source_text: String,
     occurrences: Vec<SpellCheckOccurrence>,
     selected: usize,
+    selected_action: usize,
     jumped_to_source: bool,
     suggestions: Vec<String>,
     selected_suggestion: usize,
@@ -1008,6 +1009,17 @@ struct SpellCheckReview {
     documents: Vec<SpellingDocumentReview>,
     selected_document: usize,
 }
+
+const SPELLING_REVIEW_ACTIONS: [&str; 8] = [
+    "Follow text",
+    "Replace",
+    "Suggestions",
+    "Custom replacement",
+    "Ignore once",
+    "Ignore all",
+    "Add to dictionary",
+    "Change scope",
+];
 
 #[derive(Clone, Debug)]
 struct SpellingDocumentReview {
@@ -20403,7 +20415,6 @@ impl AppState {
         };
         let document = first.document.clone();
         let occurrences = first.occurrences.clone();
-        let count = documents.len();
         self.menu = None;
         self.open_temporary_activity_buffer(
             "review-language-tools",
@@ -20434,6 +20445,7 @@ impl AppState {
                 source_text: document.source_text,
                 occurrences,
                 selected: 0,
+                selected_action: 0,
                 jumped_to_source: false,
                 suggestions: Vec::new(),
                 selected_suggestion: 0,
@@ -20445,12 +20457,9 @@ impl AppState {
         }
         self.refresh_selected_spelling_suggestions();
         self.focus_other_pane();
-        self.set_spelling_review_notice(&format!(
-            "{} · {count} document(s) · N/P next/previous document · B Change Scope",
-            unicode_scope_label(scope)
-        ));
+        self.set_spelling_review_notice(&format!("{} · N/P documents", unicode_scope_label(scope)));
         self.message =
-            "Spell Check · ↑/↓ review errors · Enter follows manuscript · Esc closes".into();
+            "Spell Check · Tab actions · Enter selected action · ↑/↓ errors · Esc closes".into();
         Ok(())
     }
 
@@ -20480,6 +20489,7 @@ impl AppState {
         review.content_unit_id = next.document.content_unit_id;
         review.occurrences = next.occurrences.clone();
         review.selected = 0;
+        review.selected_action = 0;
         review.jumped_to_source = false;
         review.choosing_suggestion = false;
         review.choosing_scope = false;
@@ -52188,7 +52198,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 && let Some(review) = pane.spelling.as_ref()
             {
                 format!(
-                    "Spell Check · {} finding(s) · Replace C · Ignore I/A · Add D · ↑↓ Next/Prev · Esc closes",
+                    "Spell Check · {} finding(s) · Tab actions · Enter selected · ↑↓ errors · Esc closes",
                     review.occurrences.len(),
                 )
             } else if let Some(pane) = s.focused_registered_pane()
@@ -54507,6 +54517,23 @@ fn spelling_review_detail_text(review: &SpellCheckReview, notice: Option<&str>) 
     } else {
         format!("Suggested corrections\n{}", suggestions.join("\n"))
     };
+    let action_label = |index: usize| {
+        let label = SPELLING_REVIEW_ACTIONS[index];
+        if index == review.selected_action {
+            format!("› {label}")
+        } else {
+            label.to_owned()
+        }
+    };
+    let actions = format!(
+        "Tab/Shift+Tab choose · Enter: {} · {} · {}\n{}\n{}\n{}",
+        action_label(0),
+        action_label(1),
+        action_label(2),
+        action_label(3),
+        (4..6).map(action_label).collect::<Vec<_>>().join(" · "),
+        (6..8).map(action_label).collect::<Vec<_>>().join(" · "),
+    );
     let location_and_context = review
         .occurrences
         .get(review.selected)
@@ -54523,7 +54550,7 @@ fn spelling_review_detail_text(review: &SpellCheckReview, notice: Option<&str>) 
         })
         .unwrap_or_else(|| "Context: —\nLocation: —".into());
     format!(
-        "Spell Check · {}\n{} · {}\nScope: {} document(s)\n{status}\nNot in dictionary: {}\n{}\n{}\nC Replace · S Suggestions · R Custom\nI Ignore once · A Ignore all\nD Add to dictionary · ↑↓ Next/Prev\nEnter Follow · Esc Close · B Change Scope",
+        "Spell Check · {}\n{} · {}\nScope: {} document(s)\n{status}\n{actions}\nNot in dictionary: {}\n{}\n{}\n↑↓ Next/Prev · Esc Close",
         review.document_title,
         review.language,
         progress,
@@ -54535,6 +54562,20 @@ fn spelling_review_detail_text(review: &SpellCheckReview, notice: Option<&str>) 
         location_and_context,
         suggestions,
     )
+}
+
+fn cycle_spelling_review_action(state: &mut AppState, forward: bool) {
+    if let Some(pane) = state.focused_registered_pane_mut()
+        && let Some(review) = pane.spelling.as_mut()
+    {
+        let count = SPELLING_REVIEW_ACTIONS.len();
+        review.selected_action = if forward {
+            (review.selected_action + 1) % count
+        } else {
+            (review.selected_action + count - 1) % count
+        };
+        pane.content = spelling_review_detail_text(review, None);
+    }
 }
 
 fn unicode_scope_label(scope: UnicodeInspectionScope) -> &'static str {
@@ -71834,12 +71875,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             _ => {}
         }
     }
-    if s.workspace == Workspace::Editor
-        && s.focused_registered_pane()
-            .is_some_and(|pane| pane.spelling.is_some())
-        && !k
+    if s.focused_registered_pane()
+        .is_some_and(|pane| pane.spelling.is_some())
+        && (!k
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            || (k.code == KeyCode::Char('i') && k.modifiers == KeyModifiers::CONTROL))
     {
         let choosing_suggestion = s
             .focused_registered_pane()
@@ -71994,8 +72035,35 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 );
                 return Ok(false);
             }
+            KeyCode::Tab | KeyCode::BackTab => {
+                cycle_spelling_review_action(s, k.code == KeyCode::Tab);
+                return Ok(false);
+            }
+            KeyCode::Char('i') if k.modifiers == KeyModifiers::CONTROL => {
+                cycle_spelling_review_action(s, true);
+                return Ok(false);
+            }
             KeyCode::Enter => {
-                s.jump_to_selected_spelling_occurrence()?;
+                let selected_action = s
+                    .focused_registered_pane()
+                    .and_then(|pane| pane.spelling.as_ref())
+                    .map(|review| review.selected_action)
+                    .unwrap_or(0);
+                if selected_action == 0 {
+                    s.jump_to_selected_spelling_occurrence()?;
+                } else {
+                    let action = match selected_action {
+                        1 => 'c',
+                        2 => 's',
+                        3 => 'r',
+                        4 => 'i',
+                        5 => 'a',
+                        6 => 'd',
+                        7 => 'b',
+                        _ => unreachable!("selected spelling action is in range"),
+                    };
+                    return handle(s, KeyEvent::new(KeyCode::Char(action), KeyModifiers::NONE));
+                }
                 return Ok(false);
             }
             KeyCode::Char('c' | 'C') => {
@@ -83877,6 +83945,7 @@ mod tests {
                 column: 1,
             }],
             selected: 0,
+            selected_action: 0,
             jumped_to_source: false,
             suggestions: vec!["Bad".into(), "Bade".into()],
             selected_suggestion: 0,
@@ -83982,6 +84051,7 @@ mod tests {
                 column: 1,
             }],
             selected: 0,
+            selected_action: 0,
             jumped_to_source: false,
             suggestions: Vec::new(),
             selected_suggestion: 0,
@@ -84078,6 +84148,7 @@ mod tests {
             source_text: source_text.into(),
             occurrences,
             selected: 0,
+            selected_action: 0,
             jumped_to_source: false,
             suggestions: Vec::new(),
             selected_suggestion: 0,
@@ -84088,9 +84159,27 @@ mod tests {
         });
         state.focus_other_pane();
 
+        handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
+
+        let pane = state.focused_registered_pane().unwrap();
+        let review = pane.spelling.as_ref().unwrap();
+        assert_eq!(review.selected_action, 4);
+        assert!(pane.content.contains("› Ignore once"));
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines(),
+            [source_text]
+        );
+
         handle(
             &mut state,
-            KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE),
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
 
@@ -84114,8 +84203,8 @@ mod tests {
             .iter()
             .map(|cell| cell.symbol())
             .collect::<String>();
-        assert!(rendered.contains("Replace C"), "{rendered}");
-        assert!(rendered.contains("Ignore I/A"), "{rendered}");
+        assert!(rendered.contains("Replace"), "{rendered}");
+        assert!(rendered.contains("Ignore all"), "{rendered}");
         assert_eq!(
             state.app.load_scene_text(scene).unwrap().0,
             source_text,
@@ -84201,6 +84290,7 @@ mod tests {
             source_text: source.into(),
             occurrences,
             selected: 0,
+            selected_action: 0,
             jumped_to_source: false,
             suggestions: vec![],
             selected_suggestion: 0,

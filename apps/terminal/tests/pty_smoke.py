@@ -8910,7 +8910,7 @@ def main():
                 raise AssertionError("F6 unexpectedly changed the active spelling view")
             if modes == ["spellcheck-current"]:
                 screen = "\n".join(terminal_snapshot(output, 24, 80))
-                if "B Change" not in screen or "B scope" in screen:
+                if "Change scope" not in screen or "B scope" in screen:
                     raise AssertionError(
                         "spelling scope action is not clearly named; screen: "
                         + repr(screen.splitlines())
@@ -9074,7 +9074,23 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
             else:
-                os.write(master, b"i")  # ignore only this occurrence in the current review
+                # Select the visibly rendered Ignore once control, then
+                # activate it. This must leave the source unchanged.
+                action_start = len(output)
+                os.write(master, b"\t" * 4)
+                if not wait_for_screen_fragments(
+                    ("› Ignore".encode("utf-8"), b"once"),
+                    action_start,
+                    timeout=2.0,
+                ):
+                    raise AssertionError("the keyboard-selected Ignore once control was not rendered")
+                action_rows = "\n".join(terminal_snapshot(output, 24, 80))
+                if "› Ignore" not in action_rows or "once" not in action_rows:
+                    raise AssertionError(
+                        "the keyboard-selected Ignore once control was not visible; screen: "
+                        + repr(action_rows.splitlines())
+                    )
+                os.write(master, b"\r")
                 if not wait_for_screen_fragments(
                     (b"Error 1/1", b"column 12"),
                     timeout=3.0,
