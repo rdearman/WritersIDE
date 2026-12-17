@@ -23,16 +23,17 @@ reopen, both document contents and adjacent ordering. Focused terminal/story-app
 Clippy, formatting and diff checks pass after the correction. This remains a
 partial B31 implementation: merge and one-step structural undo remain
 unimplemented; merge metadata/association conflict handling is outstanding.
-The preceding caret split implementation is commit `51e7be7c`; correction is
-not yet committed. Alpha 147 packages the earlier behavior and must not be
-used to accept the corrected budget/title details. Alpha 148 will package the
-corrected behavior. Do not stage `.serena/`, `UAT/`, Python caches or user data.
+The preceding caret split implementation is commit `51e7be7c`; the semantics
+correction is commit `59c5a8fc` and has been pushed. Alpha 147 packages the
+earlier behavior. Alpha 148 packages the corrected behavior and its focused
+checklist. Do not stage `.serena/`, `UAT/`, Python caches or user data.
 
-Latest pushed revision is `551d7483`; Alpha UAT 147 is the latest package at
-`test-builds/alpha-uat-147-154a456`, and `test-builds/current-test/run.sh`
+Latest pushed revision is `59c5a8fc`; Alpha UAT 148 is the latest package at
+`test-builds/alpha-uat-148-59c5a8f`, and `test-builds/current-test/run.sh`
 launches it. Its isolated release build, fresh sample integrity, launcher,
-sample-open/clean-exit, diagnostic sidebar, pane regression and prefix create/
-restore checks passed. Full T4 was not run; human acceptance remains pending.
+sample-open/clean-exit, diagnostic sidebar, pane regression, prefix create/
+restore checks and checksums passed. Full T4 was not run; human acceptance
+remains pending.
 
 ## Application clipboard OSC 52 correction — current work
 
