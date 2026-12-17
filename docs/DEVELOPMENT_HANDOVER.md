@@ -1,5 +1,24 @@
 # Beta 1 development checkpoint — 17 December 2026
 
+## Historical terminal suite failure classification — 17 December 2026
+
+The remaining cases from the historical 773-pass/16-fail terminal binary run
+have now been isolated. `scene_navigation_and_view_switches_keep_unsaved_buffers_independent`,
+both `nonfiction_outline` tests, `scene_menu_is_contextual_and_exposes_reversible_scene_actions`,
+both `unicode_inspection_` tests, and
+`switch_view_search_reuses_the_focused_window_and_restores_its_source` pass in
+focused reruns. Three stale expectations were corrected: the nonfiction
+Outliner now asserts the established `[actual / planned]` word-budget display;
+the Scene metadata test selects End Location at its actual field index and
+asserts the picker title; and the pane-reordering test now uses three distinct
+Scene buffers instead of treating singleton Scratch views as independent.
+That pane test saves before reopen and verifies restored text, cursor, layout
+and clean saved state. Its focused rerun passes. `cargo fmt --check`,
+`git diff --check` and `cargo check --offline --locked -p writers-ide-terminal
+--tests` pass. The historical full-suite failure count is therefore fully
+classified and its cases have targeted passing evidence; this is not a new
+full T4 run or a release gate.
+
 ## Find/Replace occurrence review correction — 17 December 2026
 
 Commit `b22b622a` corrects the Alpha 128-007 individual-match workflow. The
@@ -24,9 +43,11 @@ predecessor package; Alpha 152 is now available for author retest.
 
 - Latest package: Alpha 152 at `test-builds/alpha-uat-152-ab6c3ce`, built from
   exact pushed revision `ab6c3ce255e456e03b6697a4e9ba0188a3973d31`.
-- Latest source: `4b068a37` on `origin/master`. This is a focused test-only
-  correction to the guided tutorial regression; Alpha 152 already contains the
-  tested Find/Replace correction from `b22b622a`.
+- Latest source: `8e38831ce0e7d601038c7bd340f6e973538d8939` on
+  `origin/master`. This test-only checkpoint corrects three stale test
+  assumptions and records six formerly unclassified historical terminal
+  failures as individually passing targeted tests. No application behavior
+  changed; Alpha 152 remains the latest packaged candidate.
 - `test-builds/current-test` points to Alpha 152; launch with
   `./test-builds/current-test/run.sh`.
 - `BUILD-MANIFEST.md`, `VERIFICATION.md`, `KNOWN-LIMITATIONS.md`,
@@ -90,10 +111,11 @@ fixed and passed the compact resize/maximize regression and corrected stale
 live word-count expectations in the direct-prose and manuscript-count tests.
 The historical full-suite failure total is not a current result. The guided
 tutorial test now passes after it closes the tutorial overlay and Find/Replace
-before Compile, relying on the Book's EPUB default. Six previously
-unclassified cases still need targeted classification: dirty-buffer
-navigation, non-fiction outline, pane reordering, scene menu, Unicode
-inspection and Switch View. Exact suite command:
+before Compile, relying on the Book's EPUB default. The six formerly
+unclassified cases have now been isolated and all pass their focused reruns;
+the nonfiction, Scene menu and pane-reordering cases needed stale test
+expectations/fixtures updated to match current author-facing behavior. Exact
+suite command:
 `cargo test --offline --locked -p writers-ide-terminal --bin writers-ide-terminal`.
 
 Known B31 gaps: merge is limited to adjacent same-parent Scenes; one-step

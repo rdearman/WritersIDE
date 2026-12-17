@@ -4,6 +4,8 @@
 
 **Current packaged UAT:** Alpha 152 source `ab6c3ce255e456e03b6697a4e9ba0188a3973d31` at `test-builds/alpha-uat-152-ab6c3ce`; `test-builds/current-test/run.sh` launches it. Isolated locked release build, two fresh sample DB integrity checks, startup/sample-open/clean-exit, diagnostic, keyboard-prefix, relocation and checksum smokes passed. Full T4 was not run; human acceptance is pending. Package smoke is not a full regression or human acceptance. Alpha 150 and 151 remain fallback bundles.
 
+**Latest implementation source:** `8e38831ce0e7d601038c7bd340f6e973538d8939` (test-only, pushed). The six cases listed as historically unclassified in the handover now have targeted passing evidence; three stale tests were updated to match current outline word-budget output, scene metadata selection and pane-buffer semantics. No production code change is included, so Alpha 152 remains the appropriate UAT package.
+
 ## Release-blocking and recent UAT work
 
 | Ref | Priority | Implementation | Automated verification | Human acceptance | Remaining work / dependency |
