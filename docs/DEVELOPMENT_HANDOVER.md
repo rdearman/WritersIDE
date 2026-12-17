@@ -35,6 +35,23 @@ Die (#3/#132-015/016), the remaining approved character workspace changes
 (#121), basic image insertion (#132-011), and other retained #120 defects.
 Alpha 134 remains the latest packaged fallback until a new package succeeds.
 
+## Packaging regression follow-up — explicit Scratch recovery in prefix PTY
+
+The first Alpha 135 package attempt compiled and passed privacy, synthetic
+sample, diagnostic-launch and sample-open/clean-exit checks, then failed the
+existing `prefix-release-create` production smoke. Its fixture had been
+written for the former single Quit prompt and did not resolve the new two-step
+project-discard then Scratch-recovery decision. The retained scratch content
+was still visible; no project data was lost. The PTY now explicitly discards
+only the fixture's project changes, chooses Keep Scratch, and exercises the
+existing recovery/reopen path. The focused
+`cargo test -p writers-ide-terminal
+production_pty_prefix_release_regression_preserves_panes_across_restore_and_close
+-- --nocapture` passes (1/1; both create and restore modes). This is a
+test-harness expectation update for #132-014, not an application behavior
+change. The incomplete first bundle was not published and did not advance the
+Alpha counter; rebuild from the next pushed checkpoint.
+
 ## Previous checkpoint — Alpha UAT 134
 
 ## New implementation checkpoint — pane viewport restoration (#105 132-012)

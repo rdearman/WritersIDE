@@ -4863,8 +4863,18 @@ def main():
             # and scratch draft before exercising process restart.
             read_for(0.75)
             os.write(master, b"\x11")
-            if wait_for_screen_fragments((b"Quit Without Saving",), timeout=2.0):
+            if wait_for_screen_fragments((b"Quit Without Saving",), timeout=3.0):
+                # Resolve the project decision first; the modified Scratch
+                # buffer gets its separate recovery/discard decision next.
                 os.write(master, b"d")
+                if not wait_for_screen_fragments((b"Keep Scratch", b"Discard Scratch"), timeout=3.0):
+                    raise AssertionError("project discard did not open the separate Scratch resolution")
+            if wait_for_screen_fragments((b"Keep Scratch", b"Discard Scratch"), timeout=3.0):
+                # This journey verifies scratch recovery across a process
+                # restart. Retain its draft explicitly; closing a dirty
+                # scratch buffer is no longer an implicit discard.
+                os.write(master, b"k")
+                read_for(0.2)
             deadline = time.monotonic() + 8.0
             finished_pid = 0
             status = 0
