@@ -22,12 +22,23 @@ pub(crate) fn load_state(
     destination_dir: &Path,
     project_id: &str,
 ) -> io::Result<AutomaticBackupState> {
-    match fs::read(state_path(destination_dir, project_id)) {
+    let path = state_path(destination_dir, project_id);
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(AutomaticBackupState::default());
+        }
+        Err(error) => return Err(error),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "automatic backup state must be a regular file",
+        ));
+    }
+    match fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map_err(|error| io::Error::other(format!("invalid backup state: {error}"))),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            Ok(AutomaticBackupState::default())
-        }
         Err(error) => Err(error),
     }
 }
@@ -342,6 +353,25 @@ mod tests {
         );
         assert_eq!(fs::read(target).unwrap(), b"keep");
         assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_state_refuses_symlink_targets() {
+        use std::os::unix::fs::symlink;
+
+        let destination = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("author-data.json");
+        fs::write(&target, br#"{"last_fingerprint":"private"}"#).unwrap();
+        symlink(&target, state_path(destination.path(), "book-id")).unwrap();
+
+        let error = load_state(destination.path(), "book-id").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            fs::read(target).unwrap(),
+            br#"{"last_fingerprint":"private"}"#
+        );
     }
 
     #[test]

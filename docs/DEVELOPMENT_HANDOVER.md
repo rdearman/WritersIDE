@@ -1,4 +1,20 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest source checkpoint: `89a9adcd`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest source checkpoint: `225e3307`; latest package: Alpha 157 at `3215e987`)
+
+## Last verified backup status — current increment
+
+File → **Backup Status…** now shows the most recent successful automatic
+archive recorded for the open project, its UTC creation time, path and current
+file presence/size. It explicitly says the archive was verified when created
+and that this status view does not re-verify its contents. The status loader
+rejects a symlink or non-regular backup-state file rather than following it.
+The production PTY creates a real verified archive and opens the status view
+through File, then checks its visible details and cleanly returns to the
+project. The focused PTY passed (1/1, 9.18 seconds); backup-policy unit test
+rejecting a symlinked state file passed, and the complete focused terminal
+backup-filter set passed (8 unit tests + 9 PTYs, 24.06 seconds). Terminal
+Clippy with warnings denied, formatting, Python syntax and `git diff --check`
+pass. No T4 or human acceptance. The change is not yet committed; Alpha 157
+remains the latest package.
 
 ## Failed project-close backup choice regression — current increment
 

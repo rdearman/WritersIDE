@@ -219,6 +219,7 @@ def main():
     revision_unsaved = modes == ["revision-unsaved"]
     backup_archive = modes == ["backup-archive"]
     backup_preferences = modes == ["backup-preferences"]
+    backup_status = modes == ["backup-status"]
     backup_exit = modes == ["backup-exit"]
     backup_close = modes == ["backup-close"]
     backup_close_failure = modes == ["backup-close-failure"]
@@ -7451,6 +7452,34 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("backup preferences workflow did not exit cleanly")
             print("PTY automatic backup preferences passed: File menu exposes periodic, interval, retention, destination, exit, close and changed-only controls; selections persist.")
+            return
+
+        if backup_status:
+            os.write(master, b"\x1b[21~")  # File menu
+            select_visible_menu_item("Backup Status")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Backup Status", b"Last successful backup:", b"Archive status: present",
+                 b"Integrity was verified when WIDE created the archive"),
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "Backup Status did not show its recorded verified archive; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"Current Scene",), timeout=3.0):
+                raise AssertionError("Backup Status did not close back to the project")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("backup status workflow did not exit cleanly")
+            print("PTY backup status passed: File menu reports the last recorded successful archive, its presence and creation-time verification boundary.")
             return
 
         if backup_exit:

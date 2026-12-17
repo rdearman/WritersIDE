@@ -7090,6 +7090,73 @@ fn production_pty_edits_and_persists_automatic_backup_preferences() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_shows_last_verified_whole_project_backup_status() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Backup Status Project");
+    let home = root.path().join("isolated-home");
+    let backup_destination = root.path().join("backups");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&backup_destination).unwrap();
+    let mut app = WriterApp::create_project(&project, "Backup Status Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Current Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The verified archive is available.")
+        .unwrap();
+    let project_id = app.get_project().unwrap().id.to_string();
+    let archive = backup_destination.join(format!(
+        "wide-auto-{project_id}-000000000000000000000000000000000000001.wide.zip"
+    ));
+    app.backup_project_archive(&archive).unwrap();
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let state = serde_json::json!({
+        "last_fingerprint": "test-fingerprint",
+        "last_archive": archive,
+        "last_success_unix": timestamp,
+    });
+    std::fs::write(
+        backup_destination.join(format!(".wide-auto-{project_id}-state.json")),
+        state.to_string(),
+    )
+    .unwrap();
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        format!(
+            "[editor]\nbackup_destination = {:?}\n",
+            backup_destination.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("backup-status")
+        .output()
+        .expect("show last verified backup status through the Linux PTY");
+    assert!(
+        result.status.success(),
+        "backup status PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(archive.is_file());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_verifies_a_whole_project_backup_before_normal_exit() {
     let _guard = lock_pty_test();
     use std::process::Command;
