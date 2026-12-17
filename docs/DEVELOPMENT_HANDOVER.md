@@ -40,9 +40,11 @@ production merge PTY passes through menu selection, conflict confirmation,
 Ctrl+Z, Ctrl+Y, save, quit, reopen and persisted merged-result checks. The
 complete `story-app` suite passed 99/99; focused terminal structural-undo
 command test passed; affected-crate strict Clippy, formatting, Python syntax
-and diff checks pass. Full T4 and human acceptance remain open. Alpha 154 is
-the next suitable package; exact source and package evidence will be recorded
-after publication.
+and diff checks pass. Alpha 154 is available at
+`test-builds/alpha-uat-154-71cd815`, built from exact pushed revision
+`71cd8158e1896d0c615605fde65a18d709975c15`. Its isolated locked release build,
+synthetic DB checks, launch/sample-open/clean-exit, diagnostics, pane-prefix,
+relocation and checksums passed. Full T4 and human acceptance remain open.
 
 ## B31 merge failure recovery — 17 December 2026
 
@@ -126,20 +128,20 @@ predecessor package; Alpha 152 is now available for author retest.
 
 ## Latest pushed and packaged checkpoint
 
-- Latest package: Alpha 153 at `test-builds/alpha-uat-153-aa54fd7`, built from
-  exact pushed revision `aa54fd7dc4dc217e66fffa6912192f3e7902c980`.
-- Latest source: `adb63898` on `origin/master`; Alpha 153 remains the latest
-  package built from `aa54fd7d`.
-  The test-only classification commit `8e38831` and B31 merge correction
-  `d64c62ff` are both included in Alpha 153.
-- `test-builds/current-test` points to Alpha 153; launch with
+- Latest package: Alpha 154 at `test-builds/alpha-uat-154-71cd815`, built from
+  exact pushed revision `71cd8158e1896d0c615605fde65a18d709975c15`.
+- Latest source: `71cd8158` on `origin/master`; application code and the Alpha
+  154 checklist are included in the package.
+- `test-builds/current-test` points to Alpha 154; launch with
   `./test-builds/current-test/run.sh`.
 - `BUILD-MANIFEST.md`, `VERIFICATION.md`, `KNOWN-LIMITATIONS.md`,
   `UAT-CHECKLIST.md` and `SHA256SUMS` are included. Hash verification passed.
   Isolated locked release build, two synthetic DB integrity checks,
-  startup/sample-open/clean-exit, diagnostics, pane-prefix, relocation and
-  checksum smokes passed. Full T4 and human acceptance were not run.
-- Previous packages: Alpha 152 (`ab6c3ce`) and Alpha 151 (`86df084`).
+  startup/sample-open/clean-exit, diagnostic-sidebar, pane-prefix, relocation
+  and checksum smokes passed. Full T4 and human acceptance were not run.
+- Retained packages: Alpha 152 (`ab6c3ce`), Alpha 153 (`aa54fd7`) and Alpha
+  154 (`71cd815`). Alpha 151 was removed after verified writable-data
+  preservation under the three-successful-package policy.
 
 ## Pane viewport restoration correction — included in Alpha 151
 
