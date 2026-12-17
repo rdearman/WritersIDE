@@ -11,9 +11,7 @@ Ctrl+I/Tab encoding is treated as Tab only while the Spell Check pane is
 focused. The compact control layout preserves room for the active word,
 suggestions and error-navigation instructions in a split pane.
 
-Verification: `cargo test --offline -p writers-ide-terminal spell_check -- --nocapture` passes four production PTY journeys (current-document review,
-Ignore All with no suggestions, non-first suggestion selection, and broader
-scope/document navigation); the focused Ignore Once state test passes 1/1 and
+Verification: `cargo test --offline -p writers-ide-terminal spell_check -- --nocapture` passes four production PTY journeys (current-document review, Ignore All with no suggestions, non-first suggestion selection, and broader scope/document navigation); the focused Ignore Once state test passes 1/1 and
 asserts that the source remains unchanged before Enter activates the selected
 control. Warnings-denied terminal Clippy, formatting, PTY Python syntax and
 `git diff --check` pass. This is targeted evidence, not T4 or human acceptance.
