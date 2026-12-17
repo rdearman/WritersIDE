@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `0cba282c`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `b875c3a0`; latest package: Alpha 158 at `b875c3a0`)
 
 ## B33 conversion metadata preservation — current increment
 
@@ -26,8 +26,10 @@ associations after reopening. The round-trip PTY passed (1/1, 26.03 seconds).
 Affected `story-storage` conversion tests passed (5/5); the existing empty-item
 conversion PTY also passed. Warnings-denied Clippy for `story-storage` and
 `writers-ide-terminal`, formatting, Python syntax and `git diff --check` pass.
-This is automated evidence only; B33 human UAT and T4 remain open. No UAT package
-has been produced from this increment yet.
+Alpha 158 was packaged from exact pushed commit `b875c3a0` after locked release
+build, generated sample database integrity checks, launch/sample-open/clean-exit,
+diagnostic and pane-prefix PTYs, relocation, and checksums. This is automated
+evidence only; B33 human UAT and T4 remain open.
 
 ## Find and Replace one-shot replacement regression — current increment
 
