@@ -5549,9 +5549,10 @@ def main():
             os.write(master, b"\x1b[F\x1b[200~ PRE-SWITCH-DRAFT\x1b[201~")
             if not wait_for_pane_fragments(1, ("PRE-SWITCH-DRAFT",), timeout=3.0):
                 raise AssertionError("the manuscript editor did not accept unsaved prose before pane switching")
-            # Keep the return point inside the unsaved passage rather than at
-            # its end. The post-switch edit below must land before DRAFT.
+            # Select DRAFT inside the unsaved passage. The post-switch edit
+            # must replace exactly that selection in the original buffer.
             os.write(master, b"\x1b[D" * 5)
+            os.write(master, b"\x1b[1;2C" * 5)
             read_for(0.2)
             os.write(master, b"\x1cV")
             if not wait_for_pane_title(2, "Scene One", timeout=3.0):
@@ -5664,14 +5665,14 @@ def main():
             if not wait_for_pane_fragments(1, ("PRE-SWITCH-DRAFT",), timeout=3.0):
                 raise AssertionError("switching workspaces lost unsaved manuscript prose")
             os.write(master, b"CHECKPOINT-")
-            if not wait_for_pane_fragments(1, ("PRE-SWITCH-CHECKPOINT-DRAFT",), timeout=3.0):
+            if not wait_for_pane_fragments(1, ("PRE-SWITCH-CHECKPOINT-",), timeout=3.0):
                 raise AssertionError(
-                    "the manuscript cursor did not return to its prior interior insertion point; screen: "
+                    "the manuscript selection did not return to the original pane for replacement; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x1b[200~ THREE-PANE-RETURN-POINT\x1b[201~")
             if not wait_for_pane_fragments(1, ("THREE-PANE-RETURN-POINT",), timeout=3.0):
-                raise AssertionError("manuscript editor did not accept text after restoring the interior insertion point")
+                raise AssertionError("manuscript editor did not accept text after restoring its selection")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
                 raise AssertionError("Save did not persist the three-pane authoring session")

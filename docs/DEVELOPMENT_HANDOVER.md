@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed: `090132e3`; latest packaged application: Alpha 155 at `5e5af02d`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed: `9bbd0143`; latest packaged application: Alpha 155 at `5e5af02d`)
 
 ## Consecutive Write or Die session regression — 17 December 2026
 
@@ -10,13 +10,13 @@ challenge records persist with independent results. The test passed (1/1,
 challenge did nothing” behavior, but does not claim a new application code
 change or human acceptance. Alpha 155 remains the latest packaged binary.
 
-## Three-pane manuscript return-point regression — 17 December 2026
+## Three-pane manuscript selection restoration regression — 17 December 2026
 
-The production authoring PTY now places the caret inside unsaved manuscript
+The production authoring PTY now selects a word inside unsaved manuscript
 text before switching from the Editor to Characters and Scene Metadata. It
-returns to the Editor, types at that restored interior insertion point, adds a
-second passage, saves, quits and verifies the exact stored prose after reopen.
-The focused test passed (`production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist`, 1/1). This establishes automated return-point coverage; it does not establish human acceptance or the complete T4 gate. No application source changed.
+returns to the Editor, replaces exactly that selection, adds a second passage,
+saves, quits and verifies the exact stored prose after reopen. The focused test
+passed (`production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist`, 1/1, 23.89s). This adds automated pane-local selection coverage; it does not establish human acceptance or the complete T4 gate. No application source changed.
 
 ## Write or Die recovery workflow — current implementation increment
 
