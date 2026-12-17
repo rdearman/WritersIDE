@@ -4,7 +4,7 @@
 
 **Current packaged UAT:** Alpha 159 source `725c272b4675764d5f1de79d267971cec2f6f3db` at `test-builds/alpha-uat-159-725c272`; launch with `./test-builds/current-test/run.sh`. It includes selectable Spell Check actions, along with the prior B33 metadata-preservation correction. The isolated locked release build, freshly generated sample database integrity, startup/sample-open/clean-exit, diagnostic sidebar, keyboard-prefix, relocation and checksum smokes passed. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. Previous Alpha UAT bundles remain governed by the safe three-package retention policy; author-owned files are preserved.
 
-**Latest pushed revision:** `2548943b` carries Grammar severity and source excerpt through on-demand and background results, replacing author-visible byte offsets. A unit test verifies a configured Warning; the production Grammar PTY verifies displayed language/severity/text, applies the correction, saves/reopens, and preserves the Outline. Strict terminal Clippy, formatting, PTY syntax and diff checks pass. The source is not yet packaged; Full T4 and human acceptance remain open.
+**Latest pushed revision:** `cf1263f7` follows selected Grammar findings in the source pane while retaining review focus, uses a revision-bound diagnostic highlight without replacing pane-local cursor/selection, and resolves Undo/Redo against the finding's Scene buffer. The production Grammar PTY passes (1/1); two focused source-buffer/view-state unit tests pass (2/2); strict terminal Clippy, formatting, PTY Python syntax and diff checks pass. Alpha 159 remains the latest verified package; Full T4 and human acceptance remain open.
 
 
 ## Release-blocking and recent UAT work

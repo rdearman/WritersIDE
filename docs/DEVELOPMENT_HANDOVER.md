@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `2548943b`; latest package: Alpha 159 at `725c272b`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `cf1263f7`; latest verified package: Alpha 159 at `725c272b`)
 
 ## Grammar review follows source without taking manuscript focus — current increment
 
@@ -17,7 +17,8 @@ Undo/Redo, source cursor/selection preservation and rendered diagnostic
 highlight. The production Grammar PTY applies a correction, advances to the
 next finding while review remains focused, saves/reopens, and confirms the
 separate Outline remains intact. Targeted verification only; human UAT and
-full T4 remain open. See #33 and #105. This increment is not yet packaged.
+full T4 remain open. The source is pushed as `cf1263f7`; Alpha 159 remains the
+latest verified package until a new bundle completes. See #33 and #105.
 
 ## Grammar diagnostic severity in the review pane — 17 December 2026
 
