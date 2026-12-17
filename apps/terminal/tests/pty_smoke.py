@@ -7849,6 +7849,14 @@ def main():
             # Startup adds the current project at index zero; the seeded
             # destination is therefore the second visible project.
             os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments(
+                (b"Creating required project-close backup", b"Esc cancels close"),
+                timeout=8.0,
+            ):
+                raise AssertionError(
+                    "switching projects did not require a verified backup; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             if not wait_for_screen_fragments((b"Target Project",), timeout=5.0):
                 raise AssertionError(
                     "Recent Projects did not open the selected book; screen: "

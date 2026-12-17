@@ -16940,16 +16940,10 @@ impl AppState {
                                         self.prompt.clear();
                                         self.start_file_browser(purpose)?;
                                         return Ok(());
-                                    } else if let Some(target) = pending_open {
+                                    } else if pending_open.is_some() {
                                         self.mode = None;
                                         self.prompt.clear();
-                                        self.switch_to_project(
-                                            target.clone(),
-                                            format!(
-                                                "Saved current project · opened {}",
-                                                target.display()
-                                            ),
-                                        )?;
+                                        self.request_project_close_after_confirmation()?;
                                     } else {
                                         self.request_project_close_after_confirmation()?;
                                     }
@@ -17534,8 +17528,9 @@ impl AppState {
             target.get_project()?.id,
         )?;
         drop(target);
-        if self.project_replacement_requires_confirmation()? {
-            self.pending_project_open = Some(path.clone());
+        let needs_confirmation = self.project_replacement_requires_confirmation()?;
+        self.pending_project_open = Some(path.clone());
+        if needs_confirmation {
             self.mode = Some('X');
             self.prompt = if self.temporary_project {
                 "Save Project and Open Selected (s) · Discard and Open Selected (d) · Cancel (Esc)"
@@ -17555,7 +17550,7 @@ impl AppState {
             };
             return Ok(());
         }
-        self.switch_to_project(path.clone(), format!("Opened project: {}", path.display()))
+        self.request_project_close_after_confirmation()
     }
     fn switch_to_open_project(
         &mut self,
@@ -34859,13 +34854,38 @@ impl AppState {
     fn request_project_close_after_confirmation(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor_preferences.backup_on_close {
+        if self.editor_preferences.backup_on_close && !self.temporary_project {
             self.mode = Some('z');
             self.prompt = "Verifying project backup before close · Esc cancels close".into();
             self.message =
                 "A verified whole-project backup will be completed before this project closes"
                     .into();
             Ok(())
+        } else {
+            self.complete_project_close_transition()
+        }
+    }
+    fn complete_project_close_transition(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(target) = self.pending_project_open.take() {
+            let discarded_stage = is_staged_project(self.app.project_root())
+                .then(|| self.app.project_root().to_owned());
+            match self.switch_to_project(
+                target.clone(),
+                format!("Opened project: {}", target.display()),
+            ) {
+                Ok(()) => {
+                    if let Some(path) = discarded_stage.as_deref() {
+                        self.cleanup_closed_temporary_project(path);
+                    }
+                    Ok(())
+                }
+                Err(error) => {
+                    self.message = format!(
+                        "The current project remains open; the selected project could not be opened: {error}"
+                    );
+                    Ok(())
+                }
+            }
         } else {
             self.close_project_to_start_screen()
         }
@@ -47587,7 +47607,9 @@ fn run(
             backup_transition_ready = false;
             if let Some(transition) = pending_backup_transition.take() {
                 match transition {
-                    PendingBackupTransition::CloseProject => s.close_project_to_start_screen()?,
+                    PendingBackupTransition::CloseProject => {
+                        s.complete_project_close_transition()?
+                    }
                     PendingBackupTransition::QuitApplication { discard_temporary } => {
                         prepare_to_quit(s, discard_temporary)?;
                         break;
@@ -47739,7 +47761,14 @@ fn run(
                     let should_quit = handle_interactive_key(s, k);
                     if previous_mode == Some('b') {
                         match k.code {
-                            KeyCode::Esc => pending_backup_transition = None,
+                            KeyCode::Esc => {
+                                pending_backup_transition = None;
+                                if s.pending_project_open.take().is_some() {
+                                    s.message =
+                                        "Project switch cancelled; the current project remains open"
+                                            .into();
+                                }
+                            }
                             KeyCode::Char('r' | 'R') => {
                                 automatic_backup_retry_at = Some(Instant::now());
                             }
@@ -47798,9 +47827,9 @@ fn run(
                         backup_transition_bypass = false;
                         match pending_backup_transition.take() {
                             Some(PendingBackupTransition::CloseProject) => {
-                                if let Err(error) = s.close_project_to_start_screen() {
+                                if let Err(error) = s.complete_project_close_transition() {
                                     s.message = format!(
-                                        "Project remains open; close failed after the explicit backup override: {error}"
+                                        "Project remains open; close/open transition failed after the explicit backup override: {error}"
                                     );
                                     needs_redraw = true;
                                 }
@@ -70443,17 +70472,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                 s.prompt.clear();
                                 if let Some(purpose) = s.pending_project_browser.take() {
                                     s.start_file_browser(purpose)?;
-                                } else if let Some(target) = s.pending_project_open.take() {
-                                    if let Err(error) = s.switch_to_project(
-                                        target.clone(),
-                                        format!(
-                                            "Saved current project · opened {}",
-                                            target.display()
-                                        ),
-                                    ) {
-                                        s.message = format!(
-                                            "Current project is saved and remains open; selected project failed to open: {error}"
-                                        );
+                                } else if s.pending_project_open.is_some() {
+                                    if let Err(error) = s.request_project_close_after_confirmation()
+                                    {
+                                        s.message =
+                                            format!("Current project remains open: {error}");
                                     }
                                 } else if let Err(error) =
                                     s.request_project_close_after_confirmation()
@@ -70483,18 +70506,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.prompt.clear();
                     if let Some(purpose) = s.pending_project_browser.take() {
                         s.start_file_browser(purpose)?;
-                    } else if let Some(target) = s.pending_project_open.take() {
-                        let discarded_stage = is_staged_project(s.app.project_root())
-                            .then(|| s.app.project_root().to_owned());
-                        if let Err(error) = s.switch_to_project(
-                            target.clone(),
-                            format!("Discarded unsaved changes · opened {}", target.display()),
-                        ) {
-                            s.message = format!(
-                                "Unsaved changes were discarded; the current project remains open because the selected project failed to open: {error}"
-                            );
-                        } else if let Some(path) = discarded_stage.as_deref() {
-                            s.cleanup_closed_temporary_project(path);
+                    } else if s.pending_project_open.is_some() {
+                        if let Err(error) = s.request_project_close_after_confirmation() {
+                            s.message = format!("Project remains open: {error}");
                         }
                     } else if let Err(error) = s.request_project_close_after_confirmation() {
                         s.message = format!("Project remains open: {error}");

@@ -1,4 +1,23 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation: `a49489ea`; latest packaged application: Alpha 156 at `a3fdf641`)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation: Open/Recent project backup gate in progress; latest pushed implementation: `a49489ea`; latest packaged application: Alpha 156 at `a3fdf641`)
+
+## Open/Recent project replacement backup — current increment
+
+Opening a different project through the author-facing Open/Recent routes now
+uses the same enabled-by-default verified backup gate as File → Close Project.
+This includes clean projects: the prior project is archived before replacement.
+Temporary startup projects are excluded. If the backup completes, WIDE opens
+the selected project; cancellation retains the current project. An explicit
+Close Anyway choice can continue after backup failure. This uses the existing
+pending-project path and does not change tutorial/internal project switches.
+
+The production Recent Projects PTY opens a second project, observes the backup
+progress state, restores the source archive and verifies its manuscript text;
+the existing Close Project and normal-exit PTYs still pass. Focused backup
+regressions, format, Python syntax, diff checks and warnings-denied
+terminal/storage Clippy are the verification scope; no T4 or human acceptance.
+Backup status is now wired for explicit close, Open/Recent replacement and
+normal application exit. Tiered retention, history, timed-trigger UAT, mounted
+destination and broader disconnect drills remain outstanding.
 
 ## Changed-only backup preference — current increment
 
@@ -34,8 +53,7 @@ attempt exposed a stale harness prompt expectation; updating the assertion to
 the implemented wording resolved it. No full T4 was run; human acceptance is
 pending.
 
-Still outstanding under #70: transition to another project currently bypasses
-the explicit Close Project backup gate; retention is flat-count rather than
+Still outstanding under #70: retention is flat-count rather than
 tiered; backup history, timed-trigger UAT and
 cross-platform verification remain. These are not represented as complete.
 

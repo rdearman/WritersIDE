@@ -7636,7 +7636,20 @@ fn recent_projects_opens_the_selected_book_from_the_production_menu_pty() {
     let root = tempfile::tempdir().unwrap();
     let current_path = root.path().join("Current Project");
     let target_path = root.path().join("Target Project");
-    let current = WriterApp::create_project(&current_path, "Current Book").unwrap();
+    let mut current = WriterApp::create_project(&current_path, "Current Book").unwrap();
+    let current_id = current.get_project().unwrap().id.to_string();
+    let current_chapter = current.create_chapter(None, "Current Chapter", 0).unwrap();
+    let current_scene = current
+        .create_scene(current_chapter, "Current Scene", 0)
+        .unwrap();
+    let (_, current_hash) = current.load_scene_text(current_scene).unwrap();
+    current
+        .save_scene_text(
+            current_scene,
+            Some(&current_hash),
+            "Saved before opening another project.",
+        )
+        .unwrap();
     let mut target = WriterApp::create_project(&target_path, "The Different Book").unwrap();
     let chapter = target
         .create_chapter(None, "The Target Chapter", 0)
@@ -7678,6 +7691,20 @@ fn recent_projects_opens_the_selected_book_from_the_production_menu_pty() {
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
         "Text from the selected recent book."
+    );
+    let backup_directory = home.join("data/writers-ide/backups").join(current_id);
+    let archive = std::fs::read_dir(&backup_directory)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|extension| extension == "zip"))
+        .expect("opening a different project creates a verified backup of the source");
+    let restored_path = root.path().join("Restored Previous Project");
+    story_storage::ProjectStore::restore_archive_to(&archive, &restored_path).unwrap();
+    let restored = WriterApp::open_project(&restored_path).unwrap();
+    assert_eq!(
+        restored.load_scene_text(current_scene).unwrap().0,
+        "Saved before opening another project."
     );
 }
 
