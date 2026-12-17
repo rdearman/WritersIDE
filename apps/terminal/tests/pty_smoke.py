@@ -326,6 +326,8 @@ def main():
     find_replace_one_shot = modes == ["find-replace-one-shot"]
     find_replace_regex = modes == ["find-replace-regex"]
     find_replace_invalid_regex = modes == ["find-replace-invalid-regex"]
+    find_replace_wildcard = modes == ["find-replace-wildcard"]
+    find_replace_zero_width_regex = modes == ["find-replace-zero-width-regex"]
     delete_sentence = modes == ["delete-sentence"]
     same_chapter_move = modes == ["same-chapter-move"]
     structural_move = modes == ["structural-move"]
@@ -13412,6 +13414,85 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after invalid-regex recovery")
             print("PTY invalid-regex recovery passed: malformed regex leaves both fields usable and does not alter manuscript content.")
+            return
+
+        if find_replace_wildcard:
+            wildcard_start = len(output)
+            os.write(master, b"\x1b[21~")  # F10 opens the menu bar.
+            read_for(0.2)
+            os.write(master, b"\x1b[C")  # Edit menu.
+            select_visible_menu_item("Find and Replace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), wildcard_start, timeout=3.0):
+                raise AssertionError("Find and Replace did not open for wildcard replacement")
+            os.write(master, b"c?t\x1bt\tfox\r")  # Wildcard mode, then review.
+            if not wait_for_screen_fragments(
+                (b"Wildcard", b"Match 1/1", b"Original", b"The cat waits.", b"The fox waits."),
+                wildcard_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "wildcard review did not show its distinct match and proposal; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\r")  # Apply the reviewed replacement.
+            if not wait_for_screen_fragments((b"Applied 1 replacement",), wildcard_start, timeout=4.0):
+                raise AssertionError("wildcard replacement did not apply from the review")
+            os.write(master, b"\x13")  # Ctrl+S.
+            if not wait_for_screen_fragments((b"Saved",), wildcard_start, timeout=4.0):
+                raise AssertionError("wildcard replacement did not save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after wildcard replacement")
+            print("PTY wildcard replacement passed: wildcard syntax is distinct from regex, the reviewed proposal applies, and exact text persists.")
+            return
+
+        if find_replace_zero_width_regex:
+            zero_width_start = len(output)
+            os.write(master, b"\x1b[21~")  # F10 opens the menu bar.
+            read_for(0.2)
+            os.write(master, b"\x1b[C")  # Edit menu.
+            select_visible_menu_item("Find and Replace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), zero_width_start, timeout=3.0):
+                raise AssertionError("Find and Replace did not open for zero-width regex replacement")
+            os.write(master, b"\\b\x1bt\x1bt\t|\r")  # Regex word-boundary insertion.
+            if not wait_for_screen_fragments(
+                (b"Regex", b"Match 1/6", b"Original", b"The cat waits.", b"|The| |cat| |waits|."),
+                zero_width_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "zero-width regex review was not rendered safely; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\r")  # Apply all reviewed zero-width matches.
+            if not wait_for_screen_fragments(
+                (b"Applied 6 replacement(s) to 1 scene(s)",), zero_width_start, timeout=4.0
+            ):
+                raise AssertionError(
+                    "zero-width regex replacements did not apply from the review; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x13")  # Ctrl+S.
+            if not wait_for_screen_fragments((b"Saved",), zero_width_start, timeout=4.0):
+                raise AssertionError("zero-width regex replacement did not save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after zero-width regex replacement")
+            print("PTY zero-width regex replacement passed: reviewed word-boundary insertions apply safely and persist without corrupting Unicode text.")
             return
 
         if bulk_outline_insert:
