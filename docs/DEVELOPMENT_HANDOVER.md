@@ -22,10 +22,23 @@ This does not implement one-step structural Undo; archived Scenes and snapshots
 remain the existing recovery route. Merge scope remains adjacent sibling
 Scenes, and human acceptance is still open.
 
-Latest source `d64c62ff` is pushed to `origin/master`; Alpha 152 remains the
-latest package and does not contain this change. Package the next UAT candidate
-at the next suitable author-facing checkpoint; do not label this source as
-human accepted or fully T4 verified.
+This correction is included in Alpha 153 below. Do not label it human accepted
+or fully T4 verified.
+
+## Alpha UAT 153 — 17 December 2026
+
+- Package: `test-builds/alpha-uat-153-aa54fd7`, built from exact pushed source
+  `aa54fd7dc4dc217e66fffa6912192f3e7902c980`.
+- `test-builds/current-test/run.sh` launches it. Package checksums all verify;
+  the manifest records the exact source. Isolated locked release build,
+  synthetic sample-project integrity checks, launch/sample-open/clean-exit,
+  diagnostics, pane-prefix and relocation smoke tests passed.
+- Checklist: `test-builds/alpha-uat-153-aa54fd7/UAT-CHECKLIST.md`, including
+  the B31 merge retest appended from `tools/ALPHA_153_UAT_CHECKLIST.md`.
+- Full T4 was not run. This is an exploratory Alpha, not a Beta release
+  candidate; human acceptance remains pending. Three managed packages remain:
+  Alpha 151, 152 and 153. Alpha 150 was removed only after verified writable
+  data preservation.
 
 ## Historical terminal suite failure classification — 17 December 2026
 
@@ -68,21 +81,19 @@ predecessor package; Alpha 152 is now available for author retest.
 
 ## Latest pushed and packaged checkpoint
 
-- Latest package: Alpha 152 at `test-builds/alpha-uat-152-ab6c3ce`, built from
-  exact pushed revision `ab6c3ce255e456e03b6697a4e9ba0188a3973d31`.
-- Latest source: `d64c62ff` on `origin/master`; B31 merge rollback is the latest
-  functional correction. `8e38831` corrected three stale test assumptions and
-  recorded six formerly unclassified historical terminal failures as
-  individually passing targeted tests. Alpha 152 remains the latest packaged
-  candidate and predates both later source checkpoints.
-- `test-builds/current-test` points to Alpha 152; launch with
+- Latest package: Alpha 153 at `test-builds/alpha-uat-153-aa54fd7`, built from
+  exact pushed revision `aa54fd7dc4dc217e66fffa6912192f3e7902c980`.
+- Latest source: `aa54fd7d` on `origin/master`; Alpha 152 remains a fallback.
+  The test-only classification commit `8e38831` and B31 merge correction
+  `d64c62ff` are both included in Alpha 153.
+- `test-builds/current-test` points to Alpha 153; launch with
   `./test-builds/current-test/run.sh`.
 - `BUILD-MANIFEST.md`, `VERIFICATION.md`, `KNOWN-LIMITATIONS.md`,
   `UAT-CHECKLIST.md` and `SHA256SUMS` are included. Hash verification passed.
   Isolated locked release build, two synthetic DB integrity checks,
   startup/sample-open/clean-exit, diagnostics, pane-prefix, relocation and
   checksum smokes passed. Full T4 and human acceptance were not run.
-- Previous packages: Alpha 151 (`86df084`) and Alpha 150 (`267f386`).
+- Previous packages: Alpha 152 (`ab6c3ce`) and Alpha 151 (`86df084`).
 
 ## Pane viewport restoration correction — included in Alpha 151
 
