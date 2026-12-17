@@ -9777,6 +9777,51 @@ fn write_or_die_setup_is_discoverable_and_starts_from_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Write or Die Kamikaze");
+    let mut app = WriterApp::create_project(&project, "Write or Die Kamikaze").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "FIRST-PROSE-ANCHOR")
+        .unwrap();
+    drop(app);
+
+    let result = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("challenge-kamikaze")
+        .output()
+        .expect("exercise repeated Kamikaze inactivity through the production PTY");
+    assert!(
+        result.status.success(),
+        "Kamikaze PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "FIRST-PROSE-ANCHOR"
+    );
+    let challenges = reopened.list_writing_challenges().unwrap();
+    assert_eq!(challenges.len(), 1);
+    assert_eq!(challenges[0].mode, "kamikaze");
+    assert_eq!(challenges[0].words_deleted, 3);
+    assert_eq!(challenges[0].pauses_consumed, 1);
+    assert_eq!(challenges[0].outcome, "quit");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn split_editor_panes_switch_and_save_independent_scenes_in_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

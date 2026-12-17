@@ -24,8 +24,14 @@ image, saves/quits, reopens the project, and verifies identical image bytes in
 EPUB and DOCX. GitHub #105/#67/#84 were updated. No T4 or human acceptance is
 claimed. The package checklist-generation correction is committed/pushed in
 `b0f8b1e5`; Alpha 143 now carries the complete acceptance wording. Next:
-continue retained Beta 1 work, starting with the mandatory Write or Die
-workflow. Do not stage `.serena/`, `UAT/`, Python caches or user-owned data.
+continue retained Beta 1 work. The Write or Die runtime was additionally
+exercised through a new real-timer production PTY journey: configured via the
+visible dialogue, grace pause observed, repeated exact one-word penalties,
+typing resumed before the next tick, penalty re-armed, challenge finished, and
+original manuscript verified unchanged. Its challenge record reported one
+pause and three words deleted. This focused run passed; human acceptance and
+full T4 remain open. Do not stage `.serena/`, `UAT/`, Python caches or
+user-owned data.
 
 # Character metadata extension — working checkpoint, 17 December 2026
 

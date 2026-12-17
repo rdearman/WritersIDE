@@ -291,6 +291,7 @@ def main():
     pane_close_unsaved = modes == ["pane-close-unsaved"]
     challenge_buffer = modes == ["challenge-buffer"]
     challenge_setup = modes == ["challenge-setup"]
+    challenge_kamikaze = modes == ["challenge-kamikaze"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
     startup_project_open = modes == ["startup-project-open"]
@@ -768,6 +769,29 @@ def main():
         rows = terminal_snapshot(output, screen_rows, screen_columns)
         visible = "".join("".join(rows).split())
         return all(marker.decode("utf-8").replace(" ", "") in visible for marker in markers)
+
+    def assert_challenge_text(expected, forbidden, context):
+        rows = terminal_snapshot(output, screen_rows, screen_columns)
+        visible = "".join("".join(rows).split())
+        if expected.replace(" ", "") not in visible or any(
+            marker.replace(" ", "") in visible for marker in forbidden
+        ):
+            raise AssertionError(
+                f"Kamikaze {context}: rendered isolated draft did not match; "
+                f"expected {expected!r}, forbidden {forbidden!r}, screen {rows!r}"
+            )
+
+    def wait_for_challenge_text(expected, forbidden, context, timeout=4.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            visible = "".join("".join(rows).split())
+            if expected.replace(" ", "") in visible and all(
+                marker.replace(" ", "") not in visible for marker in forbidden
+            ):
+                return
+            read_for(0.1)
+        assert_challenge_text(expected, forbidden, context)
 
     def wait_for_pane_title(number, title, timeout=5.0):
         """Require the requested view name in the same pane-title row."""
@@ -9232,7 +9256,7 @@ def main():
             print("PTY dirty-pane close passed: closing a view retained its unsaved document buffer.")
             return
 
-        if challenge_buffer or challenge_setup:
+        if challenge_buffer or challenge_setup or challenge_kamikaze:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
@@ -9245,7 +9269,7 @@ def main():
                 raise AssertionError("Scene One did not open in the manuscript editor")
 
             challenge_start = len(output)
-            if challenge_setup:
+            if challenge_setup or challenge_kamikaze:
                 os.write(master, b"\x10Write or Die")
                 if not wait_for_screen_fragments((b"Write or Die",), challenge_start, timeout=3.0):
                     raise AssertionError("Write or Die was not discoverable in the command palette")
@@ -9256,7 +9280,17 @@ def main():
                     timeout=3.0,
                 ):
                     raise AssertionError("Write or Die setup fields were not visible; screen: " + repr(terminal_snapshot(output, 24, 80)))
-                os.write(master, b"\t" * 7 + b"\r")
+                if challenge_kamikaze:
+                    # Exercise the author-facing setup with short but real
+                    # monotonic timers: target=100, Kamikaze, 2s idle, one
+                    # grace pause and exactly one word per penalty tick.
+                    os.write(
+                        master,
+                        b"\x01" + b"100" + b"\t\t\x1b[B\t\x01" + b"2"
+                        + b"\t\x01" + b"1" + b"\t\x01" + b"1" + b"\t\t\r",
+                    )
+                else:
+                    os.write(master, b"\t" * 7 + b"\r")
                 expected_start = b"Writing Challenge"
             else:
                 os.write(master, b"\x10")
@@ -9269,11 +9303,44 @@ def main():
                     "writing challenge did not start; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"CHALLENGE-DRAFT-ONLY")
-            if not wait_for_screen_fragments(
-                (b"CHALLENGE-DRAFT-ONLY",), challenge_start, timeout=3.0
-            ):
-                raise AssertionError("challenge text was not entered in the active challenge buffer")
+            if challenge_kamikaze:
+                os.write(master, b"alpha beta gamma delta")
+                wait_for_challenge_text("alpha beta gamma delta", (), "initial draft")
+
+                if not wait_for_fragments((b"grace pause used",), challenge_start, timeout=3.5):
+                    raise AssertionError("the first real inactivity interval did not consume its grace pause")
+                assert_challenge_text("alpha beta gamma delta", (), "after grace pause")
+                wait_for_challenge_text("alpha beta gamma", ("delta",), "after first penalty", timeout=3.5)
+                wait_for_challenge_text("alpha beta", ("gamma",), "after repeated inactivity", timeout=3.5)
+
+                os.write(master, b" RESUMED")
+                wait_for_challenge_text("alpha beta RESUMED", (), "after typing resumed")
+                read_for(0.8)
+                assert_challenge_text("alpha beta RESUMED", (), "shortly after typing resumed")
+                wait_for_challenge_text("alpha beta", ("RESUMED",), "after re-armed penalty", timeout=3.5)
+
+                os.write(master, b"\x10challenge-finish\r")
+                if not wait_for_screen_fragments(
+                    (b"YOU HAVE FAILED", b"FIRST-PROSE-ANCHOR"), timeout=4.0
+                ):
+                    raise AssertionError("finishing Kamikaze did not restore the original manuscript")
+                request_saved_quit()
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after Kamikaze")
+                print("PTY Kamikaze workflow passed: real grace, repeated one-word penalties, resumed writing and re-armed inactivity.")
+                return
+            else:
+                os.write(master, b"CHALLENGE-DRAFT-ONLY")
+                if not wait_for_screen_fragments(
+                    (b"CHALLENGE-DRAFT-ONLY",), challenge_start, timeout=3.0
+                ):
+                    raise AssertionError("challenge text was not entered in the active challenge buffer")
 
             os.write(master, b"\x10challenge-finish\r")
             if not wait_for_screen_fragments(
