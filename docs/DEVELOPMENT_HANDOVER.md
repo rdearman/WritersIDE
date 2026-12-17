@@ -34,6 +34,9 @@ checks pass. These checks do not
 establish human acceptance of all wildcard/regex edge cases or
 Windows Terminal/SSH/tmux behavior.
 
+The active-match review PTY also passes at the harness's larger 30×180 terminal
+size (`WIDE_PTY_DEBUG=1`); the focused group uses the normal 24×80 size.
+
 ## Last verified backup status — current increment
 
 File → **Backup Status…** now shows the most recent successful automatic
