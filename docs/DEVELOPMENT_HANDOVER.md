@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation: configurable changed-only backup in progress; latest pushed implementation: `6b838a53`; latest packaged application: Alpha 156 at `a3fdf641`)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation: `a49489ea`; latest packaged application: Alpha 156 at `a3fdf641`)
 
 ## Changed-only backup preference — current increment
 
