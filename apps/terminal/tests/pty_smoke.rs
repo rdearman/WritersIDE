@@ -4280,11 +4280,27 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
     let recipe = reopened.get_compile_configuration("review").unwrap();
     let second_identity = format!("group:{second_section}");
     assert!(!recipe.presentation.include_section_titles);
+    assert!(!recipe.presentation.include_chapter_titles);
+    assert!(!recipe.presentation.include_scene_titles);
     assert!(recipe.presentation.include_table_of_contents);
     assert!(!recipe.presentation.include_group_titles);
     assert!(!recipe.presentation.include_matter_titles);
     assert_eq!(
         recipe.presentation.heading_overrides.get(&second_identity),
+        Some(&story_document::HeadingVisibility::Show)
+    );
+    assert_eq!(
+        recipe
+            .presentation
+            .heading_overrides
+            .get(&format!("group:{second_chapter}")),
+        Some(&story_document::HeadingVisibility::Show)
+    );
+    assert_eq!(
+        recipe
+            .presentation
+            .heading_overrides
+            .get(&format!("unit:{second_scene}")),
         Some(&story_document::HeadingVisibility::Show)
     );
     assert_eq!(
@@ -4297,8 +4313,29 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
     assert!(compiled.contains("# Contents"), "{compiled}");
     assert!(compiled.contains("[Part One](#"), "{compiled}");
     assert!(!compiled.contains("[Part Two](#"), "{compiled}");
-    assert!(!compiled.contains("# Part One\n"), "{compiled}");
+    let headings = compiled
+        .lines()
+        .filter(|line| line.starts_with('#'))
+        .collect::<Vec<_>>();
+    for hidden in ["Part One", "Chapter One", "First Scene"] {
+        assert!(
+            !headings.iter().any(|heading| heading.contains(hidden)),
+            "hidden heading {hidden:?} leaked into Markdown headings: {headings:?}"
+        );
+    }
     assert!(compiled.contains("# Part Two {"), "{compiled}");
+    assert!(
+        headings
+            .iter()
+            .any(|heading| heading.contains("Second Chapter")),
+        "{headings:?}"
+    );
+    assert!(
+        headings
+            .iter()
+            .any(|heading| heading.contains("Second Scene")),
+        "{headings:?}"
+    );
     assert!(compiled.contains("First section prose."), "{compiled}");
     assert!(compiled.contains("Second section prose."), "{compiled}");
 
@@ -4341,8 +4378,14 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
     assert!(
         !first_epub_chapter.contains("<h1>Part One")
             && !first_epub_chapter.contains("<h2>Part One")
-            && !first_epub_chapter.contains("<h3>Part One"),
-        "hidden Section title leaked into EPUB headings: {first_epub_chapter}"
+            && !first_epub_chapter.contains("<h3>Part One")
+            && !first_epub_chapter.contains("<h1>Chapter One")
+            && !first_epub_chapter.contains("<h2>Chapter One")
+            && !first_epub_chapter.contains("<h3>Chapter One")
+            && !first_epub_chapter.contains("<h1>First Scene")
+            && !first_epub_chapter.contains("<h2>First Scene")
+            && !first_epub_chapter.contains("<h3>First Scene"),
+        "hidden Section/Chapter/Scene title leaked into EPUB headings: {first_epub_chapter}"
     );
     assert!(
         second_epub_chapter.contains("<h1>Part Two")
@@ -4350,6 +4393,14 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
             || second_epub_chapter.contains("<h3>Part Two"),
         "selected-item Show override did not reach EPUB output: {second_epub_chapter}"
     );
+    for shown in ["Second Chapter", "Second Scene"] {
+        assert!(
+            second_epub_chapter.contains(&format!("<h1>{shown}"))
+                || second_epub_chapter.contains(&format!("<h2>{shown}"))
+                || second_epub_chapter.contains(&format!("<h3>{shown}")),
+            "item Show override for {shown:?} did not reach EPUB output: {second_epub_chapter}"
+        );
+    }
     assert_eq!(
         reopened.load_scene_text(first_scene).unwrap().0,
         "First section prose."

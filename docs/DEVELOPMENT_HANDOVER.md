@@ -139,6 +139,12 @@ synthetic Book rather than assuming an obsolete default. It verifies the DOCX
 browser route, visible success, and actual manuscript content in the output;
 1/1 passes (4.86s). Human publication acceptance and full T4 remain open.
 
+## Publication heading/TOC visibility across hierarchy — current source
+
+Extended the production `production_pty_publication_heading_and_toc_controls_compile_as_configured` author journey. It changes the visible profile defaults to hide Section, Chapter and Scene headings, then sets per-item Show overrides at each hierarchy level and independently omits one Section's TOC entry. After saving, it verifies effective settings, Markdown heading lines, actual EPUB XHTML headings, TOC links and retained manuscript prose. It passes 1/1 (46.30s); no application defect was found in this workflow.
+
+The first expanded run failed because the PTY sent two Escape bytes in one write and proceeded while the profile chooser was still on screen. The captured screen showed the chooser overlay and the outline selection remained on Part Two. The harness now waits for each rendered chooser/close transition before navigating to the Chapter and Scene; the complete route passes. Failure log: `/tmp/wide-publication-heading-matrix.log`; screen evidence: `/tmp/wide-publication-heading-debug.log`; successful run: `/tmp/wide-publication-heading-recheck.log`. This corrects test synchronization only and does not constitute human acceptance of UAT 104-010 or the publication controls. No T4 was run.
+
 ## Write or Die author workflow recheck — current code
 
 The first latest serialized `write_or_die` group passed 5/6 (147.05s); its
