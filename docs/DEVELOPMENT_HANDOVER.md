@@ -1,20 +1,20 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `d6a9b10d`; latest package: Alpha 162)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation checkpoint: `6d19c8c7`; latest package: Alpha 163)
 
-Latest pushed implementation commit: `d6a9b10da05f21d8246dff09202af79978d8ded3`. Since `d38f3bf3`, the source adds opt-in timing for challenge-draft checkpoints and expanded production publication heading/TOC verification across Section, Chapter and Scene headings in Markdown and EPUB. The Write or Die serial group has one unreproduced partial-input failure followed by a full 6/6 serial pass; keep that concern open. The publication PTY passes 1/1. Formatting, affected-terminal strict Clippy, Python syntax and diff checks pass. Alpha 162 predates these updates. No T4 or human acceptance is claimed. The working tree has only the protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
+Latest pushed revision: `6d19c8c7a017d447701e62a2a2840c08b5e3c775`. The prior implementation commit `d6a9b10d` adds expanded production publication heading/TOC verification across Section, Chapter and Scene headings in Markdown and EPUB; the following checkpoint updates the current handover. The Write or Die serial group had one unreproduced partial-input failure followed by a full 6/6 serial pass; keep that concern open. The publication PTY passes 1/1. Formatting, affected-terminal strict Clippy, Python syntax and diff checks pass. Alpha 163 packages this exact revision. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
-## Alpha UAT 162 package checkpoint
+## Alpha UAT 163 package checkpoint
 
-Alpha 162 is published at `test-builds/alpha-uat-162-74b337a` from exact
-pushed revision `74b337a022217206ebe89df4131b64cad652fe17`. The reusable
-packager completed the isolated locked release build, synthetic-project
-integrity checks, checksum verification, atomic relocation, launch/sample-open/
-clean-exit smoke, pane-prefix regression smoke and diagnostic-sidebar
-production PTY. `test-builds/current-test` points to Alpha 162. Retention has
-left Alpha 160–162 as the three current managed packages. No complete T4 was
-run; this is an exploratory snapshot and human acceptance is pending. The
-package's `VERIFICATION.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`
-record the exact evidence and limitations. The source worktree has only the
-pre-existing protected untracked `.serena/`, `UAT/` and Python cache paths.
+Alpha 163 is published at `test-builds/alpha-uat-163-6d19c8c` from exact
+pushed revision `6d19c8c7a017d447701e62a2a2840c08b5e3c775`; launch with
+`./test-builds/current-test/run.sh`. Build source was fetched into the
+packager's detached worktree and compiled with the locked workspace release
+configuration. Generated sample database integrity, immutable checksum
+verification before/after relocation, startup/sample-open/clean-exit smoke,
+diagnostic-sidebar PTY and prefix-navigation regression passed. The package
+records the exact revision and explicitly states that T4 was not run and
+human acceptance is pending. `current-test` points to Alpha 163. Safe
+retention kept Alpha 161–163; it verified writable data before removing Alpha
+160. Existing unmanaged author data was not deleted.
 
 Latest GitHub check: #105 has no newer author UAT report; recent comments are
 verification updates from this development session. #120 remains the controlling
