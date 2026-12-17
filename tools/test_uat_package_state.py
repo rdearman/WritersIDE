@@ -62,6 +62,16 @@ class UatPackageStateTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
+    def test_unquoted_checklist_heredoc_escapes_markdown_backticks(self):
+        script = pathlib.Path(__file__).with_name("package_uat.sh").read_text(encoding="utf-8")
+        start = script.index('cat > "$BUNDLE_STAGE/UAT-CHECKLIST.md" <<EOF')
+        end = script.index("\nEOF", start + 1)
+        for line_number, line in enumerate(script[start:end].splitlines(), start=1):
+            self.assertFalse(
+                "`" in line and "\\`" not in line,
+                f"unescaped Markdown backtick in expanded UAT checklist heredoc line {line_number}: {line}",
+            )
+
     def test_fixture_samples_are_classified_only_when_unmodified(self):
         projects = pathlib.Path(__file__).resolve().parents[1] / "test-builds/alpha-uat-107-3b6cd83/data/projects"
         if not projects.is_dir():
