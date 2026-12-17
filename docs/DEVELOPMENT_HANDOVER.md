@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `17c29082`; latest package: Alpha 158 at `b875c3a0`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `97dec68a`; latest package: Alpha 158 at `b875c3a0`)
 
 ## Narrative Analytics production navigation — current increment
 
