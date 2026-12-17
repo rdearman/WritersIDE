@@ -569,6 +569,15 @@ struct PendingSceneCharacterEdit {
     inline_created: bool,
 }
 
+#[derive(Clone, Debug)]
+struct PendingSceneSplit {
+    scene_id: SceneId,
+    expected_hash: String,
+    split_byte: usize,
+    prefix: String,
+    suffix: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BulkSceneAssociationField {
     PovCharacter,
@@ -636,6 +645,7 @@ struct AppState {
     message: String,
     help_panel: Option<HelpPanel>,
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
+    pending_scene_split: Option<PendingSceneSplit>,
     pending_scene_custom_field_targets: Vec<SceneId>,
     pending_owner_custom_field: Option<(story_core::CustomFieldOwner, story_core::FieldId)>,
     pending_owner_custom_field_management:
@@ -1699,6 +1709,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "edit.select-word",
         "edit.select-sentence",
         "edit.select-paragraph",
+        "document.split-at-caret",
         "search.find-next",
         "search.find-previous",
         "search.find-panel",
@@ -2915,6 +2926,7 @@ enum CommandAction {
     NewScratchBuffer,
     SaveBuffer,
     SaveBufferAs,
+    SplitCurrentDocument,
     OpenMenuCategory(usize),
     OpenRecentProjects,
     NewProject,
@@ -3594,6 +3606,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 8,
             advanced: false,
             action: CommandAction::ToggleSceneInclusion,
+        },
+        CommandSpec {
+            id: "document.split-at-caret",
+            label: "Split Document at Caret or Selection…",
+            description: "Split the focused Scene into two adjacent Scenes at the caret or selected passage",
+            category: "Edit",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["split document", "split scene", "split at selection"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Manuscript Structure",
+            menu_priority: 20,
+            advanced: false,
+            action: CommandAction::SplitCurrentDocument,
         },
         CommandSpec {
             id: "view.formatting-marks",
@@ -11256,6 +11283,7 @@ impl AppState {
             message,
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -25675,6 +25703,70 @@ impl AppState {
         }
     }
 
+    fn start_split_current_document(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(scene_id) = self.focused_scene_id() else {
+            return Err("focus a Scene manuscript buffer before splitting it".into());
+        };
+        let buffer_id = format!("scene:{scene_id}");
+        if self.focused_registered_buffer_identity() != Some(buffer_id.as_str())
+            || self
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.continuous_edit.is_some())
+        {
+            return Err("split a Scene from its own manuscript pane; continuous manuscript views must be split from a Scene editor".into());
+        }
+        if self.focused_pane_is_dirty_for_buffer(&buffer_id) {
+            self.persist_manuscript_buffer(&buffer_id)?;
+        }
+        let buffer = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("the focused Scene buffer is no longer loaded")?;
+        let source = buffer.lines().join("\n");
+        let (split_byte, prefix, suffix, suggested_title) =
+            if let Some(((start_row, start_col), (end_row, end_col))) = self.selection_bounds() {
+                let start = editor_position_byte(buffer.lines(), start_row, start_col);
+                let end = editor_position_byte(buffer.lines(), end_row, end_col);
+                let selected = source
+                    .get(start..end)
+                    .ok_or("the selected passage is no longer valid in this Scene")?;
+                let title = selected.split_whitespace().collect::<Vec<_>>().join(" ");
+                (
+                    end,
+                    source[..start].to_owned(),
+                    source[end..].to_owned(),
+                    title,
+                )
+            } else {
+                let split = editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1);
+                (
+                    split,
+                    source[..split].to_owned(),
+                    source[split..].to_owned(),
+                    String::new(),
+                )
+            };
+        self.pending_scene_split = Some(PendingSceneSplit {
+            scene_id,
+            expected_hash: buffer.saved_hash.clone(),
+            split_byte,
+            prefix,
+            suffix,
+        });
+        self.mode = Some('S');
+        self.prompt = suggested_title;
+        self.prompt_cursor = self.prompt.len();
+        self.prompt_selection_anchor = None;
+        self.message = "Split Scene · selected text becomes the new Scene title and is removed from prose; otherwise split at the caret · Enter confirms · Esc cancels".into();
+        Ok(())
+    }
+
+    fn focused_pane_is_dirty_for_buffer(&self, buffer_id: &str) -> bool {
+        self.editor
+            .get_buffer(buffer_id)
+            .is_some_and(|buffer| buffer.dirty)
+    }
+
     fn save_named_buffer(
         &mut self,
         id: &str,
@@ -33610,6 +33702,11 @@ impl AppState {
             }
             CommandAction::SaveBuffer => self.save_buffer(false)?,
             CommandAction::SaveBufferAs => self.save_buffer(true)?,
+            CommandAction::SplitCurrentDocument => {
+                if let Err(error) = self.start_split_current_document() {
+                    self.message = format!("Document was not split: {error}");
+                }
+            }
             CommandAction::WindowOnly => self.keep_only_focused_window()?,
             CommandAction::WriteSelectedChapter => self.write_selected_chapter()?,
             CommandAction::CreateSection => {
@@ -34303,6 +34400,73 @@ impl AppState {
             prompt.trim().to_owned()
         };
         self.hidden_command_prefix_len = None;
+        if mode == Some('S') {
+            if cmd.trim().is_empty() {
+                self.mode = Some('S');
+                self.prompt = cmd;
+                self.prompt_cursor = self.prompt.len();
+                self.message =
+                    "Scene not split · enter a title for the new Scene or press Esc to cancel"
+                        .into();
+                return Ok(());
+            }
+            let Some(pending) = self.pending_scene_split.take() else {
+                self.message = "Scene split cancelled · no pending document operation".into();
+                return Ok(());
+            };
+            let result = self.app.split_scene_document(
+                pending.scene_id,
+                &pending.expected_hash,
+                pending.split_byte,
+                &cmd,
+                &pending.prefix,
+                &pending.suffix,
+            );
+            let (created, prefix_hash, _suffix_hash) = match result {
+                Ok(result) => result,
+                Err(error) => {
+                    self.pending_scene_split = Some(pending);
+                    self.mode = Some('S');
+                    self.prompt = cmd;
+                    self.prompt_cursor = self.prompt.len();
+                    self.message =
+                        format!("Scene was not split: {error} · correct the title or cancel");
+                    return Ok(());
+                }
+            };
+            let source_buffer_id = format!("scene:{}", pending.scene_id);
+            let prefix_lines = manuscript_editor_lines(&pending.prefix);
+            if let Some(buffer) = self.editor.get_buffer_mut(&source_buffer_id) {
+                buffer.replace_lines(prefix_lines.clone());
+                buffer.undo_stack.clear();
+                buffer.redo_stack.clear();
+            }
+            self.editor.mark_saved(&source_buffer_id, prefix_hash);
+            let final_row = prefix_lines.len().saturating_sub(1);
+            let final_column = prefix_lines
+                .last()
+                .map(|line| line.graphemes(true).count())
+                .unwrap_or(0);
+            for pane in &mut self.pane_states.panes {
+                if pane.source_key == source_buffer_id {
+                    pane.cursor = (final_row, final_column);
+                    pane.editor_selection = None;
+                    pane.selection_anchor = None;
+                    pane.text_selection_anchor = None;
+                    pane.scroll = pane.scroll.min(final_row);
+                }
+            }
+            self.refresh()?;
+            self.open_scene(created)?;
+            self.mode = None;
+            self.prompt.clear();
+            self.prompt_selection_anchor = None;
+            self.message = format!(
+                "Split Scene into two adjacent documents · created “{}”",
+                cmd.trim()
+            );
+            return Ok(());
+        }
         if mode == Some('Y') {
             if self.workspace == Workspace::Characters
                 && self
@@ -51399,7 +51563,7 @@ fn draw_character_choice_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         return;
     };
     let area = diagnostics::workspace_area(f.area());
-    let width = area.width.min(54).max(24);
+    let width = area.width.clamp(24, 54);
     let height = (picker.choices.len() as u16 + 4).min(area.height.saturating_sub(2));
     if height < 4 {
         return;
@@ -69485,6 +69649,32 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
+        if s.mode == Some('S') {
+            match k.code {
+                KeyCode::Esc => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.prompt_cursor = 0;
+                    s.prompt_selection_anchor = None;
+                    s.pending_scene_split = None;
+                    s.message = "Scene split cancelled · manuscript unchanged".into();
+                }
+                KeyCode::Enter => s.command()?,
+                _ => match edit_single_line(
+                    &mut s.prompt,
+                    &mut s.prompt_cursor,
+                    &mut s.prompt_selection_anchor,
+                    k,
+                    &mut s.clipboard,
+                ) {
+                    SingleLineEditResult::Copied | SingleLineEditResult::Cut => {
+                        s.message = "Title text edited".into();
+                    }
+                    SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
+                },
+            }
+            return Ok(false);
+        }
         match k.code {
             KeyCode::Esc => {
                 s.mode = None;
@@ -85652,6 +85842,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -98278,6 +98469,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -98434,6 +98626,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -98710,6 +98903,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -98870,6 +99064,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -99184,6 +99379,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -99344,6 +99540,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -101614,6 +101811,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -101991,6 +102189,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -106394,6 +106593,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -106564,6 +106764,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -106786,6 +106987,7 @@ mod tests {
             message: String::new(),
             help_panel: None,
             pending_scene_custom_field: None,
+            pending_scene_split: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,

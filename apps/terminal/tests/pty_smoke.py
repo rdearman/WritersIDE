@@ -210,6 +210,7 @@ def main():
     )
     removal_dialogs = modes == ["removal-dialogs"]
     chapter_creation = modes == ["chapter-creation"]
+    split_document = modes == ["split-document"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
     structural_synopsis_display = modes == ["structural-synopsis-display"]
     revision_snapshot = modes == ["revision-snapshot"]
@@ -14778,6 +14779,35 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after inspecting the synopsis")
             print("PTY structural synopsis display passed: both paragraphs and their separation are visible in the selected-item panel.")
+            return
+
+        if split_document:
+            os.write(master, b"\x1b")  # dismiss the first-run welcome/tutorial panel
+            read_for(0.25)
+            menu_start = open_global_menu_category("Edit")
+            select_visible_menu_item("Split Document at Caret or Selection…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Split Scene", b"selected text becomes"), menu_start, timeout=3.0):
+                raise AssertionError(
+                    "Edit > Split Document did not open its caret/selection workflow; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"Continuation\r")
+            if not wait_for_screen_fragments((b"created", b"Continuation"), menu_start, timeout=5.0):
+                raise AssertionError(
+                    "confirming the split did not open the new adjacent Scene; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not save and exit after splitting a Scene")
+            print("PTY Scene split passed: Edit menu opens the split workflow, a new title creates the adjacent Scene, and Save/Quit succeeds.")
             return
 
         if chapter_creation:

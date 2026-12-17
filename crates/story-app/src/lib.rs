@@ -2360,6 +2360,89 @@ impl WriterApp {
     pub fn duplicate_scene(&mut self, scene: SceneId) -> Result<SceneId> {
         Ok(self.store.duplicate_scene(scene)?)
     }
+    /// Split one Scene's canonical manuscript source at a UTF-8 boundary and
+    /// create the trailing passage as a new adjacent Scene. The copied Scene
+    /// starts with the source's associations and planning metadata; its word
+    /// target is cleared so a manual allocation is not silently doubled. A
+    /// revision snapshot preserves the complete pre-split source. If either
+    /// write fails, the new Scene is archived and the original source remains
+    /// available for recovery.
+    pub fn split_scene_document(
+        &mut self,
+        scene: SceneId,
+        expected_hash: &str,
+        split_byte: usize,
+        new_title: &str,
+        prefix: &str,
+        suffix: &str,
+    ) -> Result<(SceneId, String, String)> {
+        let title = new_title.trim();
+        if title.is_empty() {
+            return Err(AppError::Domain(
+                "enter a title for the new Scene before splitting".into(),
+            ));
+        }
+        let (current, current_hash) = self.load_scene_text(scene)?;
+        if current_hash != expected_hash {
+            return Err(StorageError::Conflict(
+                "the source Scene changed before it could be split".into(),
+            )
+            .into());
+        }
+        if split_byte > current.len() || !current.is_char_boundary(split_byte) {
+            return Err(AppError::Domain(
+                "the split position is not a valid UTF-8 boundary".into(),
+            ));
+        }
+        let Some(retained_len) = prefix.len().checked_add(suffix.len()) else {
+            return Err(AppError::Domain(
+                "the source text no longer matches the requested split".into(),
+            ));
+        };
+        if retained_len > current.len() {
+            return Err(AppError::Domain(
+                "the source text no longer matches the requested split".into(),
+            ));
+        }
+        let removed_len = current.len() - retained_len;
+        let prefix_end = split_byte.checked_sub(removed_len);
+        if prefix_end.is_none_or(|end| {
+            end > current.len()
+                || !current.is_char_boundary(end)
+                || !current.is_char_boundary(split_byte)
+                || current.get(..end) != Some(prefix)
+                || current.get(split_byte..) != Some(suffix)
+        }) {
+            return Err(AppError::Domain(
+                "the source text no longer matches the requested split".into(),
+            ));
+        }
+
+        self.create_snapshot(scene, "Before splitting Scene document")?;
+        let copy = self.duplicate_scene(scene)?;
+        let operation = (|| -> Result<(String, String)> {
+            let mut metadata = self.get_scene_metadata(copy)?;
+            metadata.title = title.to_owned();
+            metadata.target_words = None;
+            self.update_scene_metadata(&metadata)?;
+
+            let (_, copy_hash) = self.load_scene_text(copy)?;
+            let suffix_hash = self.save_scene_text(copy, Some(&copy_hash), suffix)?;
+            let prefix_hash = self.save_scene_text(scene, Some(expected_hash), prefix)?;
+            Ok((prefix_hash, suffix_hash))
+        })();
+        match operation {
+            Ok((prefix_hash, suffix_hash)) => Ok((copy, prefix_hash, suffix_hash)),
+            Err(error) => {
+                if let Err(cleanup_error) = self.archive_scene(copy) {
+                    return Err(AppError::Domain(format!(
+                        "Scene split did not complete ({error}); the original remains available and the generated recovery Scene could not be archived ({cleanup_error})"
+                    )));
+                }
+                Err(error)
+            }
+        }
+    }
     pub fn create_unplaced_scene(&mut self, title: &str) -> Result<SceneId> {
         Ok(self.store.create_unplaced_scene(title)?)
     }
@@ -11851,6 +11934,106 @@ unexpected_prose = "must not be silently discarded"
             assert!(app.compile_configuration("unsafe", false).is_err());
             assert!(fs::read_dir(&outside).unwrap().next().is_none());
         }
+    }
+
+    #[test]
+    fn splitting_a_scene_preserves_formatted_passages_order_metadata_and_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let source = "First **bold** passage.\n\nSelected title and the second _scene_ passage.";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut metadata = app.get_scene_metadata(scene).unwrap();
+        metadata.synopsis = "The shared planning context".into();
+        metadata.target_words = Some(1200);
+        app.update_scene_metadata(&metadata).unwrap();
+        let (source, expected_hash) = app.load_scene_text(scene).unwrap();
+        let selected = "Selected title";
+        let selected_start = source.find(selected).unwrap();
+        let selected_end = selected_start + selected.len();
+        let prefix = &source[..selected_start];
+        let suffix = &source[selected_end..];
+
+        let (created, prefix_hash, suffix_hash) = app
+            .split_scene_document(
+                scene,
+                &expected_hash,
+                selected_end,
+                selected,
+                prefix,
+                suffix,
+            )
+            .unwrap();
+
+        assert_eq!(
+            app.load_scene_text(scene).unwrap(),
+            (prefix.into(), prefix_hash)
+        );
+        assert_eq!(
+            app.load_scene_text(created).unwrap(),
+            (suffix.into(), suffix_hash)
+        );
+        let created_metadata = app.get_scene_metadata(created).unwrap();
+        assert_eq!(created_metadata.title, selected);
+        assert_eq!(created_metadata.synopsis, "The shared planning context");
+        assert_eq!(created_metadata.target_words, None);
+        let rows = app.list_scenes(false).unwrap();
+        let order = rows
+            .iter()
+            .filter(|row| row.chapter_id == Some(chapter))
+            .map(|row| row.scene.id)
+            .collect::<Vec<_>>();
+        assert_eq!(order, [scene, created]);
+        assert!(
+            app.list_snapshots(scene)
+                .unwrap()
+                .iter()
+                .any(|snapshot| { snapshot.label == "Before splitting Scene document" })
+        );
+
+        drop(app);
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, prefix);
+        assert_eq!(reopened.load_scene_text(created).unwrap().0, suffix);
+        assert_eq!(
+            reopened.get_scene_metadata(created).unwrap().title,
+            selected
+        );
+    }
+
+    #[test]
+    fn splitting_a_scene_rejects_stale_or_invalid_boundaries_without_new_scene() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "A café passage.")
+            .unwrap();
+        let (source, current_hash) = app.load_scene_text(scene).unwrap();
+        let before = app.list_scenes(false).unwrap().len();
+
+        assert!(
+            app.split_scene_document(scene, &hash, 2, "Next", "A ", "café passage.")
+                .is_err()
+        );
+        assert!(
+            app.split_scene_document(
+                scene,
+                &current_hash,
+                source.find('é').unwrap() + 1,
+                "Next",
+                "",
+                ""
+            )
+            .is_err()
+        );
+        assert_eq!(app.list_scenes(false).unwrap().len(), before);
+        assert_eq!(app.load_scene_text(scene).unwrap().0, source);
     }
 
     #[test]

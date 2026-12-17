@@ -1,5 +1,30 @@
 # Beta 1 development checkpoint — 17 December 2026
 
+## B31 Scene split — current uncommitted work
+
+The retained #120 B31 split workflow now has a discoverable **Edit > Split
+Document at Caret or Selection…** command, also available through the command
+palette. With a selected passage, that text becomes the new adjacent Scene's
+title and is removed from prose; without a selection, the split is at the
+caret and the author supplies a title. The existing application operation
+checks the saved source hash and UTF-8 boundary, creates a pre-split revision
+snapshot, preserves copied associations/planning metadata, clears a copied
+manual word target, writes the suffix and prefix through existing journalled
+save paths, and archives the generated Scene if a write fails.
+
+Focused evidence: `cargo test --offline --locked -p story-app splitting_a_scene
+-- --nocapture` passes 2/2; production journey
+`cargo test --offline --locked -p writers-ide-terminal --test pty_smoke
+production_pty_splits_a_scene_through_the_edit_menu_and_persists_both_documents
+-- --nocapture` passes 1/1, checking actual Edit-menu operation, Save/Quit,
+reopen, both document contents and adjacent ordering. Focused terminal/story-app
+Clippy, formatting and diff checks pass. This is a partial B31 implementation:
+document merge and explicit handling of metadata/association conflicts remain
+unimplemented; no human acceptance is claimed. The work is not yet committed.
+Do not stage `.serena/`, `UAT/`, Python caches or user-owned data.
+
+Latest pushed revision remains `637347c7`; Alpha UAT 146 is the latest package.
+
 ## Application clipboard OSC 52 correction — current work
 
 The 132-009 production PTY reproduction found that editor `Ctrl+C` updated

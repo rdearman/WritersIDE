@@ -4379,6 +4379,56 @@ fn rendered_empty_lines_and_caret_survive_production_edit_and_reopen() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_splits_a_scene_through_the_edit_menu_and_persists_both_documents() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Split Scene Workflow");
+    let mut app = WriterApp::create_project(&project, "Split Scene Workflow").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let source = app.create_scene(chapter, "Opening", 0).unwrap();
+    let hash = app.load_scene_text(source).unwrap().1;
+    app.save_scene_text(source, Some(&hash), "The opening passage remains intact.")
+        .unwrap();
+    drop(app);
+
+    let result = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("split-document")
+        .output()
+        .expect("run the Scene split workflow through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "Scene split PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let scenes = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.chapter_id == Some(chapter))
+        .collect::<Vec<_>>();
+    assert_eq!(scenes.len(), 2);
+    assert_eq!(scenes[0].scene.id, source);
+    assert_eq!(scenes[0].scene.title, "Opening");
+    assert_eq!(reopened.load_scene_text(source).unwrap().0, "");
+    assert_eq!(scenes[1].scene.title, "Continuation");
+    assert_eq!(
+        reopened.load_scene_text(scenes[1].scene.id).unwrap().0,
+        "The opening passage remains intact."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn new_manuscripts_open_in_the_semantically_rendered_word_processor_view() {
     let _guard = lock_pty_test();
     use std::fs;
