@@ -9197,19 +9197,37 @@ def main():
             if not wait_for_screen_fragments(
                 (
                     b"Grammar review",
-                    b"Suggestion: are",
+                    b"Suggestion:",
+                    b"are",
                     b"[en-GB \xc2\xb7 suggestion]",
-                    b"a apply",
+                    b"Text:",
+                    b"A Apply",
                 ),
                 menu_start,
                 timeout=60.0,
             ):
                 screen = terminal_snapshot(output, 24, 80)
+                visible = "".join("".join(screen).split())
+                expected_fragments = (
+                    "Grammar review",
+                    "Suggestion:",
+                    "are",
+                    "[en-GB · suggestion]",
+                    "Text:",
+                    "A Apply",
+                )
+                missing_fragments = [
+                    fragment
+                    for fragment in expected_fragments
+                    if fragment.replace(" ", "") not in visible
+                ]
                 with open(os.path.join(isolated_home, "proofread-screen.txt"), "w", encoding="utf-8") as snapshot:
                     snapshot.write("\n".join(screen))
                 key_rows = [row for row in screen if any(token in row for token in ("Offline", "Suggestion", "Apply", "Grammar", "They"))]
                 raise AssertionError(
-                    "Review > Grammar Check did not finish; relevant screen rows: "
+                    "Review > Grammar Check did not finish; missing fragments "
+                    + repr(missing_fragments)
+                    + "; relevant screen rows: "
                     + repr(key_rows)
                 )
             os.write(master, b"a")  # apply the selected suggestion

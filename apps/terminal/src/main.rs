@@ -55440,14 +55440,21 @@ fn proofreading_review_text(review: &ProofreadingReview) -> String {
                 .as_ref()
                 .map(|value| format!(" · Suggestion: {value}"))
                 .unwrap_or_default();
+            let excerpt = finding
+                .expected_text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(72)
+                .collect::<String>();
             format!(
-                "{marker} {} [{} · {}] bytes {}..{} · {}: {}{}",
+                "{marker} {} [{} · {}] · {} · Text: “{}” · {}{}",
                 finding.scene_title,
                 finding.language,
                 finding.severity,
-                finding.byte_range.start,
-                finding.byte_range.end,
                 finding.category,
+                excerpt,
                 finding.message,
                 suggestion
             )
@@ -110724,6 +110731,14 @@ mod tests {
         let original = "Élodie said, \"They is ready.\"";
         let (_, hash) = app.load_scene_text(scene).unwrap();
         app.save_scene_text(scene, Some(&hash), original).unwrap();
+        let mut proofreading = app.proofreading_config().unwrap();
+        proofreading
+            .grammar
+            .categories
+            .get_mut("Agreement")
+            .unwrap()
+            .severity = "warning".into();
+        app.save_proofreading_config(&proofreading).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
 
@@ -110745,9 +110760,15 @@ mod tests {
         assert!(
             state.pane_states.additional()[0]
                 .content
-                .contains("[en-GB · suggestion]"),
+                .contains("[en-GB · warning]"),
             "grammar review should expose severity alongside finding category"
         );
+        assert!(
+            state.pane_states.additional()[0]
+                .content
+                .contains("Text: “is”")
+        );
+        assert!(!state.pane_states.additional()[0].content.contains("bytes "));
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, original);
     }
 
