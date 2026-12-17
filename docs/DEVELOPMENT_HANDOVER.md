@@ -1,4 +1,21 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest implementation: `3215e987`; latest packaged application: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest implementation: project-switch backup wording in progress; latest pushed/package revision: Alpha 157 at `3215e987`)
+
+## Project-switch backup recovery choices — current increment
+
+The verified backup gate now distinguishes replacement from closing in its
+visible progress and failure prompts: project replacement offers **Open
+Anyway** / **Cancel Open**, while explicit close offers **Close Anyway** /
+**Cancel Close**. This prevents a failed backup override from appearing to
+quit the application when the author actually requested a project switch.
+
+Focused unit coverage checks the transition-specific prompt text. The
+production Recent Projects PTY still opens the selected project after showing
+the project-switch backup state, restores the original project archive and
+checks the saved source text. Strict terminal/storage Clippy, formatting,
+Python syntax and diff checks pass. This prompt correction is not included in
+Alpha 157, which packages the preceding source `3215e987`; human acceptance,
+full T4 and the remaining #70 retention/history/timing requirements remain
+open.
 
 ## Open/Recent project replacement backup — `3215e987`
 

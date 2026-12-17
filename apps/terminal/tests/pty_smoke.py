@@ -7850,7 +7850,7 @@ def main():
             # destination is therefore the second visible project.
             os.write(master, b"\x1b[B\r")
             if not wait_for_screen_fragments(
-                (b"Creating required project-close backup", b"Esc cancels close"),
+                (b"Creating required project-switch backup", b"Esc cancels open"),
                 timeout=8.0,
             ):
                 raise AssertionError(

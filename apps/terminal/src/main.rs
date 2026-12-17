@@ -500,6 +500,7 @@ struct EditorPreferencesDialog {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PendingBackupTransition {
     CloseProject,
+    OpenProject,
     QuitApplication { discard_temporary: bool },
 }
 
@@ -507,6 +508,9 @@ fn backup_transition_failure_prompt(transition: PendingBackupTransition) -> &'st
     match transition {
         PendingBackupTransition::CloseProject => {
             "Retry Backup (r) · Close Anyway (x) · Cancel Close (Esc)"
+        }
+        PendingBackupTransition::OpenProject => {
+            "Retry Backup (r) · Open Anyway (x) · Cancel Open (Esc)"
         }
         PendingBackupTransition::QuitApplication { .. } => {
             "Retry Backup (r) · Exit Anyway (x) · Cancel Exit (Esc)"
@@ -518,6 +522,9 @@ fn backup_transition_progress_prompt(transition: PendingBackupTransition) -> &'s
     match transition {
         PendingBackupTransition::CloseProject => {
             "Creating required project-close backup; Esc cancels close (backup continues)"
+        }
+        PendingBackupTransition::OpenProject => {
+            "Creating required project-switch backup; Esc cancels open (backup continues)"
         }
         PendingBackupTransition::QuitApplication { .. } => {
             "Creating required exit backup; Esc cancels exit (backup continues)"
@@ -47495,7 +47502,11 @@ fn run(
             automatic_backup_retry_at = None;
         }
         if s.mode == Some('z') {
-            pending_backup_transition = Some(PendingBackupTransition::CloseProject);
+            pending_backup_transition = Some(if s.pending_project_open.is_some() {
+                PendingBackupTransition::OpenProject
+            } else {
+                PendingBackupTransition::CloseProject
+            });
         }
         let completed_backup = automatic_backup_job
             .as_ref()
@@ -47607,7 +47618,8 @@ fn run(
             backup_transition_ready = false;
             if let Some(transition) = pending_backup_transition.take() {
                 match transition {
-                    PendingBackupTransition::CloseProject => {
+                    PendingBackupTransition::CloseProject
+                    | PendingBackupTransition::OpenProject => {
                         s.complete_project_close_transition()?
                     }
                     PendingBackupTransition::QuitApplication { discard_temporary } => {
@@ -47774,8 +47786,13 @@ fn run(
                             }
                             KeyCode::Char('x' | 'X')
                                 if should_quit
-                                    || pending_backup_transition
-                                        == Some(PendingBackupTransition::CloseProject) =>
+                                    || matches!(
+                                        pending_backup_transition,
+                                        Some(
+                                            PendingBackupTransition::CloseProject
+                                                | PendingBackupTransition::OpenProject
+                                        )
+                                    ) =>
                             {
                                 backup_transition_bypass = true
                             }
@@ -47826,7 +47843,10 @@ fn run(
                     if backup_transition_bypass {
                         backup_transition_bypass = false;
                         match pending_backup_transition.take() {
-                            Some(PendingBackupTransition::CloseProject) => {
+                            Some(
+                                PendingBackupTransition::CloseProject
+                                | PendingBackupTransition::OpenProject,
+                            ) => {
                                 if let Err(error) = s.complete_project_close_transition() {
                                     s.message = format!(
                                         "Project remains open; close/open transition failed after the explicit backup override: {error}"
@@ -71124,10 +71144,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if s.mode == Some('b') {
             if s.prompt.starts_with("Creating required") {
                 if k.code == KeyCode::Esc {
+                    let opening_project = s.prompt.contains("project-switch");
                     let closing_project = s.prompt.contains("project-close");
                     s.mode = None;
                     s.prompt.clear();
-                    s.message = if closing_project {
+                    s.message = if opening_project {
+                        "Project switch cancelled; the current project remains open while the backup finishes"
+                            .into()
+                    } else if closing_project {
                         "Project close cancelled; the verified backup will finish in the background"
                             .into()
                     } else {
@@ -71136,12 +71160,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 return Ok(false);
             }
+            let opening_project = s.prompt.contains("Open Anyway");
             let closing_project = s.prompt.contains("Close Anyway");
+            let project_transition = opening_project || closing_project;
             match k.code {
                 KeyCode::Esc => {
                     s.mode = None;
                     s.prompt.clear();
-                    s.message = if closing_project {
+                    s.message = if opening_project {
+                        "Project open cancelled; the current project remains open after backup failure"
+                            .into()
+                    } else if closing_project {
                         "Project close cancelled; the project remains open after backup failure"
                             .into()
                     } else {
@@ -71156,14 +71185,25 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Char('x' | 'X') => {
                     s.mode = None;
                     s.prompt.clear();
-                    if closing_project {
+                    if opening_project {
+                        s.message =
+                            "Opening the selected project without a verified backup by explicit choice"
+                                .into();
+                    } else if closing_project {
                         s.message =
                             "Closing project without a verified backup by explicit choice".into();
                     } else {
-                        s.quit_requested = true;
-                        s.message =
-                            "Exiting without the requested backup by explicit choice".into();
-                        return Ok(true);
+                        if project_transition {
+                            s.quit_requested = false;
+                            s.message =
+                                "Exiting without the requested backup by explicit choice".into();
+                            return Ok(false);
+                        } else {
+                            s.quit_requested = true;
+                            s.message =
+                                "Exiting without the requested backup by explicit choice".into();
+                            return Ok(true);
+                        }
                     }
                 }
                 _ => {}
@@ -114259,6 +114299,26 @@ mod tests {
         assert!(loaded.backup_on_exit);
         assert!(loaded.backup_on_close);
         assert!(loaded.backup_changed_only);
+    }
+
+    #[test]
+    fn backup_transition_prompts_describe_the_requested_project_action() {
+        assert!(
+            backup_transition_progress_prompt(PendingBackupTransition::OpenProject)
+                .contains("project-switch backup")
+        );
+        assert!(
+            backup_transition_failure_prompt(PendingBackupTransition::OpenProject)
+                .contains("Open Anyway")
+        );
+        assert!(
+            backup_transition_failure_prompt(PendingBackupTransition::OpenProject)
+                .contains("Cancel Open")
+        );
+        assert!(
+            backup_transition_failure_prompt(PendingBackupTransition::CloseProject)
+                .contains("Close Anyway")
+        );
     }
 
     #[test]
