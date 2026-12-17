@@ -274,7 +274,8 @@ def main():
     save_as_populated = modes == ["save-as-populated"]
     save_as_new_folder = modes == ["save-as-new-folder"]
     keybinding_manager_shortcut = modes == ["keybinding-manager-shortcut"]
-    recent_projects = modes == ["recent-projects"]
+    backup_switch_failure = modes == ["backup-switch-failure"]
+    recent_projects = modes == ["recent-projects"] or backup_switch_failure
     insert_edit_actions = modes == ["insert-edit-actions"]
     outline_enter = modes == ["outline-enter"]
     special_character = modes == ["special-character"]
@@ -7849,14 +7850,41 @@ def main():
             # Startup adds the current project at index zero; the seeded
             # destination is therefore the second visible project.
             os.write(master, b"\x1b[B\r")
-            if not wait_for_screen_fragments(
-                (b"Creating required project-switch backup", b"Esc cancels open"),
-                timeout=8.0,
-            ):
-                raise AssertionError(
-                    "switching projects did not require a verified backup; screen: "
-                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                )
+            if backup_switch_failure:
+                failure_choice = (b"Retry Backup", b"Open Anyway", b"Cancel Open")
+                if not wait_for_screen_fragments(failure_choice, timeout=5.0):
+                    raise AssertionError(
+                        "unsafe project-switch backup did not offer Open Anyway and Cancel Open; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x1b")
+                if not wait_for_screen_fragments(
+                    (b"Project switch cancelled",), timeout=3.0
+                ):
+                    raise AssertionError(
+                        "Cancel Open did not report that the current project was retained; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x1b[21~")
+                select_visible_menu_item("Recent Projects")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Recent Projects", b"Enter open"), timeout=3.0
+                ):
+                    raise AssertionError("Recent Projects could not be reopened after Cancel Open")
+                os.write(master, b"\x1b[B\r")
+                if not wait_for_screen_fragments(failure_choice, timeout=5.0):
+                    raise AssertionError("Open Anyway retry did not show the backup failure choice")
+                os.write(master, b"x")
+            else:
+                if not wait_for_screen_fragments(
+                    (b"Creating required project-switch backup", b"Esc cancels open"),
+                    timeout=8.0,
+                ):
+                    raise AssertionError(
+                        "switching projects did not require a verified backup; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
             if not wait_for_screen_fragments((b"Target Project",), timeout=5.0):
                 raise AssertionError(
                     "Recent Projects did not open the selected book; screen: "

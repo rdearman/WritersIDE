@@ -7710,6 +7710,90 @@ fn recent_projects_opens_the_selected_book_from_the_production_menu_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_recent_project_backup_failure_supports_cancel_and_explicit_open_anyway() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let current_path = root.path().join("Current Project");
+    let target_path = root.path().join("Target Project");
+    let mut current = WriterApp::create_project(&current_path, "Current Book").unwrap();
+    let current_id = current.get_project().unwrap().id.to_string();
+    let current_chapter = current.create_chapter(None, "Current Chapter", 0).unwrap();
+    let current_scene = current
+        .create_scene(current_chapter, "Current Scene", 0)
+        .unwrap();
+    let (_, current_hash) = current.load_scene_text(current_scene).unwrap();
+    current
+        .save_scene_text(
+            current_scene,
+            Some(&current_hash),
+            "The current project stays safe.",
+        )
+        .unwrap();
+    let mut target = WriterApp::create_project(&target_path, "The Different Book").unwrap();
+    let chapter = target
+        .create_chapter(None, "The Target Chapter", 0)
+        .unwrap();
+    let scene = target.create_scene(chapter, "The Target Scene", 0).unwrap();
+    let (_, hash) = target.load_scene_text(scene).unwrap();
+    target
+        .save_scene_text(scene, Some(&hash), "Text from the selected recent book.")
+        .unwrap();
+    let target_id = target.get_project().unwrap().id;
+    drop(target);
+    drop(current);
+
+    let unsafe_destination = current_path.join("forbidden-backups");
+    std::fs::create_dir_all(current_path.join(".writers-ide")).unwrap();
+    std::fs::write(
+        current_path.join(".writers-ide/editor-preferences.toml"),
+        format!(
+            "[editor]\nbackup_destination = {:?}\n",
+            unsafe_destination.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&current_path)
+        .arg(&home)
+        .arg("backup-switch-failure")
+        .env(
+            "WIDE_PTY_RECENT_PROJECT",
+            target_path.canonicalize().unwrap(),
+        )
+        .output()
+        .expect("run project-switch backup failure choices through the Linux PTY");
+    assert!(
+        result.status.success(),
+        "project-switch backup failure PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!unsafe_destination.exists());
+
+    let reopened = WriterApp::open_project(&target_path).unwrap();
+    assert_eq!(reopened.get_project().unwrap().id, target_id);
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Text from the selected recent book."
+    );
+    let source = WriterApp::open_project(&current_path).unwrap();
+    assert_eq!(source.get_project().unwrap().id.to_string(), current_id);
+    assert_eq!(
+        source.load_scene_text(current_scene).unwrap().0,
+        "The current project stays safe."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn internal_clipboard_crosses_manuscript_documents_and_external_text_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
