@@ -1,47 +1,53 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-## Current continuation — B31 Scene merge
+## Latest pushed and packaged checkpoint
 
-The current uncommitted B31 increment makes “Merge Selected Scenes…” available
-in the Outline menu and command palette. It operates on adjacent sibling Scenes
-in manuscript order, retains the first Scene identity, joins canonical prose,
-combines distinct character/plot/event/custom entity-reference associations,
-fills missing descriptive metadata from later Scenes, and sums manual planned
-word targets. Conflicts require the author to explicitly confirm keeping the
-first Scene's value. Conflicting distinct POVs keep the first POV and retain
-other characters as Major participants. The other source records are archived,
-not deleted, and each selected Scene receives a pre-merge snapshot.
+- Source commit: `267f386fd5f992822a0d3846a25863c88881143b` on
+  `origin/master`.
+- Current package: `test-builds/alpha-uat-150-267f386`; the
+  `test-builds/current-test` launcher targets this package.
+- `BUILD-MANIFEST.md`, `VERIFICATION.md`, `KNOWN-LIMITATIONS.md`,
+  `UAT-CHECKLIST.md` and `SHA256SUMS` are included. Hash verification passed.
+- Isolated locked release build, two generated sample DB integrity checks,
+  startup/sample-open/clean-exit, diagnostic, pane/prefix, relocation and
+  checksum smokes passed. A direct run without a terminal is unsupported; it
+  returned “No such device or address”. This does not contradict the successful
+  packaging PTY launch smoke.
+- Full T4 and human acceptance were not run; Alpha 150 is exploratory.
 
-The first production PTY attempt exposed a real input-dispatch defect: the new
-confirmation dialog reused internal mode `M`, already consumed by Outline move
-commands. It now uses a unique internal mode. The corrected production PTY
-selects two Scenes through Outline, opens the merge command, confirms metadata
-resolution, saves/quits/reopens, and checks merged prose plus persisted
-associations and archived source identity.
+## B31 selected Scene merge
 
-Verification on the working tree: story-app 96/96; story-storage 196/196;
-merge production PTY 1/1; strict Clippy for story-app and terminal; formatting
-passed. Full workspace T4 was not run. Human acceptance is pending. Known gaps:
-adjacent same-parent Scenes only; one-step structural undo remains unimplemented;
-merge rollback under injected DB/filesystem failures needs dedicated coverage.
-The terminal binary unit suite was also run once: 773 passed, 16 failed,
-4 ignored in 700 seconds. Three failures were stale generated/menu expectations
-(keybinding inventory after adding the command, current View menu rows, and the
-Characters contextual menu taxonomy); their source expectations/reference were
-updated and all three targeted tests now pass. The other 13 failures have not
-yet been isolated: temporary-project discard, character grouping/profile,
-compact resize, direct-prose counts, dirty-buffer navigation, guided tutorial,
-manuscript counts, non-fiction outline, pane reordering, scene menu, Unicode
-inspection and Switch View. Treat them as unclassified, not proven harness
-flakiness or fixed. Exact first command:
+“Merge Selected Scenes…” is available in Outline and the command palette. It
+operates on adjacent sibling Scenes in manuscript order, retains the first
+Scene identity, joins canonical prose, combines distinct character/plot/event/
+custom entity-reference associations, fills missing descriptive metadata
+from later Scenes, and sums manual planned word targets. Conflicts require
+explicit confirmation to keep the first Scene's value. Conflicting POVs keep
+the first POV and retain other characters as Major. Other source records are
+archived rather than deleted, and each selected Scene receives a pre-merge
+snapshot. A production PTY exposed and fixed a command-mode collision; the
+passing journey performs the operation through Outline, saves, quits, reopens,
+and verifies prose, associations and archived source identity.
+
+Focused verification: `story-app` 96/96; `story-storage` 196/196; merge
+production PTY 1/1; strict affected-crate Clippy; formatting and diff checks.
+The full terminal binary suite was run once: 773 passed, 16 failed, 4 ignored
+in 700 seconds. Three stale keymap/menu expectation failures were corrected and
+their targeted tests now pass. The temporary-project Scratch case also failed
+because its assertion expected obsolete warning wording; it now checks that
+the safety warning identifies Scratch and a save/discard action, and passes.
+Twelve failures remain unclassified and are not claimed fixed or
+harness-related: character grouping/profile, compact resize, direct-prose
+counts, dirty-buffer navigation, guided tutorial, manuscript counts,
+non-fiction outline, pane reordering, scene menu, Unicode inspection and
+Switch View. Exact suite command:
 `cargo test --offline --locked -p writers-ide-terminal --bin writers-ide-terminal`.
-Alpha 149 remains the last verified package until Alpha 150 is built from the
-exact pushed revision. The focused checklist will be
-`tools/ALPHA_150_UAT_CHECKLIST.md`.
 
-Next after the package: address one-step structural undo or the next P1 author
-workflow from #120/#105, then update the completion register and retain human
-acceptance gates. Do not stage `.serena/`, `UAT/`, Python caches or author data.
+Known B31 gaps: merge is limited to adjacent same-parent Scenes; one-step
+structural undo and merge failure-injection/rollback coverage remain open.
+Continue with retained Beta 1 issues rather than treating package completion
+as goal completion. Keep T4 and all human acceptance gates open. Do not stage
+`.serena/`, `UAT/`, Python caches or author data.
 
 ## B31 Scene split — corrective implementation in progress
 

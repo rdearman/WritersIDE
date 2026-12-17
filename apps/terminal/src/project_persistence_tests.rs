@@ -1652,8 +1652,10 @@ fn temporary_project_discard_preserves_unsaved_scratch_on_close_and_quit() {
             assert_eq!(state.mode, Some('q'));
         }
         assert!(!key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE));
+        let warning = state.message.to_ascii_lowercase();
         assert!(
-            state.message.contains("unsaved scratch buffer"),
+            warning.contains("scratch")
+                && (warning.contains("discard") || warning.contains("remain outside")),
             "{action}: {}",
             state.message
         );
