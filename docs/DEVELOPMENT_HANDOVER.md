@@ -28,6 +28,15 @@ external file in the existing pane, cross-pane copy/paste, explicit save,
 focus/view changes, and persisted target-document checks. Alpha 161 remains
 the latest package; this increment is not yet in a UAT bundle.
 
+## Write or Die author workflow recheck — current code
+
+The focused production `write_or_die` PTY group passes 3/3 (30.85s): visible
+challenge-draft recovery into a titled Scene, discoverable setup through Tools,
+and repeated Kamikaze inactivity penalties across consecutive challenges.
+Human acceptance for successful completion/timeout, early Save/Discard,
+statistics/Hall of Shame and append-conflict handling remains open; no T4 is
+claimed.
+
 ## Basic illustration insertion — retained Beta 1 workflow check
 
 The existing Insert Picture path passes its focused production PTY workflow:
