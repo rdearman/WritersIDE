@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed revision: `922a0a8f`; latest verified package: Alpha 160 at `b462eb5`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed revision: `b0ede05f`; latest verified package: Alpha 161 at `b0ede05`)
 
 ## Periodic whole-project backup trigger — current increment
 
@@ -11,6 +11,10 @@ project path rather than only the backup preferences or manual/exit backup
 paths.
 
 Verification: `cargo test --offline -p writers-ide-terminal --test pty_smoke production_pty_creates_periodic_backup_during_an_open_authoring_session -- --exact --nocapture` passed (1/1, 302.23 seconds). `cargo fmt --all -- --check`, PTY Python syntax and `git diff --check` pass. This focused T2 run adds no claim about SSH power-loss behavior, backup rotation policy, T4 or human acceptance. The five-minute production wait is an intentional cost of checking the configured default-minimum interval without test-only clock behavior.
+
+## Scrivener author workflow reverified — current source
+
+Re-ran `cargo test --offline -p writers-ide-terminal --test pty_smoke scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty -- --exact --nocapture` against the packaged source; it passed (1/1, 33.07 seconds). This drives File → Import as New Project in the terminal with a synthetic Scrivener source, verifies the imported Outline opens, edits Chapter and Scene prose, explicitly saves/promotes the temporary project, reopens it and checks persisted content, then compiles DOCX. The source fingerprint remains unchanged. Alpha 89 earlier recorded a human pass for basic import/open and responsiveness. This does not close #53/#35 fidelity acceptance for Windows Scrivener projects or real author manuscripts; no private fixtures were read or modified, and no T4 was run.
 
 ## Grammar review follows source without taking manuscript focus — current increment
 
