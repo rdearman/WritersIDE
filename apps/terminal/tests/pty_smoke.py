@@ -15133,7 +15133,7 @@ def main():
             if not wait_for_screen_fragments((b"Choose Custom Metadata Type",), menu_start, timeout=3.0):
                 raise AssertionError("custom field type chooser did not open")
             os.write(master, b"\r")  # Text.
-            if not wait_for_screen_fragments((b"Name the new optional custom field",), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Name the optional custom metadata field",), menu_start, timeout=3.0):
                 raise AssertionError("custom field name prompt did not open")
             os.write(master, b"Author Mood\r")
             if not wait_for_screen_fragments((b"Added optional text field", b"Author Mood"), menu_start, timeout=3.0):
@@ -16452,68 +16452,89 @@ def main():
                 os.write(master, b"\x1b")
             open_global_menu_category("Tools")
             select_visible_menu_item("Book Metadata…")
+            start = len(output)
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Title: Publish Project", b"Author:", b"Genre:", b"sub-title", b"Custom metadata"), timeout=3.0):
+            if not wait_for_screen_fragments((b"Title: Publish Project", b"Author:", b"Genre:", b"sub-title", b"Custom metadata"), start, timeout=3.0):
                 raise AssertionError("Tools > Book Metadata did not focus the Book inspector")
+            start = len(output)
             os.write(master, b"\r")  # Edit the standard Book title through the inspector.
-            if not wait_for_screen_fragments((b"Edit Book title",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Edit Book title",), start, timeout=3.0):
                 raise AssertionError("the Book title editor did not open")
+            start = len(output)
             os.write(master, b"\x01The Finished Book\r")
-            if not wait_for_screen_fragments((b"Book title saved",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Book title saved",), start, timeout=3.0):
                 raise AssertionError("the Book title was not saved through the inspector")
+            start = len(output)
             os.write(master, b"\x1b[B\r")  # Move to Author and edit it.
-            if not wait_for_screen_fragments((b"Edit Book author",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Edit Book author",), start, timeout=3.0):
                 raise AssertionError("the Book author editor did not open")
+            start = len(output)
             os.write(master, b"\x01A. Author\r")
-            if not wait_for_screen_fragments((b"Book author saved",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Book author saved",), start, timeout=3.0):
                 raise AssertionError("the Book author was not saved through the inspector")
+            start = len(output)
             os.write(master, b"\x1b[B\r")  # Move to Genre and edit it.
-            if not wait_for_screen_fragments((b"Edit Book genre",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Edit Book genre",), start, timeout=3.0):
                 raise AssertionError("the Book genre editor did not open")
+            start = len(output)
             os.write(master, b"\x01Thriller\r")
-            if not wait_for_screen_fragments((b"Book genre saved",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Book genre saved",), start, timeout=3.0):
                 raise AssertionError("the Book genre was not saved through the inspector")
-            os.write(master, b"\x1b[B\x1b[B\r")  # Planned words, then custom metadata.
-            if not wait_for_screen_fragments((b"Outline Item Custom Metadata",), timeout=3.0):
-                raise AssertionError("the Book custom-metadata editor did not open")
+            start = len(output)
+            os.write(master, b"\x1b[B\x1b[B\x1b[B\r")  # Planned words, Quick Compile format, then custom metadata.
+            if not wait_for_screen_fragments((b"Custom Metadata",), start, timeout=3.0):
+                raise AssertionError("the Book custom-metadata editor did not open; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)) + "; output tail: " + repr(ANSI_CONTROL.sub(b"", output[-1600:])))
+            start = len(output)
             os.write(master, b"\x1b[B" * 5 + b"\r")  # publication-year (alphabetical field list).
-            if not wait_for_screen_fragments((b"Edit publication-year for selected outline item",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Edit publication-year",), start, timeout=3.0):
                 raise AssertionError("the standard Book publication-year field was not selectable")
+            start = len(output)
             os.write(master, b"2026\r")
-            if not wait_for_screen_fragments((b"publication-year: 2026",), timeout=3.0):
+            if not wait_for_screen_fragments((b"publication-year saved",), start, timeout=3.0):
                 raise AssertionError("the standard Book publication year was not persisted")
+            start = len(output)
             os.write(master, b"\r")  # Return to the Book metadata field list.
-            if not wait_for_screen_fragments((b"Outline Item Custom Metadata",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Custom Metadata",), start, timeout=3.0):
                 raise AssertionError("Book metadata did not return to its field list")
+            start = len(output)
             os.write(master, b"\x1b[B" * 9 + b"\r")  # Standard subtitle field.
-            if not wait_for_screen_fragments((b"Edit sub-title for selected outline item",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Edit sub-title",), start, timeout=3.0):
                 raise AssertionError("the standard Book subtitle field was not selectable")
+            start = len(output)
             os.write(master, b"The Long Journey\r")
-            if not wait_for_screen_fragments((b"sub-title: The Long Journey",), timeout=3.0):
+            if not wait_for_screen_fragments((b"sub-title saved",), start, timeout=3.0):
                 raise AssertionError("the standard Book subtitle value was not persisted")
+            start = len(output)
             os.write(master, b"\r")  # Reopen Book metadata fields.
-            if not wait_for_screen_fragments((b"Outline Item Custom Metadata",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Custom Metadata",), start, timeout=3.0):
                 raise AssertionError("Book metadata did not return to its field list")
-            os.write(master, b"\x1b[B" * 10 + b"\r")  # Add Custom Field.
-            if not wait_for_screen_fragments((b"Choose Custom Metadata Type",), timeout=3.0):
-                raise AssertionError("Book metadata could not start a custom field")
+            start = len(output)
+            os.write(master, b"\x1b[B" * 10 + b"\r")  # Add Custom Field after the ten available fields.
+            if not wait_for_screen_fragments((b"Choose Custom Metadata Type",), start, timeout=3.0):
+                raise AssertionError("Book metadata could not start a custom field; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)) + "; output tail: " + repr(ANSI_CONTROL.sub(b"", output[-1600:])))
+            start = len(output)
             os.write(master, b"\r")  # Text.
-            if not wait_for_screen_fragments((b"Custom Metadata Applicability",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Custom Metadata Applicability",), start, timeout=3.0):
                 raise AssertionError("Book custom field applicability was not shown")
+            start = len(output)
             os.write(master, b"\r")  # Keep the Book scope selected.
-            if not wait_for_screen_fragments((b"Name the optional custom metadata field",), timeout=3.0):
-                raise AssertionError("the Book custom-field name editor did not open")
+            if not wait_for_screen_fragments((b"Name the optional custom metadata field",), start, timeout=3.0):
+                raise AssertionError("the Book custom-field name editor did not open; screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            start = len(output)
             os.write(master, b"cover-artist\r")
-            if not wait_for_screen_fragments((b"Added optional text field", b"cover-artist"), timeout=3.0):
+            if not wait_for_screen_fragments((b"Added optional text field", b"cover-artist"), start, timeout=3.0):
                 raise AssertionError("the author-defined Book field was not created")
+            start = len(output)
             os.write(master, b"\r")  # Open the Book's custom field list.
-            if not wait_for_screen_fragments((b"Outline Item Custom Metadata", b"cover-artist"), timeout=3.0):
+            if not wait_for_screen_fragments((b"Custom Metadata", b"cover-artist"), start, timeout=3.0):
                 raise AssertionError("the new Book field was not available to edit")
+            start = len(output)
             os.write(master, b"\x1b[B\r")  # Select the custom cover-artist field.
-            if not wait_for_screen_fragments((b"Edit cover-artist for selected outline item",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Edit cover-artist",), start, timeout=3.0):
                 raise AssertionError("the Book field value editor did not open")
+            start = len(output)
             os.write(master, b"Alfred Artist\r")
-            if not wait_for_screen_fragments((b"cover-artist: Alfred Artist",), timeout=3.0):
+            if not wait_for_screen_fragments((b"cover-artist saved",), start, timeout=3.0):
                 raise AssertionError("the Book inspector did not show its saved custom metadata value")
             os.write(master, b"\t")  # Return focus to the outline tree.
 

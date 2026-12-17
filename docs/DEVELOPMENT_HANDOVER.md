@@ -20,6 +20,28 @@ scope; the reviewed #121 amendments are reflected in the completion register.
 Continue with independently actionable retained author workflows; do not wait
 for human acceptance or treat package smoke as T4 or acceptance.
 
+## Book metadata, compiler variables and publication UI regression
+
+On the current development source, the production PTY
+`publish_menu_creates_and_runs_compile_configuration_in_a_real_pty` passes
+1/1 in 45.56s. It edits Book title, author, genre, publication year, subtitle,
+and an author-created Book custom field through Tools → Book Metadata; creates
+a Markdown publication profile; configures heading visibility independently
+from TOC inclusion; compiles built-in and `<$cover-artist>` substitutions;
+then reopens the project and verifies the source and values persist. This
+complements the Quick Compile DOCX PTY. It is Linux synthetic-project evidence,
+not human acceptance or T4.
+
+The first run failed because this older PTY still expected retired
+“Outline Item Custom Metadata” and field-editor labels, used a pre-Quick-
+Compile inspector index, selected the subtitle instead of Add Custom Field
+after publication-year had added another row, and accepted stale output from
+earlier screens. The test now follows current displayed controls, waits from
+the action's output offset, and waits for explicit save confirmations. No
+product behavior was changed. The initial failure outputs were observed during this turn but were overwritten
+by the final passing rerun; `/tmp/wide-b52-pty.log` contains the passing run.
+This test-only update is after Alpha 162 and is not in that package.
+
 ## Research report drill-down and backup verification race — current increment
 
 The Research Coverage result classifier had assigned Scene evidence following
