@@ -108616,6 +108616,11 @@ mod tests {
             state.find_panel.as_ref().map(|panel| panel.scope.as_str())
         );
         assert_eq!(tutorial_next_action(&state), Some("compile"));
+        // The tutorial search leaves its panel open so authors can review
+        // matches. Dismiss the tutorial overlay, then close Find/Replace
+        // before starting the independent Compile workflow.
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
 
         let publish_index = MENU_CATEGORIES
             .iter()
@@ -108633,9 +108638,6 @@ mod tests {
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
-        for _ in 0..8 {
-            handle(&mut state, KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE)).unwrap();
-        }
         let epub = state
             .app
             .project_root()
