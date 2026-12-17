@@ -8698,8 +8698,8 @@ fn production_pty_three_pane_character_and_scene_metadata_workspaces_are_editabl
     );
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
-        "The archive door stood open. PRE-SWITCH-DRAFT THREE-PANE-RETURN-POINT",
-        "unsaved prose, the pane-local cursor and its original manuscript buffer survive switching"
+        "The archive door stood open. PRE-SWITCH-CHECKPOINT- THREE-PANE-RETURN-POINTDRAFT",
+        "unsaved prose, the interior pane-local cursor and its original manuscript buffer survive switching"
     );
     drop(reopened);
 
