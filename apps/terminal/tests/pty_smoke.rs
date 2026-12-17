@@ -11502,6 +11502,74 @@ fn write_or_die_real_timeout_restores_manuscript_and_preserves_isolated_draft() 
 
 #[cfg(target_os = "linux")]
 #[test]
+fn write_or_die_early_exit_save_and_discard_are_explicit_and_isolated() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let run_choice = |name: &str, mode: &str| {
+        let project = root.path().join(name);
+        let mut app = WriterApp::create_project(&project, name).unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "FIRST-PROSE-ANCHOR")
+            .unwrap();
+        drop(app);
+
+        let result = Command::new("python3")
+            .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path().join(format!("home-{name}")))
+            .arg(mode)
+            .output()
+            .expect("exercise the production challenge early-exit dialogue");
+        assert!(
+            result.status.success(),
+            "challenge {mode} PTY failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        (project, scene)
+    };
+
+    let (saved_project, saved_scene) = run_choice("Challenge Save", "challenge-quit-save");
+    let saved = WriterApp::open_project(&saved_project).unwrap();
+    assert_eq!(
+        saved.load_scene_text(saved_scene).unwrap().0,
+        "FIRST-PROSE-ANCHOR"
+    );
+    let saved_records = saved.list_writing_challenges().unwrap();
+    assert_eq!(saved_records.len(), 1);
+    assert_eq!(saved_records[0].outcome, "quit");
+    let saved_draft = saved_project
+        .join(".writers-ide/recovery")
+        .join(format!("challenge-{}.json", saved_records[0].id));
+    let saved_draft: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(saved_draft).unwrap()).unwrap();
+    assert_eq!(saved_draft["text"], "QUIT-DRAFT-ONLY");
+
+    let (discarded_project, discarded_scene) =
+        run_choice("Challenge Discard", "challenge-quit-discard");
+    let discarded = WriterApp::open_project(&discarded_project).unwrap();
+    assert_eq!(
+        discarded.load_scene_text(discarded_scene).unwrap().0,
+        "FIRST-PROSE-ANCHOR"
+    );
+    assert!(discarded.list_writing_challenges().unwrap().is_empty());
+    assert_eq!(
+        std::fs::read_dir(discarded_project.join(".writers-ide/recovery"))
+            .unwrap()
+            .count(),
+        0,
+        "explicit discard removes only the isolated challenge recovery draft"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

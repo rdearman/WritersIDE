@@ -7508,3 +7508,13 @@ the manuscript; that failure is preserved at
 author-facing duration field. This is a harness correction, not a product
 regression. Human acceptance, early save/discard, Hall of Shame/Statistics,
 append-conflict handling and T4 remain open.
+
+The production early-exit path is also now covered in commit `ede15ede`: the
+PTY starts a real challenge, writes an isolated draft, invokes Ctrl+Q, verifies
+the visible Save/Discard/Continue choice, then runs Save and Discard in separate
+projects. Reopening after Save shows the `quit` record and exact recoverable
+draft; reopening after Discard shows no challenge record or recovery file. Both
+preserve the source Scene exactly. This PTY passes 1/1 in 21.69 seconds; the
+focused affected-terminal Clippy, formatting, Python syntax and diff checks
+pass. Human acceptance remains open. Remaining #3 evidence gaps include
+Statistics/Hall of Shame presentation and append-conflict handling.

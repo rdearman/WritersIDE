@@ -306,6 +306,8 @@ def main():
     challenge_kamikaze = modes == ["challenge-kamikaze"]
     challenge_success = modes == ["challenge-success"]
     challenge_timeout = modes == ["challenge-timeout"]
+    challenge_quit_save = modes == ["challenge-quit-save"]
+    challenge_quit_discard = modes == ["challenge-quit-discard"]
     challenge_recovery = modes == ["challenge-recovery"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
@@ -10060,7 +10062,7 @@ def main():
             print("PTY challenge recovery passed: Tools picker saved the isolated draft as a new Scene.")
             return
 
-        if challenge_buffer or challenge_setup or challenge_kamikaze or challenge_success or challenge_timeout:
+        if challenge_buffer or challenge_setup or challenge_kamikaze or challenge_success or challenge_timeout or challenge_quit_save or challenge_quit_discard:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
@@ -10097,6 +10099,9 @@ def main():
                     os.write(master, b"\x01" + b"100\t\x01" + b"1" + b"\t" * 6 + b"\r")
                 else:
                     os.write(master, b"\t" * 7 + b"\r")
+                expected_start = b"Writing Challenge"
+            elif challenge_quit_save or challenge_quit_discard:
+                os.write(master, b"\x10challenge-start 100 600 pressure\r")
                 expected_start = b"Writing Challenge"
             elif challenge_kamikaze:
                 os.write(master, b"\x10Write or Die")
@@ -10176,6 +10181,24 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit cleanly after challenge timeout")
                 print("PTY Write or Die timeout passed: configured duration, source isolation and recoverable draft.")
+                return
+            if challenge_quit_save or challenge_quit_discard:
+                os.write(master, b"QUIT-DRAFT-ONLY")
+                wait_for_challenge_text("QUIT-DRAFT-ONLY", (), "before explicit early-exit choice")
+                os.write(master, b"\x11")
+                if not wait_for_screen_fragments((b"Save and quit", b"Discard and quit", b"Esc continues"), timeout=3.0):
+                    raise AssertionError("early challenge exit did not offer Save, Discard and Continue")
+                os.write(master, b"d" if challenge_quit_discard else b"s")
+                quit_deadline = time.monotonic() + 6.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    choice = "Discard" if challenge_quit_discard else "Save"
+                    raise AssertionError(f"application did not exit cleanly after choosing {choice}")
+                print("PTY Write or Die early-exit workflow passed: visible Save/Discard/Continue and isolated draft handling.")
                 return
             if challenge_kamikaze:
                 os.write(master, b"alpha beta gamma delta")
