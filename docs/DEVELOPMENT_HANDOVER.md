@@ -15,6 +15,15 @@ application code changed. `cargo fmt --all -- --check`, Python syntax, and
 `3ec25afb`. This closes a production regression-test gap, not the human
 acceptance gate for #43.
 
+The same production suite includes regex capture substitution: from the Edit
+menu it toggles Regex mode, previews `(cat)` → `[$1]`, applies the reviewed
+replacement, saves, exits and reopens to verify `The [cat] waits.`. The first
+run found a stale assertion expecting the old “Replacement Preview” title; the
+rendered UI is “Review changes” and shows `Match 1/1`, Original and Proposed
+content. The corrected test passes. The combined Find/Replace filter passes
+four unit tests and four production PTYs. This does not establish human
+acceptance of wildcard/regex edge cases or Windows Terminal/tmux behavior.
+
 ## Last verified backup status — current increment
 
 File → **Backup Status…** now shows the most recent successful automatic

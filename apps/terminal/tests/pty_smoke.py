@@ -324,6 +324,7 @@ def main():
     find_replace_focus = modes == ["find-replace-focus"]
     find_replace_review = modes == ["find-replace-review"]
     find_replace_one_shot = modes == ["find-replace-one-shot"]
+    find_replace_regex = modes == ["find-replace-regex"]
     delete_sentence = modes == ["delete-sentence"]
     same_chapter_move = modes == ["same-chapter-move"]
     structural_move = modes == ["structural-move"]
@@ -13336,6 +13337,43 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after one-shot Find and Replace")
             print("PTY one-shot Find and Replace passed: Replace This applies once, closes the panel, restores manuscript focus/caret, and follow-up typing persists.")
+            return
+
+        if find_replace_regex:
+            regex_start = len(output)
+            os.write(master, b"\x1b[21~")  # F10 opens the menu bar.
+            read_for(0.2)
+            os.write(master, b"\x1b[C")  # Edit menu.
+            select_visible_menu_item("Find and Replace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), regex_start, timeout=3.0):
+                raise AssertionError("Find and Replace did not open for regex replacement")
+            os.write(master, b"(cat)\x1bt\x1bt\t[$1]\r")  # Regex mode, capture replacement preview.
+            if not wait_for_screen_fragments(
+                (b"Match 1/1", b"Original", b"The cat waits.", b"The [cat] waits."),
+                regex_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "regex capture replacement preview was not rendered; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\r")  # Apply the reviewed replacement.
+            if not wait_for_screen_fragments((b"Applied 1 replacement",), regex_start, timeout=4.0):
+                raise AssertionError("regex capture replacement did not apply from the review")
+            os.write(master, b"\x13")  # Ctrl+S.
+            if not wait_for_screen_fragments((b"Saved",), regex_start, timeout=4.0):
+                raise AssertionError("regex replacement did not save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after regex replacement")
+            print("PTY regex replacement passed: the Edit menu workflow toggles Regex mode, applies a capture-group replacement through review, and persists the exact manuscript.")
             return
 
         if bulk_outline_insert:
