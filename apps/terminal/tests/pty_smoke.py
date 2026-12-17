@@ -5585,7 +5585,9 @@ def main():
                 raise AssertionError("Scene Metadata pane did not render the scene inspector fields")
 
             # Create and edit the character from the other registered pane.
-            os.write(master, b"\x1c2\x1bu")
+            # Characters has the approved Alt+C contextual mnemonic; Alt+U
+            # belongs to Outline and must not be used to open this menu.
+            os.write(master, b"\x1c2\x1bc")
             if not wait_for_screen_fragments((b"Characters", b"New Character"), timeout=3.0):
                 raise AssertionError("the Characters pane did not expose its contextual menu")
             select_visible_menu_item("New Character")
@@ -5625,6 +5627,9 @@ def main():
                     "the character profile did not open its custom metadata fields; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            # The standard optional Gender field is the first shared custom
+            # metadata entry; move to the project-defined company field.
+            os.write(master, b"\x1b[B")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Choose Custom Metadata Value", b"House Vale", b"House Orin"), timeout=3.0

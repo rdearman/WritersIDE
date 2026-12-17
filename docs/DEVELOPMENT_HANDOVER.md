@@ -1,5 +1,26 @@
 # Beta 1 development checkpoint — 17 December 2026
 
+## Targeted authoring workflow verification — 17 December 2026
+
+The production three-pane character/scene-metadata journey exposed stale PTY
+inputs rather than an application failure. The test invoked Alt+U for the
+Characters menu, although the approved contextual mnemonic is Alt+C, and it
+selected the first standard custom metadata entry (Gender) while expecting the
+project-defined `company` field. The PTY now follows Alt+C and explicitly moves
+to `company`. The complete journey then passed, including profile editing,
+metadata assignment, scene association, return to the original manuscript,
+save/reopen and persisted-state assertions.
+
+Additional targeted production PTY checks passed for managed picture insertion
+and EPUB/DOCX image bytes, the Tools → Write or Die setup, and the character
+authoring workflow. The repeated-inactivity Write or Die PTY failed once while
+checking the initial draft, then passed unchanged on immediate focused rerun;
+this is intermittent timing evidence, not a confirmed app defect, and should
+be revisited if it reproduces. Python syntax and `git diff --check` pass. No
+application source changed, no T4 was run, and human acceptance remains open.
+The corrected PTY journey will be retained as regression coverage. Alpha 153
+remains the latest package and does not include this test-only correction.
+
 ## B31 merge failure recovery — 17 December 2026
 
 Commit `d64c62ff` closes a rollback gap in Scene merge. Before this change, a
