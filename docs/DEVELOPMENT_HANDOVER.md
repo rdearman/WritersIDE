@@ -1,4 +1,25 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `b875c3a0`; latest package: Alpha 158 at `b875c3a0`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `ac369edc`; latest package: Alpha 158 at `b875c3a0`)
+
+## Analysis category PTY navigation — current increment
+
+The retained #102 production readability journey was still asserting that
+scene totals appeared in the collapsed Overview. The current Analysis browser
+intentionally opens with a category tree and an Overview placeholder. The PTY
+now follows the visible controls: select Linguistic Analysis, expand it,
+select Document comparisons, Tab into results, move to the exact Opening Scene
+source row, and press Enter. The production PTY passed (1/1, 12.41 seconds),
+including language-specific scores, chapter/document distinctions, exact
+source navigation and clean exit.
+
+The same bounded inspection reran
+`production_pty_analysis_shows_plot_coverage_from_the_author_menu`; it still
+fails in the harness because that journey selects Content Composition then
+expects detailed rows without expanding the category or selecting a child
+report. The rendered Content Composition screen shows “1 reports · expand the
+category and select a report.” This is an obsolete test route, not evidence of
+a calculation defect; the failure remains recorded and the broader journey
+must be updated against the hierarchical UI. No application behavior changed
+and no T4 was run. Human analytics acceptance remains open.
 
 ## B33 conversion metadata preservation — current increment
 

@@ -1719,14 +1719,10 @@ def main():
                         "Structure & budgets",
                     )
                 )
-            expected_scene_total = (
-                b"4 scenes"
-                if analytics_document_readability
-                else b"2 scenes"
-                if analytics_publication_inclusion
-                else b"3 scenes"
-            )
-            if not wait_for_screen_fragments((b"Overview", b"Analysis", expected_scene_total), menu_start, timeout=4.0):
+            # Analysis opens with its category tree collapsed. Scene totals and
+            # detailed rows belong to a selected report, not the Overview
+            # placeholder; each workflow below verifies its own actual result.
+            if not wait_for_screen_fragments((b"Overview", b"Analysis"), menu_start, timeout=4.0):
                 raise AssertionError(
                     "Analysis did not open its category/results browser; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
@@ -1736,6 +1732,7 @@ def main():
                     "Analysis category browser omitted an expected report category; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+
             if analytics_recursive_hierarchy:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
@@ -1971,6 +1968,37 @@ def main():
                 for _ in range(10):
                     os.write(master, b"j")
                     read_for(0.08)
+                if not wait_for_screen_fragments((b"Linguistic Analysis",), menu_start, timeout=3.0):
+                    raise AssertionError("Linguistic Analysis category is not visible")
+                os.write(master, b"\x1b[C")
+                if not wait_for_screen_fragments((b"3 reports",), menu_start, timeout=3.0):
+                    raise AssertionError(
+                        "expanding Linguistic Analysis did not show its report categories; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                def selected_linguistic_report():
+                    for row in terminal_snapshot(output, screen_rows, screen_columns):
+                        if "results · Tab tree · ↑/↓ · Enter opens" in row and "Linguistic Analysis" in row:
+                            return row.split("┌")[-1].split("┐", 1)[0]
+                    return None
+
+                report = selected_linguistic_report()
+                for _ in range(4):
+                    if report and "Document comparisons" in report:
+                        break
+                    os.write(master, b"j")
+                    deadline = time.monotonic() + 2.0
+                    while time.monotonic() < deadline:
+                        read_for(0.03)
+                        next_report = selected_linguistic_report()
+                        if next_report and next_report != report:
+                            report = next_report
+                            break
+                if not report or "Document comparisons" not in report:
+                    raise AssertionError(
+                        "Linguistic Analysis did not expose Document comparisons as a selectable report; "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 readability_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -1997,22 +2025,26 @@ def main():
                     rows = terminal_snapshot(output, screen_rows, screen_columns)
                     for row in rows:
                         columns = row.split("││")
-                        if len(columns) >= 3 and "▸" in columns[1]:
-                            return columns[1].rsplit("▸", 1)[-1].strip()
+                        if len(columns) >= 2 and "▸" in columns[1]:
+                            result = columns[1].rsplit("│", 1)[0]
+                            return result.rsplit("▸", 1)[-1].strip()
                     return None
 
+                os.write(master, b"\t")
+                if not wait_for_screen_fragments((b"Analysis results focused",), menu_start, timeout=3.0):
+                    raise AssertionError("Tab did not focus the Analysis results pane")
                 target_selected = False
-                for _ in range(40):
+                for _ in range(50):
                     selected_result = selected_analysis_result()
-                    if selected_result == "Chapter source · Scene · Opening":
+                    if selected_result == "Document source · Scene · Opening":
                         target_selected = True
                         break
-                    os.write(master, b"\x1b[6~")
+                    os.write(master, b"\x1b[B")
                     # Wait for this exact selection to change before sending
                     # another navigation key. Otherwise a slow analytics redraw
                     # can leave queued PageDown events that move focus past the
                     # result the author saw selected.
-                    deadline = time.monotonic() + 2.0
+                    deadline = time.monotonic() + 1.0
                     while time.monotonic() < deadline:
                         read_for(0.03)
                         if selected_analysis_result() != selected_result:
@@ -2021,6 +2053,7 @@ def main():
                     raise AssertionError(
                         "Linguistic Analysis did not expose a selectable source document row; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                        + f"; last selected result: {selected_analysis_result()!r}"
                     )
                 selected_before_enter = terminal_snapshot(output, screen_rows, screen_columns)
                 os.write(master, b"\r")
