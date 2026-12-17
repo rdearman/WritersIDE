@@ -37,8 +37,11 @@ Scope` action and expanded “N/P docs” to “next/previous document” in the
 review notice. Focused unit coverage checks the visible scope command; the
 current-document production PTY checks the rendered action and verifies
 selection/follow, replacement, undo/redo, save, clean exit and reopened text.
-The PTY passes (1/1, 9.25 seconds); the focused spelling state unit passes
-(1/1), as do formatting, Python syntax and diff checks. This test fixture
+The PTY passes (1/1, 9.25 seconds); the broader-scope production journey also
+passes (1/1, 10.94 seconds), checking branch/manuscript scope, next/previous
+document navigation, focused review during source edits, and reopened content.
+The focused spelling state unit passes (1/1), as do strict terminal Clippy,
+formatting, Python syntax and diff checks. The current-document fixture
 disables only project exit backup because that independent safety path has its
 own production PTYs. Human #33 acceptance and T4 remain open.
 
