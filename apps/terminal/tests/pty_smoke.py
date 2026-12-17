@@ -2,6 +2,7 @@
 """Exercise the built terminal application through a real Linux PTY."""
 
 import atexit
+import base64
 import csv
 from collections import deque
 import fcntl
@@ -15496,6 +15497,24 @@ def main():
                     "typed passage was neither autosaved nor visibly unsaved; visible tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-2200:]))
                 )
+            if create_fiction_paste:
+                copy_start = len(output)
+                os.write(master, b"\x01\x03")  # Ctrl+A, then application Copy.
+                expected_osc52 = (
+                    b"\x1b]52;c;"
+                    + base64.b64encode(b"First passage.")
+                    + b"\x07"
+                )
+                copy_deadline = time.monotonic() + 3.0
+                while expected_osc52 not in output[copy_start:] and time.monotonic() < copy_deadline:
+                    read_for(0.1)
+                if expected_osc52 not in output[copy_start:]:
+                    raise AssertionError(
+                        "application Copy did not emit the selected Unicode-capable OSC 52 payload; "
+                        "the internal clipboard can pass while an SSH terminal clipboard bridge fails; "
+                        f"screen={terminal_snapshot(output, 24, 80)!r}; "
+                        f"raw-tail={output[-500:]!r}"
+                    )
             save_request_offset = len(output)
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for(b"Save Project As", save_request_offset):

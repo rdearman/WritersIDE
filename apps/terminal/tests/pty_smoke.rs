@@ -9110,7 +9110,7 @@ fn full_screen_terminal_creates_a_fiction_project_and_saves_a_scene_in_a_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn full_screen_terminal_pastes_project_title_from_bracketed_terminal_clipboard() {
+fn full_screen_terminal_pastes_project_title_and_application_copy_emits_osc52() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
@@ -9130,10 +9130,10 @@ fn full_screen_terminal_pastes_project_title_from_bracketed_terminal_clipboard()
         .arg(&home)
         .arg("create-fiction-paste")
         .output()
-        .expect("paste a project title through the production Linux terminal");
+        .expect("paste a project title and exercise application clipboard output through the production Linux terminal");
     assert!(
         result.status.success(),
-        "bracketed project-title paste PTY failed\nstdout:\n{}\nstderr:\n{}",
+        "bracketed project-title paste or OSC 52 application-copy PTY failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );

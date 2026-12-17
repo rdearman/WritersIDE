@@ -1,5 +1,19 @@
 # Beta 1 development checkpoint — 17 December 2026
 
+## Application clipboard OSC 52 correction — current work
+
+The 132-009 production PTY reproduction found that editor `Ctrl+C` updated
+WIDE's internal clipboard but did not queue the terminal OSC 52 write. The
+read-only reference copy path already did. `copy_selected_text` and
+`cut_selected_text` now queue the selected text to the same best-effort OSC 52
+bridge. The production PTY selects manuscript text and verifies the exact
+OSC 52 payload is emitted; its first run failed before this correction and
+passed after it. Internal WIDE clipboard paste remains separate and intact.
+This does not establish that Windows Terminal accepts OSC 52 through the
+author's SSH configuration, nor change native terminal mouse selection. Human
+retest remains necessary. Commit/push and Alpha 146 packaging are outstanding.
+Do not stage `.serena/`, `UAT/`, Python caches or author-owned data.
+
 ## Write or Die menu discoverability correction — Alpha 145
 
 The latest production PTY check exposed that the registered Write or Die

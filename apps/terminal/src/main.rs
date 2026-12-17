@@ -43518,7 +43518,8 @@ impl AppState {
             .and_then(|pane| pane.continuous_edit.as_ref())
             .is_some_and(|context| context.selection_anchor.is_some());
         self.remember_kill(text.clone())?;
-        self.clipboard = text;
+        self.clipboard = text.clone();
+        self.pending_terminal_clipboard = Some(text);
         if !continuous_selection {
             self.push_undo();
         }
@@ -43542,7 +43543,8 @@ impl AppState {
             return Ok(());
         };
         self.remember_kill(text.clone())?;
-        self.clipboard = text;
+        self.clipboard = text.clone();
+        self.pending_terminal_clipboard = Some(text);
         self.message = if self.focused_external_text_pane().is_some() {
             format!(
                 "Copied {} characters to WIDE's clipboard",
