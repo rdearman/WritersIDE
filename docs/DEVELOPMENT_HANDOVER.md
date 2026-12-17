@@ -141,18 +141,21 @@ browser route, visible success, and actual manuscript content in the output;
 
 ## Write or Die author workflow recheck — current code
 
-The latest serialized `write_or_die` group passed 5/6 (147.05s); its Kamikaze
-journey failed once because the screen showed only `alpha beta` when the
-two-second inactivity threshold fired. This is a genuine observed input loss
-under that run, but the cause is not established. The exact journey passed in
-three subsequent isolated runs, including a trace-enabled run. Opt-in timing
-recorded 77 challenge-draft checkpoints with a maximum synchronous checkpoint
-duration of 5 ms, which does not explain the two-second gap. Preserve
+The first latest serialized `write_or_die` group passed 5/6 (147.05s); its
+Kamikaze journey failed once because the screen showed only `alpha beta` when
+the two-second inactivity threshold fired. This is a genuine observed input
+loss under that run, but the cause is not established. The exact journey passed
+three isolated runs and then the complete six-case serial group passed 6/6
+(147.38s), including the preceding recovery and early-exit journeys. Opt-in
+timing recorded 77 synchronous challenge-draft checkpoints with maxima of 5
+and 8 ms in the two traced passes, which does not explain the two-second gap.
+Preserve
 `/tmp/wide-wod-focused-group.log`, `/tmp/wide-wod-kamikaze-isolated.log`,
-`/tmp/wide-wod-kamikaze-repeat.log` and `/tmp/wide-wod-kamikaze-trace.log`.
-No application defect has been ruled out; reproduce under controlled PTY load
-before closing this regression. Human acceptance remains open and no T4 is
-claimed.
+`/tmp/wide-wod-kamikaze-repeat.log`, `/tmp/wide-wod-kamikaze-trace.log`, and
+`/tmp/wide-wod-group-recheck.log`. The failure is currently non-reproducible;
+keep it classified as an unresolved intermittent PTY/application
+responsiveness concern, not a confirmed harness-only issue or a closed defect.
+Human acceptance remains open and no T4 is claimed.
 
 Other current-source checks still pass individually: target success,
 one-minute timeout, early Save/Discard, Hall of Shame, and recovered-draft
