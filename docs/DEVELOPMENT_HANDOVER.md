@@ -1,5 +1,30 @@
 # Beta 1 development checkpoint — 17 December 2026
 
+## Current continuation — B31 split regression and rollback safety
+
+The focused B31 increment now verifies both paths through the production Edit
+menu: split at caret using the editable `<source title> (continued)` default,
+then split a selected passage using that selection as the new Scene title.
+The PTY saves, quits and reopens the project, then checks three stable ordered
+Scene records and exact prose. The application rollback path now restores
+source text only if the persisted source still equals the prefix written by
+this split; if another writer changed it, it retains both Scene records rather
+than overwriting that edit. The original planned target is restored only if
+the source target still equals this split's allocation.
+
+Verification: production PTY split journey 1/1; `story-app` split tests 2/2;
+strict affected-crate Clippy, formatting, diff checks, packaging script syntax,
+and packaging-state tests 14 passed / 1 skipped (retired Alpha 107 fixture).
+Full T4 was not run. Alpha 149 packaging remains outstanding at this point in
+the handover; do not describe this source as a full regression pass or human
+accepted. New checklist: `tools/ALPHA_149_UAT_CHECKLIST.md`.
+
+Next: package the committed revision as Alpha 149, verify the immutable bundle
+and `current-test`, update this handover with exact commit/package evidence,
+then continue the retained Beta 1 backlog. B31 remains incomplete: selected
+document merge, one-step structural undo and merge-time metadata/association
+conflict resolution still need implementation and author acceptance.
+
 ## B31 Scene split — corrective implementation in progress
 
 The retained #120 B31 split workflow now has a discoverable **Edit > Split

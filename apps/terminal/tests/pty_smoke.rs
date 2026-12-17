@@ -4416,14 +4416,19 @@ fn production_pty_splits_a_scene_through_the_edit_menu_and_persists_both_documen
         .into_iter()
         .filter(|row| row.chapter_id == Some(chapter))
         .collect::<Vec<_>>();
-    assert_eq!(scenes.len(), 2);
+    assert_eq!(scenes.len(), 3);
     assert_eq!(scenes[0].scene.id, source);
     assert_eq!(scenes[0].scene.title, "Opening");
     assert_eq!(reopened.load_scene_text(source).unwrap().0, "");
     assert_eq!(scenes[1].scene.title, "Opening (continued)");
     assert_eq!(
         reopened.load_scene_text(scenes[1].scene.id).unwrap().0,
-        "The opening passage remains intact."
+        "The "
+    );
+    assert_eq!(scenes[2].scene.title, "opening");
+    assert_eq!(
+        reopened.load_scene_text(scenes[2].scene.id).unwrap().0,
+        " passage remains intact."
     );
 }
 

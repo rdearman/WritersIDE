@@ -2465,10 +2465,30 @@ impl WriterApp {
             Err(error) => {
                 let restore = (|| -> Result<()> {
                     let (saved_source, saved_hash) = self.load_scene_text(scene)?;
-                    if saved_source != current {
+                    // Only roll back a source write made by this operation.
+                    // If another writer changed the source after the split
+                    // began, preserve that content and retain both records.
+                    if saved_source == prefix {
                         self.save_scene_text(scene, Some(&saved_hash), &current)?;
+                    } else if saved_source != current {
+                        return Err(StorageError::Conflict(
+                            "the source Scene changed during split rollback; both records were retained"
+                                .into(),
+                        )
+                        .into());
                     }
-                    self.update_scene_metadata(&source_metadata)?;
+                    if let Some((original_target, split_target)) = target_allocations {
+                        let current_metadata = self.get_scene_metadata(scene)?;
+                        if current_metadata.target_words == Some(split_target) {
+                            self.update_scene_target_words(&[scene], Some(original_target))?;
+                        } else if current_metadata.target_words != Some(original_target) {
+                            return Err(StorageError::Conflict(
+                                "the source Scene word budget changed during split rollback; both records were retained"
+                                    .into(),
+                            )
+                            .into());
+                        }
+                    }
                     Ok(())
                 })();
                 if let Err(restore_error) = restore {

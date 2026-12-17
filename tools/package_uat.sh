@@ -281,98 +281,14 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Use Tools → Write or Die to configure a short isolated Kamikaze session. Verify labelled units, two grace pauses, one word per penalty tick, continued deletion during sustained inactivity, immediate stop/reset on resumed typing, a second inactivity episode and a fresh following session; verify the source manuscript is unchanged and Save/Discard/recovery works.
 EOF
 
-# Alpha 129 is an explicitly scoped corrective checkpoint. Keep its detailed
-# finding-by-finding disposition with the immutable bundle without carrying
-# that cycle's checklist into later Alpha builds.
-if [[ "$NUMBER" == "129" ]]; then
-  CHECKLIST="$WORK/source/tools/ALPHA_129_UAT_CHECKLIST.md"
-  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
-    echo "Alpha 129 requires its committed finding-by-finding UAT checklist" >&2
-    exit 1
-  fi
+# New releases attach their numbered checklist automatically when one exists;
+# the original detailed Alpha 129 disposition remains mandatory.
+CHECKLIST="$WORK/source/tools/ALPHA_${NUMBER}_UAT_CHECKLIST.md"
+if [[ -f "$CHECKLIST" && ! -L "$CHECKLIST" ]]; then
   cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
-fi
-
-# Alpha 130 carries its approved character-workspace and subtree-conversion
-# acceptance checklist in the immutable bundle.
-if [[ "$NUMBER" == "130" ]]; then
-  CHECKLIST="$WORK/source/tools/ALPHA_130_UAT_CHECKLIST.md"
-  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
-    echo "Alpha 130 requires its committed character-workspace acceptance checklist" >&2
-    exit 1
-  fi
-  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
-fi
-
-if [[ "$NUMBER" == "131" ]]; then
-  CHECKLIST="$WORK/source/tools/ALPHA_131_UAT_CHECKLIST.md"
-  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
-    echo "Alpha 131 requires its committed character-workspace menu regression checklist" >&2
-    exit 1
-  fi
-  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
-fi
-
-if [[ "$NUMBER" == "132" ]]; then
-  CHECKLIST="$WORK/source/tools/ALPHA_132_UAT_CHECKLIST.md"
-  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
-    echo "Alpha 132 requires its committed character-authoring acceptance checklist" >&2
-    exit 1
-  fi
-  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
-fi
-
-if [[ "$NUMBER" == "133" ]]; then
-  CHECKLIST="$WORK/source/tools/ALPHA_133_UAT_CHECKLIST.md"
-  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
-    echo "Alpha 133 requires its committed character dossier corrective checklist" >&2
-    exit 1
-  fi
-  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
-fi
-
-if [[ "$NUMBER" == "135" ]]; then
-  CHECKLIST="$WORK/source/tools/ALPHA_135_UAT_CHECKLIST.md"
-  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
-    echo "Alpha 135 requires its three-pane authoring acceptance checklist" >&2
-    exit 1
-  fi
-  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
-fi
-if [[ "$NUMBER" == "136" ]]; then
-  CHECKLIST="$WORK/source/tools/ALPHA_136_UAT_CHECKLIST.md"
-  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
-    echo "Alpha 136 checklist is missing or unsafe" >&2
-    exit 1
-  fi
-  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
-fi
-
-if [[ "$NUMBER" == "145" ]]; then
-  CHECKLIST="$WORK/source/tools/ALPHA_145_UAT_CHECKLIST.md"
-  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
-    echo "Alpha 145 checklist is missing or unsafe" >&2
-    exit 1
-  fi
-  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
-fi
-
-if [[ "$NUMBER" == "146" ]]; then
-  CHECKLIST="$WORK/source/tools/ALPHA_146_UAT_CHECKLIST.md"
-  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
-    echo "Alpha 146 checklist is missing or unsafe" >&2
-    exit 1
-  fi
-  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
-fi
-
-if [[ "$NUMBER" == "148" ]]; then
-  CHECKLIST="$WORK/source/tools/ALPHA_148_UAT_CHECKLIST.md"
-  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
-    echo "Alpha 148 checklist is missing or unsafe" >&2
-    exit 1
-  fi
-  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
+elif [[ "$NUMBER" == "129" ]]; then
+  echo "Alpha 129 requires its committed finding-by-finding UAT checklist" >&2
+  exit 1
 fi
 
 if ! grep -Fq 'launch diagnostic mode with ./run.sh --debug' "$BUNDLE_STAGE/UAT-CHECKLIST.md" \

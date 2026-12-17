@@ -14798,6 +14798,28 @@ def main():
                     "confirming the split did not open the new adjacent Scene; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            # Exercise the approved selection-as-title alternative through
+            # ordinary editor movement, Shift+Right selection and the menu.
+            for _ in range(4):
+                os.write(master, b"\x1b[C")
+                read_for(0.14)
+            for _ in range(7):
+                os.write(master, b"\x1b[1;2C")
+                read_for(0.14)
+            selection_menu_start = open_global_menu_category("Edit")
+            select_visible_menu_item("Split Document at Caret or Selection…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Split Scene", b"opening"), selection_menu_start, timeout=3.0):
+                raise AssertionError(
+                    "selected passage was not offered as the new Scene title; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"created", b"opening"), selection_menu_start, timeout=5.0):
+                raise AssertionError(
+                    "selected-title split did not create and open its adjacent Scene; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
