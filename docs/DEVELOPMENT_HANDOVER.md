@@ -28,6 +28,16 @@ external file in the existing pane, cross-pane copy/paste, explicit save,
 focus/view changes, and persisted target-document checks. Alpha 161 remains
 the latest package; this increment is not yet in a UAT bundle.
 
+## Fiction/nonfiction workflow integration checks — current code
+
+`cargo test --offline -p writers-ide-terminal --test author_workflows --
+--nocapture` passes 4/4 (3.09s). These application/service integration journeys
+cover 60-scene fiction ordering/inclusion/edit/reopen/compile, nonfiction
+chapter-body drafting without Scenes, Scrivener import/edit/reopen/compile,
+and safe recovery extraction. They supplement but do not replace the
+production terminal PTYs or author acceptance; EPUB/DOCX assertions remain
+conditional on the installed Pandoc toolchain in those service tests.
+
 ## Proofreading author workflows — current code
 
 The current-source Spell Check PTY group passes 4/4 (13.22s), including the
