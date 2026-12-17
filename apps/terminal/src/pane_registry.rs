@@ -1213,6 +1213,8 @@ pub(super) struct PaneStates {
     discard_next_key_after_focus_repair: bool,
     /// Stable target for actions that switch from the manuscript to another pane.
     pub(super) preferred_other_pane_id: Option<u64>,
+    maximized_scroll_positions: Option<BTreeMap<u64, usize>>,
+    preserve_scroll_after_layout_restore: bool,
 }
 
 impl Default for PaneStates {
@@ -1223,11 +1225,37 @@ impl Default for PaneStates {
             next_id: 2,
             discard_next_key_after_focus_repair: false,
             preferred_other_pane_id: None,
+            maximized_scroll_positions: None,
+            preserve_scroll_after_layout_restore: false,
         }
     }
 }
 
 impl PaneStates {
+    pub(super) fn capture_maximized_scroll_positions(&mut self) {
+        self.maximized_scroll_positions = Some(
+            self.panes
+                .iter()
+                .map(|pane| (pane.pane_id, pane.scroll))
+                .collect(),
+        );
+    }
+
+    pub(super) fn restore_maximized_scroll_positions(&mut self) {
+        if let Some(scroll_positions) = self.maximized_scroll_positions.take() {
+            for (pane_id, scroll) in scroll_positions {
+                if let Some(pane) = self.get_mut(pane_id) {
+                    pane.scroll = scroll;
+                }
+            }
+            self.preserve_scroll_after_layout_restore = true;
+        }
+    }
+
+    pub(super) fn take_preserve_scroll_after_layout_restore(&mut self) -> bool {
+        std::mem::take(&mut self.preserve_scroll_after_layout_restore)
+    }
+
     /// The focused identity is kept private so callers cannot create a stale
     /// focus reference. All focus changes must pass through `focus`, which
     /// accepts only identities currently registered in this collection.

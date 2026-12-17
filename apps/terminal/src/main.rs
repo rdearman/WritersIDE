@@ -18821,6 +18821,7 @@ impl AppState {
                 });
                 if needs_restore {
                     self.pane_layout = self.restore_pane_layout.take();
+                    self.pane_states.restore_maximized_scroll_positions();
                 }
                 let visible_count = self
                     .pane_layout
@@ -19395,6 +19396,7 @@ impl AppState {
         }
         if let Some(restored) = self.restore_pane_layout.take() {
             self.pane_layout = Some(restored);
+            self.pane_states.restore_maximized_scroll_positions();
         }
         self.editor_focus_mode = false;
         self.ensure_manual_pane_layout()?;
@@ -19843,11 +19845,13 @@ impl AppState {
         if self.restore_pane_layout.is_some() || self.editor_focus_mode {
             if let Some(layout) = self.restore_pane_layout.take() {
                 self.pane_layout = Some(layout);
+                self.pane_states.restore_maximized_scroll_positions();
                 self.focus_manual_pane(self.pane_states.focused_id());
             }
             self.editor_focus_mode = false;
             self.message = "Window layout restored".into();
         } else if let Some(layout) = self.pane_layout.as_mut() {
+            self.pane_states.capture_maximized_scroll_positions();
             self.restore_pane_layout = Some(layout.clone());
             layout.only_focused(self.pane_states.focused_id())?;
             self.editor_focus_mode = true;
@@ -40330,6 +40334,7 @@ impl AppState {
         } else if cmd == "window-restore" {
             if let Some(layout) = self.restore_pane_layout.take() {
                 self.pane_layout = Some(layout);
+                self.pane_states.restore_maximized_scroll_positions();
                 self.focus_manual_pane(self.pane_states.focused_id());
             }
             self.editor_focus_mode = false;
@@ -49793,16 +49798,20 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             || s.editor_viewport_height != viewport_height;
         s.editor_viewport_width = viewport_width;
         s.editor_viewport_height = viewport_height;
-        // A split, resize or maximise changes wrapping and visible row count,
-        // so the old scroll offset no longer describes the same manuscript
-        // passage. Rebase from the start and follow the caret into the new
-        // geometry; this keeps nearby context visible instead of pinning the
-        // caret to the top edge after a width change.
+        // A split, resize or maximise changes wrapping and visible row count.
+        // Preserve the pane's current passage when possible, adjusting only
+        // enough to keep its caret visible. Reference panes have their own
+        // scroll positions and must not be rebased as manuscript editors.
         if viewport_changed {
-            if let Some(pane) = s.pane_states.get_mut(s.pane_states.focused_id()) {
-                pane.scroll = 0;
+            let preserve_restored_scroll =
+                s.pane_states.take_preserve_scroll_after_layout_restore();
+            let focused_pane = s.pane_states.focused_id();
+            let authoring_buffer = s.pane_states.get(focused_pane).is_some_and(|pane| {
+                pane.workspace == Workspace::Editor && pane_is_authoring_view(pane)
+            });
+            if authoring_buffer && !preserve_restored_scroll {
+                s.update_editor_scroll_to_cursor();
             }
-            s.update_editor_scroll_to_cursor();
         }
     }
     if s.workspace == Workspace::Cards {

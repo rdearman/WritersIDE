@@ -15,6 +15,27 @@
   packaging PTY launch smoke.
 - Full T4 and human acceptance were not run; Alpha 150 is exploratory.
 
+## Pane viewport restoration correction — next UAT increment
+
+The previously failing `compact_terminal_focus_and_resize_preserve_open_editor_and_reference_state`
+identified a real regression: the global Editor viewport-change path was
+rebasing scroll for any focused pane, including read-only reference panes, and
+maximise/restore followed the caret rather than restoring each pane's saved
+scroll position. `PaneStates` now snapshots pane scroll positions when a pane
+is maximised, restores them with the layout, and skips one viewport rebase on
+the restored frame. Normal resize tracking only follows the caret for editable
+authoring panes; reference panes retain their own scroll.
+
+Verification on the current worktree: the compact resize unit test passes;
+`split_panes_keep_independent_scroll_positions_through_the_real_view_menu`
+passes through production PTY, including independent scroll, maximize/restore,
+focus navigation and split actions; strict terminal Clippy and formatting
+pass. Before the fix, the production PTY reproduced the defect: pane 1's
+visible marker moved from terminal row 2 to row 12 after restore. After the
+fix, its rendered row and the peer pane's position remain stable. This is
+automated evidence only. Commit/package publication is pending; Alpha 150 does
+not include this correction. Human acceptance remains open.
+
 ## B31 selected Scene merge
 
 “Merge Selected Scenes…” is available in Outline and the command palette. It
