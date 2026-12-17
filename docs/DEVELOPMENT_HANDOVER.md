@@ -1,10 +1,13 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-Latest pushed revision: `a5c931d67feb52b3f15eab02847224414b928b44`.
-Alpha UAT 141 (`test-builds/alpha-uat-141-a5c931d`) is built from this exact
+Latest pushed revision: `8adcef5695d755240aa99f342ad88d2ee5352bbc`.
+Alpha UAT 142 (`test-builds/alpha-uat-142-8adcef5`) was built from this exact
 revision and `test-builds/current-test/run.sh` launches it. Package integrity,
-checksums, launch, sample-open, clean-exit and pane/diagnostic smoke checks
-passed. No T4 was run; human acceptance remains open.
+checksums, launch, sample-open, clean-exit and pane/diagnostic smoke passed.
+Its generated checklist omitted the image-placeholder phrase because the
+unquoted shell heredoc evaluated Markdown backticks; the template fix is being
+committed and Alpha 143 will carry the complete checklist. No T4 was run; human
+acceptance remains open.
 
 Recent Character workspace work covers pane-local role/alphabetical/plotline/
 custom Enum grouping, alias search, Insert-create, optional Gender metadata,
@@ -12,18 +15,17 @@ multiline caret visibility, context-sensitive Alt+C, and directional relationshi
 semantics/help. Focused unit and production PTY evidence is recorded under #105
 and #121. Large-cast acceptance and all human UAT gates remain open.
 
-The current uncommitted increment addresses the bounded #105 132-011 basic
-illustration requirement. Insert → Picture opens the existing file browser,
-accepts PNG/JPEG files, copies them into a managed `attachments/` location,
-requests alt text, and inserts a semantic Markdown image reference with undo.
-The terminal displays `[Image: alt text]` without the raw destination; selecting
-the placeholder maps back to the complete image syntax. Focused StoryDocument
-and terminal tests pass; a production PTY test inserts an image, saves/quits,
-reopens the project, and verifies the same bytes are embedded in EPUB and DOCX.
-Remaining: run focused Clippy, final PTY rerun after final source edits, commit
-and push, update #105/#67, then package a coherent Alpha checkpoint. No T4 or
-human acceptance is claimed. Do not stage `.serena/`, `UAT/`, Python caches or
-user-owned UAT data.
+The committed increment addresses the bounded #105 132-011 basic
+illustration requirement in `8adcef56` (pushed). Insert → Picture opens the
+existing file browser, accepts PNG/JPEG files, copies them into managed
+`attachments/`, requests alt text, and inserts an undoable semantic image
+reference. The terminal displays `[Image: alt text]` without the raw path;
+placeholder boundaries map to the image syntax. Focused StoryDocument and
+terminal tests, Clippy, and a production PTY journey pass. The PTY inserts an
+image, saves/quits, reopens the project, and verifies identical image bytes in
+EPUB and DOCX. GitHub #105/#67/#84 were updated. No T4 or human acceptance is
+claimed. Next: commit/push the checklist fix, package Alpha 143, then continue
+Beta 1 work. Do not stage `.serena/`, `UAT/`, Python caches or user-owned data.
 
 # Character metadata extension — working checkpoint, 17 December 2026
 
