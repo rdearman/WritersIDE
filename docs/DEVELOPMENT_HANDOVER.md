@@ -27,9 +27,9 @@ now renders 1,000 characters, including a sparse bottom-right relationship
 production `production_pty_character_authoring_workflow_is_discoverable_and_persistent`
 passes. Focused terminal Clippy, `cargo fmt --all -- --check` and
 `git diff --check` pass. Human acceptance remains open; terminal responsiveness
-on the author's Windows Terminal/SSH session has not been measured. The test
-expansion and corresponding register wording are staged for a follow-up commit.
-Do not stage `.serena/`, `UAT/`, Python caches, or other user-owned files.
+on the author's Windows Terminal/SSH session has not been measured. The 1,000-member fixture and updated register are committed and pushed in
+`371f22c9`. Do not stage `.serena/`, `UAT/`, Python caches, or other
+user-owned files.
 
 Recent Character workspace work covers pane-local role/alphabetical/plotline/
 custom Enum grouping, alias search, Insert-create, optional Gender metadata,
