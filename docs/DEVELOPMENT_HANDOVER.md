@@ -1,5 +1,24 @@
 # Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `2548943b`; latest package: Alpha 159 at `725c272b`)
 
+## Grammar review follows source without taking manuscript focus — current increment
+
+Selecting or accepting a Grammar finding now follows its source in the
+originating author pane while leaving keyboard focus in the Grammar review.
+The source range uses a transient, buffer-revision-bound diagnostic highlight;
+it does not replace the author's cursor or selection. If the source text has
+changed since analysis, the stale byte range is not applied and the review
+requests a fresh check. The selected finding also supplies the review's
+manuscript context. Undo/Redo and command availability resolve to the selected
+finding's Scene buffer while Grammar remains focused, rather than a scratch or
+review-pane buffer.
+
+Focused unit coverage verifies suggestion persistence, source-buffer
+Undo/Redo, source cursor/selection preservation and rendered diagnostic
+highlight. The production Grammar PTY applies a correction, advances to the
+next finding while review remains focused, saves/reopens, and confirms the
+separate Outline remains intact. Targeted verification only; human UAT and
+full T4 remain open. See #33 and #105. This increment is not yet packaged.
+
 ## Grammar diagnostic severity in the review pane — 17 December 2026
 
 The review pane now retains and displays each local grammar engine finding's

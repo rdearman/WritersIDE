@@ -968,6 +968,9 @@ pub(super) struct PaneState {
     pub(super) selection_anchor: Option<usize>,
     pub(super) text_selection_anchor: Option<(usize, usize)>,
     pub(super) proofreading: Option<ProofreadingReview>,
+    /// Transient source highlight for the selected grammar finding. It is
+    /// separate from the author's pane-local text selection and cursor.
+    pub(super) proofreading_highlight: Option<ProofreadingHighlight>,
     pub(super) spelling: Option<SpellCheckReview>,
     pub(super) unicode: Option<UnicodeReview>,
     pub(super) thesaurus: Option<ThesaurusReview>,
@@ -1021,6 +1024,13 @@ pub(super) struct PaneState {
     pub(super) series_reference_view: bool,
     pub(super) series_removed_books_view: bool,
     pub(super) series_references: Vec<crate::SeriesReferenceRow>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ProofreadingHighlight {
+    pub(super) start_byte: usize,
+    pub(super) end_byte: usize,
+    pub(super) buffer_revision: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1114,6 +1124,7 @@ impl PaneState {
             selection_anchor: None,
             text_selection_anchor: None,
             proofreading: None,
+            proofreading_highlight: None,
             spelling: None,
             unicode: None,
             thesaurus: None,

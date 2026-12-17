@@ -52,7 +52,7 @@ mod session_recovery;
 
 use pane_registry::{
     AnalyticsSelectionSnapshot, DocumentBuffer, DocumentBuffers, OutlinerColumn, PaneOwnership,
-    PaneState, PaneStates, ScenePresentationSort,
+    PaneState, PaneStates, ProofreadingHighlight, ScenePresentationSort,
 };
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
@@ -8687,6 +8687,7 @@ fn continuous_editor_view(
                 (0, 0)
             },
             selection: line_selection,
+            diagnostic_highlight: None,
             spelling: None,
             mentions: &[],
             preferences,
@@ -13720,6 +13721,7 @@ impl AppState {
                     selection_anchor: None,
                     text_selection_anchor: None,
                     proofreading: None,
+                    proofreading_highlight: None,
                     spelling: None,
                     unicode: None,
                     thesaurus: None,
@@ -19507,6 +19509,22 @@ impl AppState {
         self.pane_buffer_identity(self.focused_pane_id())
             .filter(|identity| self.editor.get_buffer(identity).is_some())
     }
+    fn focused_proofreading_source_buffer_identity(&self) -> Option<String> {
+        let pane = self.focused_registered_pane()?;
+        let review = pane.proofreading.as_ref()?;
+        let finding = review.findings.get(review.selected)?;
+        let identity = format!("scene:{}", finding.scene_id);
+        self.editor
+            .get_buffer(&identity)
+            .is_some()
+            .then_some(identity)
+    }
+    fn focused_undo_buffer(&self) -> Option<&DocumentBuffer> {
+        if let Some(identity) = self.focused_proofreading_source_buffer_identity() {
+            return self.editor.get_buffer(&identity);
+        }
+        self.focused_registered_buffer()
+    }
     fn focused_registered_buffer(&self) -> Option<&DocumentBuffer> {
         self.focused_registered_buffer_identity()
             .and_then(|identity| self.editor.get_buffer(identity))
@@ -19797,6 +19815,7 @@ impl AppState {
             selection_anchor: None,
             text_selection_anchor: None,
             proofreading: None,
+            proofreading_highlight: None,
             spelling: None,
             unicode: None,
             thesaurus: None,
@@ -19926,6 +19945,7 @@ impl AppState {
             selection_anchor: None,
             text_selection_anchor: None,
             proofreading: None,
+            proofreading_highlight: None,
             spelling: None,
             unicode: None,
             thesaurus: None,
@@ -20319,24 +20339,146 @@ impl AppState {
         Ok(())
     }
     fn select_proofreading_finding(&mut self, forward: bool) -> bool {
-        let Some(pane) = self.focused_registered_pane_mut() else {
-            return false;
+        let (review_pane_id, selected_action) = {
+            let Some(pane) = self.focused_registered_pane_mut() else {
+                return false;
+            };
+            let Some(review) = &mut pane.proofreading else {
+                return false;
+            };
+            if review.findings.is_empty() {
+                return true;
+            }
+            review.selected = if forward {
+                (review.selected + 1) % review.findings.len()
+            } else {
+                (review.selected + review.findings.len() - 1) % review.findings.len()
+            };
+            pane.scroll = review
+                .selected
+                .min(pane.content.lines().count().saturating_sub(1));
+            (pane.pane_id, review.findings.get(review.selected).cloned())
         };
-        let Some(review) = &mut pane.proofreading else {
-            return false;
-        };
-        if review.findings.is_empty() {
-            return true;
+        if let Some(action) = selected_action
+            && let Err(error) = self.follow_proofreading_source(
+                review_pane_id,
+                &action,
+                action.byte_range.clone(),
+                &action.expected_text,
+            )
+        {
+            self.message = format!("Could not follow Grammar finding: {error}");
         }
-        review.selected = if forward {
-            (review.selected + 1) % review.findings.len()
-        } else {
-            (review.selected + review.findings.len() - 1) % review.findings.len()
-        };
-        pane.scroll = review
-            .selected
-            .min(pane.content.lines().count().saturating_sub(1));
         true
+    }
+
+    /// Follow a grammar finding in its originating manuscript pane while
+    /// restoring focus to the review pane. The source range is shown with a
+    /// transient diagnostic highlight, preserving the author's selection.
+    fn follow_proofreading_source(
+        &mut self,
+        review_pane_id: u64,
+        action: &ProofreadingAction,
+        highlight_range: std::ops::Range<usize>,
+        expected_text: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let source_key = format!("scene:{}", action.scene_id);
+        let origin_pane_id =
+            self.pane_states
+                .get(review_pane_id)
+                .and_then(|pane| match &pane.ownership {
+                    PaneOwnership::ApplicationTemporary { origin_pane_id, .. } => *origin_pane_id,
+                    PaneOwnership::Author => None,
+                });
+        let source_pane_id = self
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| {
+                pane.source_key == source_key
+                    && matches!(pane.ownership, PaneOwnership::Author)
+                    && pane.workspace == Workspace::Editor
+            })
+            .map(|pane| pane.pane_id)
+            .or_else(|| {
+                origin_pane_id.filter(|pane_id| {
+                    self.pane_states
+                        .get(*pane_id)
+                        .is_some_and(|pane| matches!(pane.ownership, PaneOwnership::Author))
+                })
+            })
+            .or_else(|| {
+                self.pane_states
+                    .panes
+                    .iter()
+                    .find(|pane| {
+                        matches!(pane.ownership, PaneOwnership::Author)
+                            && pane.workspace == Workspace::Editor
+                            && pane_is_authoring_view(pane)
+                    })
+                    .map(|pane| pane.pane_id)
+            });
+        let Some(source_pane_id) = source_pane_id else {
+            self.message = "Grammar source pane is unavailable; review remains open".into();
+            return Ok(false);
+        };
+        if !self.focus_manual_pane(source_pane_id) {
+            self.message = "Grammar source pane could not be focused; review remains open".into();
+            return Ok(false);
+        }
+        let source_is_loaded = self
+            .pane_states
+            .get(source_pane_id)
+            .is_some_and(|pane| pane.source_key == source_key)
+            && self.editor.get_buffer(&source_key).is_some();
+        if !source_is_loaded {
+            self.open_scene(action.scene_id)?;
+        }
+        let source_text = self
+            .editor
+            .get_buffer(&source_key)
+            .map(|buffer| buffer.join("\n"));
+        let range_is_current = source_text.as_deref().is_some_and(|text| {
+            highlight_range.start <= highlight_range.end
+                && highlight_range.end <= text.len()
+                && text.is_char_boundary(highlight_range.start)
+                && text.is_char_boundary(highlight_range.end)
+                && text.get(highlight_range.clone()) == Some(expected_text)
+        });
+        if range_is_current {
+            let text = source_text.as_deref().unwrap_or_default();
+            let start = editor_position_from_byte(text, highlight_range.start);
+            let source_revision = self
+                .editor
+                .get_buffer(&source_key)
+                .map(|buffer| buffer.revision);
+            if let (Some(start), Some(revision), Some(pane)) = (
+                start,
+                source_revision,
+                self.pane_states.get_mut(source_pane_id),
+            ) {
+                pane.proofreading_highlight = Some(ProofreadingHighlight {
+                    start_byte: highlight_range.start,
+                    end_byte: highlight_range.end,
+                    buffer_revision: revision,
+                });
+                pane.scroll = start
+                    .0
+                    .saturating_sub(pane.editor_viewport_height.saturating_div(2));
+            }
+        } else {
+            if let Some(pane) = self.pane_states.get_mut(source_pane_id) {
+                pane.proofreading_highlight = None;
+            }
+            self.message =
+                "Grammar source changed · rerun Grammar Check to refresh this finding".into();
+        }
+        if self.pane_states.get(review_pane_id).is_some() && !self.focus_manual_pane(review_pane_id)
+        {
+            self.message = "Grammar source followed, but review focus could not be restored".into();
+            return Ok(false);
+        }
+        Ok(range_is_current)
     }
     fn start_spelling_review(
         &mut self,
@@ -22073,6 +22215,7 @@ impl AppState {
         let Some(pane) = self.focused_registered_pane() else {
             return Ok(());
         };
+        let review_pane_id = pane.pane_id;
         let Some(review) = &pane.proofreading else {
             return Ok(());
         };
@@ -22085,6 +22228,14 @@ impl AppState {
             return Ok(());
         };
         let buffer_id = format!("scene:{}", action.scene_id);
+        if !self.follow_proofreading_source(
+            review_pane_id,
+            &action,
+            action.byte_range.clone(),
+            &action.expected_text,
+        )? {
+            return Ok(());
+        }
         if self
             .editor
             .get_buffer(&buffer_id)
@@ -22093,9 +22244,6 @@ impl AppState {
             self.message =
                 "Save or discard the current edit before applying a proofreading suggestion".into();
             return Ok(());
-        }
-        if self.focused_scene_id() != Some(action.scene_id) {
-            self.open_scene(action.scene_id)?;
         }
         if !self
             .editor
@@ -22134,15 +22282,17 @@ impl AppState {
         }
         buffer.saved_hash = hash;
         buffer.dirty = false;
-        if let Some(pane) = self.focused_registered_pane_mut()
+        if let Some(pane) = self.pane_states.get_mut(review_pane_id)
             && let Some(review) = &mut pane.proofreading
             && let Some(finding) = review.findings.get_mut(review.selected)
         {
             finding.status = ProofreadingActionStatus::Accepted;
         }
         self.refresh_proofreading_pane();
-        self.focus_editor_pane();
-        self.message = "Suggestion applied · Ctrl+Z undoes it; Ctrl+S saves the undo".into();
+        let replacement_range =
+            action.byte_range.start..action.byte_range.start + replacement.len();
+        self.follow_proofreading_source(review_pane_id, &action, replacement_range, replacement)?;
+        self.message = "Suggestion applied · review stays focused · Ctrl+Z undoes it".into();
         Ok(())
     }
     fn ignore_selected_proofreading_finding(&mut self) -> bool {
@@ -22816,6 +22966,7 @@ impl AppState {
                     selection_anchor: None,
                     text_selection_anchor: None,
                     proofreading: None,
+                    proofreading_highlight: None,
                     spelling: None,
                     unicode: None,
                     thesaurus: None,
@@ -22960,6 +23111,7 @@ impl AppState {
                     selection_anchor: None,
                     text_selection_anchor: None,
                     proofreading: None,
+                    proofreading_highlight: None,
                     spelling: None,
                     unicode: None,
                     thesaurus: None,
@@ -23057,6 +23209,7 @@ impl AppState {
                 selection_anchor: None,
                 text_selection_anchor: None,
                 proofreading: None,
+                proofreading_highlight: None,
                 spelling: None,
                 unicode: None,
                 thesaurus: None,
@@ -27588,7 +27741,31 @@ impl AppState {
                 |parent| format!("{book} > {parent} > {}", unit.title),
             );
         }
-        let Some(id) = self.focused_scene_id().or_else(|| self.active_scene()) else {
+        let proofreading_scene = self.focused_registered_pane().and_then(|pane| {
+            pane.proofreading
+                .as_ref()?
+                .findings
+                .get(pane.proofreading.as_ref()?.selected)
+                .map(|finding| finding.scene_id)
+        });
+        let origin_scene = self.focused_registered_pane().and_then(|pane| {
+            let PaneOwnership::ApplicationTemporary {
+                origin_pane_id: Some(origin),
+                ..
+            } = &pane.ownership
+            else {
+                return None;
+            };
+            self.pane_states
+                .get(*origin)
+                .and_then(|origin| origin.scene_id)
+        });
+        let Some(id) = self
+            .focused_scene_id()
+            .or(proofreading_scene)
+            .or(origin_scene)
+            .or_else(|| self.active_scene())
+        else {
             return "No manuscript open".into();
         };
         let Ok(record) = self.app.get_scene(id) else {
@@ -28973,7 +29150,7 @@ impl AppState {
             }
             "edit.undo"
                 if self
-                    .focused_registered_buffer()
+                    .focused_undo_buffer()
                     .is_none_or(|buffer| buffer.undo_stack.is_empty())
                     && load_replace_undo(self.app.project_root())
                         .ok()
@@ -28991,7 +29168,7 @@ impl AppState {
             }
             "edit.redo"
                 if self
-                    .focused_registered_buffer()
+                    .focused_undo_buffer()
                     .is_none_or(|buffer| buffer.redo_stack.is_empty())
                     && self
                         .app
@@ -34569,7 +34746,7 @@ impl AppState {
             CommandAction::UndoEdit => {
                 if self.workspace == Workspace::Editor
                     && self
-                        .focused_registered_buffer()
+                        .focused_undo_buffer()
                         .is_none_or(|buffer| buffer.undo_stack.is_empty())
                     && load_replace_undo(self.app.project_root())?.is_some()
                 {
@@ -45696,6 +45873,7 @@ impl AppState {
                     projection: None,
                     cursor: (0, cursor.1),
                     selection: None,
+                    diagnostic_highlight: None,
                     spelling: None,
                     mentions: &[],
                     preferences: &self.editor_preferences,
@@ -46632,7 +46810,9 @@ impl AppState {
         Ok(true)
     }
     fn undo_edit(&mut self) {
-        let buffer_id = self.focused_registered_buffer_identity().map(str::to_owned);
+        let buffer_id = self
+            .focused_proofreading_source_buffer_identity()
+            .or_else(|| self.focused_registered_buffer_identity().map(str::to_owned));
         if let Some(buffer_id) = buffer_id.as_deref()
             && self.apply_buffer_history_group(buffer_id, false)
         {
@@ -46715,7 +46895,9 @@ impl AppState {
         }
     }
     fn redo_edit(&mut self) {
-        let buffer_id = self.focused_registered_buffer_identity().map(str::to_owned);
+        let buffer_id = self
+            .focused_proofreading_source_buffer_identity()
+            .or_else(|| self.focused_registered_buffer_identity().map(str::to_owned));
         if let Some(buffer_id) = buffer_id.as_deref()
             && self.apply_buffer_history_group(buffer_id, true)
         {
@@ -50242,6 +50424,7 @@ struct EditorRenderOptions<'a> {
     projection: Option<&'a story_document::RenderedProjection>,
     cursor: (usize, usize),
     selection: Option<((usize, usize), (usize, usize))>,
+    diagnostic_highlight: Option<((usize, usize), (usize, usize))>,
     spelling: Option<(usize, usize, usize)>,
     mentions: &'a [(u64, u64)],
     preferences: &'a EditorPreferences,
@@ -50344,7 +50527,11 @@ fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
             });
             let selected = options.selection.is_some_and(|((sr, sc), (er, ec))| {
                 (row > sr || (row == sr && col >= sc)) && (row < er || (row == er && col < ec))
-            }) || options
+            }) || options.diagnostic_highlight.is_some_and(
+                |((sr, sc), (er, ec))| {
+                    (row > sr || (row == sr && col >= sc)) && (row < er || (row == er && col < ec))
+                },
+            ) || options
                 .spelling
                 .is_some_and(|(r, start, end)| row == r && col >= start && col < end);
             let decorated = projected.is_some_and(|item| {
@@ -50481,12 +50668,38 @@ fn inactive_editor_render_lines(
             )
         })
     });
+    let diagnostic_highlight = pane
+        .proofreading_highlight
+        .filter(|highlight| {
+            editor
+                .get_buffer(&pane.source_key)
+                .is_some_and(|buffer| buffer.revision == highlight.buffer_revision)
+        })
+        .and_then(|highlight| {
+            if highlight.start_byte > highlight.end_byte
+                || highlight.end_byte > source.len()
+                || !source.is_char_boundary(highlight.start_byte)
+                || !source.is_char_boundary(highlight.end_byte)
+            {
+                return None;
+            }
+            let from =
+                to_display(highlight.start_byte, story_document::ProjectionBias::Before).max(start);
+            let to = to_display(highlight.end_byte, story_document::ProjectionBias::After).min(end);
+            (from < to).then(|| {
+                (
+                    editor_position_from_byte(text, from - start).unwrap_or((0, 0)),
+                    editor_position_from_byte(text, to - start).unwrap_or(cursor),
+                )
+            })
+        });
     Some(render_editor_lines(EditorRenderOptions {
         text,
         start,
         projection: projection.as_deref(),
         cursor,
         selection,
+        diagnostic_highlight,
         spelling: None,
         mentions: &[],
         preferences,
@@ -51309,6 +51522,47 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     )
                 })
             });
+            let diagnostic_highlight = s.focused_registered_pane().and_then(|pane| {
+                let highlight = pane.proofreading_highlight?;
+                let buffer = s.editor.get_buffer(&pane.source_key)?;
+                if buffer.revision != highlight.buffer_revision
+                    || highlight.start_byte > highlight.end_byte
+                    || highlight.end_byte > full_text.len()
+                    || !full_text.is_char_boundary(highlight.start_byte)
+                    || !full_text.is_char_boundary(highlight.end_byte)
+                {
+                    return None;
+                }
+                let start = projection
+                    .as_ref()
+                    .map_or(highlight.start_byte, |projection| {
+                        projection
+                            .source_to_display(
+                                highlight.start_byte,
+                                story_document::ProjectionBias::Before,
+                            )
+                            .unwrap_or(0)
+                    });
+                let end = projection
+                    .as_ref()
+                    .map_or(highlight.end_byte, |projection| {
+                        projection
+                            .source_to_display(
+                                highlight.end_byte,
+                                story_document::ProjectionBias::After,
+                            )
+                            .unwrap_or(projection.text.len())
+                    });
+                let start = start.max(view_start);
+                let end = end.min(view_end);
+                (start < end).then(|| {
+                    (
+                        editor_position_from_byte(view_text, start - view_start).unwrap_or((0, 0)),
+                        editor_position_from_byte(view_text, end - view_start)
+                            .unwrap_or(view_cursor),
+                    )
+                })
+            });
             let spelling_highlight = s
                 .focused_registered_pane()
                 .and_then(|pane| pane.spelling.as_ref())
@@ -51333,6 +51587,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 projection: projection.as_deref(),
                 cursor: view_cursor,
                 selection,
+                diagnostic_highlight,
                 spelling: spelling_highlight,
                 mentions: &mention_ranges,
                 preferences: &s.editor_preferences,
@@ -52208,8 +52463,9 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 && let Some(review) = pane.proofreading.as_ref()
             {
                 format!(
-                    "Grammar review · {} finding(s) · a apply · i ignore · Esc manuscript",
-                    review.findings.len()
+                    "Grammar review · finding {}/{} · a apply · i ignore · Esc manuscript",
+                    review.selected.saturating_add(1).min(review.findings.len()),
+                    review.findings.len(),
                 )
             } else if let Some(wizard) = s.scrivener_import.as_ref() {
                 let destination = if wizard.target == ScrivenerImportTarget::Standalone {
@@ -72500,7 +72756,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             && !k.modifiers.contains(KeyModifiers::SHIFT)
             && k.code == KeyCode::Char('z')
         {
-            if s.focused_registered_buffer()
+            if s.focused_undo_buffer()
                 .is_none_or(|buffer| buffer.undo_stack.is_empty())
                 && load_replace_undo(s.app.project_root())?.is_some()
             {
@@ -111042,16 +111298,64 @@ mod tests {
         .unwrap();
         let accepted = state.app.load_scene_text(scene).unwrap().0;
         assert!(accepted.contains("They are ready."), "{accepted}");
-        assert_eq!(state.pane_states.focused_id(), 1);
-        assert_eq!(state.editor.undo_stack.len(), 1);
+        let review_pane_id = state.focused_pane_id();
+        assert_ne!(review_pane_id, 1);
+        assert!(
+            state
+                .pane_states
+                .get(review_pane_id)
+                .is_some_and(|pane| pane.proofreading.is_some())
+        );
+        assert_eq!(state.selected_scene(), "Novel > Chapter > Scene");
+        assert_eq!(
+            state.focused_proofreading_source_buffer_identity(),
+            Some(format!("scene:{scene}"))
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .undo_stack
+                .len(),
+            1
+        );
 
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
         )
         .unwrap();
-        assert_eq!(state.editor.join("\n"), original);
-        assert!(state.editor.dirty);
+        assert_eq!(state.message, "Edit undone");
+        let source_buffer = state.editor.get_buffer(&format!("scene:{scene}")).unwrap();
+        assert_eq!(source_buffer.lines(), original.lines().collect::<Vec<_>>());
+        assert!(source_buffer.dirty);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines(),
+            ["Mara said, \"They are ready.\""]
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines(),
+            original.lines().collect::<Vec<_>>()
+        );
         // Undo is the normal in-memory editor operation; saving it restores
         // the pre-suggestion manuscript through the journalled write path.
         handle(
@@ -111083,6 +111387,10 @@ mod tests {
             vec!["unrelated scratch text".to_owned()],
         );
         state.editor.activate(unrelated_buffer_id);
+        // Capture non-default view state after the Grammar pane is created;
+        // focus transfer during activity startup is outside this assertion.
+        state.pane_states.get_mut(1).unwrap().cursor = (0, 2);
+        state.pane_states.get_mut(1).unwrap().editor_selection = Some((0, 1));
 
         state.accept_selected_proofreading_finding().unwrap();
 
@@ -111105,6 +111413,37 @@ mod tests {
                 .0
                 .contains("They are ready.")
         );
+        let review_pane_id = state.focused_pane_id();
+        assert_ne!(review_pane_id, 1, "the Grammar review must retain focus");
+        assert_eq!(state.selected_scene(), "Novel > Chapter > Scene");
+        assert!(
+            state
+                .pane_states
+                .get(review_pane_id)
+                .is_some_and(|pane| pane.proofreading.is_some())
+        );
+        let source_pane = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.source_key == format!("scene:{scene}"))
+            .expect("the source manuscript remains visible in its author pane");
+        assert_eq!(source_pane.cursor, (0, 2));
+        assert_eq!(source_pane.editor_selection, Some((0, 1)));
+        let highlight = source_pane
+            .proofreading_highlight
+            .expect("the source pane follows the selected grammar finding");
+        assert_eq!((highlight.start_byte, highlight.end_byte), (17, 20));
+        assert_eq!(highlight.buffer_revision, scene_buffer.revision);
+        let source_lines =
+            inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, source_pane)
+                .expect("the source pane renders its loaded manuscript buffer");
+        let highlighted_suggestion = source_lines[0]
+            .spans
+            .iter()
+            .find(|span| span.content.as_ref() == "are")
+            .expect("the grammar source span is separately highlighted");
+        assert_eq!(highlighted_suggestion.style.bg, Some(Color::Blue));
     }
 
     #[test]
@@ -114931,6 +115270,7 @@ mod tests {
                 projection: None,
                 cursor,
                 selection: None,
+                diagnostic_highlight: None,
                 spelling: None,
                 mentions: &[],
                 preferences: &prefs,
@@ -114982,6 +115322,7 @@ mod tests {
             projection: Some(&projection),
             cursor: (3, 4),
             selection: None,
+            diagnostic_highlight: None,
             spelling: None,
             mentions: &[],
             preferences: &state.editor_preferences,
@@ -115512,6 +115853,7 @@ mod tests {
             selection_anchor: None,
             text_selection_anchor: None,
             proofreading: None,
+            proofreading_highlight: None,
             spelling: None,
             unicode: None,
             thesaurus: None,
@@ -115695,6 +116037,7 @@ mod tests {
             selection_anchor: None,
             text_selection_anchor: None,
             proofreading: None,
+            proofreading_highlight: None,
             spelling: None,
             unicode: None,
             thesaurus: None,
@@ -115849,6 +116192,7 @@ mod tests {
             selection_anchor: None,
             text_selection_anchor: None,
             proofreading: None,
+            proofreading_highlight: None,
             spelling: None,
             unicode: None,
             thesaurus: None,
@@ -116002,6 +116346,7 @@ mod tests {
             selection_anchor: None,
             text_selection_anchor: None,
             proofreading: None,
+            proofreading_highlight: None,
             spelling: None,
             unicode: None,
             thesaurus: None,

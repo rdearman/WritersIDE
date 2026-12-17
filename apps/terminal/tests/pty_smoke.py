@@ -9231,8 +9231,21 @@ def main():
                     + repr(key_rows)
                 )
             os.write(master, b"a")  # apply the selected suggestion
-            if not wait_for_screen_fragments((b"They are ready",), menu_start, timeout=3.0):
-                raise AssertionError("the accepted proofreading correction was not visible in the editor")
+            if not wait_for_screen_fragments((b"They are ready", "Grammar · Arrival".encode()), menu_start, timeout=3.0):
+                raise AssertionError(
+                    "the accepted correction or still-open Grammar review was not visible; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b[B")  # Down must still navigate the focused Grammar review
+            if not wait_for_screen_fragments(("Grammar review · finding 2/2".encode(),), menu_start, timeout=3.0):
+                raise AssertionError(
+                    "applying a suggestion transferred keyboard focus out of Grammar review; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            if not wait_for_screen_fragments((b"They are ready", "Grammar · Arrival".encode()), menu_start, timeout=1.0):
+                raise AssertionError("the source-following manuscript or Grammar review disappeared")
+            if b"No manuscript open" in ANSI_CONTROL.sub(b"", output):
+                raise AssertionError("the Grammar activity hid its originating manuscript context")
             os.write(master, b"\x13")  # save corrected prose
             if not wait_for_screen_fragments((b"SAVED",), menu_start, timeout=3.0):
                 raise AssertionError("the accepted proofreading correction did not report saved state")
