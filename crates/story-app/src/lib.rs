@@ -2362,11 +2362,11 @@ impl WriterApp {
     }
     /// Split one Scene's canonical manuscript source at a UTF-8 boundary and
     /// create the trailing passage as a new adjacent Scene. The copied Scene
-    /// starts with the source's associations and planning metadata; its word
-    /// target is cleared so a manual allocation is not silently doubled. A
+    /// starts with the source's associations and planning metadata; an explicit
+    /// word target is divided in proportion to each passage's word count. A
     /// revision snapshot preserves the complete pre-split source. If either
-    /// write fails, the new Scene is archived and the original source remains
-    /// available for recovery.
+    /// write fails, rollback restores the source before the new Scene is
+    /// archived; if rollback cannot complete, both records remain available.
     pub fn split_scene_document(
         &mut self,
         scene: SceneId,
@@ -2418,13 +2418,42 @@ impl WriterApp {
             ));
         }
 
+        let mut source_metadata = self.get_scene_metadata(scene)?;
+        let original_target = source_metadata.target_words;
+        let word_count_policy = self.effective_scene_word_count_policy(scene)?;
+        let target_allocations = original_target.map(|target| {
+            let prefix_words = u128::from(story_core::count_words_with_policy(
+                prefix,
+                word_count_policy,
+            ));
+            let suffix_words = u128::from(story_core::count_words_with_policy(
+                suffix,
+                word_count_policy,
+            ));
+            let total_words = prefix_words + suffix_words;
+            let target = u128::from(target);
+            // With no prose there is no proportional weight. Keep the
+            // deterministic remainder on the original identity.
+            let original_allocation = target
+                .checked_mul(prefix_words)
+                .and_then(|weighted| weighted.checked_div(total_words))
+                .unwrap_or(target - target / 2);
+            let continued_allocation = target - original_allocation;
+            (original_allocation as u64, continued_allocation as u64)
+        });
+
         self.create_snapshot(scene, "Before splitting Scene document")?;
         let copy = self.duplicate_scene(scene)?;
         let operation = (|| -> Result<(String, String)> {
             let mut metadata = self.get_scene_metadata(copy)?;
             metadata.title = title.to_owned();
-            metadata.target_words = None;
+            metadata.target_words = target_allocations.map(|(_, continued)| continued);
             self.update_scene_metadata(&metadata)?;
+
+            if let Some((original, _)) = target_allocations {
+                source_metadata.target_words = Some(original);
+                self.update_scene_metadata(&source_metadata)?;
+            }
 
             let (_, copy_hash) = self.load_scene_text(copy)?;
             let suffix_hash = self.save_scene_text(copy, Some(&copy_hash), suffix)?;
@@ -2434,9 +2463,22 @@ impl WriterApp {
         match operation {
             Ok((prefix_hash, suffix_hash)) => Ok((copy, prefix_hash, suffix_hash)),
             Err(error) => {
+                let restore = (|| -> Result<()> {
+                    let (saved_source, saved_hash) = self.load_scene_text(scene)?;
+                    if saved_source != current {
+                        self.save_scene_text(scene, Some(&saved_hash), &current)?;
+                    }
+                    self.update_scene_metadata(&source_metadata)?;
+                    Ok(())
+                })();
+                if let Err(restore_error) = restore {
+                    return Err(AppError::Domain(format!(
+                        "Scene split did not complete ({error}); the pre-split snapshot remains available, and rollback did not complete ({restore_error}). Both Scene records were retained for recovery."
+                    )));
+                }
                 if let Err(cleanup_error) = self.archive_scene(copy) {
                     return Err(AppError::Domain(format!(
-                        "Scene split did not complete ({error}); the original remains available and the generated recovery Scene could not be archived ({cleanup_error})"
+                        "Scene split did not complete ({error}); the source was restored, but the generated recovery Scene could not be archived ({cleanup_error})"
                     )));
                 }
                 Err(error)
@@ -11979,7 +12021,20 @@ unexpected_prose = "must not be silently discarded"
         let created_metadata = app.get_scene_metadata(created).unwrap();
         assert_eq!(created_metadata.title, selected);
         assert_eq!(created_metadata.synopsis, "The shared planning context");
-        assert_eq!(created_metadata.target_words, None);
+        let source_metadata = app.get_scene_metadata(scene).unwrap();
+        let policy = app.effective_scene_word_count_policy(scene).unwrap();
+        let prefix_words = u64::from(story_core::count_words_with_policy(prefix, policy));
+        let suffix_words = u64::from(story_core::count_words_with_policy(suffix, policy));
+        let expected_source_target = 1200 * prefix_words / (prefix_words + suffix_words);
+        assert_eq!(source_metadata.target_words, Some(expected_source_target));
+        assert_eq!(
+            created_metadata.target_words,
+            Some(1200 - expected_source_target)
+        );
+        assert_eq!(
+            source_metadata.target_words.unwrap() + created_metadata.target_words.unwrap(),
+            1200
+        );
         let rows = app.list_scenes(false).unwrap();
         let order = rows
             .iter()
@@ -12001,6 +12056,19 @@ unexpected_prose = "must not be silently discarded"
         assert_eq!(
             reopened.get_scene_metadata(created).unwrap().title,
             selected
+        );
+        assert_eq!(
+            reopened
+                .get_scene_metadata(scene)
+                .unwrap()
+                .target_words
+                .unwrap()
+                + reopened
+                    .get_scene_metadata(created)
+                    .unwrap()
+                    .target_words
+                    .unwrap(),
+            1200
         );
     }
 

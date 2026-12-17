@@ -366,6 +366,15 @@ if [[ "$NUMBER" == "146" ]]; then
   cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
 fi
 
+if [[ "$NUMBER" == "148" ]]; then
+  CHECKLIST="$WORK/source/tools/ALPHA_148_UAT_CHECKLIST.md"
+  if [[ ! -f "$CHECKLIST" || -L "$CHECKLIST" ]]; then
+    echo "Alpha 148 checklist is missing or unsafe" >&2
+    exit 1
+  fi
+  cat "$CHECKLIST" >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
+fi
+
 if ! grep -Fq 'launch diagnostic mode with ./run.sh --debug' "$BUNDLE_STAGE/UAT-CHECKLIST.md" \
   || grep -Fq 'run ,' "$BUNDLE_STAGE/UAT-CHECKLIST.md"; then
   echo "Generated UAT checklist contains invalid diagnostic instructions." >&2

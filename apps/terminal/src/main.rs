@@ -25723,7 +25723,7 @@ impl AppState {
             .get_buffer(&buffer_id)
             .ok_or("the focused Scene buffer is no longer loaded")?;
         let source = buffer.lines().join("\n");
-        let (split_byte, prefix, suffix, suggested_title) =
+        let (split_byte, prefix, suffix, selected_title) =
             if let Some(((start_row, start_col), (end_row, end_col))) = self.selection_bounds() {
                 let start = editor_position_byte(buffer.lines(), start_row, start_col);
                 let end = editor_position_byte(buffer.lines(), end_row, end_col);
@@ -25746,6 +25746,15 @@ impl AppState {
                     String::new(),
                 )
             };
+        let default_title = format!(
+            "{} (continued)",
+            self.app.get_scene_metadata(scene_id)?.title
+        );
+        let suggested_title = if selected_title.trim().is_empty() {
+            default_title
+        } else {
+            selected_title
+        };
         self.pending_scene_split = Some(PendingSceneSplit {
             scene_id,
             expected_hash: buffer.saved_hash.clone(),

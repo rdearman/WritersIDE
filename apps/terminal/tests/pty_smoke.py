@@ -14787,13 +14787,13 @@ def main():
             menu_start = open_global_menu_category("Edit")
             select_visible_menu_item("Split Document at Caret or Selection…")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Split Scene", b"selected text becomes"), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Split Scene", b"selected text becomes", b"Opening (continued)"), menu_start, timeout=3.0):
                 raise AssertionError(
                     "Edit > Split Document did not open its caret/selection workflow; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"Continuation\r")
-            if not wait_for_screen_fragments((b"created", b"Continuation"), menu_start, timeout=5.0):
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"created", b"Opening (continued)"), menu_start, timeout=5.0):
                 raise AssertionError(
                     "confirming the split did not open the new adjacent Scene; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))

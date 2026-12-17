@@ -1,16 +1,18 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-## B31 Scene split — commit `51e7be7c`
+## B31 Scene split — corrective implementation in progress
 
 The retained #120 B31 split workflow now has a discoverable **Edit > Split
 Document at Caret or Selection…** command, also available through the command
-palette. With a selected passage, that text becomes the new adjacent Scene's
-title and is removed from prose; without a selection, the split is at the
-caret and the author supplies a title. The existing application operation
-checks the saved source hash and UTF-8 boundary, creates a pre-split revision
-snapshot, preserves copied associations/planning metadata, clears a copied
-manual word target, writes the suffix and prefix through existing journalled
-save paths, and archives the generated Scene if a write fails.
+palette. The current correction follows #89's approved details: without a
+selection, the editable default title is `<source title> (continued)`; with a
+selection, that passage supplies the editable title and is removed from prose.
+The original keeps its identity and the new Scene follows it. Associations and
+planning metadata are inherited; explicit word budgets are divided by the
+proportional passage word counts, with deterministic residual allocation. The
+operation checks the saved source hash and UTF-8 boundary, creates a pre-split
+snapshot, and on failure attempts to restore source text and metadata before
+archiving the new item. If rollback fails, both records are retained.
 
 Focused evidence: `cargo test --offline --locked -p story-app splitting_a_scene
 -- --nocapture` passes 2/2; production journey
@@ -18,13 +20,15 @@ Focused evidence: `cargo test --offline --locked -p story-app splitting_a_scene
 production_pty_splits_a_scene_through_the_edit_menu_and_persists_both_documents
 -- --nocapture` passes 1/1, checking actual Edit-menu operation, Save/Quit,
 reopen, both document contents and adjacent ordering. Focused terminal/story-app
-Clippy, formatting and diff checks pass. This is a partial B31 implementation:
-document merge and explicit handling of metadata/association conflicts remain
-unimplemented; no human acceptance is claimed. Commit `51e7be7c` is pushed to
-`origin/master`. The last UAT package remains Alpha 146 until a new package is
-verified. Do not stage `.serena/`, `UAT/`, Python caches or user-owned data.
+Clippy, formatting and diff checks pass after the correction. This remains a
+partial B31 implementation: merge and one-step structural undo remain
+unimplemented; merge metadata/association conflict handling is outstanding.
+The preceding caret split implementation is commit `51e7be7c`; correction is
+not yet committed. Alpha 147 packages the earlier behavior and must not be
+used to accept the corrected budget/title details. Alpha 148 will package the
+corrected behavior. Do not stage `.serena/`, `UAT/`, Python caches or user data.
 
-Latest pushed revision is `154a4569`; Alpha UAT 147 is the latest package at
+Latest pushed revision is `551d7483`; Alpha UAT 147 is the latest package at
 `test-builds/alpha-uat-147-154a456`, and `test-builds/current-test/run.sh`
 launches it. Its isolated release build, fresh sample integrity, launcher,
 sample-open/clean-exit, diagnostic sidebar, pane regression and prefix create/
