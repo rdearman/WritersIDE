@@ -10059,11 +10059,26 @@ fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_produ
         "FIRST-PROSE-ANCHOR"
     );
     let challenges = reopened.list_writing_challenges().unwrap();
-    assert_eq!(challenges.len(), 1);
-    assert_eq!(challenges[0].mode, "kamikaze");
-    assert_eq!(challenges[0].words_deleted, 3);
-    assert_eq!(challenges[0].pauses_consumed, 1);
-    assert_eq!(challenges[0].outcome, "quit");
+    assert_eq!(
+        challenges.len(),
+        2,
+        "both consecutive challenges are recorded"
+    );
+    let mut outcomes = challenges
+        .iter()
+        .map(|challenge| {
+            assert_eq!(challenge.mode, "kamikaze");
+            assert_eq!(challenge.pauses_consumed, 1);
+            assert_eq!(challenge.outcome, "quit");
+            challenge.words_deleted
+        })
+        .collect::<Vec<_>>();
+    outcomes.sort_unstable();
+    assert_eq!(
+        outcomes,
+        [1, 3],
+        "the second challenge runs fresh penalties"
+    );
 }
 
 #[cfg(target_os = "linux")]

@@ -1,4 +1,14 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed: `5e5af02d`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed: `090132e3`; latest packaged application: Alpha 155 at `5e5af02d`)
+
+## Consecutive Write or Die session regression — 17 December 2026
+
+Extended the production Kamikaze PTY to finish one challenge and start a
+second through Tools in the same terminal process. It verifies the second
+challenge has a fresh grace pause and applies its own whole-word penalty; both
+challenge records persist with independent results. The test passed (1/1,
+27.85 seconds). This closes a test-coverage gap for the reported “subsequent
+challenge did nothing” behavior, but does not claim a new application code
+change or human acceptance. Alpha 155 remains the latest packaged binary.
 
 ## Three-pane manuscript return-point regression — 17 December 2026
 

@@ -9406,6 +9406,40 @@ def main():
                     (b"YOU HAVE FAILED", b"FIRST-PROSE-ANCHOR"), timeout=4.0
                 ):
                     raise AssertionError("finishing Kamikaze did not restore the original manuscript")
+
+                # The author's regression report also described a second
+                # challenge in the same process becoming inert. Start a new
+                # challenge through Tools and prove that its independent
+                # inactivity state is initialised and penalties re-arm.
+                second_challenge = open_global_menu_category("Tools")
+                select_visible_menu_item("Write or Die…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Word target", b"Inactivity threshold", b"Grace pauses"),
+                    second_challenge,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("a second challenge did not open its interactive setup")
+                os.write(
+                    master,
+                    b"\x01" + b"100" + b"\t\t\x1b[B\t\x01" + b"2"
+                    + b"\t\x01" + b"1" + b"\t\x01" + b"1" + b"\t\t\r",
+                )
+                if not wait_for_screen_fragments((b"Writing Challenge",), second_challenge, timeout=4.0):
+                    raise AssertionError("the second challenge did not start from the setup dialogue")
+                os.write(master, b"omega sigma")
+                wait_for_challenge_text("omega sigma", (), "second challenge initial draft")
+                if not wait_for_fragments((b"grace pause used",), second_challenge, timeout=3.5):
+                    raise AssertionError("the second challenge did not start a fresh grace-pause sequence")
+                wait_for_challenge_text("omega sigma", (), "second challenge after grace pause")
+                wait_for_challenge_text("omega", ("sigma",), "second challenge first penalty", timeout=3.5)
+                os.write(master, b"\x10challenge-finish\r")
+                if not wait_for_screen_fragments(
+                    (b"YOU HAVE FAILED", b"FIRST-PROSE-ANCHOR"),
+                    second_challenge,
+                    timeout=4.0,
+                ):
+                    raise AssertionError("the second challenge did not finish with its draft isolated")
                 request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
                 finished_pid = 0
@@ -9415,7 +9449,7 @@ def main():
                     finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit cleanly after Kamikaze")
-                print("PTY Kamikaze workflow passed: real grace, repeated one-word penalties, resumed writing and re-armed inactivity.")
+                print("PTY Kamikaze workflow passed: repeated penalties, resumed writing, and a fresh second challenge in the same process.")
                 return
             else:
                 os.write(master, b"CHALLENGE-DRAFT-ONLY")
