@@ -13,10 +13,31 @@ challenge. A production PTY journey verifies palette discoverability, visible
 fields, start and source-manuscript isolation. Targeted verification passed;
 human acceptance remains open. Checklist: `tools/ALPHA_136_UAT_CHECKLIST.md`.
 
-Next: run the existing isolated challenge PTY and the new setup PTY against the
-packaged candidate, package Alpha 136 at a coherent pushed revision, then
-continue the retained Beta 1 editor/character/image work. Full T4 remains
-reserved for Beta release preparation.
+Next: continue the retained Beta 1 editor defects, the remaining approved
+character workspace amendments (#121), and basic image insertion. Full T4
+remains reserved for Beta release preparation.
+
+## Alpha UAT 136 — Write or Die checkpoint
+
+Alpha 136 is packaged at `test-builds/alpha-uat-136-6e82a94` from exact
+revision `6e82a944149f205ee0d649c3c2b487fe332ce525`; `test-builds/current-test`
+points to it. Launch with:
+
+```sh
+./test-builds/current-test/run.sh
+```
+
+Focused verification: `kamikaze_uses_two_grace_pauses_and_penalties_are_not_undoable`
+passed; existing `writing_challenge_uses_a_separate_buffer_through_the_production_pty`
+passed; `write_or_die_setup_is_discoverable_and_starts_from_the_production_pty`
+passed. `cargo fmt --check`, affected-terminal Clippy with the two documented
+baseline lint allowances, Python harness compilation, `cargo check -p
+writers-ide-terminal --tests`, and `git diff --check` passed before commit.
+Packaging passed the isolated offline locked release build, synthetic sample
+integrity (2/2), startup/sample-open/clean-exit PTY, diagnostic sidebar,
+prefix create/restore, forced-termination diagnostic, and package checksum
+verification. Full T4 was not run; human acceptance is pending. See the
+immutable package `UAT-CHECKLIST.md` for exact Write or Die retests.
 
 ## Alpha UAT 135 — packaged three-pane authoring checkpoint
 
