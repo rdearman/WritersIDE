@@ -324,6 +324,7 @@ def main():
     find_replace_focus = modes == ["find-replace-focus"]
     find_replace_zero_matches = modes == ["find-replace-zero-matches"]
     find_replace_case_whole_word = modes == ["find-replace-case-whole-word"]
+    find_replace_replace_all_undo = modes == ["find-replace-replace-all-undo"]
     find_replace_review = modes == ["find-replace-review"]
     find_replace_one_shot = modes == ["find-replace-one-shot"]
     find_replace_regex = modes == ["find-replace-regex"]
@@ -13337,6 +13338,49 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after case/whole-word replacement")
             print("PTY case/whole-word replacement passed: case-insensitive matching replaced two whole words and preserved the longer partial match.")
+            return
+
+        if find_replace_replace_all_undo:
+            undo_start = len(output)
+            os.write(master, b"\x1b[21~")  # F10 opens the menu bar.
+            read_for(0.2)
+            os.write(master, b"\x1b[C")  # Edit menu.
+            select_visible_menu_item("Find and Replace")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), undo_start, timeout=3.0):
+                raise AssertionError("Find and Replace did not open for Replace All undo verification")
+            os.write(master, b"cat\tfox\r")
+            if not wait_for_screen_fragments(
+                (b"Match 1/2", b"The cat waits. The cat sleeps.", b"The fox waits. The fox sleeps."),
+                undo_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "Replace All preview did not display both planned replacements; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Applied 2 replacement(s) to 1 scene(s)",), undo_start, timeout=4.0):
+                raise AssertionError("Replace All did not apply the two reviewed replacements")
+            os.write(master, b"\x1a")  # Ctrl+Z: undo the completed replacement operation.
+            if not wait_for_screen_fragments((b"The cat waits. The cat sleeps.",), undo_start, timeout=4.0):
+                raise AssertionError(
+                    "Undo did not restore the pre-replacement manuscript; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x13")  # Ctrl+S.
+            if not wait_for_screen_fragments((b"Saved",), undo_start, timeout=4.0):
+                raise AssertionError("the undone replacement did not save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after Replace All undo verification")
+            print("PTY Replace All undo passed: bulk replacement closes, Ctrl+Z restores the original prose, and the result persists.")
             return
 
         if find_replace_review:

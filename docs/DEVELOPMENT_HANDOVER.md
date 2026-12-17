@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed implementation/test checkpoint: `da43d494`; latest application-code change: `d93c4f76`; latest package: Alpha 157 at `3215e987`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed implementation/test checkpoint: `6183c6be`; latest application-code change: `d93c4f76`; latest package: Alpha 157 at `3215e987`)
 
 ## Find and Replace one-shot replacement regression — current increment
 
@@ -21,8 +21,9 @@ replacement, saves, exits and reopens to verify `The [cat] waits.`. The first
 run found a stale assertion expecting the old “Replacement Preview” title; the
 rendered UI is “Review changes” and shows `Match 1/1`, Original and Proposed
 content. The corrected test passes. The expanded Find/Replace filter passes four unit
-tests and nine production PTYs (36.44 seconds for PTY cases). Production
-journeys now cover no-match field editing without manuscript mutation,
+tests and ten production PTYs (37.39 seconds for PTY cases). Production
+journeys now cover no-match field editing without manuscript mutation, undo
+after applying Replace All,
 case-insensitive whole-word replacement (`Cat cat cater.` → `DOG DOG cater.`),
 author-facing wildcard replacement (`c?t` → `fox`), and reviewed zero-width
 Regex replacement (`\b` inserts six boundaries into `The cat waits.`), with

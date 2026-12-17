@@ -8859,6 +8859,53 @@ fn find_replace_case_and_whole_word_options_apply_only_intended_matches() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn find_replace_replace_all_can_be_undone_and_the_original_persists() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Find Replace Replace All Undo PTY");
+    let mut app = WriterApp::create_project(&project, "Find Replace Replace All Undo PTY").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The cat waits. The cat sleeps.")
+        .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("find-replace-replace-all-undo")
+        .output()
+        .expect("run Replace All and Undo through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Find and Replace Replace All undo PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The cat waits. The cat sleeps.",
+        "undo after Replace All must persist the exact original manuscript"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn find_replace_review_navigates_highlights_skips_and_applies_individual_matches_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
