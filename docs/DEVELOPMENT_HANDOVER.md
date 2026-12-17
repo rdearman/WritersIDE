@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed implementation checkpoint: `6d4f245e`; periodic-backup production regression and handover checkpoint pending commit; latest verified package: Alpha 160 at `b462eb5`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed revision: `922a0a8f`; latest verified package: Alpha 160 at `b462eb5`)
 
 ## Periodic whole-project backup trigger — current increment
 
