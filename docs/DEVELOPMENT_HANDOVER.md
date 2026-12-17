@@ -1,5 +1,27 @@
 # Beta 1 development checkpoint — 17 December 2026 (latest pushed: `9bbd0143`; latest packaged application: Alpha 155 at `5e5af02d`)
 
+## Whole-project backup restoration UI — current implementation increment
+
+Added **File → Restore Project Backup…** and the same command-palette action.
+The author selects a regular `.wide.zip` archive, then chooses a new folder.
+Restore refuses an existing destination (including symlinks), refuses a path
+inside the open project, verifies the restored project by reopening and
+validating it, and leaves the active project and source archive untouched.
+The storage restore service extracts to a private staging directory, verifies
+manifest hashes and project identity/integrity, then atomically publishes the
+new project directory.
+
+Verification: production terminal PTY selected a backup from File, confirmed
+that an existing destination and sentinel file were preserved, restored into
+a new folder, and checked the copied manuscript and attachment plus the
+unchanged original and retained archive. Focused test passed
+(`production_pty_restores_verified_backup_without_replacing_open_project`,
+1/1, 9.72 seconds). `cargo fmt`, Python syntax and `git diff --check` passed.
+An earlier focused attempt exposed that the command registry entry was absent
+from the File menu's explicit route list; this was fixed and the route is now
+covered through the visible menu. Full T4 and human acceptance remain open.
+Changes are not yet committed or packaged.
+
 ## Consecutive Write or Die session regression — 17 December 2026
 
 Extended the production Kamikaze PTY to finish one challenge and start a

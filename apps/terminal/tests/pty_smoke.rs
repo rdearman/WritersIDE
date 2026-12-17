@@ -7049,6 +7049,81 @@ fn whole_project_backup_is_available_from_the_file_menu_and_restores_after_reope
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_restores_verified_backup_without_replacing_open_project() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Original Writing Project");
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut app = WriterApp::create_project(&project, "Original Writing Project").unwrap();
+    let chapter = app.create_chapter(None, "The Long Road", 0).unwrap();
+    let scene = app.create_scene(chapter, "A Safe Camp", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The camp held through the storm.")
+        .unwrap();
+    std::fs::create_dir_all(project.join("attachments")).unwrap();
+    std::fs::write(project.join("attachments/cover-note.txt"), b"backup asset").unwrap();
+    let archive = home.join("writer-backup.wide.zip");
+    app.backup_project_archive(&archive).unwrap();
+    drop(app);
+    let occupied = home.join("Restored Project");
+    std::fs::create_dir(&occupied).unwrap();
+    std::fs::write(occupied.join("keep.txt"), b"never overwrite").unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("restore-backup")
+        .output()
+        .expect("run backup restoration through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "backup restoration PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let restored_path = home.join("Restored Copy");
+    let restored = WriterApp::open_project(&restored_path).unwrap();
+    restored.validate_project().unwrap();
+    assert_eq!(
+        restored.load_scene_text(scene).unwrap().0,
+        "The camp held through the storm."
+    );
+    assert_eq!(
+        std::fs::read(restored_path.join("attachments/cover-note.txt")).unwrap(),
+        b"backup asset"
+    );
+    assert_eq!(
+        std::fs::read(project.join("attachments/cover-note.txt")).unwrap(),
+        b"backup asset",
+        "restoration must not change the active source project"
+    );
+    assert!(
+        archive.is_file(),
+        "restoration must retain the source archive"
+    );
+    assert_eq!(
+        std::fs::read(occupied.join("keep.txt")).unwrap(),
+        b"never overwrite",
+        "restore must refuse an existing destination without modifying it"
+    );
+    let original = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        original.load_scene_text(scene).unwrap().0,
+        "The camp held through the storm.",
+        "the open project's manuscript remains intact"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn full_screen_terminal_opens_menu_resizes_and_exits_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

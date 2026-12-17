@@ -1180,6 +1180,8 @@ enum FileBrowserPurpose {
     SaveProjectAs,
     SaveBufferAs,
     BackupProjectArchive,
+    RestoreProjectBackupSource,
+    RestoreProjectBackupDestination,
     OpenProject,
     OpenTextFile,
     InsertFile,
@@ -1200,6 +1202,7 @@ struct FileBrowserState {
     /// the eventual reference open to whichever pane happens to be focused
     /// when the browser closes.
     target_pane_id: Option<u64>,
+    restore_archive: Option<PathBuf>,
     purpose: FileBrowserPurpose,
     current_dir: PathBuf,
     entries: Vec<(String, bool)>,
@@ -1711,6 +1714,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "file.save",
         "file.save-as",
         "file.backup-archive",
+        "file.restore-backup",
         "file.quit",
     ],
     &[
@@ -3054,6 +3058,7 @@ enum CommandAction {
     Save,
     SaveProjectAs,
     BackupProjectArchive,
+    RestoreProjectBackup,
     RequestQuit,
     Help,
     ShowWelcome,
@@ -3495,6 +3500,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 8,
             advanced: false,
             action: CommandAction::BackupProjectArchive,
+        },
+        CommandSpec {
+            id: "file.restore-backup",
+            label: "Restore Project Backup…",
+            description: "Restore a verified backup archive into a new project folder without replacing the open project",
+            category: "File",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["restore project backup", "restore backup"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Projects & Files",
+            menu_priority: 9,
+            advanced: false,
+            action: CommandAction::RestoreProjectBackup,
         },
         CommandSpec {
             id: "file.quit",
@@ -15341,6 +15361,11 @@ impl AppState {
                 .map(PathBuf::from)
                 .filter(|path| path.is_dir())
                 .unwrap_or(fallback),
+            FileBrowserPurpose::RestoreProjectBackupSource
+            | FileBrowserPurpose::RestoreProjectBackupDestination => std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_dir())
+                .unwrap_or(fallback),
             FileBrowserPurpose::OpenTextFile => self
                 .last_external_text_directory
                 .as_ref()
@@ -15383,6 +15408,7 @@ impl AppState {
                 .get_project()
                 .map(|project| format!("{}-backup.wide.zip", safe_filename(&project.title)))
                 .unwrap_or_else(|_| "My-Book-backup.wide.zip".to_owned()),
+            FileBrowserPurpose::RestoreProjectBackupDestination => "Restored Project".into(),
             FileBrowserPurpose::OpenProject
             | FileBrowserPurpose::OpenTextFile
             | FileBrowserPurpose::InsertFile
@@ -15390,7 +15416,8 @@ impl AppState {
             | FileBrowserPurpose::ImportDocument
             | FileBrowserPurpose::ImportScrivenerSource
             | FileBrowserPurpose::ImportScrivenerCurrent
-            | FileBrowserPurpose::ImportScrivenerSeries => String::new(),
+            | FileBrowserPurpose::ImportScrivenerSeries
+            | FileBrowserPurpose::RestoreProjectBackupSource => String::new(),
             FileBrowserPurpose::ImportScrivenerDestination => self
                 .scrivener_import
                 .as_ref()
@@ -15423,6 +15450,7 @@ impl AppState {
                 .flatten(),
             target_pane_id: (purpose == FileBrowserPurpose::OpenTextFile)
                 .then_some(self.pane_states.focused_id()),
+            restore_archive: None,
             purpose,
             current_dir,
             entries,
@@ -15434,6 +15462,7 @@ impl AppState {
                     | FileBrowserPurpose::SaveProjectAs
                     | FileBrowserPurpose::SaveBufferAs
                     | FileBrowserPurpose::BackupProjectArchive
+                    | FileBrowserPurpose::RestoreProjectBackupDestination
                     | FileBrowserPurpose::ImportScrivenerDestination
                     | FileBrowserPurpose::Compile(_)
             ) {
@@ -15469,6 +15498,11 @@ impl AppState {
             "Choose a parent folder and new project folder name · existing projects are never overwritten".into()
         } else if purpose == FileBrowserPurpose::BackupProjectArchive {
             "Choose a separate destination for a checksummed whole-project archive · existing files are never overwritten".into()
+        } else if purpose == FileBrowserPurpose::RestoreProjectBackupSource {
+            "Choose a checksummed WIDE backup archive · restore creates a separate project copy"
+                .into()
+        } else if purpose == FileBrowserPurpose::RestoreProjectBackupDestination {
+            "Choose a new project folder · the archive and current project remain unchanged".into()
         } else if matches!(
             purpose,
             FileBrowserPurpose::ImportScrivenerSource
@@ -16264,6 +16298,12 @@ impl AppState {
                     }
                 }
             }
+            KeyCode::F(5) if browser.purpose == FileBrowserPurpose::RestoreProjectBackupSource => {
+                self.message =
+                    "Choose a .wide.zip backup in Folder Contents, then press Enter".into();
+                self.file_browser = Some(browser);
+                return Ok(());
+            }
             KeyCode::Backspace | KeyCode::Left
                 if browser.focus != 2 && browser.purpose != FileBrowserPurpose::NewProject =>
             {
@@ -16344,7 +16384,30 @@ impl AppState {
                             }
                         }
                     } else {
-                        if browser.purpose == FileBrowserPurpose::InsertPicture {
+                        if browser.purpose == FileBrowserPurpose::RestoreProjectBackupSource {
+                            let source = browser.current_dir.join(&name);
+                            match fs::symlink_metadata(&source) {
+                                Ok(metadata) if metadata.file_type().is_file() => {}
+                                _ => {
+                                    self.message = "Choose a regular backup archive; symbolic links are not accepted".into();
+                                    self.file_browser = Some(browser);
+                                    return Ok(());
+                                }
+                            }
+                            if !name.ends_with(".wide.zip") {
+                                self.message = "Choose a WIDE .wide.zip backup archive".into();
+                                self.file_browser = Some(browser);
+                                return Ok(());
+                            }
+                            browser.restore_archive = Some(source.canonicalize()?);
+                            browser.purpose = FileBrowserPurpose::RestoreProjectBackupDestination;
+                            browser.name = "Restored Project".into();
+                            browser.name_cursor = grapheme_count(&browser.name);
+                            browser.name_selection_anchor = None;
+                            browser.focus = 2;
+                            browser.overwrite_confirmed = false;
+                            self.message = "Choose a new folder name and parent · restore verifies the archive and never replaces the current project or backup".into();
+                        } else if browser.purpose == FileBrowserPurpose::InsertPicture {
                             let extension = Path::new(&name)
                                 .extension()
                                 .and_then(|value| value.to_str())
@@ -16824,6 +16887,99 @@ impl AppState {
                             Err(error) => {
                                 self.message = format!(
                                     "Project backup was not created: {error}. Choose another destination or cancel."
+                                );
+                                self.file_browser = Some(browser);
+                                return Ok(());
+                            }
+                        }
+                    }
+                    FileBrowserPurpose::RestoreProjectBackupSource => {
+                        self.message =
+                            "Choose a .wide.zip backup in Folder Contents, then press Enter".into();
+                        self.file_browser = Some(browser);
+                        return Ok(());
+                    }
+                    FileBrowserPurpose::RestoreProjectBackupDestination => {
+                        let Some(archive) = browser.restore_archive.as_ref() else {
+                            self.message =
+                                "Backup selection was lost; choose the archive again".into();
+                            self.file_browser = Some(browser);
+                            return Ok(());
+                        };
+                        if !archive
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .is_some_and(|name| name.ends_with(".wide.zip"))
+                            || !fs::symlink_metadata(archive)
+                                .is_ok_and(|metadata| metadata.file_type().is_file())
+                        {
+                            self.message =
+                                "The selected backup is no longer a regular WIDE archive".into();
+                            self.file_browser = Some(browser);
+                            return Ok(());
+                        }
+                        let parent = match browser.current_dir.canonicalize() {
+                            Ok(parent) => parent,
+                            Err(error) => {
+                                self.message =
+                                    format!("Could not verify the restore folder: {error}");
+                                self.file_browser = Some(browser);
+                                return Ok(());
+                            }
+                        };
+                        let destination = parent.join(name);
+                        let active_project = self.app.project_root().canonicalize()?;
+                        if !file_browser_leaf_name_is_safe(name)
+                            || destination.starts_with(&active_project)
+                        {
+                            self.message = "Choose a restore folder outside the currently open project; neither project will be changed".into();
+                            self.file_browser = Some(browser);
+                            return Ok(());
+                        }
+                        match fs::symlink_metadata(&destination) {
+                            Ok(_) => {
+                                self.message = "That destination already exists; choose a new folder name. Restore never overwrites a project".into();
+                                self.file_browser = Some(browser);
+                                return Ok(());
+                            }
+                            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                            Err(error) => {
+                                self.message =
+                                    format!("Could not verify the restore destination: {error}");
+                                self.file_browser = Some(browser);
+                                return Ok(());
+                            }
+                        }
+                        match WriterApp::restore_project_archive(archive, &destination) {
+                            Ok(()) => match WriterApp::open_project(&destination) {
+                                Ok(restored) => match restored.validate_project() {
+                                    Ok(()) => {
+                                        drop(restored);
+                                        self.message = format!(
+                                            "Backup restored and verified at {} · the current project is unchanged · use File > Open Project to continue there",
+                                            destination.display()
+                                        );
+                                        close = true;
+                                    }
+                                    Err(error) => {
+                                        self.message = format!(
+                                            "Backup was restored at {} but validation failed: {error}. The current project and archive remain unchanged",
+                                            destination.display()
+                                        );
+                                        close = true;
+                                    }
+                                },
+                                Err(error) => {
+                                    self.message = format!(
+                                        "Backup was restored at {} but could not be opened for verification: {error}. The current project and archive remain unchanged",
+                                        destination.display()
+                                    );
+                                    close = true;
+                                }
+                            },
+                            Err(error) => {
+                                self.message = format!(
+                                    "Backup restore failed; the current project and archive are unchanged: {error}"
                                 );
                                 self.file_browser = Some(browser);
                                 return Ok(());
@@ -34222,6 +34378,13 @@ impl AppState {
                 {
                     self.message =
                         format!("Could not open the backup destination browser: {error}");
+                }
+            }
+            CommandAction::RestoreProjectBackup => {
+                if let Err(error) =
+                    self.start_file_browser(FileBrowserPurpose::RestoreProjectBackupSource)
+                {
+                    self.message = format!("Could not open the backup selection browser: {error}");
                 }
             }
             CommandAction::RequestQuit => self.request_quit(),
@@ -56259,6 +56422,12 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         FileBrowserPurpose::SaveProjectAs => "Save Project As · create an independent project copy",
         FileBrowserPurpose::SaveBufferAs => "Save Buffer As · choose a destination",
         FileBrowserPurpose::BackupProjectArchive => "Back Up Project · choose archive destination",
+        FileBrowserPurpose::RestoreProjectBackupSource => {
+            "Restore Project Backup · choose a verified .wide.zip archive"
+        }
+        FileBrowserPurpose::RestoreProjectBackupDestination => {
+            "Restore Project Backup · choose a new destination"
+        }
         FileBrowserPurpose::OpenProject => "Open Project · choose a Writer's IDE project folder",
         FileBrowserPurpose::OpenTextFile => "Open Text File · read-only reference",
         FileBrowserPurpose::InsertFile => "Insert File · choose UTF-8 text to insert",
@@ -56385,6 +56554,7 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             | FileBrowserPurpose::ImportScrivenerSeries
             | FileBrowserPurpose::OpenProject
             | FileBrowserPurpose::OpenTextFile
+            | FileBrowserPurpose::RestoreProjectBackupSource
     ) {
         browser
             .entries
@@ -56415,7 +56585,10 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         .wrap(Wrap { trim: true }),
         chunks[1],
     );
-    if browser.purpose != FileBrowserPurpose::OpenProject {
+    if !matches!(
+        browser.purpose,
+        FileBrowserPurpose::OpenProject | FileBrowserPurpose::RestoreProjectBackupSource
+    ) {
         let title_label = if browser.purpose == FileBrowserPurpose::NewProject {
             "Project title"
         } else if browser.purpose == FileBrowserPurpose::InsertPicture {
@@ -56534,6 +56707,16 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         (
             "Enter Create Backup Archive · Alt+N New Folder… · Esc Cancel",
             "Includes all project files and Git history; keep backups private",
+        )
+    } else if browser.purpose == FileBrowserPurpose::RestoreProjectBackupSource {
+        (
+            "Enter Select Backup · Esc Cancel",
+            "Select a regular .wide.zip archive in Folder Contents; symbolic links are rejected",
+        )
+    } else if browser.purpose == FileBrowserPurpose::RestoreProjectBackupDestination {
+        (
+            "Enter Restore Verified Copy · Esc Cancel",
+            "Choose a new folder outside the open project; restore never overwrites existing data",
         )
     } else {
         (

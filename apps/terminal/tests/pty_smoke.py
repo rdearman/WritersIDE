@@ -218,6 +218,7 @@ def main():
     revision_document = modes == ["revision-document"]
     revision_unsaved = modes == ["revision-unsaved"]
     backup_archive = modes == ["backup-archive"]
+    restore_backup = modes == ["restore-backup"]
     authoring_audit = modes == ["authoring-audit"]
     cross_document_clipboard = modes == ["cross-document-clipboard"]
     bulk_outline_insert = modes == ["bulk-outline-insert"]
@@ -475,6 +476,7 @@ def main():
         or recent_projects
         or keybinding_manager_shortcut
         or backup_archive
+        or restore_backup
         or review_proofread
         or pty_wrapper is not None
         or split_workspace_switch
@@ -7405,6 +7407,62 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after project backup")
             print("PTY whole-project backup passed: File > Back Up Project creates a verified archive.")
+            return
+
+        if restore_backup:
+            if not wait_for_screen_fragments((b"The camp held through the storm.",), timeout=3.0):
+                raise AssertionError(
+                    "the original project did not open before backup restoration; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            restore_start = len(output)
+            os.write(master, b"\x1b[21~")  # File menu
+            select_visible_menu_item("Restore Project Backup")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Restore Project Backup", b"Choose a checksummed WIDE backup archive"),
+                restore_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Restore Project Backup did not open its source chooser")
+            os.write(master, b"\t")  # Folder Contents
+            read_for(0.15)
+            os.write(master, b"\x1b[B" * 20)  # the sole archive follows isolated config directories
+            if not wait_for_screen_fragments((b"writer-backup.wide.zip",), restore_start, timeout=2.0):
+                raise AssertionError("the isolated backup archive was not listed in Folder Contents")
+            os.write(master, b"\r")  # select the archive
+            if not wait_for_screen_fragments(
+                (b"Choose a new folder name and parent", b"Restored Project"),
+                restore_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "archive selection did not open the separate destination step; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\r")  # existing destination must be refused
+            if not wait_for_screen_fragments((b"That destination already exists",), restore_start, timeout=2.0):
+                raise AssertionError("restore did not refuse to overwrite the existing destination")
+            os.write(master, b"\x01Restored Copy\r")  # select a new destination and restore
+            if not wait_for_screen_fragments(
+                (b"Backup restored and verified at",),
+                restore_start,
+                timeout=10.0,
+            ):
+                raise AssertionError(
+                    "File > Restore Project Backup did not verify the restored copy; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 8.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after project restoration")
+            print("PTY backup restoration passed: verified archive restored to a new project; open project remained unchanged.")
             return
 
         if revision_snapshot or revision_document or revision_unsaved:
