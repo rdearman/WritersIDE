@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed: `5e5af02d`)
 
 ## Write or Die recovery workflow — current implementation increment
 
@@ -148,20 +148,24 @@ predecessor package; Alpha 152 is now available for author retest.
 
 ## Latest pushed and packaged checkpoint
 
-- Latest package: Alpha 154 at `test-builds/alpha-uat-154-71cd815`, built from
-  exact pushed revision `71cd8158e1896d0c615605fde65a18d709975c15`.
-- Latest source: `71cd8158` on `origin/master`; application code and the Alpha
-  154 checklist are included in the package.
-- `test-builds/current-test` points to Alpha 154; launch with
+- Latest package: Alpha 155 at `test-builds/alpha-uat-155-5e5af02`, built from
+  exact pushed revision `5e5af02d80cee18156b1477481660b4b0f455e8e`.
+- Latest source: `5e5af02d` on `origin/master`; it adds the visible Write or
+  Die recovery picker, save-as-new-Scene dialogue, associated-Scene append,
+  confirmed discard and focused production PTY coverage.
+- `test-builds/current-test` points to Alpha 155; launch with
   `./test-builds/current-test/run.sh`.
-- `BUILD-MANIFEST.md`, `VERIFICATION.md`, `KNOWN-LIMITATIONS.md`,
+- Focused checklist: `test-builds/alpha-uat-155-5e5af02/UAT-CHECKLIST.md`
+  (source: `tools/ALPHA_155_UAT_CHECKLIST.md`). `BUILD-MANIFEST.md`,
+  `VERIFICATION.md`, `KNOWN-LIMITATIONS.md`,
   `UAT-CHECKLIST.md` and `SHA256SUMS` are included. Hash verification passed.
   Isolated locked release build, two synthetic DB integrity checks,
-  startup/sample-open/clean-exit, diagnostic-sidebar, pane-prefix, relocation
+  startup/sample-open/clean-exit, diagnostic-sidebar, pane-prefix, relocation,
   and checksum smokes passed. Full T4 and human acceptance were not run.
-- Retained packages: Alpha 152 (`ab6c3ce`), Alpha 153 (`aa54fd7`) and Alpha
-  154 (`71cd815`). Alpha 151 was removed after verified writable-data
-  preservation under the three-successful-package policy.
+- Retained packages: Alpha 153 (`aa54fd7`), Alpha 154 (`71cd815`) and Alpha
+  155 (`5e5af02`). Alpha 152 was removed after verified writable-data
+  preservation under the three-successful-package policy. Missing historical
+  registered package paths were deferred without recreating or deleting them.
 
 ## Pane viewport restoration correction — included in Alpha 151
 
