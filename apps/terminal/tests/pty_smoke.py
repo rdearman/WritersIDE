@@ -13275,12 +13275,28 @@ def main():
                 raise AssertionError("Find and Replace did not open for zero-match recovery")
             os.write(master, b"unicorn\tfox\r")
             if not wait_for_screen_fragments(
-                (b"Find: unicorn", b"Replace with: fox", b"Preview: no replacements found"),
+                (
+                    b"Find: unicorn",
+                    b"Replace with: fox",
+                    b"Search in: Current scene",
+                    b"0 match(es)",
+                    b"Preview: no replacements found",
+                ),
                 zero_matches_start,
                 timeout=4.0,
             ):
                 raise AssertionError(
                     "a zero-match preview did not keep both fields available; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1br")  # Replace This is safe and explains the missing match.
+            if not wait_for_screen_fragments(
+                (b"No match in the current scene", b"Find: unicorn", b"Replace with: fox"),
+                zero_matches_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Replace This with no match did not explain the no-op and keep the fields open; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"!")  # Preview leaves focus in the editable replacement field.

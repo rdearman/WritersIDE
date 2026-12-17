@@ -21,7 +21,7 @@ replacement, saves, exits and reopens to verify `The [cat] waits.`. The first
 run found a stale assertion expecting the old “Replacement Preview” title; the
 rendered UI is “Review changes” and shows `Match 1/1`, Original and Proposed
 content. The corrected test passes. The expanded Find/Replace filter passes four unit
-tests and eleven production PTYs (38.01 seconds for PTY cases). Production
+tests and eleven production PTYs (37.82 seconds for PTY cases). Production
 journeys now cover no-match field editing without manuscript mutation,
 persisting terms and match options across panel close/reopen, undo after
 applying Replace All,
@@ -37,6 +37,8 @@ Windows Terminal/SSH/tmux behavior.
 
 The active-match review PTY also passes at the harness's larger 30×180 terminal
 size (`WIDE_PTY_DEBUG=1`); the focused group uses the normal 24×80 size.
+The no-match PTY also verifies Replace This reports “No match in the current
+scene,” keeps the fields open, and leaves the manuscript unchanged.
 
 One expanded group run exposed harness timing coupling under load: burst input
 was sent before rendered field updates, causing missing characters in three
