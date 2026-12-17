@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `cf1263f7`; latest verified package: Alpha 159 at `725c272b`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `b462eb55`; latest verified package: Alpha 160 at `b462eb5`)
 
 ## Grammar review follows source without taking manuscript focus — current increment
 
@@ -17,8 +17,12 @@ Undo/Redo, source cursor/selection preservation and rendered diagnostic
 highlight. The production Grammar PTY applies a correction, advances to the
 next finding while review remains focused, saves/reopens, and confirms the
 separate Outline remains intact. Targeted verification only; human UAT and
-full T4 remain open. The source is pushed as `cf1263f7`; Alpha 159 remains the
-latest verified package until a new bundle completes. See #33 and #105.
+full T4 remain open. The implementation is `cf1263f7`, with handover/register
+checkpoint `b462eb55`. Alpha 160 at `test-builds/alpha-uat-160-b462eb5`
+includes the change and passed isolated release build, synthetic project
+integrity, startup/sample-open/clean-exit, pane-prefix and diagnostic sidebar
+smokes, plus SHA-256 verification. Launch with `./test-builds/current-test/run.sh`.
+Full T4 and human acceptance remain open. See #33 and #105.
 
 ## Grammar diagnostic severity in the review pane — 17 December 2026
 
