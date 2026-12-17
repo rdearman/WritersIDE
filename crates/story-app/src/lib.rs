@@ -41,6 +41,17 @@ pub struct ProjectSymbolDefinition {
     pub source_path: Option<PathBuf>,
 }
 
+struct SceneMergeCheckpoint {
+    primary: SceneId,
+    metadata: Scene,
+    original_text: String,
+    merged_text: String,
+    characters: Vec<(CharacterId, ParticipationRole)>,
+    plots: Vec<ScenePlotline>,
+    events: Vec<(EventId, String)>,
+    custom: Vec<(CustomFieldDefinition, Option<FieldValue>)>,
+}
+
 /// Stable identity of one prose source participating in an authoring view.
 /// The view is only a projection: persistence and undo remain owned by the
 /// referenced scene or direct-prose document.
@@ -2677,6 +2688,18 @@ impl WriterApp {
         expected_hashes: &[String],
         keep_first_conflicts: bool,
     ) -> Result<SceneId> {
+        self.merge_scene_documents_with_hook(scenes, expected_hashes, keep_first_conflicts, |_| {
+            Ok(())
+        })
+    }
+
+    fn merge_scene_documents_with_hook(
+        &mut self,
+        scenes: &[SceneId],
+        expected_hashes: &[String],
+        keep_first_conflicts: bool,
+        mut after_mutation: impl FnMut(&str) -> Result<()>,
+    ) -> Result<SceneId> {
         let records = self.contiguous_scene_merge_records(scenes)?;
         if expected_hashes.len() != records.len() {
             return Err(AppError::Domain(
@@ -2700,6 +2723,11 @@ impl WriterApp {
         }
 
         let primary = records[0].scene.id;
+        let original_metadata = records[0].scene.clone();
+        let original_characters = self.scene_character_participation(primary)?;
+        let original_plots = self.scene_plotline_links(primary)?;
+        let original_events = self.scene_event_links(primary)?;
+        let original_custom = self.scene_custom_field_values(primary)?;
         let mut texts = Vec::with_capacity(records.len());
         for record in &records {
             let (text, hash) = self.load_scene_text(record.scene.id)?;
@@ -2718,11 +2746,21 @@ impl WriterApp {
             .cloned()
             .collect::<Vec<_>>()
             .join("\n\n");
+        let checkpoint = SceneMergeCheckpoint {
+            primary,
+            metadata: original_metadata,
+            original_text: texts[0].clone(),
+            merged_text: merged_text.clone(),
+            characters: original_characters,
+            plots: original_plots,
+            events: original_events.clone(),
+            custom: original_custom.clone(),
+        };
 
         let mut characters: Vec<(CharacterId, ParticipationRole)> = Vec::new();
         let mut plots = Vec::new();
-        let mut events = Vec::new();
-        let mut custom = self.scene_custom_field_values(primary)?;
+        let mut events = original_events.clone();
+        let mut custom = original_custom.clone();
         for record in &records {
             for character in self.scene_character_participation(record.scene.id)? {
                 if let Some(index) = characters.iter().position(|entry| entry.0 == character.0) {
@@ -2854,22 +2892,15 @@ impl WriterApp {
 
         let merged_hash = self.save_scene_text(primary, Some(&expected_hashes[0]), &merged_text)?;
         let update = (|| -> Result<()> {
+            after_mutation("text")?;
             self.update_scene_metadata(&merged_metadata)?;
-            if !characters.is_empty() {
-                self.set_scene_characters(primary, &characters)?;
-            }
-            if !plots.is_empty() {
-                self.set_scene_plotlines(primary, &plots, WordAttributionPolicy::EqualShare)?;
-            }
-            for (event, relationship) in events {
-                if !self
-                    .scene_event_links(primary)?
-                    .iter()
-                    .any(|existing| existing.0 == event)
-                {
-                    self.link_event(primary, event, &relationship)?;
-                }
-            }
+            after_mutation("metadata")?;
+            self.set_scene_characters(primary, &characters)?;
+            after_mutation("characters")?;
+            self.set_scene_plotlines(primary, &plots, WordAttributionPolicy::EqualShare)?;
+            after_mutation("plotlines")?;
+            self.set_scene_event_links(primary, &events)?;
+            after_mutation("events")?;
             for (definition, value) in custom {
                 if let Some(value) = value {
                     self.set_custom_field_for_owner(
@@ -2879,6 +2910,7 @@ impl WriterApp {
                     )?;
                 }
             }
+            after_mutation("custom metadata")?;
             let included = self.scene_is_included(primary)?;
             if records
                 .iter()
@@ -2894,33 +2926,115 @@ impl WriterApp {
             Ok(())
         })();
         if let Err(error) = update {
-            let (current, hash) = self.load_scene_text(primary)?;
-            if current == merged_text {
-                self.save_scene_text(primary, Some(&hash), &texts[0])?;
-            }
+            let rollback = self.rollback_scene_merge(&[], &checkpoint);
+            let rollback_detail = rollback
+                .err()
+                .map(|rollback| format!("; rollback also reported: {rollback}"))
+                .unwrap_or_default();
             return Err(AppError::Domain(format!(
-                "Scene merge did not complete; source Scenes remain recoverable and pre-merge snapshots were retained ({error})"
+                "Scene merge did not complete; source Scenes remain recoverable and pre-merge snapshots were retained ({error}){rollback_detail}"
             )));
         }
 
         let mut archived = Vec::new();
         for record in records.iter().skip(1) {
             if let Err(error) = self.archive_scene(record.scene.id) {
-                for id in archived.into_iter().rev() {
-                    let _ = self.restore_archived_scene(id);
-                }
-                let (current, hash) = self.load_scene_text(primary)?;
-                if current == merged_text {
-                    let _ = self.save_scene_text(primary, Some(&hash), &texts[0]);
-                }
+                let rollback = self.rollback_scene_merge(&archived, &checkpoint);
+                let rollback_detail = rollback
+                    .err()
+                    .map(|rollback| format!("; rollback also reported: {rollback}"))
+                    .unwrap_or_default();
                 return Err(AppError::Domain(format!(
-                    "Scene merge stopped safely; selected source Scenes and snapshots remain recoverable ({error})"
+                    "Scene merge stopped safely; selected source Scenes and snapshots remain recoverable ({error}){rollback_detail}"
                 )));
             }
             archived.push(record.scene.id);
+            if let Err(error) = after_mutation("archive") {
+                let rollback = self.rollback_scene_merge(&archived, &checkpoint);
+                let rollback_detail = rollback
+                    .err()
+                    .map(|rollback| format!("; rollback also reported: {rollback}"))
+                    .unwrap_or_default();
+                return Err(AppError::Domain(format!(
+                    "Scene merge stopped safely; selected source Scenes and snapshots remain recoverable ({error}){rollback_detail}"
+                )));
+            }
         }
         let _ = merged_hash;
         Ok(primary)
+    }
+
+    fn rollback_scene_merge(
+        &mut self,
+        archived: &[SceneId],
+        checkpoint: &SceneMergeCheckpoint,
+    ) -> Result<()> {
+        let mut errors = Vec::new();
+        for id in archived.iter().rev() {
+            if let Err(error) = self.restore_archived_scene(*id) {
+                errors.push(format!("source restoration failed: {error}"));
+            }
+        }
+        if let Err(error) = self.rollback_scene_merge_primary(checkpoint) {
+            errors.push(format!("primary Scene rollback failed: {error}"));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(AppError::Domain(errors.join("; ")))
+        }
+    }
+
+    fn rollback_scene_merge_primary(&mut self, checkpoint: &SceneMergeCheckpoint) -> Result<()> {
+        let (current_text, current_hash) = self.load_scene_text(checkpoint.primary)?;
+        if current_text == checkpoint.merged_text {
+            self.save_scene_text(
+                checkpoint.primary,
+                Some(&current_hash),
+                &checkpoint.original_text,
+            )?;
+        } else {
+            return Err(AppError::Domain(
+                "the surviving Scene changed after merge; its text was kept for recovery".into(),
+            ));
+        }
+        self.update_scene_metadata(&checkpoint.metadata)?;
+        self.set_scene_characters(checkpoint.primary, &checkpoint.characters)?;
+        self.set_scene_plotlines(
+            checkpoint.primary,
+            &checkpoint.plots,
+            WordAttributionPolicy::EqualShare,
+        )?;
+        self.set_scene_event_links(checkpoint.primary, &checkpoint.events)?;
+
+        let current_custom = self.scene_custom_field_values(checkpoint.primary)?;
+        for (definition, value) in current_custom {
+            if value.is_some()
+                && !checkpoint
+                    .custom
+                    .iter()
+                    .any(|(original, _)| original.id == definition.id)
+            {
+                self.clear_custom_field_for_owner(
+                    CustomFieldOwner::Scene(checkpoint.primary),
+                    definition.id,
+                )?;
+            }
+        }
+        for (definition, value) in &checkpoint.custom {
+            match value {
+                Some(value) => self.set_custom_field_for_owner(
+                    CustomFieldOwner::Scene(checkpoint.primary),
+                    definition.id,
+                    value,
+                )?,
+                None => self.clear_custom_field_for_owner(
+                    CustomFieldOwner::Scene(checkpoint.primary),
+                    definition.id,
+                )?,
+            }
+        }
+        Ok(())
     }
 
     fn contiguous_scene_merge_records(&self, scenes: &[SceneId]) -> Result<Vec<SceneRecord>> {
@@ -6393,6 +6507,13 @@ impl WriterApp {
     }
     pub fn link_event(&mut self, scene: SceneId, event: EventId, kind: &str) -> Result<()> {
         Ok(self.store.link_event(scene, event, kind)?)
+    }
+    pub fn set_scene_event_links(
+        &mut self,
+        scene: SceneId,
+        links: &[(EventId, String)],
+    ) -> Result<()> {
+        Ok(self.store.set_scene_event_links(scene, links)?)
     }
     pub fn scene_event_links(&self, scene: SceneId) -> Result<Vec<(EventId, String)>> {
         Ok(self.store.scene_event_links(scene)?)
@@ -12738,6 +12859,164 @@ unexpected_prose = "must not be silently discarded"
             2
         );
         assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn failed_scene_merge_restores_primary_metadata_and_all_associations() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let (_, first_hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&first_hash), "First prose.")
+            .unwrap();
+        let (_, second_hash) = app.load_scene_text(second).unwrap();
+        app.save_scene_text(second, Some(&second_hash), "Second prose.")
+            .unwrap();
+
+        let mara = app.create_character("Mara").unwrap();
+        let len = app.create_character("Len").unwrap();
+        app.set_scene_characters(first, &[(mara, ParticipationRole::Pov)])
+            .unwrap();
+        app.set_scene_characters(second, &[(len, ParticipationRole::Pov)])
+            .unwrap();
+        let first_plot = app.create_plotline("First plot").unwrap();
+        let second_plot = app.create_plotline("Second plot").unwrap();
+        app.set_scene_plotlines(
+            first,
+            &[ScenePlotline {
+                plotline_id: first_plot,
+                role: "setup".into(),
+                share_basis_points: None,
+            }],
+            WordAttributionPolicy::EqualShare,
+        )
+        .unwrap();
+        app.set_scene_plotlines(
+            second,
+            &[ScenePlotline {
+                plotline_id: second_plot,
+                role: "resolution".into(),
+                share_basis_points: None,
+            }],
+            WordAttributionPolicy::EqualShare,
+        )
+        .unwrap();
+        let first_event = app.add_event("First event", "").unwrap();
+        let second_event = app.add_event("Second event", "").unwrap();
+        app.link_event(first, first_event, "depicts").unwrap();
+        app.link_event(second, second_event, "depends-on").unwrap();
+        let note = FieldId::new();
+        app.define_custom_field(&CustomFieldDefinition {
+            id: note,
+            name: "Merge rollback note".into(),
+            field_type: FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        })
+        .unwrap();
+        app.set_custom_field(second, note, &FieldValue::Text("only on second".into()))
+            .unwrap();
+        let mut second_metadata = app.get_scene_metadata(second).unwrap();
+        second_metadata.purpose = "Second-only purpose".into();
+        app.update_scene_metadata(&second_metadata).unwrap();
+
+        let result = app.merge_scene_documents_with_hook(
+            &[first, second],
+            &[first_hash, second_hash],
+            true,
+            |stage| {
+                if stage == "custom metadata" {
+                    Err(AppError::Domain("injected merge failure".into()))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(app.load_scene_text(first).unwrap().0, "First prose.");
+        assert_eq!(app.load_scene_text(second).unwrap().0, "Second prose.");
+        assert_eq!(app.get_scene_metadata(first).unwrap().purpose, "");
+        assert_eq!(
+            app.get_scene_metadata(second).unwrap().purpose,
+            "Second-only purpose"
+        );
+        assert_eq!(
+            app.scene_character_participation(first).unwrap(),
+            [(mara, ParticipationRole::Pov)]
+        );
+        assert_eq!(
+            app.scene_plotline_links(first)
+                .unwrap()
+                .iter()
+                .map(|link| link.plotline_id)
+                .collect::<Vec<_>>(),
+            [first_plot]
+        );
+        assert_eq!(
+            app.scene_event_links(first).unwrap(),
+            [(first_event, "depicts".into())]
+        );
+        assert_eq!(
+            app.scene_custom_field_values(first)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == note)
+                .and_then(|(_, value)| value),
+            None
+        );
+        assert_eq!(app.list_scenes(false).unwrap().len(), 2);
+        assert_eq!(
+            app.scene_character_participation(second).unwrap(),
+            [(len, ParticipationRole::Pov)]
+        );
+
+        let first_hash = app.load_scene_text(first).unwrap().1;
+        let second_hash = app.load_scene_text(second).unwrap().1;
+        let result = app.merge_scene_documents_with_hook(
+            &[first, second],
+            &[first_hash, second_hash],
+            true,
+            |stage| {
+                if stage == "archive" {
+                    Err(AppError::Domain("injected post-archive failure".into()))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(app.list_scenes(false).unwrap().len(), 2);
+        assert_eq!(app.load_scene_text(first).unwrap().0, "First prose.");
+        assert_eq!(app.load_scene_text(second).unwrap().0, "Second prose.");
+        assert_eq!(
+            app.scene_event_links(first).unwrap(),
+            [(first_event, "depicts".into())]
+        );
+        assert_eq!(
+            app.scene_character_participation(first).unwrap(),
+            [(mara, ParticipationRole::Pov)]
+        );
+        assert_eq!(
+            app.scene_plotline_links(first)
+                .unwrap()
+                .iter()
+                .map(|link| link.plotline_id)
+                .collect::<Vec<_>>(),
+            [first_plot]
+        );
+        assert_eq!(
+            app.scene_custom_field_values(first)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == note)
+                .and_then(|(_, value)| value),
+            None
+        );
     }
 
     #[test]

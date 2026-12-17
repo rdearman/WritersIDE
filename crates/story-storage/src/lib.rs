@@ -11660,6 +11660,34 @@ impl ProjectStore {
         )?;
         Ok(())
     }
+    /// Replace all story-event links for a Scene in one database transaction.
+    pub fn set_scene_event_links(
+        &mut self,
+        scene: SceneId,
+        links: &[(EventId, String)],
+    ) -> Result<()> {
+        let mut unique = std::collections::BTreeSet::new();
+        for (event, relationship) in links {
+            if !unique.insert((*event, relationship.as_str())) {
+                return Err(StorageError::Invalid(
+                    "a Scene cannot contain the same story-event relationship twice".into(),
+                ));
+            }
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM scene_event WHERE scene_id=?1",
+            [scene.to_string()],
+        )?;
+        for (event, relationship) in links {
+            tx.execute(
+                "INSERT INTO scene_event(scene_id,event_id,relationship_kind) VALUES(?1,?2,?3)",
+                params![scene.to_string(), event.to_string(), relationship],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn scene_event_links(&self, scene: SceneId) -> Result<Vec<(EventId, String)>> {
         let mut query = self.conn.prepare("SELECT event_id,relationship_kind FROM scene_event WHERE scene_id=?1 ORDER BY event_id,relationship_kind")?;
         query
