@@ -4,7 +4,7 @@
 
 **Current packaged UAT:** Alpha 153 source `aa54fd7dc4dc217e66fffa6912192f3e7902c980` at `test-builds/alpha-uat-153-aa54fd7`; `test-builds/current-test/run.sh` launches it. The package includes B31 merge rollback hardening and a focused human retest checklist. Isolated locked release build, two freshly generated sample DB integrity checks, startup/sample-open/clean-exit, diagnostics, keyboard-prefix, relocation and checksum smokes passed. Full T4 was not run; human acceptance is pending. Package smoke is not a full regression or human acceptance. Alpha 151 and 152 remain fallback bundles.
 
-**Latest implementation source:** `aa54fd7dc4dc217e66fffa6912192f3e7902c980` (pushed). It includes the six historical terminal test classifications, B31 merge rollback correction and Alpha 153 checklist. Human acceptance and final T4 release verification remain outstanding.
+**Latest implementation source:** `adb63898225d00625caa411affebf42ba070a20a` (pushed). This is a test/handover-only correction after Alpha 153: the three-pane Character/Scene Metadata PTY now uses the approved Alt+C mnemonic and explicitly selects the project-defined custom metadata field after the default Gender field. The complete workflow passes, including save/reopen and persisted-state assertions. Targeted PTYs also pass for character authoring, picture insertion/EPUB+DOCX, and Write or Die setup. Repeated-inactivity Write or Die had one failure at initial-draft observation and passed unchanged on rerun; retain as intermittent timing evidence and investigate if reproduced. Alpha 153 remains built from `aa54fd7dc4dc217e66fffa6912192f3e7902c980`; no T4 was run and human acceptance remains outstanding.
 
 ## Release-blocking and recent UAT work
 

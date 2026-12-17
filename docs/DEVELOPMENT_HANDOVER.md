@@ -20,6 +20,8 @@ be revisited if it reproduces. Python syntax and `git diff --check` pass. No
 application source changed, no T4 was run, and human acceptance remains open.
 The corrected PTY journey will be retained as regression coverage. Alpha 153
 remains the latest package and does not include this test-only correction.
+The harness-only correction is pushed as `adb63898225d00625caa411affebf42ba070a20a`;
+Alpha 153 still uses its earlier exact source revision.
 
 ## B31 merge failure recovery — 17 December 2026
 
@@ -104,7 +106,8 @@ predecessor package; Alpha 152 is now available for author retest.
 
 - Latest package: Alpha 153 at `test-builds/alpha-uat-153-aa54fd7`, built from
   exact pushed revision `aa54fd7dc4dc217e66fffa6912192f3e7902c980`.
-- Latest source: `aa54fd7d` on `origin/master`; Alpha 152 remains a fallback.
+- Latest source: `adb63898` on `origin/master`; Alpha 153 remains the latest
+  package built from `aa54fd7d`.
   The test-only classification commit `8e38831` and B31 merge correction
   `d64c62ff` are both included in Alpha 153.
 - `test-builds/current-test` points to Alpha 153; launch with
