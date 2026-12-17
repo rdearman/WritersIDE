@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `b462eb55`; latest verified package: Alpha 160 at `b462eb5`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed checkpoint: `6d4f245e`; latest verified package: Alpha 160 at `b462eb5`)
 
 ## Grammar review follows source without taking manuscript focus — current increment
 
@@ -39,7 +39,8 @@ status transitions, unchanged manuscript cursor/selection, and highlight
 rendering. The production Grammar PTY passes (1/1) with Ctrl+Z and Ctrl+Y while
 the review remains focused, then advances findings and saves/reopens the final
 correction. Strict terminal Clippy, formatting, PTY Python syntax and diff
-checks pass. Alpha 160 predates this follow-up; human UAT and T4 remain open.
+checks pass. Alpha 160 predates this follow-up; implementation is pushed as
+`6d4f245e`. Human UAT and T4 remain open.
 
 ## Grammar diagnostic severity in the review pane — 17 December 2026
 
