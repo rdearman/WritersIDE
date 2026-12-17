@@ -4434,6 +4434,97 @@ fn production_pty_splits_a_scene_through_the_edit_menu_and_persists_both_documen
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_merges_selected_adjacent_scenes_and_persists_the_result() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::{ParticipationRole, ScenePlotline, WordAttributionPolicy};
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Merge Scene Workflow");
+    let mut app = WriterApp::create_project(&project, "Merge Scene Workflow").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Opening", 0).unwrap();
+    let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+    let trailing = app.create_scene(chapter, "Aftermath", 2).unwrap();
+    let (_, first_hash) = app.load_scene_text(first).unwrap();
+    app.save_scene_text(first, Some(&first_hash), "The **gate** opens.")
+        .unwrap();
+    let (_, second_hash) = app.load_scene_text(second).unwrap();
+    app.save_scene_text(second, Some(&second_hash), "Mara enters.")
+        .unwrap();
+    for (scene, synopsis, target) in [
+        (first, "The gate opens", 600),
+        (second, "Mara arrives", 400),
+    ] {
+        let mut metadata = app.get_scene_metadata(scene).unwrap();
+        metadata.synopsis = synopsis.into();
+        metadata.target_words = Some(target);
+        app.update_scene_metadata(&metadata).unwrap();
+    }
+    let mara = app.create_character("Mara Vale").unwrap();
+    let len = app.create_character("Len Orin").unwrap();
+    app.set_scene_characters(first, &[(mara, ParticipationRole::Pov)])
+        .unwrap();
+    app.set_scene_characters(second, &[(len, ParticipationRole::Major)])
+        .unwrap();
+    let plot = app.create_plotline("Harbour conspiracy").unwrap();
+    app.set_scene_plotlines(
+        first,
+        &[ScenePlotline {
+            plotline_id: plot,
+            role: "setup".into(),
+            share_basis_points: None,
+        }],
+        WordAttributionPolicy::EqualShare,
+    )
+    .unwrap();
+    drop(app);
+
+    let result = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("merge-scenes")
+        .output()
+        .expect("run the Scene merge workflow through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "Scene merge PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(first).unwrap().0,
+        "The **gate** opens.\n\nMara enters."
+    );
+    let first_metadata = reopened.get_scene_metadata(first).unwrap();
+    assert_eq!(first_metadata.title, "Opening");
+    assert_eq!(first_metadata.synopsis, "The gate opens");
+    assert_eq!(first_metadata.target_words, Some(1000));
+    assert_eq!(
+        reopened.scene_character_participation(first).unwrap().len(),
+        2
+    );
+    assert_eq!(reopened.scene_plotline_links(first).unwrap().len(), 1);
+    assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);
+    assert!(
+        reopened
+            .list_scenes(true)
+            .unwrap()
+            .iter()
+            .any(|record| record.scene.id == second && record.scene.archived)
+    );
+    assert_eq!(reopened.load_scene_text(trailing).unwrap().0, "");
+    assert!(!reopened.list_snapshots(first).unwrap().is_empty());
+    assert!(!reopened.list_snapshots(second).unwrap().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn new_manuscripts_open_in_the_semantically_rendered_word_processor_view() {
     let _guard = lock_pty_test();
     use std::fs;

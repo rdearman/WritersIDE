@@ -10995,6 +10995,44 @@ impl ProjectStore {
         })?
         .collect::<std::result::Result<_, _>>()?)
     }
+    pub fn scene_character_participation(
+        &self,
+        scene: SceneId,
+    ) -> Result<Vec<(CharacterId, ParticipationRole)>> {
+        let mut query = self.conn.prepare(
+            "SELECT character_id,participation_role FROM scene_character
+             WHERE scene_id=?1 ORDER BY character_id",
+        )?;
+        query
+            .query_map([scene.to_string()], |row| {
+                let id: String = row.get(0)?;
+                let role: String = row.get(1)?;
+                let id = CharacterId(Uuid::parse_str(&id).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        0,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })?);
+                let role = match role.as_str() {
+                    "pov" => ParticipationRole::Pov,
+                    "major" => ParticipationRole::Major,
+                    "minor" => ParticipationRole::Minor,
+                    "off_camera" => ParticipationRole::OffCamera,
+                    "mentioned" => ParticipationRole::Mentioned,
+                    _ => {
+                        return Err(rusqlite::Error::InvalidColumnType(
+                            1,
+                            "participation_role".into(),
+                            rusqlite::types::Type::Text,
+                        ));
+                    }
+                };
+                Ok((id, role))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(StorageError::from)
+    }
     pub fn scene_plotline_analytics(&self, scene: SceneId) -> Result<Vec<(String, String)>> {
         let mut q = self.conn.prepare("SELECT p.id,p.name FROM scene_plotline sp JOIN plotline p ON p.id=sp.plotline_id WHERE sp.scene_id=?1 ORDER BY p.name COLLATE NOCASE,p.id")?;
         Ok(

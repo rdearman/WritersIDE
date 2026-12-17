@@ -211,6 +211,7 @@ def main():
     removal_dialogs = modes == ["removal-dialogs"]
     chapter_creation = modes == ["chapter-creation"]
     split_document = modes == ["split-document"]
+    merge_scenes = modes == ["merge-scenes"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
     structural_synopsis_display = modes == ["structural-synopsis-display"]
     revision_snapshot = modes == ["revision-snapshot"]
@@ -14830,6 +14831,43 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not save and exit after splitting a Scene")
             print("PTY Scene split passed: Edit menu opens the split workflow, a new title creates the adjacent Scene, and Save/Quit succeeds.")
+            return
+
+        if merge_scenes:
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Opening" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select Opening for Scene merge")
+            os.write(master, b"\x00")
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Arrival" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select Arrival for Scene merge")
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=2.0):
+                raise AssertionError("Ctrl+Space did not select both Scenes for merge")
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Merge Selected Scenes…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"synopsis", b"KEEP FIRST"), menu_start, timeout=3.0):
+                raise AssertionError("merge did not disclose and request resolution of conflicting synopsis metadata")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Merged 2 adjacent Scenes into the first Scene",), menu_start, timeout=5.0):
+                raise AssertionError(
+                    "confirmed Scene merge did not complete visibly; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not save and exit after merging Scenes")
+            print("PTY Scene merge passed: Outline selection, explicit metadata-conflict confirmation, and Save/Quit completed.")
             return
 
         if chapter_creation:

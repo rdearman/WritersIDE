@@ -15,7 +15,7 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **431 IDs**, **428 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **455 IDs**, **452 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
@@ -27,7 +27,7 @@ Registry: **431 IDs**, **428 distinct dispatch actions**. Aliases sharing an act
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 104/428 (24.3%)** distinct registry actions have a proposed route, of which **46/428 (10.7%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/452 (23.0%)** distinct registry actions have a proposed route, of which **46/452 (10.2%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -114,7 +114,7 @@ This inventory is generated from the approved design and the editable TOML. An I
 | Insert | `B` | Break… |  | **Unmapped** |
 | Insert | `/` | Search All Commands… | Ctrl+P | `command.palette-open` |
 | Format | `B` | Bold | Ctrl+B | `edit.bold-selection` |
-| Format | `I` | Italic | `Alt+O, i` | `edit.italic-selection` |
+| Format | `I` | Italic | Ctrl+I | `edit.italic-selection` |
 | Format | `U` | Underline | Ctrl+U | **Unmapped** |
 | Format | `S` | Strikethrough |  | **Unmapped** |
 | Format | `C` | Character Style… |  | **Unmapped** |
@@ -342,7 +342,6 @@ This proposal makes **no new target-terminal verification claim**. Local Linux P
 
 - Alt letters commonly arrive as Esc plus letter; terminal/desktop mnemonics may intercept them. Test every approved opener locally and over SSH/tmux, including rapid suffixes and cancellation.
 - Ctrl+I/Tab, Ctrl+M/Enter, Ctrl+H/Backspace and Ctrl+[/Esc share legacy encodings. Ctrl+B/I formatting must not break Tab/forms or tmux's Ctrl+B prefix. Retain menu alternatives.
-- On conventional terminals, Ctrl+I arrives as Tab and cannot be distinguished reliably. Italic is therefore routed through the visible Format menu mnemonic (`Alt+O`, then `i`); do not reinterpret Tab as Italic. A distinct Ctrl+I route is usable only when the terminal's enhanced keyboard protocol reports it separately.
 - Ctrl+S/Q can be intercepted by XON/XOFF; Ctrl+C by terminal signal processing; Ctrl+Z by job control; Ctrl+W by browser-hosted terminals. Verify actual events, not shortcut-label presence.
 - Ctrl+Shift+letter may collapse to Ctrl+letter without an enhanced keyboard protocol. Ctrl+Shift+C/V is often intercepted by the terminal clipboard; prefer ordinary Ctrl+C/V when delivered and keep menus usable.
 - Ctrl+Backspace/Delete, Shift+Insert, Ctrl+Shift+Insert and shifted arrows vary by terminal. Test byte/event decoding and focused-context routing separately. Ctrl+Backslash/Ctrl+4 and Ctrl+//Ctrl+7 aliases must remain safe.
@@ -428,7 +427,6 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Change Outline Type… | `Alt+U, t` (menu) |  | `document.convert-heading` — Change a structural item's type when its contents are compatible |
 | Find Next | `Alt+E, n` (menu) | `F3` | `search.find-next` — Move to the next match in the active search |
 | Find Previous | `Alt+E, b` (menu) | `Shift+F3` | `search.find-previous` — Move to the previous match in the active search |
-| Insert Multiple Items… | `Alt+U, b` (menu) |  | `document.insert-multiple` — Add a numbered run of chapters or sections in outline order |
 | Join Adjacent Paragraphs | `Alt+E, j` (menu) |  | `edit.join-paragraphs` — Join the current paragraph to the next, or to the previous at document end |
 | Redo | `Alt+E, r` (menu) | `Ctrl+Y`; `Ctrl+Shift+Z` | `edit.redo` — Redo the last undone manuscript text edit |
 | Undo | `Alt+E, u` (menu) | `Ctrl+Z` | `edit.undo` — Undo the last manuscript edit or scoped replacement |
@@ -440,24 +438,21 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Accept or Reject DOCX Revisions | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `review.docx` — Choose a tracked-changes view and three-way merge it into a scene |
 | Add Multi-cursor | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.cursor-add` — Add an editing cursor at grapheme row and column |
 | Clear Multi-cursors | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.cursor-clear` — Return to the primary editor cursor |
-| Clear Temporary Mark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.mark-clear` — Remove a session-only manuscript mark |
 | Cycle Previous Yank | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.yank-pop` — Replace the last yank with the next retained kill-ring entry |
 | Define Edit Macro | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.macro-define` — Save a reusable, data-only edit macro |
 | Delete Paragraph | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.delete-paragraph` — Delete the paragraph at the cursor; Undo restores it |
 | Delete Selection | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.delete-selection` — Delete selected manuscript text; Undo restores it |
 | Delete Sentence | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.delete-sentence` — Delete the sentence at the cursor; Undo restores it |
 | Edit Assembly Scenes | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `assembly.edit` — Open an editable buffer spanning every scene in an assembly |
+| Go to Document Beginning | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+Home` | `edit.document-start` — Move the manuscript caret to the beginning of the current document |
+| Go to Document End | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+End` | `edit.document-end` — Move the manuscript caret to the end of the current document |
 | Insert Editor Register | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.register-insert` — Insert a named editor register |
 | Insert Kill Ring Entry | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.kill-ring-insert` — Insert a retained text entry by its number |
 | Inspect DOCX Review Markup | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `review.inspect` — List tracked edits and comments without modifying the source file |
-| Jump to Passage Bookmark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.bookmark-jump` — Navigate to a saved passage, following stable scene identity |
-| Jump to Temporary Mark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.mark-jump` — Jump to a passage marked during this terminal session |
 | List Assembly Drafts | **UNBOUND — no explicit proposal; author allocation needed** |  | `assembly.drafts` — Inspect interrupted or pending assembly edits |
 | List Command Sequences | **UNBOUND — no explicit proposal; author allocation needed** |  | `command-macro.list` — List saved command sequences |
 | List Kill Ring | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.kill-ring-list` — Inspect retained copied and cut manuscript text |
 | List Passage Anchors | **UNBOUND — no explicit proposal; author allocation needed** |  | `anchor.list` — Inspect anchors in the selected scene |
-| List Passage Bookmarks | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.bookmark-list` — List saved manuscript passage bookmarks |
-| List Temporary Marks | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.mark-list` — List volatile marks; these are not saved with the project |
 | Merge Editorial Revision | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `review.merge` — Three-way merge a reviewed manuscript into a scene and preserve conflicts for inspection |
 | Multi-cursor Insert | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.multi-insert` — Insert text at multiple original UTF-8 byte offsets |
 | Preview Named Edit Macro | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.macro-preview` — Preview a macro and repetition count without changing manuscript text |
@@ -475,11 +470,10 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Run Edit Macro | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.macro` — Apply an undoable selection or line edit macro |
 | Run Named Edit Macro | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.macro-run` — Apply a saved macro once or a bounded number of times |
 | Save Editor Register | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.register-save` — Save the selection or current line in a named register |
-| Save Passage Bookmark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.bookmark-save` — Save a named stable-ID bookmark for the current passage |
 | Select Paragraph | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.select-paragraph` — Select the non-empty paragraph containing the editor cursor |
 | Select Sentence | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.select-sentence` — Select the sentence containing or following the editor cursor |
 | Select Word | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.select-word` — Select the word at or immediately after the editor cursor |
-| Set Temporary Mark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.mark-set` — Mark the current manuscript passage for this terminal session |
+| Split Document at Caret or Selection… | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.split-at-caret` — Split the focused Scene into two adjacent Scenes at the caret or selected passage |
 | Stop Command Recording | **UNBOUND — no explicit proposal; author allocation needed** |  | `command-macro.stop` — Save the currently recorded command sequence |
 | Stop Macro Recording | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.macro-stop` — Save the currently recorded edit macro |
 
@@ -511,6 +505,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Insert Date and Time | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.insert-date-time` — Insert the current date and time using project formats |
 | Insert Time | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.insert-time` — Insert the current local time using the project time format |
 | Open Direct Prose Unit | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `document.open-content-unit` — Open a chapter or section prose document by stable ID |
+| Picture… | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.insert-picture` — Import a PNG or JPEG into project attachments and insert it at the manuscript cursor |
 | Remove Story Link | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `link.delete` — Remove a typed connection by selecting its endpoints and type |
 | Show Backlinks | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `link.backlinks` — List links that target an entity |
 | Show Outgoing Links | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `link.outgoing` — List outgoing links from an entity |
@@ -523,7 +518,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
 | Bold Selection | `Ctrl+B` (editor); `Alt+O, b` (menu) |  | `edit.bold-selection` — Apply or remove bold formatting on the selected prose |
-| Italic Selection | `Alt+O, i` (Format menu) | Ctrl+I only when an enhanced terminal reports it distinctly from Tab | `edit.italic-selection` — Apply or remove italic formatting on the selected prose |
+| Italic Selection | `Ctrl+I` (editor); `Alt+O, i` (menu) |  | `edit.italic-selection` — Apply or remove italic formatting on the selected prose |
 | Title Case | `Alt+C, t` (editor) |  | `edit.title-case` — Capitalise the first letter of each word in the selected text or current paragraph |
 | UPPERCASE | `Alt+C, u` (editor) |  | `edit.uppercase` — Change the selected text or current paragraph to uppercase |
 | lowercase | `Alt+C, l` (editor) |  | `edit.lowercase` — Change the selected text or current paragraph to lowercase |
@@ -544,7 +539,10 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
+| Block Quote Selection | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.block-quote-selection` — Toggle block quote formatting for the selected paragraphs |
 | Indent Paragraph | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.indent` — Indent the selected paragraphs or the current paragraph |
+| Strikethrough Selection | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.strikethrough-selection` — Apply or remove strikethrough formatting on the selected prose |
+| Underline Selection | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.underline-selection` — Apply or remove underline formatting on the selected prose |
 | Unindent Paragraph | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.unindent` — Remove one indentation level from the selected paragraphs or current paragraph |
 
 ### Navigate
@@ -576,12 +574,17 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Analytics | **UNBOUND — no explicit proposal; author allocation needed** | `F9` | `view.analytics` — Open an advanced workspace |
 | Apply Replacement Preview | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.replace-apply` — Apply the current replacement preview after stale-content checks |
 | Apply Saved Outliner View… | **UNBOUND — no explicit proposal; author allocation needed** |  | `outline.apply-view` — Apply a named column, sort and filter arrangement to this pane |
+| Browse Selected Character’s Scenes | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.open-scenes` — Browse scenes associated with the selected character and open one in the manuscript |
 | Cancel Replacement Preview | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.replace-cancel` — Discard the current replacement preview without changing files |
+| Character Relationship Matrix | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.relationship-matrix` — Inspect and edit directional relationships between characters |
 | Characters | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.characters` — Open an advanced workspace |
 | Check Query Assertions | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.query-assert-check` — Evaluate saved count assertions against refreshed results |
 | Clear Query View | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.clear-query` — Leave the current virtual collection |
+| Clear Temporary Mark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.mark-clear` — Remove a session-only manuscript mark |
 | Configure Outliner Columns… | **UNBOUND — no explicit proposal; author allocation needed** |  | `outline.columns` — Choose a named outline presentation and its visible metadata columns |
 | Dashboard | **UNBOUND — no explicit proposal; author allocation needed** | `F1` | `view.dashboard` — Open an advanced workspace |
+| Delete Selected Character… | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.delete-selected` — Delete the selected character when no manuscript references depend on it |
+| Delete Selected Directional Relationship | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.relationship-delete` — Remove the selected character-to-character relationship |
 | Export Emacs TAGS Index | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.tags-export` — Build an etags-compatible index of stable project symbols |
 | Filter Outline by Saved Query… | **UNBOUND — no explicit proposal; author allocation needed** |  | `outline.filter` — Show matching scenes and their containing outline hierarchy |
 | Find References | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.refs` — Find raw prose occurrences of a story name or alias |
@@ -590,10 +593,15 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Go to Definition | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.tags` — Search stable story symbols and jump to a definition |
 | Inspect Query Match Evidence | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.query-evidence` — Show stable story-model sources attached to a query result |
 | Issues | **UNBOUND — no explicit proposal; author allocation needed** | `F11` | `view.issues` — Open an advanced workspace |
+| Jump to Passage Bookmark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.bookmark-jump` — Navigate to a saved passage, following stable scene identity |
+| Jump to Temporary Mark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.mark-jump` — Jump to a passage marked during this terminal session |
 | List Current Scene Occurrences | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.occur` — Find a literal term in the current scene and navigate its matches |
+| List Passage Bookmarks | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.bookmark-list` — List saved manuscript passage bookmarks |
 | List Saved Queries | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.list-queries` — List saved structured queries |
+| List Temporary Marks | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.mark-list` — List volatile marks; these are not saved with the project |
 | Manuscript Assemblies | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.assemblies` — Open an advanced workspace |
 | Narrow to Selection | **UNBOUND — no explicit proposal; author allocation needed** |  | `editor.narrow-passage` — Restrict the editing view to the selected passage without removing surrounding text |
+| New Character… | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `character.create` — Create a character record |
 | Next Search Query | **UNBOUND — no explicit proposal; author allocation needed** |  | `search.history-newer` — Recall a newer query or restore the in-progress query |
 | Open Workspace | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `workspace.open` — Switch to a named workspace |
 | Planning Boards | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.planning-boards` — Open an advanced workspace |
@@ -605,12 +613,14 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Revisions | **UNBOUND — no explicit proposal; author allocation needed** | `F14` | `view.revisions` — Open an advanced workspace |
 | Run Saved Query | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.saved-query` — Open a saved dynamic scene collection |
 | Save Outliner View… | **UNBOUND — no explicit proposal; author allocation needed** |  | `outline.save-view` — Save visible columns, widths, sort and filter as a named view |
+| Save Passage Bookmark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.bookmark-save` — Save a named stable-ID bookmark for the current passage |
 | Save Query Assertions | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.query-assert-save` — Persist count assertions for a saved query |
 | Search | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.search` — Open an advanced workspace |
 | Search Manuscript Text | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.grep` — Find a literal term across manuscript scenes |
 | Search Project | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.project` — Search all indexed project content |
 | Series Books | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.series` — Open an advanced workspace |
 | Set Nested Query Expression | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `search.query-expression` — Set a JSON AND/OR/NOT expression on a saved query |
+| Set Temporary Mark | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.mark-set` — Mark the current manuscript passage for this terminal session |
 | Sort Scene Rows… | **UNBOUND — no explicit proposal; author allocation needed** |  | `outline.sort-scenes` — Sort scene presentation within chapters without changing manuscript order |
 | Story Bible | **UNBOUND — no explicit proposal; author allocation needed** | `F7` | `view.story-bible` — Open an advanced workspace |
 | Timeline | **UNBOUND — no explicit proposal; author allocation needed** | `F8` | `view.timeline` — Open an advanced workspace |
@@ -638,6 +648,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
+| Character Reference | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.character-reference` — Open an advanced workspace |
 | Close Pane | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, X` | `window.close` — Close the focused pane without deleting its buffer or project document |
 | Follow Scene Card | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.follow-scene-card` — Open a scene-card reference that follows the active scene |
 | Grow Focused Pane | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, G` | `window.grow` — Move the nearest divider to give the focused pane more room |
@@ -648,6 +659,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Next Pane | **UNBOUND — no explicit proposal; author allocation needed** | `Ctrl+\, Tab` | `window.next` — Move focus to the next visible pane without changing its buffer |
 | Open Compile Diagnostics Reference | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.reference-diagnostics` — Show current compile diagnostics in a read-only reference pane; use compile-jump N to open a source-linked finding |
 | Open Outline Reference | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.reference-outline` — Show the manuscript hierarchy in a read-only reference pane |
+| Open Scene Metadata Pane | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.reference-scene-metadata` — Open an editable scene inspector that follows the manuscript scene |
 | Open Search Results Reference | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `view.reference-search` — Show project search results in a reference pane |
 | Open Timeline Reference | **UNBOUND — no explicit proposal; author allocation needed** |  | `view.reference-timeline` — Show chronological scenes and events in a reference pane |
 | Outline — Scene Cards | **UNBOUND — no explicit proposal; author allocation needed** | `F3` | `view.cards` — Show the same manuscript outline as ordered scene cards |
@@ -732,7 +744,6 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | List Coverage Rules | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.coverage-list` — List project-local coverage requirements |
 | List Event Dependencies | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.event-dependency-list` — Show saved event-order assertions |
 | List Location Conflict Rules | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.location-rule-list` — Show author-defined location incompatibilities |
-| New Character | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `character.create` — Create a character record |
 | New Location | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `location.create` — Create a location record |
 | New Plotline | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `plotline.create` — Create a plotline |
 | New Story Event | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `event.create` — Create a story event |
@@ -820,6 +831,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Preview Latest Compile Output | **UNBOUND — no explicit proposal; author allocation needed** |  | `compile.preview-output` — Open the latest successful Compile artifact in the system viewer |
 | Previous Compile Diagnostic | **UNBOUND — no explicit proposal; author allocation needed** |  | `compile.previous-diagnostic` — Navigate to the previous current Compile finding |
 | Publication Headings and Contents… | **UNBOUND — no explicit proposal; author allocation needed** |  | `compile.publication-presentation` — Configure heading visibility by structural type and independent contents-page inclusion for a named publication profile |
+| Quick Compile | **UNBOUND — no explicit proposal; author allocation needed** |  | `compile.quick` — Compile the Book to its configured review format and project-folder output |
 | Reorder Assembly Item | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `assembly.move` — Reorder content in an assembly only |
 | Revoke Diagnostic Suppression | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `compile.unsuppress` — Revoke a persisted diagnostic suppression by ID |
 | Suppress Compile Finding | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `compile.suppress` — Suppress a current finding by rule, scene, or exact finding with a reason |
@@ -839,6 +851,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
+| Insert Multiple Items… | `Alt+U, b` (menu) |  | `document.insert-multiple` — Generate a numbered run of chapters or sections, with optional scenes under each chapter |
 | Keybinding Manager | `Alt+T, k` (menu) |  | `settings.keybinding-manager` — Search commands, inspect effective bindings, capture shortcuts, remove bindings, and reset a scope |
 | Manage Snippets… | `Alt+T, s` (menu) |  | `edit.snippet-list` — Find commands to add, preview, insert, or remove project and personal snippets |
 | Manuscript Statuses… | `Alt+T, m` (menu) |  | `project.manuscript-statuses` — Rename, reorder or disable project drafting-status choices |
@@ -859,6 +872,8 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Bind User Context Key Sequence | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `settings.keybinding-user-context-set` — Bind a user context sequence; commas separate sequential chords and project sequences take precedence |
 | Board List | **UNBOUND — no explicit proposal; author allocation needed** |  | `board.back` — Return to planning board list |
 | Book Metadata… | **UNBOUND — no explicit proposal; author allocation needed** |  | `project.book-metadata` — Open the selectable Book root and focus its publication metadata inspector |
+| Character Profiles | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.show-profiles` — Return to the cast and selected character profile |
+| Clear Character Search | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.clear-search` — Remove the cast name/alias filter |
 | Compare Project Snapshots | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `git.diff` — Compare two local project snapshots |
 | Confirm Entity Mention | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `mention.confirm` — Confirm a detected story-bible reference |
 | Connect Planning Cards | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `board.connect` — Add a labeled relationship between cards on one board |
@@ -869,11 +884,18 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Dismiss Candidate | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `extract.dismiss` — Dismiss a provisional claim while retaining its evidence |
 | Dismiss Entity Mention | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `mention.dismiss` — Dismiss a false positive mention |
 | Duplicate | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.duplicate-selected` — Make an adjacent copy of the selected scene or prose document, retaining its text and authoring details |
+| Edit Selected Character | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.edit-selected` — Focus the selected character profile; Tab and arrow keys select fields |
+| Edit Selected Relationship | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.relationship-edit` — Focus the selected directional relationship fields |
 | Editor Preferences… | **UNBOUND — no explicit proposal; author allocation needed** |  | `edit.preferences` — Choose project-local editing, formatting mark, date and time preferences |
 | Export Planning Board | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `board.export` — Render a portable Markdown table of this board's cards |
 | Export Planning Board SVG | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `board.export-svg` — Render a portable SVG diagram with cards and connectors |
 | Extract Story Candidates | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `extract.propose` — Create provisional Ollama candidates |
+| Find Characters… | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.search` — Filter the cast by character name or alias |
 | Finish Writing Challenge | **UNBOUND — no explicit proposal; author allocation needed** |  | `challenge.finish` — Record words written and finish the active timed challenge |
+| Flat Alphabetical Cast | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.group-flat` — Show characters in one alphabetical list |
+| Group by Character Category… | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.group-custom` — Choose an author-defined categorical Character field |
+| Group by Primary Plotline | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.group-plotline` — Show collapsible groups using each character’s primary plotline |
+| Group by Role | **UNBOUND — no explicit proposal; author allocation needed** |  | `character.group-role` — Show collapsible Major, Supporting and Walk-on cast groups |
 | Insert Personal Snippet | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.snippet-user-insert` — Insert a personal snippet even when a project snippet uses the same name |
 | Inspect Unicode | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.inspect-unicode` — Find unusual whitespace and invisible characters in the open manuscript document |
 | Jump to Story Mention | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `mention.jump` — Navigate to a detected passage |
@@ -882,6 +904,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | List Command Shortcuts | **UNBOUND — no explicit proposal; author allocation needed** |  | `settings.keybinding-list` — Inspect project-local command shortcuts |
 | List Git Backup Remotes | **UNBOUND — no explicit proposal; author allocation needed** |  | `git.remotes` — Show configured project remotes |
 | List Story Bible Templates | **UNBOUND — no explicit proposal; author allocation needed** |  | `story-template-list` — Inspect reusable profile templates |
+| Merge Selected Scenes… | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.merge-selected-scenes` — Join adjacent selected Scene documents in manuscript order |
 | Move Planning Card | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `board.move` — Change a card's canvas coordinates without affecting story order |
 | Open Planning Board | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `board.open` — Open a board to inspect and move its cards |
 | Personal Text Expansion Settings | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `edit.text-expansion-user` — Enable, disable, or list user-wide text expansions |
@@ -920,8 +943,8 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Set Word-count Policy | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `project.word-count-policy` — Choose Unicode word boundaries or selected unspaced-script grapheme units |
 | Show Project History | **UNBOUND — no explicit proposal; author allocation needed** |  | `git.history` — List local project snapshots |
 | Show Story Bible Profile | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `story-profile-show` — Inspect typed values for a story entity |
-| Start Writing Challenge | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `challenge.start` — Start a timed word target; opt-in Kamikaze mode reacts to inactivity |
 | Unicode Input Policy… | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.unicode-policy` — Choose how this project handles unusual characters pasted into manuscript text |
+| Write or Die… | **UNBOUND — no explicit proposal; author allocation needed** |  | `challenge.start` — Configure and start an isolated timed writing challenge |
 
 ### Help
 

@@ -2505,6 +2505,464 @@ impl WriterApp {
             }
         }
     }
+
+    /// Summarize metadata conflicts that require explicit author consent before
+    /// the first selected Scene's values become the surviving document values.
+    pub fn scene_merge_conflicts(&self, scenes: &[SceneId]) -> Result<Vec<String>> {
+        let records = self.contiguous_scene_merge_records(scenes)?;
+        let first = &records[0].scene;
+        let mut conflicts = Vec::new();
+        for record in records.iter().skip(1) {
+            let other = &record.scene;
+            for (label, differs) in [
+                (
+                    "synopsis",
+                    !first.synopsis.is_empty()
+                        && !other.synopsis.is_empty()
+                        && first.synopsis != other.synopsis,
+                ),
+                ("status", first.status != other.status),
+                (
+                    "purpose",
+                    !first.purpose.is_empty()
+                        && !other.purpose.is_empty()
+                        && first.purpose != other.purpose,
+                ),
+                (
+                    "goal",
+                    !first.goal.is_empty() && !other.goal.is_empty() && first.goal != other.goal,
+                ),
+                (
+                    "outcome",
+                    !first.outcome.is_empty()
+                        && !other.outcome.is_empty()
+                        && first.outcome != other.outcome,
+                ),
+                (
+                    "story start/end time",
+                    ((!first.start_time.eq(&story_core::StoryTime::unknown())
+                        && !other.start_time.eq(&story_core::StoryTime::unknown())
+                        && first.start_time != other.start_time)
+                        || (!first.end_time.eq(&story_core::StoryTime::unknown())
+                            && !other.end_time.eq(&story_core::StoryTime::unknown())
+                            && first.end_time != other.end_time)),
+                ),
+                (
+                    "POV character",
+                    first.pov_character.is_some()
+                        && other.pov_character.is_some()
+                        && first.pov_character != other.pov_character,
+                ),
+                (
+                    "start/end location",
+                    (first.start_location.is_some()
+                        && other.start_location.is_some()
+                        && first.start_location != other.start_location)
+                        || (first.end_location.is_some()
+                            && other.end_location.is_some()
+                            && first.end_location != other.end_location),
+                ),
+                (
+                    "language",
+                    first.language_code.is_some()
+                        && other.language_code.is_some()
+                        && first.language_code != other.language_code,
+                ),
+                (
+                    "word-count policy",
+                    first.word_count_policy.is_some()
+                        && other.word_count_policy.is_some()
+                        && first.word_count_policy != other.word_count_policy,
+                ),
+                (
+                    "publication inclusion",
+                    self.scene_is_included(first.id)? != self.scene_is_included(other.id)?,
+                ),
+            ] {
+                if differs {
+                    conflicts.push(label.to_owned());
+                }
+            }
+        }
+
+        let first_characters = self.scene_character_participation(first.id)?;
+        let mut characters = first_characters.clone();
+        let first_plots = self.scene_plotline_links(first.id)?;
+        let mut plots = first_plots.clone();
+        let first_events = self.scene_event_links(first.id)?;
+        let mut events = first_events.clone();
+        let first_fields = self.scene_custom_field_values(first.id)?;
+        let mut custom_values = first_fields;
+        let mut first_pov = first_characters
+            .iter()
+            .find_map(|(character, role)| (*role == ParticipationRole::Pov).then_some(*character));
+        for record in records.iter().skip(1) {
+            for character in self.scene_character_participation(record.scene.id)? {
+                if character.1 == ParticipationRole::Pov {
+                    if first_pov.is_some_and(|pov| pov != character.0) {
+                        conflicts.push("POV character".into());
+                    } else if first_pov.is_none() {
+                        first_pov = Some(character.0);
+                    }
+                }
+                if let Some((_, role)) = characters.iter().find(|entry| entry.0 == character.0) {
+                    if *role != character.1 {
+                        conflicts.push("character participation roles".into());
+                    }
+                } else {
+                    characters.push(character);
+                }
+            }
+            for plot in self.scene_plotline_links(record.scene.id)? {
+                if let Some(existing) = plots
+                    .iter()
+                    .find(|entry| entry.plotline_id == plot.plotline_id)
+                {
+                    if existing.role != plot.role
+                        || existing.share_basis_points != plot.share_basis_points
+                    {
+                        conflicts.push("plotline roles or word shares".into());
+                    }
+                } else {
+                    plots.push(plot);
+                }
+            }
+            for event in self.scene_event_links(record.scene.id)? {
+                if let Some(existing) = events.iter().find(|entry| entry.0 == event.0) {
+                    if existing.1 != event.1 {
+                        conflicts.push("story-event relationships".into());
+                    }
+                } else {
+                    events.push(event);
+                }
+            }
+            let other_fields = self.scene_custom_field_values(record.scene.id)?;
+            for (definition, value) in other_fields {
+                if let Some((_, existing)) = custom_values
+                    .iter_mut()
+                    .find(|(candidate, _)| candidate.id == definition.id)
+                {
+                    if let (
+                        Some(FieldValue::EntityRefs(current)),
+                        Some(FieldValue::EntityRefs(additional)),
+                    ) = (existing.as_mut(), value.as_ref())
+                    {
+                        for target in additional {
+                            if !current.contains(target) {
+                                current.push(target.clone());
+                            }
+                        }
+                    } else if existing.is_some() && value.is_some() && existing != &value {
+                        conflicts.push(format!("custom metadata: {}", definition.name));
+                    }
+                } else {
+                    custom_values.push((definition, value));
+                }
+            }
+        }
+        conflicts.sort();
+        conflicts.dedup();
+        Ok(conflicts)
+    }
+
+    /// Merge adjacent sibling Scenes in manuscript order. The first Scene
+    /// keeps its stable identity. Source Scenes are archived, not hard-deleted,
+    /// and a pre-merge snapshot is created for each document. When conflicts
+    /// exist, callers must obtain explicit author consent to retain the first
+    /// Scene's conflicting values. Distinct character, plotline, event and
+    /// custom entity-reference associations are combined.
+    pub fn merge_scene_documents(
+        &mut self,
+        scenes: &[SceneId],
+        expected_hashes: &[String],
+        keep_first_conflicts: bool,
+    ) -> Result<SceneId> {
+        let records = self.contiguous_scene_merge_records(scenes)?;
+        if expected_hashes.len() != records.len() {
+            return Err(AppError::Domain(
+                "the selected Scenes changed before merge".into(),
+            ));
+        }
+        let conflicts = self.scene_merge_conflicts(scenes)?;
+        if !conflicts.is_empty() && !keep_first_conflicts {
+            return Err(AppError::Domain(format!(
+                "resolve or explicitly keep the first Scene's conflicting values: {}",
+                conflicts.join(", ")
+            )));
+        }
+        for (record, expected) in records.iter().zip(expected_hashes) {
+            if record.content_hash != *expected {
+                return Err(StorageError::Conflict(
+                    "a selected Scene changed before the merge could begin".into(),
+                )
+                .into());
+            }
+        }
+
+        let primary = records[0].scene.id;
+        let mut texts = Vec::with_capacity(records.len());
+        for record in &records {
+            let (text, hash) = self.load_scene_text(record.scene.id)?;
+            if hash != record.content_hash {
+                return Err(StorageError::Conflict(
+                    "a selected Scene changed while preparing the merge".into(),
+                )
+                .into());
+            }
+            texts.push(text);
+            self.create_snapshot(record.scene.id, "Before merging Scene documents")?;
+        }
+        let merged_text = texts
+            .iter()
+            .filter(|text| !text.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n\n");
+
+        let mut characters: Vec<(CharacterId, ParticipationRole)> = Vec::new();
+        let mut plots = Vec::new();
+        let mut events = Vec::new();
+        let mut custom = self.scene_custom_field_values(primary)?;
+        for record in &records {
+            for character in self.scene_character_participation(record.scene.id)? {
+                if let Some(index) = characters.iter().position(|entry| entry.0 == character.0) {
+                    let has_other_pov = characters
+                        .iter()
+                        .any(|(id, role)| *id != character.0 && *role == ParticipationRole::Pov);
+                    if character.1 == ParticipationRole::Pov
+                        && characters[index].1 != ParticipationRole::Pov
+                        && !has_other_pov
+                    {
+                        characters[index].1 = ParticipationRole::Pov;
+                    }
+                } else {
+                    let role = if character.1 == ParticipationRole::Pov
+                        && characters
+                            .iter()
+                            .any(|(_, existing_role)| *existing_role == ParticipationRole::Pov)
+                    {
+                        // Keep the first POV when the author confirms a
+                        // conflicting merge; retain later participants as
+                        // ordinary characters rather than creating an
+                        // invalid Scene with multiple POV characters.
+                        ParticipationRole::Major
+                    } else {
+                        character.1
+                    };
+                    characters.push((character.0, role));
+                }
+            }
+            for plot in self.scene_plotline_links(record.scene.id)? {
+                if !plots
+                    .iter()
+                    .any(|existing: &ScenePlotline| existing.plotline_id == plot.plotline_id)
+                {
+                    plots.push(plot);
+                }
+            }
+            for event in self.scene_event_links(record.scene.id)? {
+                if !events
+                    .iter()
+                    .any(|existing: &(EventId, String)| existing.0 == event.0)
+                {
+                    events.push(event);
+                }
+            }
+            for (definition, value) in self.scene_custom_field_values(record.scene.id)? {
+                if let Some((_, current)) = custom
+                    .iter_mut()
+                    .find(|(candidate, _)| candidate.id == definition.id)
+                {
+                    if current.is_none() {
+                        *current = value;
+                    } else if let (
+                        Some(FieldValue::EntityRefs(current)),
+                        Some(FieldValue::EntityRefs(additional)),
+                    ) = (current.as_mut(), value)
+                    {
+                        for target in additional {
+                            if !current.contains(&target) {
+                                current.push(target);
+                            }
+                        }
+                    }
+                } else {
+                    custom.push((definition, value));
+                }
+            }
+        }
+
+        let mut merged_metadata = records[0].scene.clone();
+        for record in records.iter().skip(1) {
+            let other = &record.scene;
+            if merged_metadata.synopsis.is_empty() && !other.synopsis.is_empty() {
+                merged_metadata.synopsis.clone_from(&other.synopsis);
+            }
+            if merged_metadata.purpose.is_empty() && !other.purpose.is_empty() {
+                merged_metadata.purpose.clone_from(&other.purpose);
+            }
+            if merged_metadata.goal.is_empty() && !other.goal.is_empty() {
+                merged_metadata.goal.clone_from(&other.goal);
+            }
+            if merged_metadata.outcome.is_empty() && !other.outcome.is_empty() {
+                merged_metadata.outcome.clone_from(&other.outcome);
+            }
+            if merged_metadata.start_time == story_core::StoryTime::unknown() {
+                merged_metadata.start_time = other.start_time;
+            }
+            if merged_metadata.end_time == story_core::StoryTime::unknown() {
+                merged_metadata.end_time = other.end_time;
+            }
+            if merged_metadata.pov_character.is_none() {
+                merged_metadata.pov_character = other.pov_character;
+            }
+            if merged_metadata.start_location.is_none() {
+                merged_metadata.start_location = other.start_location;
+            }
+            if merged_metadata.end_location.is_none() {
+                merged_metadata.end_location = other.end_location;
+            }
+            if merged_metadata.language_code.is_none() {
+                merged_metadata
+                    .language_code
+                    .clone_from(&other.language_code);
+            }
+            if merged_metadata.word_count_policy.is_none() {
+                merged_metadata.word_count_policy = other.word_count_policy;
+            }
+        }
+        if let Some((pov_character, _)) = characters
+            .iter()
+            .find(|(_, role)| *role == ParticipationRole::Pov)
+        {
+            merged_metadata.pov_character = Some(*pov_character);
+        }
+        let targets = records
+            .iter()
+            .map(|record| record.scene.target_words)
+            .collect::<Vec<_>>();
+        if targets.iter().any(Option::is_some) {
+            merged_metadata.target_words =
+                Some(targets.into_iter().flatten().try_fold(0u64, |sum, value| {
+                    sum.checked_add(value).ok_or_else(|| {
+                        AppError::Domain(
+                            "combined planned word target exceeds the supported range".into(),
+                        )
+                    })
+                })?);
+        }
+
+        let merged_hash = self.save_scene_text(primary, Some(&expected_hashes[0]), &merged_text)?;
+        let update = (|| -> Result<()> {
+            self.update_scene_metadata(&merged_metadata)?;
+            if !characters.is_empty() {
+                self.set_scene_characters(primary, &characters)?;
+            }
+            if !plots.is_empty() {
+                self.set_scene_plotlines(primary, &plots, WordAttributionPolicy::EqualShare)?;
+            }
+            for (event, relationship) in events {
+                if !self
+                    .scene_event_links(primary)?
+                    .iter()
+                    .any(|existing| existing.0 == event)
+                {
+                    self.link_event(primary, event, &relationship)?;
+                }
+            }
+            for (definition, value) in custom {
+                if let Some(value) = value {
+                    self.set_custom_field_for_owner(
+                        CustomFieldOwner::Scene(primary),
+                        definition.id,
+                        &value,
+                    )?;
+                }
+            }
+            let included = self.scene_is_included(primary)?;
+            if records
+                .iter()
+                .skip(1)
+                .any(|record| self.scene_is_included(record.scene.id).ok() != Some(included))
+            {
+                // Inclusion conflicts require the same explicit keep-first
+                // confirmation as other scalar manuscript metadata.
+                if !keep_first_conflicts {
+                    return Err(AppError::Domain("publication inclusion differs between selected Scenes; confirm the first Scene's setting".into()));
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = update {
+            let (current, hash) = self.load_scene_text(primary)?;
+            if current == merged_text {
+                self.save_scene_text(primary, Some(&hash), &texts[0])?;
+            }
+            return Err(AppError::Domain(format!(
+                "Scene merge did not complete; source Scenes remain recoverable and pre-merge snapshots were retained ({error})"
+            )));
+        }
+
+        let mut archived = Vec::new();
+        for record in records.iter().skip(1) {
+            if let Err(error) = self.archive_scene(record.scene.id) {
+                for id in archived.into_iter().rev() {
+                    let _ = self.restore_archived_scene(id);
+                }
+                let (current, hash) = self.load_scene_text(primary)?;
+                if current == merged_text {
+                    let _ = self.save_scene_text(primary, Some(&hash), &texts[0]);
+                }
+                return Err(AppError::Domain(format!(
+                    "Scene merge stopped safely; selected source Scenes and snapshots remain recoverable ({error})"
+                )));
+            }
+            archived.push(record.scene.id);
+        }
+        let _ = merged_hash;
+        Ok(primary)
+    }
+
+    fn contiguous_scene_merge_records(&self, scenes: &[SceneId]) -> Result<Vec<SceneRecord>> {
+        if scenes.len() < 2 {
+            return Err(AppError::Domain(
+                "select at least two adjacent Scenes to merge".into(),
+            ));
+        }
+        let mut unique = std::collections::BTreeSet::new();
+        if scenes.iter().any(|scene| !unique.insert(*scene)) {
+            return Err(AppError::Domain(
+                "a Scene can appear only once in a merge selection".into(),
+            ));
+        }
+        let records = self.store.list_scenes(false)?;
+        let mut selected = scenes
+            .iter()
+            .map(|scene| {
+                records
+                    .iter()
+                    .find(|record| record.scene.id == *scene)
+                    .cloned()
+                    .ok_or_else(|| AppError::Domain("a selected Scene is no longer active".into()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let first = &selected[0];
+        let first_position = first
+            .position
+            .ok_or_else(|| AppError::Domain("unplaced Scenes cannot be merged".into()))?;
+        for (index, record) in selected.iter().enumerate() {
+            if record.chapter_id != first.chapter_id
+                || record.parent_scene_id != first.parent_scene_id
+                || record.position != Some(first_position + index as u32)
+            {
+                return Err(AppError::Domain(
+                    "select contiguous sibling Scenes in manuscript order".into(),
+                ));
+            }
+        }
+        selected.shrink_to_fit();
+        Ok(selected)
+    }
     pub fn create_unplaced_scene(&mut self, title: &str) -> Result<SceneId> {
         Ok(self.store.create_unplaced_scene(title)?)
     }
@@ -5703,6 +6161,12 @@ impl WriterApp {
     }
     pub fn scene_character_analytics(&self, id: SceneId) -> Result<Vec<(String, String, String)>> {
         Ok(self.store.scene_character_analytics(id)?)
+    }
+    pub fn scene_character_participation(
+        &self,
+        id: SceneId,
+    ) -> Result<Vec<(CharacterId, ParticipationRole)>> {
+        Ok(self.store.scene_character_participation(id)?)
     }
     pub fn create_character(&mut self, name: &str) -> Result<CharacterId> {
         let id = CharacterId::new();
@@ -12122,6 +12586,158 @@ unexpected_prose = "must not be silently discarded"
         );
         assert_eq!(app.list_scenes(false).unwrap().len(), before);
         assert_eq!(app.load_scene_text(scene).unwrap().0, source);
+    }
+
+    #[test]
+    fn merging_adjacent_scenes_requires_conflict_confirmation_and_preserves_content_associations() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Opening", 0).unwrap();
+        let second = app.create_scene(chapter, "Arrival", 1).unwrap();
+        let trailing = app.create_scene(chapter, "Aftermath", 2).unwrap();
+        let (_, first_hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&first_hash), "The **gate** opens.")
+            .unwrap();
+        let (_, second_hash) = app.load_scene_text(second).unwrap();
+        app.save_scene_text(second, Some(&second_hash), "Mara enters.")
+            .unwrap();
+        let mut first_metadata = app.get_scene_metadata(first).unwrap();
+        first_metadata.synopsis = "The gate opens".into();
+        first_metadata.target_words = Some(600);
+        app.update_scene_metadata(&first_metadata).unwrap();
+        let mut second_metadata = app.get_scene_metadata(second).unwrap();
+        second_metadata.synopsis = "Mara arrives".into();
+        second_metadata.purpose = "Introduce the witness".into();
+        second_metadata.target_words = Some(400);
+        app.update_scene_metadata(&second_metadata).unwrap();
+        let mara = app.create_character("Mara Vale").unwrap();
+        let len = app.create_character("Len Orin").unwrap();
+        app.set_scene_characters(first, &[(mara, ParticipationRole::Pov)])
+            .unwrap();
+        app.set_scene_characters(second, &[(len, ParticipationRole::Pov)])
+            .unwrap();
+        let mut first_metadata = app.get_scene_metadata(first).unwrap();
+        first_metadata.pov_character = Some(mara);
+        app.update_scene_metadata(&first_metadata).unwrap();
+        let mut second_metadata = app.get_scene_metadata(second).unwrap();
+        second_metadata.pov_character = Some(len);
+        app.update_scene_metadata(&second_metadata).unwrap();
+        let private_note = FieldId::new();
+        app.define_custom_field(&CustomFieldDefinition {
+            id: private_note,
+            name: "Merge preservation note".into(),
+            field_type: FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        })
+        .unwrap();
+        app.set_custom_field(
+            second,
+            private_note,
+            &FieldValue::Text("keep this metadata".into()),
+        )
+        .unwrap();
+        let plot = app.create_plotline("Harbour conspiracy").unwrap();
+        app.set_scene_plotlines(
+            first,
+            &[ScenePlotline {
+                plotline_id: plot,
+                role: "setup".into(),
+                share_basis_points: None,
+            }],
+            WordAttributionPolicy::EqualShare,
+        )
+        .unwrap();
+
+        let conflicts = app.scene_merge_conflicts(&[first, second]).unwrap();
+        assert!(conflicts.iter().any(|conflict| conflict == "synopsis"));
+        assert!(conflicts.iter().any(|conflict| conflict == "POV character"));
+        assert!(!conflicts.iter().any(|conflict| conflict == "purpose"));
+        assert!(
+            app.merge_scene_documents(&[first, second], &[first_hash, second_hash.clone()], false)
+                .is_err()
+        );
+        assert_eq!(app.load_scene_text(first).unwrap().0, "The **gate** opens.");
+        assert_eq!(app.load_scene_text(second).unwrap().0, "Mara enters.");
+
+        let hashes = [
+            app.load_scene_text(first).unwrap().1,
+            app.load_scene_text(second).unwrap().1,
+        ];
+        assert_eq!(
+            app.merge_scene_documents(&[first, second], &hashes, true)
+                .unwrap(),
+            first
+        );
+        assert_eq!(
+            app.load_scene_text(first).unwrap().0,
+            "The **gate** opens.\n\nMara enters."
+        );
+        assert_eq!(
+            app.get_scene_metadata(first).unwrap().target_words,
+            Some(1000)
+        );
+        assert_eq!(
+            app.get_scene_metadata(first).unwrap().purpose,
+            "Introduce the witness"
+        );
+        assert_eq!(
+            app.get_scene_metadata(first).unwrap().pov_character,
+            Some(mara)
+        );
+        assert_eq!(app.scene_character_participation(first).unwrap().len(), 2);
+        assert_eq!(
+            app.scene_character_participation(first)
+                .unwrap()
+                .iter()
+                .find(|(id, _)| *id == mara)
+                .unwrap()
+                .1,
+            ParticipationRole::Pov
+        );
+        assert_eq!(
+            app.scene_character_participation(first)
+                .unwrap()
+                .iter()
+                .find(|(id, _)| *id == len)
+                .unwrap()
+                .1,
+            ParticipationRole::Major
+        );
+        assert_eq!(
+            app.scene_custom_field_values(first)
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == private_note)
+                .unwrap()
+                .1,
+            Some(FieldValue::Text("keep this metadata".into()))
+        );
+        assert_eq!(app.scene_plotline_links(first).unwrap().len(), 1);
+        assert_eq!(app.list_scenes(false).unwrap().len(), 2);
+        assert!(
+            app.list_scenes(true)
+                .unwrap()
+                .iter()
+                .any(|record| record.scene.id == second && record.scene.archived)
+        );
+        assert_eq!(app.load_scene_text(trailing).unwrap().0, "");
+        drop(app);
+
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(
+            reopened.load_scene_text(first).unwrap().0,
+            "The **gate** opens.\n\nMara enters."
+        );
+        assert_eq!(
+            reopened.scene_character_participation(first).unwrap().len(),
+            2
+        );
+        assert_eq!(reopened.list_scenes(false).unwrap().len(), 2);
     }
 
     #[test]

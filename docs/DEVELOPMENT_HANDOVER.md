@@ -1,34 +1,47 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-## Current continuation — B31 split regression and rollback safety
+## Current continuation — B31 Scene merge
 
-The focused B31 increment now verifies both paths through the production Edit
-menu: split at caret using the editable `<source title> (continued)` default,
-then split a selected passage using that selection as the new Scene title.
-The PTY saves, quits and reopens the project, then checks three stable ordered
-Scene records and exact prose. The application rollback path now restores
-source text only if the persisted source still equals the prefix written by
-this split; if another writer changed it, it retains both Scene records rather
-than overwriting that edit. The original planned target is restored only if
-the source target still equals this split's allocation.
+The current uncommitted B31 increment makes “Merge Selected Scenes…” available
+in the Outline menu and command palette. It operates on adjacent sibling Scenes
+in manuscript order, retains the first Scene identity, joins canonical prose,
+combines distinct character/plot/event/custom entity-reference associations,
+fills missing descriptive metadata from later Scenes, and sums manual planned
+word targets. Conflicts require the author to explicitly confirm keeping the
+first Scene's value. Conflicting distinct POVs keep the first POV and retain
+other characters as Major participants. The other source records are archived,
+not deleted, and each selected Scene receives a pre-merge snapshot.
 
-Verification: production PTY split journey 1/1; `story-app` split tests 2/2;
-strict affected-crate Clippy, formatting, diff checks, packaging script syntax,
-and packaging-state tests 14 passed / 1 skipped (retired Alpha 107 fixture).
-Alpha 149 is built from exact pushed revision
-`7a47d8a606aae44ec6da45003b6b4c65699e7c8a` at
-`test-builds/alpha-uat-149-7a47d8a`; `test-builds/current-test/run.sh` launches
-it. The clean isolated release build, fresh sample database integrity,
-checksum, launch/sample-open/clean-exit, diagnostic, pane and prefix checks
-passed. T4 was not run; human acceptance remains open. Alpha 147 and 148 are
-preserved. Detailed Alpha 149 acceptance steps are in
-`tools/ALPHA_149_UAT_CHECKLIST.md` and the package's `UAT-CHECKLIST.md`.
+The first production PTY attempt exposed a real input-dispatch defect: the new
+confirmation dialog reused internal mode `M`, already consumed by Outline move
+commands. It now uses a unique internal mode. The corrected production PTY
+selects two Scenes through Outline, opens the merge command, confirms metadata
+resolution, saves/quits/reopens, and checks merged prose plus persisted
+associations and archived source identity.
 
-Next: continue retained Beta 1 requirements, prioritizing completing B31
-merge/undo and then the outstanding writing/editor and publication workflows.
-B31 remains incomplete: selected document merge, one-step structural undo and
-merge-time metadata/association conflict resolution still need implementation
-and author acceptance.
+Verification on the working tree: story-app 96/96; story-storage 196/196;
+merge production PTY 1/1; strict Clippy for story-app and terminal; formatting
+passed. Full workspace T4 was not run. Human acceptance is pending. Known gaps:
+adjacent same-parent Scenes only; one-step structural undo remains unimplemented;
+merge rollback under injected DB/filesystem failures needs dedicated coverage.
+The terminal binary unit suite was also run once: 773 passed, 16 failed,
+4 ignored in 700 seconds. Three failures were stale generated/menu expectations
+(keybinding inventory after adding the command, current View menu rows, and the
+Characters contextual menu taxonomy); their source expectations/reference were
+updated and all three targeted tests now pass. The other 13 failures have not
+yet been isolated: temporary-project discard, character grouping/profile,
+compact resize, direct-prose counts, dirty-buffer navigation, guided tutorial,
+manuscript counts, non-fiction outline, pane reordering, scene menu, Unicode
+inspection and Switch View. Treat them as unclassified, not proven harness
+flakiness or fixed. Exact first command:
+`cargo test --offline --locked -p writers-ide-terminal --bin writers-ide-terminal`.
+Alpha 149 remains the last verified package until Alpha 150 is built from the
+exact pushed revision. The focused checklist will be
+`tools/ALPHA_150_UAT_CHECKLIST.md`.
+
+Next after the package: address one-step structural undo or the next P1 author
+workflow from #120/#105, then update the completion register and retain human
+acceptance gates. Do not stage `.serena/`, `UAT/`, Python caches or author data.
 
 ## B31 Scene split — corrective implementation in progress
 

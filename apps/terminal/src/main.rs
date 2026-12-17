@@ -1848,6 +1848,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "document.removed-content-units",
         "document.restore-content-unit",
         "document.insert-multiple",
+        "document.merge-selected-scenes",
         "outline.columns",
         "outline.sort-scenes",
         "outline.filter",
@@ -2927,6 +2928,7 @@ enum CommandAction {
     SaveBuffer,
     SaveBufferAs,
     SplitCurrentDocument,
+    MergeSelectedScenes,
     OpenMenuCategory(usize),
     OpenRecentProjects,
     NewProject,
@@ -3621,6 +3623,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 20,
             advanced: false,
             action: CommandAction::SplitCurrentDocument,
+        },
+        CommandSpec {
+            id: "document.merge-selected-scenes",
+            label: "Merge Selected Scenes…",
+            description: "Join adjacent selected Scene documents in manuscript order",
+            category: "Outline",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["merge scenes", "merge selected documents"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Manuscript Structure",
+            menu_priority: 9,
+            advanced: false,
+            action: CommandAction::MergeSelectedScenes,
         },
         CommandSpec {
             id: "view.formatting-marks",
@@ -25776,6 +25793,106 @@ impl AppState {
             .is_some_and(|buffer| buffer.dirty)
     }
 
+    fn selected_scene_ids_in_outline_order(
+        &self,
+    ) -> Result<Vec<SceneId>, Box<dyn std::error::Error>> {
+        let selected = self.selected_scenes.clone();
+        let ordered = outline_rows(self)
+            .into_iter()
+            .filter_map(|row| match row {
+                OutlineRow::Scene(id) if selected.contains(&id) => Some(id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if ordered.len() != selected.len() {
+            return Err("selected Scenes must be visible in the current Outline".into());
+        }
+        if ordered.len() < 2 {
+            return Err("select at least two Scenes with Ctrl+Space".into());
+        }
+        Ok(ordered)
+    }
+
+    fn start_merge_selected_scenes(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.workspace != Workspace::Outline {
+            return Err("open Outline and select at least two adjacent Scenes".into());
+        }
+        let scenes = self.selected_scene_ids_in_outline_order()?;
+        for scene in &scenes {
+            let buffer_id = format!("scene:{scene}");
+            if self.focused_pane_is_dirty_for_buffer(&buffer_id) {
+                self.persist_manuscript_buffer(&buffer_id)?;
+            }
+        }
+        let conflicts = self.app.scene_merge_conflicts(&scenes)?;
+        // 'M' is already the Outline's structural Move mode. Keep this
+        // confirmation prompt distinct so the move handler cannot consume it.
+        self.mode = Some('#');
+        self.prompt = if conflicts.is_empty() {
+            "MERGE".into()
+        } else {
+            "KEEP FIRST".into()
+        };
+        self.prompt_cursor = self.prompt.len();
+        self.prompt_selection_anchor = None;
+        self.message = if conflicts.is_empty() {
+            "Merge adjacent selected Scenes · type MERGE and press Enter · Esc cancels".into()
+        } else {
+            format!(
+                "Conflicting values: {} · type KEEP FIRST to retain the first Scene's values and merge associations · Esc cancels",
+                conflicts.join(", ")
+            )
+        };
+        Ok(())
+    }
+
+    fn confirm_merge_selected_scenes(
+        &mut self,
+        keep_first_conflicts: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let scenes = self.selected_scene_ids_in_outline_order()?;
+        let hashes = scenes
+            .iter()
+            .map(|scene| self.app.load_scene_text(*scene).map(|(_, hash)| hash))
+            .collect::<Result<Vec<_>, _>>()?;
+        let primary = self
+            .app
+            .merge_scene_documents(&scenes, &hashes, keep_first_conflicts)?;
+        let primary_buffer = format!("scene:{primary}");
+        self.open_scene(primary)?;
+        let (text, hash) = self.app.load_scene_text(primary)?;
+        if let Some(buffer) = self.editor.get_buffer_mut(&primary_buffer) {
+            buffer.replace_lines(manuscript_editor_lines(&text));
+            buffer.saved_hash = hash;
+            buffer.dirty = false;
+            buffer.undo_stack.clear();
+            buffer.redo_stack.clear();
+        }
+        let primary_title = self.app.get_scene_metadata(primary)?.title;
+        for scene in scenes.iter().copied().skip(1) {
+            let old_buffer = format!("scene:{scene}");
+            for pane in &mut self.pane_states.panes {
+                if pane.source_key == old_buffer {
+                    pane.source_key = primary_buffer.clone();
+                    pane.scene_id = Some(primary);
+                    pane.title = primary_title.clone();
+                    pane.editor_selection = None;
+                    pane.selection_anchor = None;
+                    pane.text_selection_anchor = None;
+                    pane.continuous_edit = None;
+                }
+            }
+            self.editor.remove_buffer(&old_buffer);
+        }
+        self.selected_scenes.clear();
+        self.refresh()?;
+        self.message = format!(
+            "Merged {} adjacent Scenes into the first Scene; archived source records and pre-merge snapshots are available for recovery",
+            scenes.len()
+        );
+        Ok(())
+    }
+
     fn save_named_buffer(
         &mut self,
         id: &str,
@@ -27930,6 +28047,14 @@ impl AppState {
         self.menu_commands()
     }
     fn command_disabled_reason(&self, spec: CommandSpec) -> Option<&'static str> {
+        if spec.id == "document.merge-selected-scenes" {
+            if self.workspace != Workspace::Outline {
+                return Some("Open Outline first");
+            }
+            if self.selected_scenes.len() < 2 {
+                return Some("Select at least two Scenes with Ctrl+Space");
+            }
+        }
         if matches!(spec.id, "outline.hoist" | "outline.widen") {
             if !is_manuscript_outliner(self.workspace) {
                 return Some("Open Outline or Scene Cards first");
@@ -33716,6 +33841,11 @@ impl AppState {
                     self.message = format!("Document was not split: {error}");
                 }
             }
+            CommandAction::MergeSelectedScenes => {
+                if let Err(error) = self.start_merge_selected_scenes() {
+                    self.message = format!("Scenes were not merged: {error}");
+                }
+            }
             CommandAction::WindowOnly => self.keep_only_focused_window()?,
             CommandAction::WriteSelectedChapter => self.write_selected_chapter()?,
             CommandAction::CreateSection => {
@@ -34409,6 +34539,21 @@ impl AppState {
             prompt.trim().to_owned()
         };
         self.hidden_command_prefix_len = None;
+        if mode == Some('#') {
+            match cmd.to_ascii_uppercase().as_str() {
+                "MERGE" => self.confirm_merge_selected_scenes(false)?,
+                "KEEP FIRST" => self.confirm_merge_selected_scenes(true)?,
+                _ => {
+                    self.mode = Some('#');
+                    self.prompt = cmd;
+                    self.prompt_cursor = self.prompt.len();
+                    self.message =
+                        "Merge cancelled · enter MERGE or KEEP FIRST to confirm, or press Esc"
+                            .into();
+                }
+            }
+            return Ok(());
+        }
         if mode == Some('S') {
             if cmd.trim().is_empty() {
                 self.mode = Some('S');
@@ -69658,6 +69803,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
+        if s.mode == Some('#') {
+            match k.code {
+                KeyCode::Esc => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.prompt_cursor = 0;
+                    s.prompt_selection_anchor = None;
+                    s.message = "Scene merge cancelled · all documents unchanged".into();
+                }
+                KeyCode::Enter => s.command()?,
+                _ => {
+                    let _ = edit_single_line(
+                        &mut s.prompt,
+                        &mut s.prompt_cursor,
+                        &mut s.prompt_selection_anchor,
+                        k,
+                        &mut s.clipboard,
+                    );
+                }
+            }
+            return Ok(false);
+        }
         if s.mode == Some('S') {
             match k.code {
                 KeyCode::Esc => {
@@ -77371,10 +77538,10 @@ mod tests {
             "character.relationship-edit",
             "character.relationship-delete",
         ] {
-            assert_eq!(
-                menu_category(&command_by_id(id).unwrap()),
-                "Navigate",
-                "{id}"
+            assert!(command_by_id(id).is_some(), "{id} must be registered");
+            assert!(
+                CHARACTER_MENU_COMMANDS.contains(&id),
+                "{id} must be available in the contextual Characters menu"
             );
         }
         assert_eq!(
@@ -100591,6 +100758,7 @@ mod tests {
                             | "view.rendered-markdown"
                             | "view.follow-scene-card"
                             | "view.reference-outline"
+                            | "view.reference-scene-metadata"
                             | "view.reference-timeline"
                             | "view.reference-diagnostics"
                             | "window.prefix"
