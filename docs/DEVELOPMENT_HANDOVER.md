@@ -11,7 +11,11 @@ OSC 52 payload is emitted; its first run failed before this correction and
 passed after it. Internal WIDE clipboard paste remains separate and intact.
 This does not establish that Windows Terminal accepts OSC 52 through the
 author's SSH configuration, nor change native terminal mouse selection. Human
-retest remains necessary. Commit/push and Alpha 146 packaging are outstanding.
+retest remains necessary. Commit `4b246d64` is pushed; Alpha 146 is packaged
+from exact revision `4b246d649a4fd31539795c8ba4804b04478bf675` at
+`test-builds/alpha-uat-146-4b246d6`; `test-builds/current-test/run.sh` launches
+it. The isolated release build, sample DB integrity (2/2), launch/sample-open/
+clean-exit, diagnostic/prefix and checksum checks passed. Full T4 was not run.
 Do not stage `.serena/`, `UAT/`, Python caches or author-owned data.
 
 ## Write or Die menu discoverability correction — Alpha 145
@@ -33,8 +37,8 @@ removed after its registered data-preservation checks, and unsafe/missing
 registered paths were left unchanged. Do not stage `.serena/`, `UAT/`, Python
 caches or user-owned data.
 
-Latest pushed revision: `09b37dc9d27546e16a7a9fb5b7a747cc8764c5cb`.
-Alpha UAT 145 is the current packaged candidate.
+Latest pushed source revision: `4b246d649a4fd31539795c8ba4804b04478bf675`.
+Alpha UAT 146 is the current packaged candidate.
 Alpha UAT 144 (`test-builds/alpha-uat-144-759e850`) was built from this exact
 revision; `test-builds/current-test/run.sh` launches it. Release build, sample
 project integrity, launch/sample-open/clean-exit, prefix restore/create, pane
