@@ -205,6 +205,7 @@ try:
     send(b"\x1b[B" * 4 + b"\r")  # Character Relationship Matrix
     wait("Relationship Matrix", "Ilyra Sen", "Orin Hale", "N/A")
     send(b"\r")  # Focus relationship inspector.
+    wait("Direction:")
     send(b"\r")  # Edit Ilyra -> Orin public relationship.
     wait("Public relationship")
     send(b"Protective mentor")

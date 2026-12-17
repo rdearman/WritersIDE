@@ -1,10 +1,10 @@
 # Beta 1 development checkpoint — 17 December 2026
 
-Latest pushed revision: `d1ec6b259f4c65284701800e0771c1e3fa1027fd`.
-Alpha UAT 139 (`test-builds/alpha-uat-139-d1ec6b2`) is built from this exact
+Latest pushed revision: `f8098b5f0637905f503cf73f5dfa6bd1d8ac4659`.
+Alpha UAT 140 (`test-builds/alpha-uat-140-f8098b5`) is built from this exact
 revision; `test-builds/current-test/run.sh` launches it. Package integrity,
 checksums, launch, sample-open, clean-exit and pane/diagnostic smoke checks
-passed. Full T4 and human acceptance remain open. Alpha 138 and 137 remain
+passed. Full T4 and human acceptance remain open. Alpha 139 and 138 remain
 retained fallbacks.
 
 Character workspace support now includes pane-local virtual role, alphabetical,
@@ -21,23 +21,29 @@ line ends, and wide Unicode. The production character PTY types a long wrapped
 goal, moves the caret, inserts a marker, then saves, quits, reopens and verifies
 the exact stored value.
 
-Current uncommitted work addresses #105 132-001: on the Characters workspace,
-the Outline-contextual menu now exposes Alt+C and highlights the C in the
-rendered `Characters` label. The existing Alt+U Outline mnemonic remains in the
-Outline workspace. User keymap overrides are preserved; if Alt+C is claimed,
-the default fallback stays Alt+U. A focused registry/render unit test passed,
-and the production Character PTY now opens the menu with Alt+C. The reusable
-UAT packaging checklist includes character and three-pane author retests. Do
-not stage the untracked `.serena/`, `UAT/` or generated Python caches.
+The pushed #105 132-001 correction gives the contextual Characters menu Alt+C
+with a highlighted C; Alt+U remains the Outline mnemonic. User overrides win,
+and conflicts fall back to Alt+U. A focused route/style/conflict unit test and
+the production Character PTY opening the menu with Alt+C pass. Alpha 140
+includes these checks and the focused character/three-pane UAT checklist.
+
+Current uncommitted work addresses #105 132-002: the relationship inspector
+now explains source-to-target direction, public relationship, source
+attitude/agenda, leverage ownership, and the trust scale including unrated vs
+zero. Its focused inspector unit test passes. The production PTY has been
+extended to assert the visible direction help while editing asymmetric
+relationships; this retest is running. Do not stage untracked `.serena/`,
+`UAT/` or generated Python caches.
 
 Focused checks passed for Gender defaults/editability/reopen, cast
 grouping/search/session restore, grouping and character authoring PTY, the
 three-pane character/scene metadata PTY, and multiline caret unit and
 production PTY tests. The Alt+C menu route/style unit test and production
-character workflow PTY pass; formatting, diff and focused Clippy checks pass;
-the packaging script passes shell syntax validation. No full T4 was run and no
-human acceptance is claimed. Next: commit/push #132-001, update issues, then
-continue retained Beta 1 editor and authoring defects.
+character workflow PTY pass; formatting, diff, focused Clippy and
+packaging-script syntax checks pass. The relationship semantics unit test
+passes; its amended production PTY is running. No full T4 was run and no human
+acceptance is claimed. Next: finish that PTY, commit/push #132-002 if it passes,
+update issues, then continue retained Beta 1 editor and authoring defects.
 
 # Character metadata extension — working checkpoint, 17 December 2026
 

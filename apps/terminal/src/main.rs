@@ -64749,7 +64749,7 @@ fn character_relationship_detail(s: &AppState, selected: usize) -> String {
         )
     };
     let detail = format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n\nTab focuses fields · ↑/↓ select · Enter edits · Esc returns to matrix",
+        "{}\n{}\n{}\n{}\n{}\n{}\n\nDirection: source → target. Public relationship is how they appear to others; attitude and agenda belong to the source; leverage is influence the source holds over the target. Trust is the source's perceived trust in the target (blank = unrated, 0 = no trust, 5 = complete trust). The reverse direction is independent.\n\nTab focuses fields · ↑/↓ select · Enter edits · Esc returns to matrix",
         field(
             0,
             "Public relationship",
@@ -64770,7 +64770,7 @@ fn character_relationship_detail(s: &AppState, selected: usize) -> String {
         field(5, "Notes", empty_as_dash(&relation.notes)),
     );
     format!(
-        "{} → {}\n\n{}\n\nReciprocal perspective ({} → {})\n{}\n\nCharacters menu → Edit Selected Relationship. The reverse direction is independent; Delete removes only this direction.",
+        "{} → {}\n\n{}\n\nReciprocal perspective ({} → {})\n{}\n\nCharacters menu → Edit Selected Relationship. Delete removes only this direction.",
         name(source),
         name(target),
         detail,
@@ -71428,6 +71428,58 @@ mod tests {
             effective_command_shortcuts(&state, menu_command),
             ["Alt+U"],
             "a user-assigned shortcut keeps Alt+C available for that command"
+        );
+    }
+
+    #[test]
+    fn relationship_inspector_explains_directional_field_meanings() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let source = app.create_character("Mara").unwrap();
+        let target = app.create_character("Ivo").unwrap();
+        app.set_character_relationship(&story_core::CharacterRelationship {
+            source_character_id: source,
+            target_character_id: target,
+            public_relationship: "Colleagues".into(),
+            private_attitude: "Wary".into(),
+            hidden_agenda: "Find the ledger".into(),
+            leverage: "Holds Ivo's letter".into(),
+            trust: Some(0),
+            notes: String::new(),
+        })
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Characters);
+        let selected = character_relationship_pairs(&state.app)
+            .unwrap()
+            .iter()
+            .position(|pair| *pair == (source, target))
+            .unwrap();
+        let detail = character_relationship_detail(&state, selected);
+        assert!(detail.contains("Mara → Ivo"), "{detail}");
+        assert!(
+            detail.contains("Public relationship is how they appear to others"),
+            "{detail}"
+        );
+        assert!(
+            detail.contains("leverage is influence the source holds over the target"),
+            "{detail}"
+        );
+        assert!(
+            detail.contains("Trust is the source's perceived trust in the target"),
+            "{detail}"
+        );
+        assert!(
+            detail.contains("blank = unrated, 0 = no trust, 5 = complete trust"),
+            "{detail}"
+        );
+        assert!(
+            detail.contains("Reciprocal perspective (Ivo → Mara)"),
+            "{detail}"
+        );
+        assert!(
+            detail.contains("Delete removes only this direction"),
+            "{detail}"
         );
     }
 
