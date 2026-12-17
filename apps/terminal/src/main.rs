@@ -36,6 +36,7 @@ use story_core::{NodeId, SceneId, SceneStatus};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+mod backup_policy;
 mod diagnostic_log;
 mod diagnostics;
 mod event_queue;
@@ -492,6 +493,8 @@ struct EditorPreferencesDialog {
     staged: EditorPreferences,
     selected: usize,
     editing_custom_date: bool,
+    editing_backup_destination: bool,
+    backup_destination_cursor: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -1714,6 +1717,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "file.save",
         "file.save-as",
         "file.backup-archive",
+        "file.backup-preferences",
         "file.restore-backup",
         "file.quit",
     ],
@@ -2919,6 +2923,24 @@ struct EditorPreferences {
     time_format: String,
     #[serde(default = "default_time_zone")]
     time_zone: String,
+    #[serde(default = "default_automatic_backups")]
+    automatic_backups: bool,
+    #[serde(default = "default_backup_interval_minutes")]
+    backup_interval_minutes: u16,
+    #[serde(default = "default_backup_retention")]
+    backup_retention: usize,
+    #[serde(default)]
+    backup_destination: String,
+}
+
+fn default_automatic_backups() -> bool {
+    true
+}
+fn default_backup_interval_minutes() -> u16 {
+    15
+}
+fn default_backup_retention() -> usize {
+    24
 }
 
 fn default_date_format() -> String {
@@ -2951,6 +2973,10 @@ impl Default for EditorPreferences {
             custom_date_format: default_custom_date_format(),
             time_format: default_time_format(),
             time_zone: default_time_zone(),
+            automatic_backups: default_automatic_backups(),
+            backup_interval_minutes: default_backup_interval_minutes(),
+            backup_retention: default_backup_retention(),
+            backup_destination: String::new(),
         }
     }
 }
@@ -3058,6 +3084,7 @@ enum CommandAction {
     Save,
     SaveProjectAs,
     BackupProjectArchive,
+    OpenBackupPreferences,
     RestoreProjectBackup,
     RequestQuit,
     Help,
@@ -3502,6 +3529,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::BackupProjectArchive,
         },
         CommandSpec {
+            id: "file.backup-preferences",
+            label: "Automatic Backup Preferences…",
+            description: "Set periodic whole-project backup interval, destination, and retention",
+            category: "File",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["automatic backup settings", "backup preferences"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Projects & Files",
+            menu_priority: 9,
+            advanced: false,
+            action: CommandAction::OpenBackupPreferences,
+        },
+        CommandSpec {
             id: "file.restore-backup",
             label: "Restore Project Backup…",
             description: "Restore a verified backup archive into a new project folder without replacing the open project",
@@ -3512,7 +3554,7 @@ fn command_registry() -> Vec<CommandSpec> {
             palette_prefix: None,
             takes_arguments: false,
             task_group: "Projects & Files",
-            menu_priority: 9,
+            menu_priority: 10,
             advanced: false,
             action: CommandAction::RestoreProjectBackup,
         },
@@ -9471,6 +9513,12 @@ fn validate_editor_preferences(
     {
         return Err("date/time preferences require a supported date format, time format, timezone and valid custom date pattern".into());
     }
+    if !(5..=720).contains(&preferences.backup_interval_minutes)
+        || !(1..=96).contains(&preferences.backup_retention)
+        || preferences.backup_destination.len() > 4096
+    {
+        return Err("automatic backup interval must be 5–720 minutes, retention 1–96, and destination at most 4096 bytes".into());
+    }
     if preferences.recent_special_characters.len() > 12
         || preferences
             .recent_special_characters
@@ -9489,6 +9537,31 @@ fn validate_editor_preferences(
             "recent special characters must contain at most 12 distinct printable Unicode scalars"
                 .into(),
         );
+    }
+    Ok(())
+}
+
+fn validate_backup_destination(
+    project_root: &Path,
+    destination: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if destination.trim().is_empty() {
+        return Ok(());
+    }
+    let path = Path::new(destination.trim());
+    if !path.is_absolute() {
+        return Err("backup destination must be an absolute folder path".into());
+    }
+    let project = project_root.canonicalize()?;
+    let mut existing = path;
+    while !existing.exists() {
+        existing = existing
+            .parent()
+            .ok_or("backup destination has no existing parent folder")?;
+    }
+    let canonical = existing.canonicalize()?;
+    if canonical.starts_with(project) {
+        return Err("automatic backups must be stored outside the project folder".into());
     }
     Ok(())
 }
@@ -20469,13 +20542,22 @@ impl AppState {
         staged.show_formatting_marks = display.show_formatting_marks;
         staged.rendered_markdown = display.rendered_markdown;
         self.editor_preferences_dialog = Some(EditorPreferencesDialog {
+            backup_destination_cursor: grapheme_count(&staged.backup_destination),
             staged,
             selected: 0,
             editing_custom_date: false,
+            editing_backup_destination: false,
         });
         self.menu = None;
         self.message =
             "Editor Preferences · arrows change a choice · Enter saves · Esc cancels".into();
+    }
+    fn open_backup_preferences_dialog(&mut self) {
+        self.open_editor_preferences_dialog();
+        if let Some(dialog) = self.editor_preferences_dialog.as_mut() {
+            dialog.selected = 10;
+        }
+        self.message = "Automatic Backup Preferences · periodic backups default to every 15 minutes · Enter saves".into();
     }
     fn handle_editor_preferences_dialog_key(
         &mut self,
@@ -20484,6 +20566,89 @@ impl AppState {
         let Some(mut dialog) = self.editor_preferences_dialog.take() else {
             return Ok(());
         };
+        if dialog.editing_backup_destination {
+            match key.code {
+                KeyCode::Esc => dialog.editing_backup_destination = false,
+                KeyCode::Enter => dialog.editing_backup_destination = false,
+                KeyCode::Left => {
+                    dialog.backup_destination_cursor =
+                        dialog.backup_destination_cursor.saturating_sub(1)
+                }
+                KeyCode::Right => {
+                    dialog.backup_destination_cursor = (dialog.backup_destination_cursor + 1)
+                        .min(grapheme_count(&dialog.staged.backup_destination))
+                }
+                KeyCode::Home => dialog.backup_destination_cursor = 0,
+                KeyCode::End => {
+                    dialog.backup_destination_cursor =
+                        grapheme_count(&dialog.staged.backup_destination)
+                }
+                KeyCode::Backspace => {
+                    if dialog.backup_destination_cursor > 0 {
+                        let index = dialog.backup_destination_cursor - 1;
+                        let byte = dialog
+                            .staged
+                            .backup_destination
+                            .grapheme_indices(true)
+                            .nth(index)
+                            .map(|(byte, _)| byte);
+                        if let Some(byte) = byte {
+                            let end = dialog
+                                .staged
+                                .backup_destination
+                                .grapheme_indices(true)
+                                .nth(index + 1)
+                                .map(|(byte, _)| byte)
+                                .unwrap_or(dialog.staged.backup_destination.len());
+                            dialog
+                                .staged
+                                .backup_destination
+                                .replace_range(byte..end, "");
+                            dialog.backup_destination_cursor -= 1;
+                        }
+                    }
+                }
+                KeyCode::Delete => {
+                    if let Some((byte, _)) = dialog
+                        .staged
+                        .backup_destination
+                        .grapheme_indices(true)
+                        .nth(dialog.backup_destination_cursor)
+                    {
+                        let end = dialog
+                            .staged
+                            .backup_destination
+                            .grapheme_indices(true)
+                            .nth(dialog.backup_destination_cursor + 1)
+                            .map(|(byte, _)| byte)
+                            .unwrap_or(dialog.staged.backup_destination.len());
+                        dialog
+                            .staged
+                            .backup_destination
+                            .replace_range(byte..end, "");
+                    }
+                }
+                KeyCode::Char(character)
+                    if !character.is_control()
+                        && !key
+                            .modifiers
+                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    let byte = dialog
+                        .staged
+                        .backup_destination
+                        .grapheme_indices(true)
+                        .nth(dialog.backup_destination_cursor)
+                        .map(|(byte, _)| byte)
+                        .unwrap_or(dialog.staged.backup_destination.len());
+                    dialog.staged.backup_destination.insert(byte, character);
+                    dialog.backup_destination_cursor += 1;
+                }
+                _ => {}
+            }
+            self.editor_preferences_dialog = Some(dialog);
+            return Ok(());
+        }
         if dialog.editing_custom_date {
             match key.code {
                 KeyCode::Esc => {
@@ -20515,10 +20680,19 @@ impl AppState {
                 return Ok(());
             }
             KeyCode::Up | KeyCode::BackTab => dialog.selected = dialog.selected.saturating_sub(1),
-            KeyCode::Down | KeyCode::Tab => dialog.selected = (dialog.selected + 1).min(9),
+            KeyCode::Down | KeyCode::Tab => dialog.selected = (dialog.selected + 1).min(13),
             KeyCode::Enter if dialog.selected == 6 => dialog.editing_custom_date = true,
+            KeyCode::Enter if dialog.selected == 13 => {
+                dialog.backup_destination_cursor =
+                    grapheme_count(&dialog.staged.backup_destination);
+                dialog.editing_backup_destination = true;
+            }
             KeyCode::Enter => {
                 validate_editor_preferences(&dialog.staged)?;
+                validate_backup_destination(
+                    self.app.project_root(),
+                    &dialog.staged.backup_destination,
+                )?;
                 save_editor_preferences(self.app.project_root(), &dialog.staged)?;
                 let display = EditorDisplay::from(&dialog.staged);
                 self.focused_registered_pane_mut()
@@ -20589,6 +20763,38 @@ impl AppState {
                         .into()
                     }
                     9 => dialog.staged.contextual_help = !dialog.staged.contextual_help,
+                    10 => dialog.staged.automatic_backups = !dialog.staged.automatic_backups,
+                    11 => {
+                        const MINUTES: [u16; 7] = [5, 10, 15, 30, 60, 180, 720];
+                        let current = MINUTES
+                            .iter()
+                            .position(|value| *value == dialog.staged.backup_interval_minutes)
+                            .unwrap_or(2);
+                        let next = if forward {
+                            (current + 1) % MINUTES.len()
+                        } else {
+                            (current + MINUTES.len() - 1) % MINUTES.len()
+                        };
+                        dialog.staged.backup_interval_minutes = MINUTES[next];
+                    }
+                    12 => {
+                        const RETENTION: [usize; 6] = [4, 8, 12, 24, 48, 96];
+                        let current = RETENTION
+                            .iter()
+                            .position(|value| *value == dialog.staged.backup_retention)
+                            .unwrap_or(3);
+                        let next = if forward {
+                            (current + 1) % RETENTION.len()
+                        } else {
+                            (current + RETENTION.len() - 1) % RETENTION.len()
+                        };
+                        dialog.staged.backup_retention = RETENTION[next];
+                    }
+                    13 => {
+                        dialog.backup_destination_cursor =
+                            grapheme_count(&dialog.staged.backup_destination);
+                        dialog.editing_backup_destination = true;
+                    }
                     _ => {}
                 }
             }
@@ -34380,6 +34586,7 @@ impl AppState {
                         format!("Could not open the backup destination browser: {error}");
                 }
             }
+            CommandAction::OpenBackupPreferences => self.open_backup_preferences_dialog(),
             CommandAction::RestoreProjectBackup => {
                 if let Err(error) =
                     self.start_file_browser(FileBrowserPurpose::RestoreProjectBackupSource)
@@ -47143,6 +47350,14 @@ fn run(
     let mut key_render_samples = Vec::new();
     let mut persistence_samples = Vec::new();
     let mut auto_snapshot_check = Instant::now();
+    let mut automatic_backup_project = s.app.project_root().to_path_buf();
+    let mut automatic_backup_due = Instant::now()
+        + Duration::from_secs(u64::from(s.editor_preferences.backup_interval_minutes) * 60);
+    let mut automatic_backup_interval_minutes = s.editor_preferences.backup_interval_minutes;
+    let mut automatic_backups_enabled = s.editor_preferences.automatic_backups;
+    let mut automatic_backup_job: Option<Receiver<backup_policy::BackupWorkerCompletion>> = None;
+    let mut automatic_backup_retry_at: Option<Instant> = None;
+    let mut last_author_activity = Instant::now();
     let mut mouse_capture_enabled = false;
     loop {
         let initial_message = s.message.clone();
@@ -47176,6 +47391,172 @@ fn run(
                 Err(error) => s.message = format!("Automatic project snapshot failed: {error}"),
             }
         }
+        let current_project = s.app.project_root().to_path_buf();
+        if current_project != automatic_backup_project {
+            automatic_backup_project = current_project;
+            automatic_backup_due = Instant::now()
+                + Duration::from_secs(u64::from(s.editor_preferences.backup_interval_minutes) * 60);
+            automatic_backup_retry_at = None;
+        }
+        if automatic_backup_interval_minutes != s.editor_preferences.backup_interval_minutes
+            || automatic_backups_enabled != s.editor_preferences.automatic_backups
+        {
+            automatic_backup_interval_minutes = s.editor_preferences.backup_interval_minutes;
+            automatic_backups_enabled = s.editor_preferences.automatic_backups;
+            automatic_backup_due = Instant::now()
+                + Duration::from_secs(u64::from(automatic_backup_interval_minutes) * 60);
+            automatic_backup_retry_at = None;
+        }
+        let completed_backup = automatic_backup_job
+            .as_ref()
+            .and_then(|job| match job.try_recv() {
+                Ok(result) => Some(Ok(result)),
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => None,
+            });
+        if let Some(completed_backup) = completed_backup {
+            automatic_backup_job = None;
+            let backup_policy::BackupWorkerCompletion {
+                state_file,
+                mut previous_state,
+                result,
+            } = match completed_backup {
+                Ok(completed) => completed,
+                Err(()) => {
+                    s.message = "Automatic project backup worker ended unexpectedly; existing backups were preserved".into();
+                    automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
+                    diagnostics::refresh(s);
+                    continue;
+                }
+            };
+            match result {
+                Ok(backup_policy::BackupTaskResult::Unchanged { fingerprint }) => {
+                    previous_state.last_fingerprint = Some(fingerprint);
+                    if let Ok(value) = serde_json::to_value(previous_state)
+                        && let Err(error) = write_json_atomically(&state_file, &value)
+                    {
+                        s.message = format!(
+                            "Automatic backup check completed, but its state could not be recorded: {error}"
+                        );
+                    }
+                }
+                Ok(backup_policy::BackupTaskResult::Created {
+                    fingerprint,
+                    archive,
+                    cleanup_notice,
+                }) => {
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs();
+                    let state = backup_policy::AutomaticBackupState {
+                        last_fingerprint: Some(fingerprint),
+                        last_archive: Some(archive.clone()),
+                        last_success_unix: Some(now),
+                    };
+                    let state_write = serde_json::to_value(state)
+                        .map_err(|error| io::Error::other(error.to_string()))
+                        .and_then(|value| {
+                            write_json_atomically(&state_file, &value)
+                                .map_err(|error| io::Error::other(error.to_string()))
+                        });
+                    s.message = match (cleanup_notice, state_write) {
+                        (Some(cleanup), Err(error)) => format!(
+                            "Verified automatic backup created at {}. {cleanup}; backup state could not be recorded: {error}",
+                            archive.display()
+                        ),
+                        (Some(cleanup), Ok(())) => format!(
+                            "Verified automatic backup created at {}. {cleanup}",
+                            archive.display()
+                        ),
+                        (None, Err(error)) => format!(
+                            "Verified automatic backup created at {}; its success state could not be recorded: {error}",
+                            archive.display()
+                        ),
+                        (None, Ok(())) => {
+                            format!("Verified automatic backup created at {}", archive.display())
+                        }
+                    };
+                }
+                Err(error) => {
+                    s.message = format!(
+                        "Automatic project backup failed; previous backups were preserved: {error}"
+                    );
+                    automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
+                }
+            }
+        }
+        let backup_interval =
+            Duration::from_secs(u64::from(s.editor_preferences.backup_interval_minutes) * 60);
+        if s.editor_preferences.automatic_backups
+            && automatic_backup_job.is_none()
+            && !s.temporary_project
+            && s.active_challenge.is_none()
+            && last_author_activity.elapsed() >= Duration::from_secs(3)
+            && (automatic_backup_retry_at.is_some_and(|deadline| Instant::now() >= deadline)
+                || (automatic_backup_retry_at.is_none() && Instant::now() >= automatic_backup_due))
+        {
+            automatic_backup_due = Instant::now() + backup_interval;
+            automatic_backup_retry_at = None;
+            let preparation = (|| -> Result<(), Box<dyn std::error::Error>> {
+                s.save_all_dirty_buffers()?;
+                let assembly_buffers = s
+                    .editor
+                    .dirty_buffer_ids()
+                    .into_iter()
+                    .filter(|id| id.starts_with("assembly-draft:"))
+                    .collect::<Vec<_>>();
+                for id in assembly_buffers {
+                    s.save_assembly_buffer(&id)?;
+                }
+                s.save_session()?;
+                s.app.save_project_state()?;
+                Ok(())
+            })();
+            if let Err(error) = preparation {
+                s.message = format!(
+                    "Automatic backup postponed because project changes could not be saved safely: {error}"
+                );
+                automatic_backup_retry_at = Some(Instant::now() + Duration::from_secs(60));
+            } else {
+                let project_root = s.app.project_root().to_path_buf();
+                let project_id = s.app.get_project()?.id.to_string();
+                let destination_dir = if s.editor_preferences.backup_destination.trim().is_empty() {
+                    backup_policy::default_destination(&project_id)?
+                } else {
+                    PathBuf::from(s.editor_preferences.backup_destination.trim())
+                };
+                if let Err(error) =
+                    validate_backup_destination(&project_root, &destination_dir.to_string_lossy())
+                {
+                    s.message = format!("Automatic backup destination is not safe: {error}");
+                } else {
+                    let state_file = backup_policy::state_path(&destination_dir, &project_id);
+                    let prior = backup_policy::load_state(&destination_dir, &project_id)
+                        .unwrap_or_default();
+                    let prior_fingerprint = prior.last_fingerprint.clone();
+                    let retention = s.editor_preferences.backup_retention;
+                    let (sender, receiver) = mpsc::channel();
+                    thread::spawn(move || {
+                        let result = backup_policy::run_backup_task(
+                            &project_root,
+                            &destination_dir,
+                            &project_id,
+                            retention,
+                            prior_fingerprint.as_deref(),
+                        );
+                        let _ = sender.send(backup_policy::BackupWorkerCompletion {
+                            state_file,
+                            previous_state: prior,
+                            result,
+                        });
+                    });
+                    automatic_backup_job = Some(receiver);
+                    s.message =
+                        "Creating a verified whole-project backup in the background…".into();
+                }
+            }
+        }
         diagnostics::refresh(s);
         let diagnostic_render = diagnostics::enabled().then(Instant::now);
         let render_started = render_trace_path.as_ref().map(|_| Instant::now());
@@ -47199,6 +47580,12 @@ fn run(
             event_queue::next(&mut pending_terminal_event)?;
         diagnostics::queue_pressure(coalesced, queue_ready);
         needs_redraw = terminal_event.is_some() || coalesced == 0;
+        if terminal_event
+            .as_ref()
+            .is_some_and(|event| matches!(event, Event::Key(_) | Event::Mouse(_) | Event::Paste(_)))
+        {
+            last_author_activity = Instant::now();
+        }
         if let Some(terminal_event) = terminal_event {
             match terminal_event {
                 Event::Key(k) => {
@@ -52537,8 +52924,8 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
     };
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(74);
-    let height = 15.min(area.height.saturating_sub(2));
-    if width < 36 || height < 8 {
+    let height = 19.min(area.height.saturating_sub(2));
+    if width < 36 || height < 12 {
         return;
     }
     let popup = Rect::new(
@@ -52549,12 +52936,33 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
     );
     f.render_widget(Clear, popup);
     let block = Block::default()
-        .title(" Editor Preferences ")
+        .title(if dialog.selected >= 10 {
+            " Automatic Backup Preferences "
+        } else {
+            " Editor Preferences "
+        })
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Cyan));
     let inner = block.inner(popup);
     f.render_widget(block, popup);
     let p = &dialog.staged;
+    let destination = if dialog.editing_backup_destination {
+        let byte = p
+            .backup_destination
+            .grapheme_indices(true)
+            .nth(dialog.backup_destination_cursor)
+            .map(|(byte, _)| byte)
+            .unwrap_or(p.backup_destination.len());
+        format!(
+            "{}│{}",
+            &p.backup_destination[..byte],
+            &p.backup_destination[byte..]
+        )
+    } else if p.backup_destination.is_empty() {
+        "Default per-project application data folder".into()
+    } else {
+        p.backup_destination.clone()
+    };
     let values = [
         format!("Line endings: {}", p.line_ending.to_uppercase()),
         format!(
@@ -52594,6 +53002,13 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
             "Contextual help: {}",
             if p.contextual_help { "On" } else { "Off" }
         ),
+        format!(
+            "Periodic project backups: {}",
+            if p.automatic_backups { "On" } else { "Off" }
+        ),
+        format!("Backup interval: {} minutes", p.backup_interval_minutes),
+        format!("Retain managed backups: {}", p.backup_retention),
+        format!("Backup destination: {destination}"),
     ];
     let mut lines = values
         .into_iter()
@@ -52614,8 +53029,10 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
         .collect::<Vec<_>>();
     lines.push(Line::from(if dialog.editing_custom_date {
         "Type pattern · Enter accepts · Esc cancels edit"
+    } else if dialog.editing_backup_destination {
+        "Type an absolute directory · Enter accepts · Esc cancels edit"
     } else {
-        "↑/↓ select · ←/→ or Space change · Enter save · Esc cancel"
+        "↑/↓ select · ←/→ or Space change · Enter edit/save · Esc cancel"
     }));
     f.render_widget(Paragraph::new(lines), inner);
 }
@@ -113549,6 +113966,47 @@ mod tests {
                 .unwrap()
                 .rendered_markdown
         );
+        let loaded = load_editor_preferences(directory.path()).unwrap();
+        assert!(loaded.automatic_backups);
+        assert_eq!(loaded.backup_interval_minutes, 15);
+        assert_eq!(loaded.backup_retention, 24);
+    }
+
+    #[test]
+    fn automatic_backup_preferences_are_discoverable_configurable_and_persisted() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let app = WriterApp::create_project(&project, "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let file_menu = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "File")
+            .unwrap();
+        assert!(MENU_COMMON_COMMANDS[file_menu].contains(&"file.backup-preferences"));
+        let command = command_by_id("file.backup-preferences").unwrap();
+        assert_eq!(command.category, "File");
+        state
+            .dispatch_registered(CommandAction::OpenBackupPreferences)
+            .unwrap();
+        assert_eq!(
+            state.editor_preferences_dialog.as_ref().unwrap().selected,
+            10
+        );
+
+        let external = directory.path().join("mounted-backups");
+        let dialog = state.editor_preferences_dialog.as_mut().unwrap();
+        dialog.staged.backup_interval_minutes = 30;
+        dialog.staged.backup_retention = 12;
+        dialog.staged.backup_destination = external.to_string_lossy().into_owned();
+        dialog.staged.automatic_backups = false;
+        state
+            .handle_editor_preferences_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        let stored = load_editor_preferences(&project).unwrap();
+        assert!(!stored.automatic_backups);
+        assert_eq!(stored.backup_interval_minutes, 30);
+        assert_eq!(stored.backup_retention, 12);
+        assert_eq!(stored.backup_destination, external.to_string_lossy());
     }
 
     #[test]

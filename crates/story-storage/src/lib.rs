@@ -1,5 +1,6 @@
 use rusqlite::{
-    Connection, OptionalExtension, TransactionBehavior, backup::Backup, params, types::ValueRef,
+    Connection, OpenFlags, OptionalExtension, TransactionBehavior, backup::Backup, params,
+    types::ValueRef,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -2953,6 +2954,102 @@ impl ProjectStore {
             })?)?;
             let archive_file = archive.finish()?;
             archive_file.sync_all()?;
+            verify_backup_archive(&stage.join("archive.zip"))?;
+            publish_backup_archive(&stage.join("archive.zip"), destination)?;
+            sync_dir(parent)?;
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&stage);
+        result
+    }
+
+    /// Create a consistent archive from a project that is open in another
+    /// WIDE process. The SQLite online-backup API captures a transactional
+    /// snapshot without acquiring the application writer lock; all other
+    /// project files are copied and rechecked before the verified archive is
+    /// published. This is intended for background automatic backups only.
+    pub fn backup_archive_from_open_project(
+        project_root: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+    ) -> Result<()> {
+        let root = project_root.as_ref().canonicalize()?;
+        let destination = destination.as_ref();
+        prepare_backup_destination(&root, destination)?;
+        let parent = destination.parent().ok_or_else(|| {
+            StorageError::Invalid("backup archive needs a parent directory".into())
+        })?;
+        let stage = parent.join(format!(".writers-ide-backup-{}", Uuid::new_v4()));
+        fs::create_dir(&stage)?;
+        let result = (|| -> Result<()> {
+            let payload = stage.join("project");
+            fs::create_dir(&payload)?;
+            copy_synced(&root.join("project.toml"), &payload.join("project.toml"))?;
+            let source = Connection::open_with_flags(
+                root.join("story.db"),
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?;
+            let mut target = Connection::open(payload.join("story.db"))?;
+            {
+                let backup = Backup::new(&source, &mut target)?;
+                backup.run_to_completion(128, std::time::Duration::from_millis(5), None)?;
+            }
+            target
+                .close()
+                .map_err(|(_, error)| StorageError::Sql(error))?;
+            File::open(payload.join("story.db"))?.sync_all()?;
+            let project_id: String = Connection::open_with_flags(
+                payload.join("story.db"),
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?
+            .query_row("SELECT id FROM project WHERE singleton=1", [], |row| {
+                row.get(0)
+            })?;
+            copy_project_root_entries(&root, &payload)?;
+            verify_copied_project_files(&root, &payload)?;
+            sync_dir(&payload)?;
+            {
+                let validation = ProjectStore::open(&payload)?;
+                validation.validate()?;
+            }
+            let mut files = Vec::new();
+            collect_regular_files(&payload, &payload, &mut files)?;
+            files.sort();
+            let mut directories = Vec::new();
+            collect_project_directories(&payload, &payload, &mut directories)?;
+            directories.sort();
+            let mut hashes = std::collections::BTreeMap::new();
+            for relative in &files {
+                hashes.insert(
+                    archive_relative_name(relative)?,
+                    hash_file(&payload.join(relative))?,
+                );
+            }
+            let directory_names = directories
+                .iter()
+                .map(|path| archive_relative_name(path))
+                .collect::<Result<Vec<_>>>()?;
+            let manifest = BackupManifest {
+                format_version: 2,
+                project_id,
+                files: hashes,
+                directories: directory_names,
+            };
+            let archive_file = File::create(stage.join("archive.zip"))?;
+            let mut archive = zip::ZipWriter::new(archive_file);
+            let options = zip::write::FileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            for relative in &directories {
+                archive.add_directory(format!("{}/", archive_relative_name(relative)?), options)?;
+            }
+            for relative in &files {
+                archive.start_file(archive_relative_name(relative)?, options)?;
+                std::io::copy(&mut File::open(payload.join(relative))?, &mut archive)?;
+            }
+            archive.start_file("manifest.json", options)?;
+            archive.write_all(&serde_json::to_vec_pretty(&manifest).map_err(|error| {
+                StorageError::Invalid(format!("serialize backup manifest: {error}"))
+            })?)?;
+            archive.finish()?.sync_all()?;
             verify_backup_archive(&stage.join("archive.zip"))?;
             publish_backup_archive(&stage.join("archive.zip"), destination)?;
             sync_dir(parent)?;
@@ -16885,7 +16982,7 @@ fn copy_project_root_entries(root: &Path, destination: &Path) -> Result<()> {
         let kind = entry.file_type()?;
         let target = destination.join(&name);
         if kind.is_dir() {
-            copy_tree_sync(&entry.path(), &target)?;
+            copy_tree_sync(root, &entry.path(), &target)?;
         } else if kind.is_file() {
             copy_synced(&entry.path(), &target)?;
         } else {
@@ -16897,14 +16994,22 @@ fn copy_project_root_entries(root: &Path, destination: &Path) -> Result<()> {
     }
     Ok(())
 }
-fn copy_tree_sync(source: &Path, destination: &Path) -> Result<()> {
+fn copy_tree_sync(root: &Path, source: &Path, destination: &Path) -> Result<()> {
     fs::create_dir(destination)?;
     for entry in fs::read_dir(source)? {
         let entry = entry?;
         let kind = entry.file_type()?;
         let target = destination.join(entry.file_name());
+        let relative = entry
+            .path()
+            .strip_prefix(root)
+            .map_err(|_| StorageError::Invalid("backup source escaped project root".into()))?
+            .to_path_buf();
+        if is_transient_project_backup_path(&relative) {
+            continue;
+        }
         if kind.is_dir() {
-            copy_tree_sync(&entry.path(), &target)?;
+            copy_tree_sync(root, &entry.path(), &target)?;
         } else if kind.is_file() {
             copy_synced(&entry.path(), &target)?;
         } else {
@@ -25551,6 +25656,50 @@ mod tests {
     }
 
     #[test]
+    fn background_archive_snapshots_a_project_while_writer_lock_is_held() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Open Novel");
+        let mut project = ProjectStore::create(&project_path, "Open Novel").unwrap();
+        let chapter = project
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scene = project.create_scene(chapter, 0, "Draft").unwrap();
+        let (_, expected_hash) = project.load_text(scene).unwrap();
+        project
+            .save_text(
+                scene,
+                Some(&expected_hash),
+                "Text written before background backup.",
+            )
+            .unwrap();
+        fs::create_dir_all(project_path.join("attachments")).unwrap();
+        fs::write(project_path.join("attachments/map.txt"), b"asset").unwrap();
+
+        let archive = directory.path().join("automatic.wide.zip");
+        ProjectStore::backup_archive_from_open_project(&project_path, &archive).unwrap();
+        assert!(archive.is_file());
+        verify_backup_archive(&archive).unwrap();
+
+        let restored_path = directory.path().join("Restored");
+        ProjectStore::restore_archive_to(&archive, &restored_path).unwrap();
+        let restored = ProjectStore::open(restored_path).unwrap();
+        assert_eq!(
+            restored.load_text(scene).unwrap().0,
+            "Text written before background backup."
+        );
+        assert_eq!(
+            fs::read(restored.root().join("attachments/map.txt")).unwrap(),
+            b"asset"
+        );
+        assert!(
+            project
+                .root()
+                .join(".writers-ide/wide-project.lock")
+                .is_file()
+        );
+    }
+
+    #[test]
     fn project_copy_verification_detects_changed_assets_and_tree_entries() {
         let directory = tempdir().unwrap();
         let source = directory.path().join("source");
@@ -25748,6 +25897,8 @@ mod tests {
             ".writers-ide/staging.json",
             ".writers-ide/promotion.json",
             ".writers-ide/discard-on-exit",
+            ".writers-ide/session.json",
+            ".writers-ide/backup-state.json",
             ".writers-ide/wide-project.lock",
         ] {
             assert!(

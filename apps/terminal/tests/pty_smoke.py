@@ -218,6 +218,7 @@ def main():
     revision_document = modes == ["revision-document"]
     revision_unsaved = modes == ["revision-unsaved"]
     backup_archive = modes == ["backup-archive"]
+    backup_preferences = modes == ["backup-preferences"]
     restore_backup = modes == ["restore-backup"]
     authoring_audit = modes == ["authoring-audit"]
     cross_document_clipboard = modes == ["cross-document-clipboard"]
@@ -7407,6 +7408,38 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after project backup")
             print("PTY whole-project backup passed: File > Back Up Project creates a verified archive.")
+            return
+
+        if backup_preferences:
+            os.write(master, b"\x1b[21~")  # File menu
+            select_visible_menu_item("Automatic Backup Preferences")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Automatic Backup Preferences", b"Periodic project backups: On",
+                 b"Backup interval: 15 minutes"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Automatic Backup Preferences did not display the saved policy; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b[C")  # turn periodic backups off
+            os.write(master, b"\x1b[B")  # select interval
+            os.write(master, b"\x1b[C")  # 15 -> 30 minutes
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Saved editor preferences for this project",), timeout=3.0
+            ):
+                raise AssertionError("backup preferences did not save through the terminal UI")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("backup preferences workflow did not exit cleanly")
+            print("PTY automatic backup preferences passed: File menu opens the policy controls and saves enabled/interval changes.")
             return
 
         if restore_backup:

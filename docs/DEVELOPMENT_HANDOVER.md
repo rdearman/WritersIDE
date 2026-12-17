@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 17 December 2026 (latest pushed: `2dfe65c0`; latest packaged application: Alpha 155 at `5e5af02d`)
+# Beta 1 development checkpoint — 17 December 2026 (latest pushed: `aff15923`; latest packaged application: Alpha 156 at `a3fdf641`)
 
 ## Whole-project backup restoration UI — current implementation increment
 
@@ -21,10 +21,40 @@ An earlier focused attempt exposed that the command registry entry was absent
 from the File menu's explicit route list; this was fixed and the route is now
 covered through the visible menu. Full T4 and human acceptance remain open.
 The increment is committed and pushed as `2dfe65c0` (full SHA:
-`2dfe65c01672625caf1c5185b0d2eeb4d5740da5`). Alpha 155 remains the latest
-package and does not include this UI; package this restore workflow at the
-next useful human-acceptance checkpoint. Targeted terminal Clippy with
-warnings denied also passed after the final source correction.
+`2dfe65c01672625caf1c5185b0d2eeb4d5740da5`). Alpha 156 packages this workflow.
+Targeted terminal Clippy with warnings denied also passed after the final source
+correction. Full T4 and human acceptance remain open.
+
+## Periodic whole-project backups — current implementation increment
+
+File → **Automatic Backup Preferences…** now configures periodic backups
+(enabled by default, every 15 minutes), destination and managed archive
+retention. Empty destination uses a per-project application data folder; a
+custom destination must be an absolute path outside the open project. At a due
+time WIDE waits for three seconds without terminal input, saves attached dirty
+manuscript and assembly buffers, checkpoints the session, and performs the
+consistent SQLite online backup and asset copy on a background thread. The
+backup service verifies the staged project and archive before publication.
+SHA-256 inventory comparison skips unchanged projects. Retention only considers
+the exact generated filename pattern for this project and applies only after a
+new verified archive is published. Session cursor snapshots and transient
+writer/cache files are excluded from backup payloads.
+
+Verification: `cargo test --offline -p writers-ide-terminal backup -- --nocapture`
+passed six focused unit/helper tests and three production PTYs (File menu
+preferences, manual backup, and restore). The `story-storage` live-writer
+online-backup test verifies reopening a backup containing manuscript prose and
+an attachment while the source writer lock remains held; archive verification
+and no-replace tests pass. Warnings-denied Clippy passed for terminal and
+storage. No T4 was run. Human acceptance is pending.
+
+Still outstanding under #70: backup-on-open/close/normal-exit preferences and
+Retry/Cancel/Proceed prompts, tiered 24-hourly/7-daily/4-weekly retention,
+backup history and actual timed-trigger UAT. Current retention is a configurable
+flat archive count (default 24), not the proposed tiered policy. Background
+backup failure is reported in the status line and retries after one minute;
+the close/exit choices have not been implemented. Alpha 156 does not include
+this new periodic scheduler; package it at the next suitable UAT checkpoint.
 
 ## Consecutive Write or Die session regression — 17 December 2026
 

@@ -7049,6 +7049,44 @@ fn whole_project_backup_is_available_from_the_file_menu_and_restores_after_reope
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_edits_and_persists_automatic_backup_preferences() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Backup Preferences Project");
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let app = WriterApp::create_project(&project, "Backup Preferences Project").unwrap();
+    drop(app);
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("backup-preferences")
+        .output()
+        .expect("run backup preferences through the Linux PTY");
+    assert!(
+        result.status.success(),
+        "backup preferences PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let preferences: toml::Value = toml::from_str(
+        &std::fs::read_to_string(project.join(".writers-ide/editor-preferences.toml")).unwrap(),
+    )
+    .unwrap();
+    let editor = &preferences["editor"];
+    assert_eq!(editor["automatic_backups"].as_bool(), Some(false));
+    assert_eq!(editor["backup_interval_minutes"].as_integer(), Some(30));
+    assert_eq!(editor["backup_retention"].as_integer(), Some(24));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_restores_verified_backup_without_replacing_open_project() {
     let _guard = lock_pty_test();
     use std::process::Command;
