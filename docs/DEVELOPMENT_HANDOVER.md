@@ -21,8 +21,12 @@ Python syntax and diff checks pass. An earlier grouped run failed at the exit
 backup with the session-file conflict above; retain that failure as evidence
 for the correction. Implementation and focused PTY regression are pushed as
 `aefdbd06d4713adf910661099cb6a15fc57e6024`. No T4 or human acceptance is
-claimed. Alpha 161 remains the latest package; this increment is not yet in a
-UAT bundle.
+claimed. Against this source, the editable three-pane Characters/Scene
+Metadata authoring journey passes (1/1, 27.90s), and the independent external
+reference journey passes (1/1, 156.25s), including opening/replacing an
+external file in the existing pane, cross-pane copy/paste, explicit save,
+focus/view changes, and persisted target-document checks. Alpha 161 remains
+the latest package; this increment is not yet in a UAT bundle.
 
 ## Periodic whole-project backup trigger — current increment
 
