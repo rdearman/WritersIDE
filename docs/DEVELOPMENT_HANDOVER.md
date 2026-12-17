@@ -33,14 +33,14 @@ Focused verification: `story-app` 96/96; `story-storage` 196/196; merge
 production PTY 1/1; strict affected-crate Clippy; formatting and diff checks.
 The full terminal binary suite was run once: 773 passed, 16 failed, 4 ignored
 in 700 seconds. Three stale keymap/menu expectation failures were corrected and
-their targeted tests now pass. The temporary-project Scratch case also failed
-because its assertion expected obsolete warning wording; it now checks that
-the safety warning identifies Scratch and a save/discard action, and passes.
-Twelve failures remain unclassified and are not claimed fixed or
-harness-related: character grouping/profile, compact resize, direct-prose
-counts, dirty-buffer navigation, guided tutorial, manuscript counts,
-non-fiction outline, pane reordering, scene menu, Unicode inspection and
-Switch View. Exact suite command:
+their targeted tests now pass. Three more failures were stale expectations
+after Scratch exit safeguards and optional Gender metadata were added; the
+Scratch, character profile and cast-grouping tests now pass with assertions
+that check the current author-facing choices. Ten failures remain
+unclassified and are not claimed fixed or harness-related: compact resize,
+direct-prose counts, dirty-buffer navigation, guided tutorial, manuscript
+counts, non-fiction outline, pane reordering, scene menu, Unicode inspection
+and Switch View. Exact suite command:
 `cargo test --offline --locked -p writers-ide-terminal --bin writers-ide-terminal`.
 
 Known B31 gaps: merge is limited to adjacent same-parent Scenes; one-step

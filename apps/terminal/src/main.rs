@@ -92279,8 +92279,18 @@ mod tests {
         assert_eq!(state.help_panel.as_ref().unwrap().title, "Custom Metadata");
         assert_eq!(
             state.help_panel.as_ref().unwrap().lines[0],
-            "company: (not set)"
+            "Gender: Unspecified"
         );
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .lines
+                .iter()
+                .any(|line| line == "company: (not set)")
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -92301,14 +92311,18 @@ mod tests {
         )
         .unwrap();
         let detail = character_workspace_detail(&state, state.selected);
-        assert!(detail.contains("Custom metadata: 1 field(s)"), "{detail}");
+        assert!(detail.contains("Custom metadata: 2 field(s)"), "{detail}");
+        let values = state
+            .app
+            .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character))
+            .unwrap();
+        let company = values
+            .into_iter()
+            .find(|(definition, _)| definition.name == "company")
+            .map(|(_, value)| value);
         assert_eq!(
-            state
-                .app
-                .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character))
-                .unwrap()[0]
-                .1,
-            Some(story_core::FieldValue::Enum("House Orin".into()))
+            company,
+            Some(Some(story_core::FieldValue::Enum("House Orin".into())))
         );
     }
 
@@ -92404,7 +92418,11 @@ mod tests {
             state.help_panel.as_ref().unwrap().title,
             "Group Characters By"
         );
-        assert_eq!(state.help_panel.as_ref().unwrap().lines, vec!["House"]);
+        assert_eq!(
+            state.help_panel.as_ref().unwrap().lines,
+            vec!["Gender", "House"]
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
