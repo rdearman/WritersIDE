@@ -49,6 +49,12 @@ root/mixed hierarchy and bulk 25×3 scenarios remain separately covered. Human
 acceptance of Book/Section collapse and direct-root author navigation remains
 open.
 
+The B31 adjacent-Scene merge author workflow also passes on Alpha 166 source
+(`production_pty_merges_selected_adjacent_scenes_and_persists_the_result`,
+1/1, 19.48s), including conflict review, Undo/Redo, save/reopen, and persisted
+merged prose/metadata. Merge remains restricted to adjacent sibling Scenes;
+human acceptance and T4 remain open.
+
 Alpha UAT 165 remains the latest package, built from
 `6e5fc82b0a08e016506908f74f9c0a1b410f51f4` at
 `test-builds/alpha-uat-165-6e5fc82`; `test-builds/current-test/run.sh` launches
