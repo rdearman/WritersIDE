@@ -12475,7 +12475,14 @@ fn window_prefix_survives_installed_screen_and_tmux_pty_layers() {
             process_list
         );
     };
-    for mux in ["screen", "tmux"] {
+    let muxes = match std::env::var("WIDE_PTY_MULTIPLEXER_ONLY") {
+        Ok(value) if value == "screen" => vec!["screen"],
+        Ok(value) if value == "tmux" => vec!["tmux"],
+        Ok(value) => panic!("unsupported WIDE_PTY_MULTIPLEXER_ONLY value: {value}"),
+        Err(std::env::VarError::NotPresent) => vec!["screen", "tmux"],
+        Err(error) => panic!("read WIDE_PTY_MULTIPLEXER_ONLY: {error}"),
+    };
+    for mux in muxes {
         if Command::new(mux).arg("--version").output().is_err() {
             eprintln!("skipping {mux} pane-prefix check: {mux} is unavailable");
             continue;

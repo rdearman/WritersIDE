@@ -36,6 +36,16 @@ and temporary Grammar activity do not overwrite the inactive Outliner's
 selection. These checks reinforce the retained independent-pane behavior; they
 do not close #79 human acceptance or T4.
 
+The pane-prefix test now supports an optional `WIDE_PTY_MULTIPLEXER_ONLY`
+selector (`screen` or `tmux`) for isolating wrapper startup; its normal run
+still exercises both. A sandboxed run skipped both wrappers due socket
+restrictions and is not counted. On the host, the isolated tmux run passed
+(16.36s), the isolated Screen run passed (16.62s), and the combined default
+run passed (33.33s). One initial combined run failed at Screen startup with a
+blank capture before WIDE rendered; isolated and combined reruns passed, so
+this is currently classified as intermittent PTY startup readiness, not a
+confirmed pane-prefix defect. Windows Terminal over SSH remains a human gate.
+
 Exact Alpha 166 source rechecks: `production_pty_character_authoring_workflow_is_discoverable_and_persistent`
 passes 1/1 (39.15s), and
 `production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard`

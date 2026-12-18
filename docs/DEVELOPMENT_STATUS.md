@@ -12891,3 +12891,12 @@ visibly selects `Chapter: Chapter Bridge`, moves the populated Section, then
 checks saved/reopened parent identity and prose. It and the existing
 Section-to-Section Move To PTY pass 2/2. This is Linux automation, not human
 acceptance.
+
+The production pane-prefix PTY now has an isolation selector for individual
+Screen/tmux runs; its default continues to exercise both. Host runs passed
+through tmux (16.36s), Screen (16.62s), and combined (33.33s). One earlier
+combined attempt failed at blank Screen startup before WIDE rendered; both
+isolated reruns and the combined rerun passed. Classify the single failure as
+intermittent PTY startup readiness, not a confirmed WIDE pane defect. The
+sandboxed skips are not counted; Windows Terminal-over-SSH acceptance remains
+open.
