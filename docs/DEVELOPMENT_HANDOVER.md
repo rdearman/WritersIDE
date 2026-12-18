@@ -8148,3 +8148,28 @@ also passes, including the rendered Chapter destination, whole-branch movement,
 save/reopen and retained Section prose; the existing Section-to-Section Move To
 PTY passes alongside it (2/2). Formatting, terminal Clippy, PTY Python
 compilation, and `git diff --check` pass. T4 and human acceptance remain open.
+
+## 18 December 2026 — direct outline type conversion checkpoint
+
+HIER-04 and #120 B33 require Change Outline Type for applicable Scenes as well
+as Sections and Chapters. The previous UI only selected Sections/Chapters, and
+the storage conversion API did not expose direct Scene conversions. The
+Outline command now offers Scene↔Section/Chapter choices and retains the
+converted item selected after refreshing the pane. Direct Scene→structural and
+leaf Section/Chapter→Scene conversions run in an immediate transaction,
+preserve the same UUID, prose file, synopsis, budget, typed metadata and
+publication inclusion, and retain Scene associations in the archived Scene
+identity. Unplaced Scenes are placed visibly at the Book root when converted.
+Invalid parent kinds and structural items with descendants are rejected
+without changing the outline. No children are discarded or flattened.
+
+Targeted terminal unit tests cover Scene↔Chapter round-trip, leaf Section→Scene
+prose/inclusion retention, invalid child conversion rejection, and unplaced
+Scene conversion; all four pass. Production PTY
+`scene_chapter_conversion_round_trip_is_discoverable_and_persists_in_production_pty`
+passes 1/1 (17.80s), including visible Outline dialogue, conversion both ways,
+quit/reopen, stable identity and unchanged prose. Existing populated subtree
+conversion PTY passes 1/1 (24.66s). `story-storage` structural conversion tests
+pass 2/2. Human acceptance and full T4 remain open. Next: run strict Clippy,
+format/diff checks, inspect the final patch, update issue #120, then commit and
+push. Do not stage `.serena/`, `UAT/`, or Python cache directories.

@@ -219,11 +219,11 @@ fn destination_title(workspace: Workspace) -> &'static str {
     }
 }
 
-fn structural_kind_label(kind: story_core::NodeKind) -> &'static str {
+fn convertible_kind_label(kind: ConvertibleOutlineKind) -> &'static str {
     match kind {
-        story_core::NodeKind::Section => "Section",
-        story_core::NodeKind::Chapter => "Chapter",
-        story_core::NodeKind::Group => "Group",
+        ConvertibleOutlineKind::Section => "Section",
+        ConvertibleOutlineKind::Chapter => "Chapter",
+        ConvertibleOutlineKind::Scene => "Scene",
     }
 }
 
@@ -394,11 +394,24 @@ struct StructuralNodeRemovalDialog {
 
 #[derive(Clone, Debug)]
 struct StructuralConversionDialog {
-    id: story_core::NodeId,
+    item: ConvertibleOutlineItem,
     title: String,
-    current: story_core::NodeKind,
-    choices: Vec<story_core::NodeKind>,
+    current: ConvertibleOutlineKind,
+    choices: Vec<ConvertibleOutlineKind>,
     selected: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ConvertibleOutlineItem {
+    Structural(story_core::NodeId),
+    Scene(SceneId),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ConvertibleOutlineKind {
+    Section,
+    Chapter,
+    Scene,
 }
 
 #[derive(Clone, Debug)]
@@ -5194,11 +5207,11 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "document.convert-heading",
             label: "Change Outline Type…",
-            description: "Change a structural item's type when its contents are compatible",
+            description: "Convert a selected Section, Chapter or Scene while preserving its identity and contents",
             category: "Edit",
             default_shortcuts: &[],
             mnemonic: None,
-            palette_aliases: &["convert outline item", "convert section", "convert chapter"],
+            palette_aliases: &["convert outline item", "convert section", "convert chapter", "convert scene"],
             palette_prefix: None,
             takes_arguments: false,
             action: CommandAction::ConvertSelectedStructuralNode,
@@ -24580,43 +24593,83 @@ impl AppState {
         };
         Ok(())
     }
-    fn selected_convertible_structural_node(&self) -> Option<story_storage::StructuralNodeSummary> {
-        let id = match self.workspace {
-            Workspace::Cards => self.selected_card_chapter.map(|(id, _)| id),
-            Workspace::Outline => match outline_rows(self).get(self.selected) {
-                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Some(*id),
-                _ => None,
-            },
+    fn selected_convertible_outline_item(
+        &self,
+    ) -> Option<(ConvertibleOutlineItem, String, ConvertibleOutlineKind)> {
+        let selected = match self.workspace {
+            Workspace::Cards => self
+                .selected_card_chapter
+                .map(|(id, _)| OutlineRow::Chapter {
+                    id,
+                    title: String::new(),
+                    scene_count: 0,
+                    collapsed: false,
+                }),
+            Workspace::Outline => outline_rows(self).get(self.selected).cloned(),
             _ => None,
         }?;
-        self.app
-            .list_structural_nodes()
-            .ok()?
-            .into_iter()
-            .find(|node| node.id == id && matches!(node.kind.as_str(), "section" | "chapter"))
+        match selected {
+            OutlineRow::Section { id, title, .. } => Some((
+                ConvertibleOutlineItem::Structural(id),
+                title,
+                ConvertibleOutlineKind::Section,
+            )),
+            OutlineRow::Chapter { id, title, .. } => {
+                let title = if title.is_empty() {
+                    self.app
+                        .list_structural_nodes()
+                        .ok()?
+                        .into_iter()
+                        .find(|node| node.id == id)?
+                        .title
+                } else {
+                    title
+                };
+                Some((
+                    ConvertibleOutlineItem::Structural(id),
+                    title,
+                    ConvertibleOutlineKind::Chapter,
+                ))
+            }
+            OutlineRow::Scene(id) => {
+                let scene = self
+                    .app
+                    .list_scenes(false)
+                    .ok()?
+                    .into_iter()
+                    .find(|scene| scene.scene.id == id)?;
+                Some((
+                    ConvertibleOutlineItem::Scene(id),
+                    scene.scene.title,
+                    ConvertibleOutlineKind::Scene,
+                ))
+            }
+            _ => None,
+        }
     }
 
     fn open_structural_conversion_dialog(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(node) = self.selected_convertible_structural_node() else {
-            self.message = "Select a section or chapter in Outline first".into();
+        let Some((item, title, current)) = self.selected_convertible_outline_item() else {
+            self.message = "Select a section, chapter or scene in Outline first".into();
             return Ok(());
         };
-        let current = match node.kind.as_str() {
-            "section" => story_core::NodeKind::Section,
-            "chapter" => story_core::NodeKind::Chapter,
-            "group" => story_core::NodeKind::Group,
-            _ => {
-                self.message = "This outline item cannot be converted".into();
-                return Ok(());
-            }
+        let choices = match current {
+            ConvertibleOutlineKind::Section => vec![
+                ConvertibleOutlineKind::Chapter,
+                ConvertibleOutlineKind::Scene,
+            ],
+            ConvertibleOutlineKind::Chapter => vec![
+                ConvertibleOutlineKind::Section,
+                ConvertibleOutlineKind::Scene,
+            ],
+            ConvertibleOutlineKind::Scene => vec![
+                ConvertibleOutlineKind::Section,
+                ConvertibleOutlineKind::Chapter,
+            ],
         };
-        let choices = [story_core::NodeKind::Section, story_core::NodeKind::Chapter]
-            .into_iter()
-            .filter(|kind| *kind != current)
-            .collect();
         self.structural_conversion = Some(StructuralConversionDialog {
-            id: node.id,
-            title: node.title,
+            item,
+            title,
             current,
             choices,
             selected: 0,
@@ -24633,7 +24686,25 @@ impl AppState {
             self.message = "No compatible document conversion is available".into();
             return Ok(());
         };
-        match self.app.convert_structural_node(dialog.id, target) {
+        let result = match (dialog.item, target) {
+            (ConvertibleOutlineItem::Structural(id), ConvertibleOutlineKind::Section) => self
+                .app
+                .convert_structural_node(id, story_core::NodeKind::Section),
+            (ConvertibleOutlineItem::Structural(id), ConvertibleOutlineKind::Chapter) => self
+                .app
+                .convert_structural_node(id, story_core::NodeKind::Chapter),
+            (ConvertibleOutlineItem::Structural(id), ConvertibleOutlineKind::Scene) => {
+                self.app.convert_structural_node_to_scene(id)
+            }
+            (ConvertibleOutlineItem::Scene(id), ConvertibleOutlineKind::Section) => self
+                .app
+                .convert_scene_to_structural_node(id, story_core::NodeKind::Section),
+            (ConvertibleOutlineItem::Scene(id), ConvertibleOutlineKind::Chapter) => self
+                .app
+                .convert_scene_to_structural_node(id, story_core::NodeKind::Chapter),
+            (ConvertibleOutlineItem::Scene(_), ConvertibleOutlineKind::Scene) => Ok(()),
+        };
+        match result {
             Ok(()) => {
                 self.structural_conversion = None;
                 // Scene Cards selects chapter headers. If the selected
@@ -24643,24 +24714,58 @@ impl AppState {
                     self.workspace = Workspace::Outline;
                     self.selected_card_chapter = None;
                 }
+                let identity = match dialog.item {
+                    ConvertibleOutlineItem::Structural(id) => id.to_string(),
+                    ConvertibleOutlineItem::Scene(id) => id.to_string(),
+                };
+                if target == ConvertibleOutlineKind::Scene {
+                    if let Some(placement) = self
+                        .app
+                        .list_scene_placement_summaries(false)?
+                        .into_iter()
+                        .find(|placement| placement.scene_id.to_string() == identity)
+                    {
+                        self.reveal_outline_destination(
+                            placement
+                                .parent_id
+                                .map_or(OutlineDestination::Book, OutlineDestination::Structural),
+                        )?;
+                    }
+                } else if let Some(node) = self
+                    .app
+                    .list_structural_nodes()?
+                    .into_iter()
+                    .find(|node| node.id.to_string() == identity)
+                {
+                    self.reveal_outline_ancestors(node.parent_id)?;
+                }
                 self.refresh()?;
-                self.selected = outline_rows(self)
-                    .iter()
-                    .position(|row| matches!(row,
-                        OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } if *id == dialog.id))
-                    .unwrap_or(0);
+                let rows = outline_rows(self);
+                let converted_row = rows.iter().find(|row| match (dialog.item, *row) {
+                    (
+                        ConvertibleOutlineItem::Structural(expected),
+                        OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. },
+                    ) => *id == expected,
+                    (ConvertibleOutlineItem::Scene(expected), OutlineRow::Scene(id)) => {
+                        *id == expected
+                    }
+                    _ => false,
+                });
+                if let Some(row) = converted_row {
+                    self.select_outline_item(row.clone());
+                }
                 self.message = format!(
                     "Converted ‘{}’ from {} to {} · identity and position preserved",
                     dialog.title,
-                    structural_kind_label(dialog.current),
-                    structural_kind_label(target)
+                    convertible_kind_label(dialog.current),
+                    convertible_kind_label(target)
                 );
             }
             Err(error) => {
                 self.message = format!(
                     "Cannot convert ‘{}’ to {} yet: {error} · no changes made",
                     dialog.title,
-                    structural_kind_label(target)
+                    convertible_kind_label(target)
                 );
             }
         }
@@ -29557,8 +29662,8 @@ impl AppState {
                 Some("Open Outline first")
             } else if self.removed_structural_nodes_list || self.removed_content_units_list {
                 Some("Return to the active Outline first")
-            } else if self.selected_convertible_structural_node().is_none() {
-                Some("Select a section or chapter first")
+            } else if self.selected_convertible_outline_item().is_none() {
+                Some("Select a section, chapter or scene first")
             } else {
                 None
             };
@@ -53224,8 +53329,8 @@ fn draw_structural_conversion_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) 
         .map(|kind| {
             ListItem::new(format!(
                 "{} {}",
-                structural_kind_label(*kind),
-                if *kind == story_core::NodeKind::Chapter {
+                convertible_kind_label(*kind),
+                if *kind == ConvertibleOutlineKind::Chapter {
                     "· contains scenes and prose"
                 } else {
                     "· organisational container"
@@ -53245,7 +53350,7 @@ fn draw_structural_conversion_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) 
         Paragraph::new(format!(
             "{} · currently {}",
             dialog.title,
-            structural_kind_label(dialog.current)
+            convertible_kind_label(dialog.current)
         )),
         chunks[0],
     );
@@ -53258,7 +53363,7 @@ fn draw_structural_conversion_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) 
     );
     f.render_widget(
         Paragraph::new(
-            "↑/↓ choose · Enter convert · Esc cancel · incompatible contents are retained",
+            "↑/↓ choose · Enter convert · Esc cancel · invalid conversions leave the item unchanged",
         ),
         chunks[2],
     );
@@ -77219,6 +77324,13 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state
+            .pane_states
+            .get_mut(state.pane_states.focused_id())
+            .unwrap()
+            .collapsed_outline_nodes
+            .clear();
         state.selected = outline_rows(&state)
             .iter()
             .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
@@ -77673,6 +77785,13 @@ mod tests {
         .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state
+            .pane_states
+            .get_mut(state.pane_states.focused_id())
+            .unwrap()
+            .collapsed_outline_nodes
+            .clear();
         state.selected = outline_rows(&state)
             .iter()
             .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
@@ -77757,6 +77876,243 @@ mod tests {
             Some(OutlineRow::Section { id, .. }) if *id == chapter
         ));
         assert!(state.message.contains("identity and position preserved"));
+    }
+
+    #[test]
+    fn outline_change_type_converts_scene_and_chapter_in_place_with_prose_intact() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let scene = app.create_scene(section, "Opening", 0).unwrap();
+        let source = "A scene converted through the author-facing command.\n";
+        let hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        app.set_scene_included(scene, false).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state
+            .pane_states
+            .get_mut(state.pane_states.focused_id())
+            .unwrap()
+            .collapsed_outline_nodes
+            .clear();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Scene(id) if *id == scene))
+            .unwrap();
+
+        state
+            .dispatch_registered_command_id("document.convert-heading")
+            .unwrap();
+        let dialog = state.structural_conversion.as_ref().unwrap();
+        assert_eq!(dialog.current, ConvertibleOutlineKind::Scene);
+        assert_eq!(
+            dialog.choices,
+            vec![
+                ConvertibleOutlineKind::Section,
+                ConvertibleOutlineKind::Chapter
+            ]
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        let node = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id.to_string() == scene.to_string())
+            .unwrap();
+        assert_eq!(node.kind, "chapter");
+        let body = state
+            .app
+            .list_content_units(false)
+            .unwrap()
+            .into_iter()
+            .find(|unit| unit.parent_id == Some(node.id))
+            .unwrap();
+        assert_eq!(state.app.load_content_unit_text(body.id).unwrap().0, source);
+        assert!(!state.app.content_unit_is_included(body.id).unwrap());
+
+        state
+            .dispatch_registered_command_id("document.convert-heading")
+            .unwrap();
+        assert_eq!(
+            state.structural_conversion.as_ref().unwrap().choices,
+            vec![
+                ConvertibleOutlineKind::Section,
+                ConvertibleOutlineKind::Scene
+            ]
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(
+            state
+                .app
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .all(|node| node.id != story_core::NodeId(scene.0))
+        );
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, source);
+        assert!(!state.app.scene_is_included(scene).unwrap());
+        assert!(
+            state
+                .app
+                .list_scenes(false)
+                .unwrap()
+                .iter()
+                .any(|record| record.scene.id == scene)
+        );
+        assert!(matches!(
+            outline_rows(&state).get(state.selected),
+            Some(OutlineRow::Scene(id)) if *id == scene
+        ));
+        drop(state);
+        let reopened = WriterApp::open_project(root.path().join("Book")).unwrap();
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, source);
+        assert!(!reopened.scene_is_included(scene).unwrap());
+        assert!(
+            reopened
+                .list_scenes(false)
+                .unwrap()
+                .iter()
+                .any(|record| record.scene.id == scene)
+        );
+    }
+
+    #[test]
+    fn outline_change_type_converts_leaf_section_to_scene_without_losing_its_prose() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Preface", 0).unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::SectionBody,
+                "Preface prose",
+                Some(section),
+                0,
+                None,
+            )
+            .unwrap();
+        let hash = app.load_content_unit_text(body).unwrap().1;
+        app.save_content_unit_text(body, Some(&hash), "A short preface.\n")
+            .unwrap();
+        app.set_content_unit_included(body, false).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.refresh().unwrap();
+        state
+            .pane_states
+            .get_mut(state.pane_states.focused_id())
+            .unwrap()
+            .collapsed_outline_nodes
+            .clear();
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
+            .unwrap();
+
+        state
+            .dispatch_registered_command_id("document.convert-heading")
+            .unwrap();
+        assert_eq!(
+            state.structural_conversion.as_ref().unwrap().choices,
+            vec![
+                ConvertibleOutlineKind::Chapter,
+                ConvertibleOutlineKind::Scene
+            ]
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let scene = story_core::SceneId(section.0);
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "A short preface.\n"
+        );
+        assert!(!state.app.scene_is_included(scene).unwrap());
+        assert!(
+            state
+                .app
+                .list_scenes(false)
+                .unwrap()
+                .iter()
+                .any(|record| record.scene.id == scene)
+        );
+        drop(state);
+        let reopened = WriterApp::open_project(root.path().join("Book")).unwrap();
+        assert_eq!(
+            reopened.load_scene_text(scene).unwrap().0,
+            "A short preface.\n"
+        );
+        assert!(!reopened.scene_is_included(scene).unwrap());
+    }
+
+    #[test]
+    fn outline_change_type_rejects_scene_conversion_that_would_discard_children() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Parent Scene", 0).unwrap();
+        let child = app
+            .create_scene_under_scene(scene, "Child Scene", 0)
+            .unwrap();
+
+        let error = app.convert_structural_node_to_scene(chapter).unwrap_err();
+        assert!(error.to_string().contains("child outline items"));
+        let node = app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == chapter)
+            .unwrap();
+        assert_eq!(node.kind, "chapter");
+        assert_eq!(app.get_scene(scene).unwrap().chapter_id, Some(chapter));
+        assert_eq!(app.get_scene(child).unwrap().parent_scene_id, Some(scene));
+    }
+
+    #[test]
+    fn unplaced_scene_conversion_places_the_same_identity_at_the_book_root() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let scene = app.create_unplaced_scene("Unplaced Draft").unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Draft content.\n")
+            .unwrap();
+        app.convert_scene_to_structural_node(scene, story_core::NodeKind::Section)
+            .unwrap();
+        let node = app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == story_core::NodeId(scene.0))
+            .unwrap();
+        assert_eq!(node.kind, "section");
+        assert_eq!(node.parent_id, None);
+        let body = app
+            .list_content_units(false)
+            .unwrap()
+            .into_iter()
+            .find(|unit| unit.parent_id == Some(node.id))
+            .unwrap();
+        assert_eq!(
+            app.load_content_unit_text(body.id).unwrap().0,
+            "Draft content.\n"
+        );
     }
 
     #[test]

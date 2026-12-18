@@ -1307,7 +1307,11 @@ pub enum ConflictResolution {
 /// Scenes still use `custom_field_value` plus normalized entity-reference
 /// rows. Updating only `owner_kind` leaves the value invisible to the Scene
 /// inspector and silently loses it from the author's perspective.
-fn transfer_chapter_metadata_to_scene(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<()> {
+fn transfer_structural_metadata_to_scene(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    source_kind: &str,
+) -> Result<()> {
     let scene = id.parse::<uuid::Uuid>().map(SceneId).map_err(|error| {
         StorageError::Invalid(format!(
             "invalid Chapter identity during conversion: {error}"
@@ -1319,10 +1323,10 @@ fn transfer_chapter_metadata_to_scene(tx: &rusqlite::Transaction<'_>, id: &str) 
                     v.decimal_value,v.boolean_value,v.entity_ref,v.entity_refs
              FROM custom_field_owner_value v
              JOIN custom_field_definition d ON d.id=v.field_id
-             WHERE v.owner_kind='chapter' AND v.owner_id=?1 ORDER BY v.field_id",
+             WHERE v.owner_kind=?1 AND v.owner_id=?2 ORDER BY v.field_id",
         )?;
         query
-            .query_map([id], |row| {
+            .query_map(params![source_kind, id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -1340,8 +1344,8 @@ fn transfer_chapter_metadata_to_scene(tx: &rusqlite::Transaction<'_>, id: &str) 
     tx.execute(
         "INSERT OR IGNORE INTO custom_field_applicability(field_id,owner_kind)
          SELECT field_id,'scene' FROM custom_field_owner_value
-         WHERE owner_kind='chapter' AND owner_id=?1",
-        [id],
+         WHERE owner_kind=?1 AND owner_id=?2",
+        params![source_kind, id],
     )?;
 
     // An archived Scene row may exist for the same identity after an earlier
@@ -1434,8 +1438,8 @@ fn transfer_chapter_metadata_to_scene(tx: &rusqlite::Transaction<'_>, id: &str) 
         }
     }
     tx.execute(
-        "DELETE FROM custom_field_owner_value WHERE owner_kind='chapter' AND owner_id=?1",
-        [id],
+        "DELETE FROM custom_field_owner_value WHERE owner_kind=?1 AND owner_id=?2",
+        params![source_kind, id],
     )?;
     Ok(())
 }
@@ -1443,15 +1447,19 @@ fn transfer_chapter_metadata_to_scene(tx: &rusqlite::Transaction<'_>, id: &str) 
 /// Copy a Scene's custom fields into the structural owner-value store when its
 /// identity becomes a Chapter. Retain the Scene rows as archived recovery data;
 /// a later conversion back to Scene replaces them from the active Chapter.
-fn transfer_scene_metadata_to_chapter(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<()> {
+fn transfer_scene_metadata_to_structural(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    target_kind: &str,
+) -> Result<()> {
     tx.execute(
         "INSERT OR IGNORE INTO custom_field_applicability(field_id,owner_kind)
-         SELECT field_id,'chapter' FROM custom_field_value WHERE scene_id=?1",
-        [id],
+         SELECT field_id,?2 FROM custom_field_value WHERE scene_id=?1",
+        params![id, target_kind],
     )?;
     tx.execute(
-        "DELETE FROM custom_field_owner_value WHERE owner_kind='chapter' AND owner_id=?1",
-        [id],
+        "DELETE FROM custom_field_owner_value WHERE owner_kind=?2 AND owner_id=?1",
+        params![id, target_kind],
     )?;
     let scene_rows = {
         let mut query = tx.prepare(
@@ -1519,8 +1527,8 @@ fn transfer_scene_metadata_to_chapter(tx: &rusqlite::Transaction<'_>, id: &str) 
             }
         }
         tx.execute(
-            "INSERT INTO custom_field_owner_value(owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs) VALUES('chapter',?1,?2,?3,?4,?5,?6,?7,?8)",
-            params![id, field_id, text, integer, decimal, boolean, entity_ref, entity_refs],
+            "INSERT INTO custom_field_owner_value(owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![target_kind, id, field_id, text, integer, decimal, boolean, entity_ref, entity_refs],
         )?;
         let _ = field; // Parsed above to reject corrupt identities before commit.
     }
@@ -1553,33 +1561,43 @@ fn transfer_scene_metadata_to_chapter(tx: &rusqlite::Transaction<'_>, id: &str) 
     Ok(())
 }
 
-/// Convert only leaf Chapter children. A Chapter with subordinate outline
-/// items cannot become a Beta 1 leaf Scene without flattening or discarding
-/// those items, so it is rejected atomically.
-fn convert_leaf_chapter_children_to_scenes(
+/// Convert leaf structural items to Scenes without flattening or discarding
+/// subordinate items. `only_node` is used by a direct author conversion;
+/// `None` is used when a parent conversion transforms all eligible Chapters.
+fn convert_leaf_structural_items_to_scenes(
     tx: &rusqlite::Transaction<'_>,
-    parent: NodeId,
+    parent: Option<NodeId>,
+    source_kind: &str,
+    only_node: Option<NodeId>,
     project_root: &Path,
 ) -> Result<()> {
     type Child = (String, String, i64, Option<u64>, String, String, String);
     let children = {
         let mut query = tx.prepare(
             "SELECT id,title,position,target_words,word_budget_mode,synopsis,created_at
-             FROM structural_node WHERE parent_id=?1 AND archived=0 AND kind='chapter'
+             FROM structural_node WHERE parent_id IS ?1 AND archived=0 AND kind=?2
+               AND (?3 IS NULL OR id=?3)
              ORDER BY position",
         )?;
         query
-            .query_map([parent.to_string()], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                ))
-            })?
+            .query_map(
+                params![
+                    parent.map(|id| id.to_string()),
+                    source_kind,
+                    only_node.map(|id| id.to_string())
+                ],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                    ))
+                },
+            )?
             .collect::<std::result::Result<Vec<Child>, _>>()?
     };
     for (id, title, position, target_words, budget_mode, synopsis, created_at) in children {
@@ -1591,7 +1609,7 @@ fn convert_leaf_chapter_children_to_scenes(
         )?;
         if descendants {
             return Err(StorageError::Invalid(format!(
-                "Chapter ‘{title}’ has child outline items and cannot become a leaf Scene; no changes made"
+                "{source_kind} ‘{title}’ has child outline items and cannot become a leaf Scene; no changes made"
             )));
         }
         let pending_writes: bool = tx.query_row(
@@ -1609,11 +1627,20 @@ fn convert_leaf_chapter_children_to_scenes(
             .query_row(
                 "SELECT unit.id,unit.relative_path,unit.byte_length,unit.generation,unit.word_count,unit.sha256,COALESCE(search.content,'')
                  FROM content_unit unit LEFT JOIN content_unit_search_content search ON search.content_unit_id=unit.id
-                 WHERE unit.parent_node_id=?1 AND unit.kind='chapter_body' AND unit.archived=0",
-                [&id],
+                 WHERE unit.parent_node_id=?1 AND unit.kind=?2 AND unit.archived=0",
+                params![id, if source_kind == "section" { "section_body" } else { "chapter_body" }],
                 |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?)),
             )
             .optional()?;
+        let body_excluded = if let Some((body_id, ..)) = &body {
+            tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM content_unit_exclusion WHERE content_unit_id=?1)",
+                [body_id],
+                |row| row.get::<_, bool>(0),
+            )?
+        } else {
+            false
+        };
         let scene_exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
             [&id],
@@ -1626,7 +1653,7 @@ fn convert_leaf_chapter_children_to_scenes(
                 })?;
             if active {
                 return Err(StorageError::Invalid(format!(
-                    "Chapter ‘{title}’ identity is already used by an active Scene; no changes made"
+                    "{source_kind} ‘{title}’ identity is already used by an active Scene; no changes made"
                 )));
             }
         }
@@ -1635,23 +1662,31 @@ fn convert_leaf_chapter_children_to_scenes(
             "SELECT relative_path,sha256,byte_length,generation FROM scene_content WHERE scene_id=?1",
             [&id],
             |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
-        ).optional()?;
-        let (relative_path, hash, byte_length, generation) =
-            if let Some((_, path, length, generation, _, hash, _)) = &body {
-                (path.clone(), hash.clone(), *length, *generation)
-            } else if let Some(content) = &existing_content {
-                content.clone()
-            } else {
-                let relative = format!("manuscript/{id}.md");
-                let absolute = project_root.join(&relative);
-                if absolute.exists() {
-                    return Err(StorageError::Conflict(format!(
-                        "untracked manuscript file exists for Chapter ‘{title}’; no changes made"
-                    )));
-                }
-                atomic_write(&absolute, b"")?;
-                (relative, hash_bytes(b""), 0, 0)
-            };
+            ).optional()?;
+        let (relative_path, hash, byte_length, generation) = if let Some((
+            _,
+            path,
+            length,
+            generation,
+            _,
+            hash,
+            _,
+        )) = &body
+        {
+            (path.clone(), hash.clone(), *length, *generation)
+        } else if let Some(content) = &existing_content {
+            content.clone()
+        } else {
+            let relative = format!("manuscript/{id}.md");
+            let absolute = project_root.join(&relative);
+            if absolute.exists() {
+                return Err(StorageError::Conflict(format!(
+                    "untracked manuscript file exists for {source_kind} ‘{title}’; no changes made"
+                )));
+            }
+            atomic_write(&absolute, b"")?;
+            (relative, hash_bytes(b""), 0, 0)
+        };
 
         if let Some((body_id, ..)) = &body {
             tx.execute("DELETE FROM content_unit WHERE id=?1", [body_id])?;
@@ -1673,10 +1708,19 @@ fn convert_leaf_chapter_children_to_scenes(
              VALUES(?1,?2,?3,?4,?5) ON CONFLICT(scene_id) DO UPDATE SET relative_path=excluded.relative_path,sha256=excluded.sha256,byte_length=excluded.byte_length,generation=excluded.generation",
             params![id,relative_path,hash,byte_length,generation],
         )?;
-        transfer_chapter_metadata_to_scene(tx, &id)?;
+        if body.is_some() {
+            tx.execute("DELETE FROM scene_exclusion WHERE scene_id=?1", [&id])?;
+            if body_excluded {
+                tx.execute(
+                    "INSERT INTO scene_exclusion(scene_id,excluded_at) VALUES(?1,?2)",
+                    params![id, now()],
+                )?;
+            }
+        }
+        transfer_structural_metadata_to_scene(tx, &id, source_kind)?;
         tx.execute(
             "INSERT INTO scene_placement(scene_id,chapter_id,parent_scene_id,position) VALUES(?1,?2,NULL,?3)",
-            params![id,parent.to_string(),position],
+            params![id,parent.map(|parent| parent.to_string()),position],
         )?;
     }
     Ok(())
@@ -1686,9 +1730,11 @@ fn convert_leaf_chapter_children_to_scenes(
 /// Section. Scene history and narrative associations remain in the archived
 /// scene row with the same stable UUID. Its file becomes the Chapter prose
 /// buffer; reverse conversion restores the original scene row and associations.
-fn convert_direct_scenes_to_chapter_children(
+fn convert_direct_scenes_to_structural_children(
     tx: &rusqlite::Transaction<'_>,
-    parent: NodeId,
+    parent: Option<NodeId>,
+    target_kind: NodeKind,
+    only_scene: Option<SceneId>,
     project_root: &Path,
 ) -> Result<()> {
     type Child = (
@@ -1711,27 +1757,34 @@ fn convert_direct_scenes_to_chapter_children(
         let mut query = tx.prepare(
             "SELECT scene.id,scene.title,scene.synopsis,scene.target_words,scene.word_budget_mode,scene.created_at,scene.updated_at,placement.position,content.relative_path,content.sha256,content.byte_length,content.generation,scene.archived,COALESCE(search.content,'')
              FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id JOIN scene_content content ON content.scene_id=scene.id LEFT JOIN scene_search_content search ON search.scene_id=scene.id
-             WHERE placement.chapter_id=?1 AND placement.parent_scene_id IS NULL AND scene.archived=0 ORDER BY placement.position",
+             WHERE placement.chapter_id IS ?1 AND placement.parent_scene_id IS NULL AND scene.archived=0
+               AND (?2 IS NULL OR scene.id=?2) ORDER BY placement.position",
         )?;
         query
-            .query_map([parent.to_string()], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                    row.get(7)?,
-                    row.get(8)?,
-                    row.get(9)?,
-                    row.get(10)?,
-                    row.get(11)?,
-                    row.get(12)?,
-                    row.get(13)?,
-                ))
-            })?
+            .query_map(
+                params![
+                    parent.map(|id| id.to_string()),
+                    only_scene.map(|id| id.to_string())
+                ],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                        row.get(8)?,
+                        row.get(9)?,
+                        row.get(10)?,
+                        row.get(11)?,
+                        row.get(12)?,
+                        row.get(13)?,
+                    ))
+                },
+            )?
             .collect::<std::result::Result<Vec<Child>, _>>()?
     };
     let policy: String = tx.query_row(
@@ -1768,16 +1821,21 @@ fn convert_direct_scenes_to_chapter_children(
                 "Scene ‘{title}’ has an unfinished manuscript save; no changes made"
             )));
         }
+        let scene_excluded: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scene_exclusion WHERE scene_id=?1)",
+            [&id],
+            |row| row.get(0),
+        )?;
         let staged_position: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(position),0)+100 FROM structural_node WHERE parent_id=?1",
-            [&parent.to_string()],
+            "SELECT COALESCE(MAX(position),0)+100 FROM structural_node WHERE parent_id IS ?1",
+            [parent.map(|id| id.to_string())],
             |row| row.get(0),
         )?;
         tx.execute("DELETE FROM scene_placement WHERE scene_id=?1", [&id])?;
         tx.execute(
             "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,position,target_words,word_budget_mode,synopsis,created_at,updated_at)
-             VALUES(?1,?2,NULL,'chapter',?3,?4,?5,?6,?7,?8,?9)",
-            params![id,parent.to_string(),title,staged_position,target_words,budget_mode,synopsis,created_at,updated_at],
+             VALUES(?1,?2,NULL,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![id,parent.map(|id| id.to_string()),target_kind.as_str(),title,staged_position,target_words,budget_mode,synopsis,created_at,updated_at],
         )?;
         // A Scene may have legacy recursive children. Preserve their identity
         // and order under the newly structural Chapter rather than discarding
@@ -1791,7 +1849,7 @@ fn convert_direct_scenes_to_chapter_children(
             "UPDATE scene SET archived=1,updated_at=?2 WHERE id=?1",
             params![id, now()],
         )?;
-        transfer_scene_metadata_to_chapter(tx, &id)?;
+        transfer_scene_metadata_to_structural(tx, &id, target_kind.as_str())?;
         let file_path = project_root.join(&path);
         let manuscript = fs::read_to_string(&file_path).map_err(|error| {
             StorageError::Conflict(format!(
@@ -1802,13 +1860,19 @@ fn convert_direct_scenes_to_chapter_children(
         let word_count = count_words_with_policy(&manuscript, policy);
         tx.execute(
             "INSERT INTO content_unit(id,kind,title,parent_node_id,position,target_words,relative_path,sha256,byte_length,word_count,generation,created_at,updated_at)
-             VALUES(?1,'chapter_body',?2,?1,0,NULL,?3,?4,?5,?6,?7,?8,?9)",
-            params![id,title,path,hash,byte_length,word_count,generation,created_at,updated_at],
+             VALUES(?1,?2,?3,?1,0,NULL,?4,?5,?6,?7,?8,?9,?10)",
+            params![id,if target_kind == NodeKind::Section { "section_body" } else { "chapter_body" },title,path,hash,byte_length,word_count,generation,created_at,updated_at],
         )?;
         tx.execute(
             "INSERT INTO content_unit_search_content(content_unit_id,content) VALUES(?1,?2)",
             params![id, search_content],
         )?;
+        if scene_excluded {
+            tx.execute(
+                "INSERT INTO content_unit_exclusion(content_unit_id,excluded_at) VALUES(?1,?2)",
+                params![id, now()],
+            )?;
+        }
         tx.execute(
             "UPDATE structural_node SET position=?2 WHERE id=?1",
             params![id, position],
@@ -4113,6 +4177,138 @@ impl ProjectStore {
         tx.commit()?;
         Ok(summaries)
     }
+    /// Convert a selected structural Section or Chapter into a Scene. The item
+    /// must be a leaf; the transaction preserves identity, position, manuscript
+    /// bytes and custom metadata while keeping the archived Scene row available
+    /// for an exact reverse conversion.
+    pub fn convert_structural_node_to_scene(&mut self, id: NodeId) -> Result<()> {
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let (kind, parent_id, parent_scene_id, archived): (
+            String,
+            Option<String>,
+            Option<String>,
+            bool,
+        ) = tx
+            .query_row(
+                "SELECT kind,parent_id,parent_scene_id,archived FROM structural_node WHERE id=?1",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .map_err(|_| StorageError::NotFound(id.to_string()))?;
+        if archived {
+            return Err(StorageError::Invalid(
+                "restore the outline item before changing its type".into(),
+            ));
+        }
+        if !matches!(kind.as_str(), "section" | "chapter") {
+            return Err(StorageError::Invalid(
+                "only Sections and Chapters can become Scenes".into(),
+            ));
+        }
+        if parent_scene_id.is_some() {
+            return Err(StorageError::Invalid(
+                "Scenes cannot be nested beneath another Scene in the Beta 1 outline".into(),
+            ));
+        }
+        let parent = parent_id
+            .map(|value| {
+                Uuid::parse_str(&value)
+                    .map(NodeId)
+                    .map_err(|error| StorageError::Invalid(error.to_string()))
+            })
+            .transpose()?;
+        convert_leaf_structural_items_to_scenes(&tx, parent, &kind, Some(id), &self.root)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Convert a selected Scene to a Section or Chapter in its current parent.
+    /// Parent compatibility and all persistence changes are checked in the
+    /// same immediate transaction, so a rejected conversion leaves the item
+    /// untouched.
+    pub fn convert_scene_to_structural_node(
+        &mut self,
+        id: SceneId,
+        target: NodeKind,
+    ) -> Result<()> {
+        if !matches!(target, NodeKind::Section | NodeKind::Chapter) {
+            return Err(StorageError::Invalid(
+                "Scenes can become Sections or Chapters".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let (parent, parent_scene, position, archived, placement_id): (
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+            bool,
+            Option<String>,
+        ) = tx
+            .query_row(
+                "SELECT placement.chapter_id,placement.parent_scene_id,placement.position,scene.archived,placement.scene_id
+                 FROM scene LEFT JOIN scene_placement placement ON placement.scene_id=scene.id WHERE scene.id=?1",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .map_err(|_| StorageError::NotFound(id.to_string()))?;
+        if archived {
+            return Err(StorageError::Invalid(
+                "restore the Scene before changing its type".into(),
+            ));
+        }
+        if parent_scene.is_some() {
+            return Err(StorageError::Invalid(
+                "Scenes cannot be nested beneath another Scene in the Beta 1 outline".into(),
+            ));
+        }
+        let parent = parent
+            .map(|value| {
+                Uuid::parse_str(&value)
+                    .map(NodeId)
+                    .map_err(|error| StorageError::Invalid(error.to_string()))
+            })
+            .transpose()?;
+        if position.is_none() {
+            let next_root_position: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(position),-1)+1 FROM (
+                   SELECT position FROM structural_node WHERE parent_id IS NULL AND archived=0
+                   UNION ALL
+                   SELECT placement.position FROM scene_placement placement
+                     JOIN scene ON scene.id=placement.scene_id
+                    WHERE placement.chapter_id IS NULL AND placement.parent_scene_id IS NULL AND scene.archived=0
+                 )",
+                [],
+                |row| row.get(0),
+            )?;
+            if placement_id.is_some() {
+                tx.execute(
+                    "UPDATE scene_placement SET chapter_id=NULL,parent_scene_id=NULL,position=?2 WHERE scene_id=?1",
+                    params![id.to_string(), next_root_position],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT INTO scene_placement(scene_id,chapter_id,parent_scene_id,position) VALUES(?1,NULL,NULL,?2)",
+                    params![id.to_string(), next_root_position],
+                )?;
+            }
+        }
+        if target == NodeKind::Chapter
+            && let Some(parent) = parent
+        {
+            let parent_kind: String = tx.query_row(
+                "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+                [parent.to_string()],
+                |row| row.get(0),
+            )?;
+            if parent_kind == "chapter" {
+                return Err(StorageError::Invalid("a Chapter cannot contain another Chapter; choose Section or move the item first".into()));
+            }
+        }
+        convert_direct_scenes_to_structural_children(&tx, parent, target, Some(id), &self.root)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Change a structural node's kind without replacing its stable identity,
     /// title, parent, sibling position, descendants, placed scenes, or attached
     /// metadata. Direct prose documents retain their identity and bytes while
@@ -4141,7 +4337,7 @@ impl ProjectStore {
         // a leaf; a Scene with its own outline children cannot be flattened
         // safely and is rejected before any writes are made.
         if source == "section" && target == NodeKind::Chapter {
-            convert_leaf_chapter_children_to_scenes(&tx, id, &self.root)?;
+            convert_leaf_structural_items_to_scenes(&tx, Some(id), "chapter", None, &self.root)?;
         }
 
         // Type conversion must not leave a hierarchy that ordinary insertion
@@ -4220,7 +4416,13 @@ impl ProjectStore {
             params![id.to_string(), target_owner_kind, source],
         )?;
         if source == "chapter" && target == NodeKind::Section {
-            convert_direct_scenes_to_chapter_children(&tx, id, &self.root)?;
+            convert_direct_scenes_to_structural_children(
+                &tx,
+                Some(id),
+                NodeKind::Chapter,
+                None,
+                &self.root,
+            )?;
         }
         tx.execute_batch(
             "CREATE TRIGGER structural_node_kind_not_content_unit BEFORE UPDATE OF kind ON structural_node BEGIN

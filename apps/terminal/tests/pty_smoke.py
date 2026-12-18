@@ -375,6 +375,7 @@ def main():
     section_owned_prose_move = modes == ["section-owned-prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
     convert_outline_item_reverse = modes == ["convert-outline-item-reverse"]
+    convert_outline_scene_round_trip = modes == ["convert-outline-scene-round-trip"]
     convert_card_outline_item = modes == ["convert-card-outline-item"]
     delete_card_chapter = modes == ["delete-card-chapter"]
     card_outline_depth = modes == ["card-outline-depth"]
@@ -13448,6 +13449,49 @@ def main():
                 raise AssertionError("application did not exit cleanly after outline conversion")
             direction = "chapter to section" if convert_outline_item_reverse else "section to chapter"
             print(f"PTY outline conversion passed: selected item converted {direction} and persisted.")
+            return
+
+        if convert_outline_scene_round_trip:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Scene to Convert" in row, "down"):
+                raise AssertionError("the Scene to convert was not selectable")
+            start = open_outline_menu()
+            select_visible_menu_item("Change Outline Type…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Change Outline Type", b"Scene to Convert", b"Chapter"), start, timeout=3.0
+            ):
+                raise AssertionError("the Scene conversion dialogue was not visible")
+            os.write(master, b"\x1b[B")
+            read_for(0.1)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Converted", b"Scene to Convert", b"Chapter"), start, timeout=3.0):
+                raise AssertionError("the Scene did not convert to a Chapter")
+
+            start = open_outline_menu()
+            select_visible_menu_item("Change Outline Type…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Change Outline Type", b"Scene to Convert", b"Scene"), start, timeout=3.0
+            ):
+                raise AssertionError("the converted Chapter could not be converted back to a Scene")
+            os.write(master, b"\x1b[B")
+            read_for(0.1)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Converted", b"Scene to Convert", b"Scene"), start, timeout=3.0):
+                raise AssertionError("the Chapter did not convert back to its Scene identity")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after Scene conversion round trip")
+            print("PTY outline conversion passed: Scene ↔ Chapter preserved author-facing identity and returned to Outline.")
             return
 
         if duplicate_outline_scene:

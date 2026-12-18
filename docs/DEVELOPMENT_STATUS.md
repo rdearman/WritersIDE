@@ -12906,3 +12906,15 @@ Book→Section/Chapter/Scene; Section→Section/Chapter/Scene; Chapter→Section
 Scene→none. “Part” is documented as a Section title. All consumers are directed
 to apply the same matrix; recursive Scene support remains outside Beta 1
 acceptance.
+
+HIER-04 direct conversion was then completed for active Outline selections:
+Change Outline Type now accepts Scenes, Sections and Chapters. Scene↔Section/
+Chapter conversions preserve the stable identity and prose buffer, transfer
+typed metadata between owner kinds, and keep Scene relationship rows on the
+archived Scene identity for reverse conversion. Publication inclusion also
+moves to/from the content-unit exclusion record. Unplaced Scenes convert to a
+visible Book-root item. Structural items with children cannot become leaf
+Scenes; invalid parent/type combinations fail transactionally. Terminal focused
+tests pass 4/4, storage conversion tests pass 2/2, the production Scene↔Chapter
+PTY round trip passes 1/1 (17.80s), and populated Section↔Chapter subtree PTY
+passes 1/1 (24.66s). Human acceptance and T4 remain open.
