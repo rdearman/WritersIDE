@@ -1,5 +1,10 @@
 # 18 December 2026 — shared inactive-pane rendering checkpoint
 
+Current package is Alpha 173 from `18d3e7b50e60bd9d36d44093641806beda6d9795`
+(`test-builds/alpha-uat-173-18d3e7b`); `current-test` points to it. Clean
+isolated release build, integrity and launch smokes passed. T4 was not run;
+human acceptance is pending.
+
 ## 18 December 2026 — Reference Library unfocused pane correction
 
 Confirmed and corrected a further shared-renderer gap: inactive Reference
