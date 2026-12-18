@@ -1,14 +1,19 @@
-# 18 December 2026 — Alpha 176 registered workspace panes
+# 18 December 2026 — Alpha 177 pane rendering checkpoint
 
-Alpha 176 is verified at `test-builds/alpha-uat-176-78d80dd` from source
-`78d80dde0c1391c1715299231b6ad1c02c485a9e`; `test-builds/current-test` points
+Alpha 177 is verified at `test-builds/alpha-uat-177-7841f37` from source
+`7841f37ed97166d4b8bfbd2bb4d07fea5ce3bb12`; `test-builds/current-test` points
 to it. The isolated release build, sample integrity, diagnostic and
 sample-open/clean-exit, pane-prefix, relocation and checksum checks passed. The
-focused TestBackend renderer test for Dashboard, Plot Grid, Timeline, Revisions,
-Assemblies and Planning Boards passes (1/1), as do the Analytics inactive-pane
-and selected-passage tests. Strict terminal Clippy, formatting and diff checks
-pass. Full T4 was not run; human acceptance is pending. See package
-`VERIFICATION.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`.
+focused inactive Revision diff renderer test and existing production named
+snapshot compare/selective-restore PTY pass (1/1 and 12.91 s); strict terminal
+Clippy, formatting and diff checks pass. Full T4 was not run; human acceptance
+is pending. See package `VERIFICATION.md`, `KNOWN-LIMITATIONS.md` and
+`UAT-CHECKLIST.md`.
+
+Alpha 176's six-view inactive renderer test, Alpha 175's Analytics selection
+snapshot, and Alpha 174's Reference Library/Research/Issues/Story Bible retests
+remain applicable. This change addresses visible content ownership, not full
+interactive parity of every workspace.
 
 This extends the shared inactive renderer so project-backed workspaces remain
 visible while another pane receives keyboard input. Analytics selected-passage
@@ -24,7 +29,7 @@ Revision diff state is stored per pane, but the common inactive renderer only
 showed the snapshot list. It now displays the registered pane's selected
 snapshot and diff. The TestBackend regression passes (1/1), as does the
 production named-snapshot compare/selective-restore PTY (1/1, 12.91 s). Strict
-Clippy, formatting and diff checks pass. Alpha 176 predates this change; human
+Clippy, formatting and diff checks pass. Alpha 177 packages this change; human
 acceptance and T4 remain open. Checklist: `tools/ALPHA_177_UAT_CHECKLIST.md`.
 
 Alpha 174 package verification (historical): isolated release build, synthetic

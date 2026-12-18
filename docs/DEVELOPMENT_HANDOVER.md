@@ -1,15 +1,16 @@
 # Beta 1 development handover — 18 December 2026
 
-Latest verified package is Alpha 176 from
-`78d80dde0c1391c1715299231b6ad1c02c485a9e` at
-`test-builds/alpha-uat-176-78d80dd`; `current-test` points there. Run
+Latest verified package is Alpha 177 from
+`7841f37ed97166d4b8bfbd2bb4d07fea5ce3bb12` at
+`test-builds/alpha-uat-177-7841f37`; `current-test` points there. Run
 `./test-builds/current-test/run.sh`. Isolated locked release build, synthetic
 sample integrity, diagnostic and sample-open/clean-exit, pane-prefix,
-relocation and checksum smokes passed. Focused registered-workspace rendering
-and Analytics pane tests, strict terminal Clippy, formatting and diff checks
-passed. Full T4 was not run; human acceptance is pending. Alpha 174 and 175
-remain immutable fallbacks. Retest using the packaged `UAT-CHECKLIST.md` (source
-checklist: `tools/ALPHA_176_UAT_CHECKLIST.md`).
+relocation and checksum smokes passed. Focused TestBackend inactive-workspace
+and revision-diff tests, the production revision compare/selective-restore PTY,
+strict terminal Clippy, formatting and diff checks passed. Full T4 was not run;
+human acceptance is pending. Alpha 175 and 176 remain immutable fallbacks.
+Retest using the packaged `UAT-CHECKLIST.md` (source checklist:
+`tools/ALPHA_177_UAT_CHECKLIST.md`).
 
 The first Alpha 174 package smoke hit the prefix-restore exit-backup timeout.
 The exact production prefix test passed on the optimized current-source build
@@ -83,7 +84,7 @@ TestBackend regression confirms the named snapshot plus old/new text remains
 visible while Editor has focus (1/1). The existing production named-snapshot
 compare/selective-restore PTY passes (1/1, 12.91 s); strict terminal Clippy,
 formatting and diff checks pass. Alpha 176 predates this change. Human
-acceptance remains pending; package it at the next coherent pushed checkpoint.
+acceptance remains pending. Alpha 177 packages this correction.
 
 ## Previous coherent checkpoint — Alpha 172 (`dcae64e4`)
 
