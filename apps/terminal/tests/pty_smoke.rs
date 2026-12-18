@@ -11937,11 +11937,20 @@ fn production_pty_sustained_typing_autosaves_and_reopens_exact_manuscript_text()
 
     let trace: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&trace_path).unwrap()).unwrap();
+    let samples = trace["samples"].as_array().into_iter().flatten();
     let mut render_latencies = trace["samples"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|sample| sample["input_to_render_us"].as_u64())
+        .collect::<Vec<_>>();
+    let mut handler_latencies = samples
+        .clone()
+        .filter_map(|sample| sample["handler_us"].as_u64())
+        .collect::<Vec<_>>();
+    let mut draw_latencies = samples
+        .clone()
+        .filter_map(|sample| sample["draw_us"].as_u64())
         .collect::<Vec<_>>();
     assert!(
         render_latencies.len() >= 500,
@@ -11950,22 +11959,43 @@ fn production_pty_sustained_typing_autosaves_and_reopens_exact_manuscript_text()
     render_latencies.sort_unstable();
     let p95 = render_latencies[(render_latencies.len() * 95 / 100).min(render_latencies.len() - 1)];
     let max = render_latencies.last().copied().unwrap_or_default();
-    let autosaves = trace["persistence"]
+    handler_latencies.sort_unstable();
+    draw_latencies.sort_unstable();
+    let p95_at =
+        |values: &[u64]| values[(values.len() * 95 / 100).min(values.len().saturating_sub(1))];
+    let autosave_durations = trace["persistence"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|sample| sample["operation"] == "autosave")
-        .count();
+        .filter_map(|sample| sample["duration_us"].as_u64())
+        .collect::<Vec<_>>();
+    let autosaves = autosave_durations.len();
+    let autosave_max = autosave_durations.iter().copied().max().unwrap_or_default();
+    let autosave_sessions = trace["persistence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|sample| sample["operation"] == "autosave_session")
+        .filter_map(|sample| sample["duration_us"].as_u64())
+        .collect::<Vec<_>>();
+    let autosave_session_max = autosave_sessions.iter().copied().max().unwrap_or_default();
     assert!(
         autosaves >= 1,
         "the sustained production typing interval must cross the bounded autosave deadline; trace: {trace}"
     );
     eprintln!(
-        "sustained production typing: 7 paragraphs, {} characters, {} input/render samples, p95={}ms, max={}ms, autosave checkpoints={autosaves}",
+        "sustained production typing: 7 paragraphs, {} characters, {} input/render samples, end-to-end p95={}ms/max={}ms, handler p95={}ms, draw p95={}ms, autosave max={}ms ({} saves), session-save max={}ms ({} saves)",
         expected.chars().count(),
         render_latencies.len(),
         p95 / 1_000,
-        max / 1_000
+        max / 1_000,
+        p95_at(&handler_latencies) / 1_000,
+        p95_at(&draw_latencies) / 1_000,
+        autosave_max / 1_000,
+        autosaves,
+        autosave_session_max / 1_000,
+        autosave_sessions.len()
     );
 }
 
