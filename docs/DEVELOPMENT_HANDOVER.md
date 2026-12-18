@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 169; latest source: `400703ab`)
+# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 170; latest source: `999b70a6`)
 
 ## Current corrective increment — preserve pane view state during Spell Check follow
 
@@ -14,7 +14,7 @@ separate highlight and retained author panes. Three spelling state tests pass.
 Production PTYs pass for shared-origin Spell Check (13.12s), Grammar Escape
 (17.43s), Thesaurus replacement/reopen (43.57s), and Spell Check Escape
 (8.61s). Strict warnings-denied terminal Clippy, formatting and diff checks
-pass. Human retest, other pane layouts and a complete temporary-activity matrix remain open. This corrective source is committed and pushed as `b49a0dc2`, but not yet packaged; latest package remains exploratory Alpha 169.
+pass. Human retest, other pane layouts and a complete temporary-activity matrix remain open. The correction is in pushed source `b49a0dc2` and Alpha UAT 170, built from `999b70a60572d654723d3a46cf4f5ea6b0cfe99e`. Its isolated release build, sample database integrity, checksums, startup/sample-open/clean-exit, diagnostics sidebar and packaged pane-prefix smokes passed. Full T4 was not run; human acceptance is pending. Launch with `./test-builds/current-test/run.sh`.
 
 ## Current corrective increment — Grammar finding re-anchoring
 
