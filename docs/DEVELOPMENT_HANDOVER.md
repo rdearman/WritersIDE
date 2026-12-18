@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `ce586729`; latest package: Alpha 163)
 
-Latest pushed revision: `74996db7c1f979dc144940daf8020d414c2f200b`. `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane, character, snapshot and bulk-authoring evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
+Latest pushed revision: `46fee3378bda47a2a650dbfa295cf6c2e76262b3` (before this checkpoint’s status update). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane, character, snapshot, bulk-authoring and publication evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
 ## Alpha UAT 163 package checkpoint
 
@@ -72,6 +72,10 @@ Inspection of `/tmp/wide-wod-focused-group.log` showed the isolated failure occu
 ## Current-source bulk outline acceptance journey
 
 `bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy_five_scenes` passed 1/1 in 18.03s. Starting from a new project whose only prior Section is archived, the actual Outline menu/dialogue creates 25 ordered Chapters and 75 ordered Scenes (three per Chapter); after quit/reopen the test verifies exact titles, hierarchy, counts and order for all records. This addresses the reproducible SQLite root-position regression fixture and author-facing discoverability, but remains automated evidence, not human acceptance. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy_five_scenes -- --exact --nocapture`.
+
+## Current-source populated subtree conversion
+
+`populated_subtree_conversion_round_trips_through_the_production_pty` passed 1/1 in 26.64s. The production Outline UI converts populated nested Sections with Chapters to the approved Chapter/Scene structure and back, with save/reopen between transformations. The test verifies stable identities, topology, prose, synopses, budgets, typed custom/entity metadata and Scene associations. It is targeted Linux evidence; human acceptance of B33 and full T4 remain open. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke populated_subtree_conversion_round_trips_through_the_production_pty -- --exact --nocapture`.
 
 ## Current-source publication metadata and compilation
 
