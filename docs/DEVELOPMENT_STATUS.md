@@ -12772,7 +12772,12 @@ Current uncommitted corrective work fixes three Analysis report groupings and
 revises stale PTY navigation/assertions for the production report tree. Three
 unit cases pass, the analysis production PTY group passes 13/13, and the
 live-count/paste/undo-redo/autosave/save/reopen production PTY passes 1/1.
-Strict terminal Clippy, formatting, Python syntax and diff checks pass. Human
-acceptance remains open; no full T4 rerun has been started. Current next task:
-commit this correction, then isolate another reproducible Beta 1 authoring
-failure from the retained T4 log.
+Two additional stale harness assumptions are corrected: the SIGHUP recovery
+test now accepts WIDE's caught-signal clean exit while still verifying recovery
+content, and the external Unicode review test chooses the explicit exit-anyway
+path when external conflict makes a consistent backup impossible. Both PTYs
+pass individually, preserving recovery and conflict checks. Strict terminal
+Clippy, formatting, Python syntax and diff checks pass. Human acceptance remains
+open; no full T4 rerun has been started. Current next task: commit the harness
+corrections, then isolate another reproducible Beta 1 authoring failure from
+the retained T4 log.

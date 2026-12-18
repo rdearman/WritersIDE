@@ -102,8 +102,12 @@ def main():
             os.close(master)
             raise AssertionError("application did not terminate after the simulated SSH hangup")
         os.close(master)
-        if not os.WIFSIGNALED(status) or os.WTERMSIG(status) != signal.SIGHUP:
-            raise AssertionError(f"PTY process did not receive SIGHUP: wait status {status}")
+        # WIDE installs a SIGHUP handler that checkpoints recoverable content
+        # and then exits normally. The recovery assertions below are the
+        # acceptance condition; expecting the kernel's default signal status
+        # would reject the intended graceful-shutdown behavior.
+        if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+            raise AssertionError(f"PTY did not complete its SIGHUP shutdown cleanly: wait status {status}")
     else:
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)

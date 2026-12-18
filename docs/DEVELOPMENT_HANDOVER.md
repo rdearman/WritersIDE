@@ -31,6 +31,22 @@ isolating reproducible production failures, prioritizing retained Beta 1
 authoring, data-integrity and pane workflows. Re-run T4 only at a coherent
 integration checkpoint and retain all failure diagnostics.
 
+## Additional focused T4 failure classification — 18 December 2026
+
+Two more failed PTY journeys have now been reproduced and corrected in the
+harness without changing runtime behavior. The staged SIGHUP recovery test
+incorrectly required kernel-default signal termination even though WIDE's
+installed handler performs a recovery checkpoint and exits status 0; the test
+now requires clean handler exit and still reopens the project to verify both
+previous and autosaved draft text before explicit discard. The read-only
+external Unicode review left its external-file conflict unresolved, correctly
+making a consistent exit backup unavailable; the test now selects the visible
+explicit `Exit Anyway` action and the Rust integration assertions still verify
+the external text remains byte-for-byte unchanged and the conflict remains
+detectable after reopen. Both production PTYs pass (1/1 each). These findings
+are harness/interaction expectation corrections, not confirmed data-loss
+defects; preserve the original T4 failures in the log.
+
 Latest pushed implementation/test revision: `190d2a80` (Save All external-conflict PTY and handover/register update; application source remains `c8ce75dd`). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover/register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion, proofreading, import and plot analytics evidence. The latest sustained typing trace splits end-to-end 58 ms p95 latency into 5 ms handler p95 and 50 ms draw p95; autosave and session-save maxima are 16 ms and 6 ms, respectively. Alpha 164 packages revision `43d316f1` and includes the signal checkpoint, sustained-typing instrumentation and synchronized Write or Die PTY changes, alongside the refreshed limitations note. The latest package is Alpha 164 from `43d316f1`; test-only activity Escape coverage and subsequent documentation postdate that package. No T4 or human acceptance is claimed. Protected untracked `.serena/`, `UAT/` and Python cache paths remain untouched.
 
 ## Current-source keybinding and backup regression checkpoint — 18 December 2026

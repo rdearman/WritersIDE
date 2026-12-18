@@ -13560,6 +13560,20 @@ def main():
             if not wait_for_screen_fragments((b"Keep Work (k)",), timeout=5.0):
                 raise AssertionError("quit did not offer to keep the external working version")
             os.write(master, b"k")
+            if not wait_for_screen_fragments(
+                (b"Retry Backup (r)", b"Exit Anyway (x)", b"Cancel Exit (Esc)"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "external manuscript conflict did not retain the explicit exit safety choices; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            # The read-only Unicode review intentionally leaves the external
+            # content conflict unresolved. A consistent backup cannot be
+            # claimed for that project, so select the application's explicit
+            # Exit Anyway action and verify below that the external file stays
+            # byte-for-byte unchanged and the conflict remains detectable.
+            os.write(master, b"x")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
