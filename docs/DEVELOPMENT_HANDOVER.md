@@ -12,20 +12,23 @@ diagnostic sidebar PTY passed. Full T4 was not run; human acceptance is
 pending. The package is immutable and exploratory; see its manifest,
 verification, limitations and checklist.
 
-**Current uncommitted correction:** Alpha 167-05 F4 from Scene Metadata was
-reproduced in a production PTY. `open_scene` changed the view to Editor but
-left the pane's `follow_context` flag enabled; the subsequent follow-refresh
-reclassified that same buffer as `scene-card:<id>`, leaving Metadata rendered.
-Opening Scene or structural prose now clears follow-context ownership. Alpha
-167-06 is also addressed: when focus moves to an editor pane,
-`focus_manual_pane` refreshes linked inspectors from that pane's scene. A
-focused state test and four-pane production PTY verify F4 restores prose,
-Scene Metadata can be reopened, and the inspector follows another scene on
-editor focus then returns to the original editor scene. The PTY passes 1/1
-(43.27s), including saved synopsis values after reopen; the unit test passes
-1/1; strict terminal Clippy, format, PTY Python syntax and diff checks pass.
-Alpha 168 does not contain these corrections;
-human retest is pending. Commit/push and record on #105 before the next Alpha.
+**Latest pushed source:** `949b2a34d4e8a7b17f529126ec9911bde5b83ad5` on
+`origin/master`. Since Alpha 168, two focused fixes address UAT 167-05/06:
+F4 from linked Scene Metadata now clears its follow lifecycle when the pane
+becomes a manuscript editor, and linked metadata refreshes when focus transfers
+between manuscript panes. The four-pane production PTY verifies F4, View-menu
+reopen, linked synopsis changes across pane focus, save/reopen and distinct
+rendered panes (1/1, 43.27s); the focused state test passes 1/1. Human retest
+and T4 remain open.
+
+Current bounded correction: UAT 167-01 shared file-selection focus was shown
+only by the word “focused”, while both browser regions had identical borders.
+The shared browser now uses a double-line border for whichever region owns
+keyboard focus, and a single-line border for the other; the visual distinction
+does not depend on colour. The targeted TestBackend render regression checks
+both focus destinations (1/1). Formatting and focused terminal tests pass so
+far; strict Clippy and commit/push remain. Alpha 168 does not contain the
+subsequent fixes. Windows Terminal/tmux human acceptance remains open.
 
 Alpha 167 remains preserved as the previous immutable fallback at
 `test-builds/alpha-uat-167-d3af1f1`. Commit
@@ -63,9 +66,9 @@ Pane 2 correctly received the command. The test now explicitly focuses Pane
 and human acceptance remain unverified. The test/doc update is committed in
 `f716d40554a9ea542229c0d13db6f990ba0cda2d`, the packaged source.
 
-Next actions: continue the actionable Alpha 167 Beta 1 defects, starting with
-the F4/Outline↔Manuscript transition and linked Scene Metadata identity
-findings. Do not run T4 during routine Alpha work.
+Next actions: verify and commit the bounded file-browser focus correction, then
+select the next actionable retained Beta 1/UAT defect from #105. Do not run T4
+during routine Alpha work.
 
 ## Previous resume checkpoint — 18 December 2026, 15:23 UTC
 

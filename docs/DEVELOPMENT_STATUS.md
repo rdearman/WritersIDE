@@ -1,3 +1,14 @@
+# 18 December 2026 — Alpha 167-01 file-browser focus visibility
+
+The shared terminal file browser previously identified the active region only
+with the word “focused”; both regions had the same border. The active
+directory-tree or contents region now uses a double-line border while the
+inactive region retains a single-line border, so focus is distinguishable
+without colour. The focused TestBackend render test checks both focus targets
+and passed 1/1. `cargo fmt --all --check` passes. Strict Clippy and commit/push
+are pending. Alpha 168 and `current-test` predate this change. Human acceptance
+and T4 remain open.
+
 # 18 December 2026 — Alpha 167-05 F4 manuscript return from Scene Metadata
 
 Reproduced the reported failure in the production PTY: F4 opened the correct

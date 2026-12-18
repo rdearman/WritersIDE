@@ -50521,6 +50521,22 @@ fn tutorial_key_is_expected(state: &AppState, key: KeyEvent) -> bool {
     }
 }
 
+fn file_browser_region_block(title: &'static str, focused: bool) -> Block<'static> {
+    Block::default()
+        .title(format!(" {title} "))
+        .borders(Borders::ALL)
+        .border_type(if focused {
+            BorderType::Double
+        } else {
+            BorderType::Plain
+        })
+        .border_style(if focused {
+            Style::default().fg(Color::Cyan)
+        } else {
+            Style::default()
+        })
+}
+
 fn pane_frame(number: u8, title: &str, focused: bool) -> Block<'static> {
     Block::default()
         .title(format!(" Pane {number} · {title} "))
@@ -58058,15 +58074,10 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         .collect::<Vec<_>>();
     f.render_stateful_widget(
         List::new(left)
-            .block(
-                Block::default()
-                    .title(if browser.focus == 0 {
-                        "Directory tree · focused · Home/root"
-                    } else {
-                        "Directory tree · Home/root"
-                    })
-                    .borders(Borders::ALL),
-            )
+            .block(file_browser_region_block(
+                "Directory tree · Home/root",
+                browser.focus == 0,
+            ))
             .highlight_symbol("▸ ")
             .highlight_style(Style::default().bg(Color::Blue).fg(Color::White)),
         columns[0],
@@ -58083,22 +58094,14 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         List::new(right)
             .highlight_symbol("▸ ")
             .highlight_style(Style::default().bg(Color::Blue).fg(Color::White))
-            .block(
-                Block::default()
-                    .title(
-                        if browser.purpose == FileBrowserPurpose::OpenProject && browser.focus == 1
-                        {
-                            "Projects · focused"
-                        } else if browser.purpose == FileBrowserPurpose::OpenProject {
-                            "Projects"
-                        } else if browser.focus == 1 {
-                            "Folder contents · focused"
-                        } else {
-                            "Folder contents"
-                        },
-                    )
-                    .borders(Borders::ALL),
-            ),
+            .block(file_browser_region_block(
+                if browser.purpose == FileBrowserPurpose::OpenProject {
+                    "Projects"
+                } else {
+                    "Folder contents"
+                },
+                browser.focus == 1,
+            )),
         columns[1],
         &mut ListState::default()
             .with_selected((!browser.entries.is_empty()).then_some(browser.selected)),
@@ -113698,6 +113701,61 @@ mod tests {
             .handle_file_browser_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT))
             .unwrap();
         assert_eq!(state.file_browser.as_ref().unwrap().focus, 2);
+    }
+
+    #[test]
+    fn file_browser_active_region_uses_double_border_for_both_focus_targets() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .start_file_browser(FileBrowserPurpose::OpenProject)
+            .unwrap();
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        let area = diagnostics::workspace_area(Rect::new(0, 0, 100, 30));
+        let popup = Rect {
+            x: area.x + 1,
+            y: area.y + 1,
+            width: area.width.saturating_sub(2),
+            height: area.height.saturating_sub(2),
+        };
+        let outer = Block::default().borders(Borders::ALL);
+        let inner = outer.inner(popup);
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Min(5),
+                Constraint::Length(1),
+                Constraint::Length(1),
+                Constraint::Length(1),
+                Constraint::Length(1),
+                Constraint::Length(1),
+                Constraint::Length(1),
+                Constraint::Length(2),
+            ])
+            .split(inner);
+        let columns = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(38), Constraint::Percentage(62)])
+            .split(chunks[0]);
+
+        for (focused, expected_left, expected_right) in [(0, "╔", "┌"), (1, "┌", "╔")] {
+            state.file_browser.as_mut().unwrap().focus = focused;
+            terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+            let buffer = terminal.backend().buffer();
+            assert_eq!(
+                buffer[(columns[0].x, columns[0].y)].symbol(),
+                expected_left,
+                "focus {focused} must be visually distinct on the directory tree"
+            );
+            assert_eq!(
+                buffer[(columns[1].x, columns[1].y)].symbol(),
+                expected_right,
+                "focus {focused} must be visually distinct on folder contents"
+            );
+        }
     }
 
     #[cfg(unix)]
