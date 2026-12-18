@@ -1,3 +1,24 @@
+# 18 December 2026 — Project Discard preserves external attachments/templates
+
+`ProjectStore::discard_project_changes` previously restored every file in the
+explicit-save manifest, including author-owned attachments and templates with
+no storage-level working revision. A focused regression reproduced the
+overwrite: external edits and additions were replaced by the saved baseline.
+Discard now restores managed manuscript state while retaining current
+`attachments/` and `templates/` paths; the storage test verifies edits,
+additions and deletions survive while unsaved manuscript structure is
+discarded. The production Save/Discard/reopen PTY also changes an attachment
+externally during the discard workflow and verifies the bytes survive. Tests:
+`cargo test --offline -p story-storage project_save::tests -- --nocapture`
+(16/16), and
+`cargo test --offline -p writers-ide-terminal --test pty_smoke project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_through_reopen -- --exact --nocapture`
+(1/1). Storage and terminal all-target Clippy with `-D warnings`, formatting,
+Python syntax and diff checks pass. Linux tmux prefix PTY passes outside the
+sandbox (1/1, 16.41s). This does not claim T4 or human acceptance. The visible
+Discard message now says attachments/templates are retained; that transient
+message is not asserted in the PTY because exit can precede a redraw. A
+focused explicit-save divergence/indicator follow-up remains under #38/#70.
+
 # 18 December 2026 — 64 KiB production rendering latency correction
 
 Pushed implementation `489200a2` replaces a per-line full-projection scan in

@@ -4738,6 +4738,7 @@ def main():
                 os.write(master, b"d")
                 if not wait_for_screen_fragments((b"Save Scratch", b"Keep Scratch", b"Discard Scratch"), timeout=3.0):
                     raise AssertionError("Discard Project did not offer separate Scratch Save/Keep/Discard choices")
+                pathlib.Path(os.environ["WIDE_PTY_EXTERNAL_ATTACHMENT"]).write_bytes(b"external image bytes")
                 os.write(master, b"k")
             else:
                 switch_buffer("Arrival")

@@ -1,6 +1,33 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 167)
 
-## Resume checkpoint — 18 December 2026, 15:23 UTC
+## Resume checkpoint — 18 December 2026, current working tree
+
+The latest packaged UAT remains Alpha 167 at
+`test-builds/alpha-uat-167-d3af1f1`; it is not modified. The current working
+tree has an uncommitted, focused #38/#70 safety correction: project Discard no
+longer restores or removes external attachment/template paths that have no
+storage-level working revision. A new storage test reproduced the prior
+overwrite and now verifies external attachment/template edits, additions and
+deletions survive while unsaved manuscript structure is discarded. The
+production Save/Discard/reopen PTY modifies an attachment externally during
+the real workflow and verifies its bytes remain. Targeted tests pass: storage
+project-save tests 16/16, production PTY 1/1; strict Clippy on story-storage
+and terminal, format, PTY Python syntax and diff checks pass. The tmux-wrapped
+pane-prefix production PTY passes on the host outside the sandbox (1/1,
+16.41s). T4 and human acceptance remain open.
+
+Changed source: `crates/story-storage/src/project_save.rs`,
+`apps/terminal/src/main.rs`, `apps/terminal/tests/pty_smoke.rs`, and
+`apps/terminal/tests/pty_smoke.py`. Updated the Beta completion register to
+mark #88/B30 as explicitly deferred for Beta 1 by #120 while preserving its
+existing implementation and tests. `.serena/`, `UAT/`, and generated Python
+cache paths are untracked user/local data and must not be staged.
+
+Next actions: inspect the final diff, post evidence to #38/#70, commit/push
+only the five intended source/doc files, then continue the next independently
+actionable retained Beta 1 item. Do not run T4 during routine Alpha work.
+
+## Previous resume checkpoint — 18 December 2026, 15:23 UTC
 
 Latest pushed source is `489200a2` (`perf(terminal): avoid repeated full
 projection scans`). Alpha 167 remains the latest immutable package from

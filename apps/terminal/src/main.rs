@@ -27829,7 +27829,7 @@ impl AppState {
                 .into());
             }
             self.project_persistence_failed = false;
-            self.message = "Changes since the last explicit Save discarded".into();
+            self.message = "Project changes discarded · attachments and templates retained".into();
             Ok(())
         })
     }
@@ -72165,7 +72165,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         return Ok(false);
                     }
                     s.mode = None;
-                    s.message = "Project changes discarded; restored the last explicit Save".into();
+                    s.message =
+                        "Project changes discarded · attachments and templates retained".into();
                     return Ok(true);
                 }
                 KeyCode::Char('r' | 'R') => {

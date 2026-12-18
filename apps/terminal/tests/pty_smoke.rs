@@ -12900,6 +12900,10 @@ fn project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "Original project passage.")
         .unwrap();
+    let attachment = project.join("attachments/cover.png");
+    std::fs::create_dir_all(attachment.parent().unwrap()).unwrap();
+    std::fs::write(&attachment, b"saved image bytes").unwrap();
+    app.save_project_state().unwrap();
     let node_count = app.list_structural_nodes().unwrap().len();
     drop(app);
     std::fs::write(root.path().join("occupied.txt"), "External file.").unwrap();
@@ -12913,6 +12917,7 @@ fn project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_
             .arg(root.path())
             .arg(mode)
             .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &manuscript)
+            .env("WIDE_PTY_EXTERNAL_ATTACHMENT", &attachment)
             .output()
             .expect("run project persistence/recovery in the production PTY");
         assert!(
@@ -12938,6 +12943,7 @@ fn project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_
         std::fs::read_to_string(root.path().join("uat-scratch.txt")).unwrap(),
         "SCRATCH-RECOVERY"
     );
+    assert_eq!(std::fs::read(&attachment).unwrap(), b"external image bytes");
 }
 
 #[cfg(target_os = "linux")]

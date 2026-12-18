@@ -382,6 +382,15 @@ impl ProjectStore {
         paths.extend(manifest.files.keys().cloned());
         let mut changes = Vec::new();
         for relative_path in paths {
+            // Attachments and project templates are author-owned files without
+            // a storage-level working revision. A Discard must not silently
+            // replace externally edited files or remove additions. Leaving
+            // these paths intact may leave the explicit-save baseline dirty;
+            // the next project status/save reports that divergence.
+            if relative_path.starts_with("attachments/") || relative_path.starts_with("templates/")
+            {
+                continue;
+            }
             let contents = if let Some(expected) = manifest.files.get(&relative_path) {
                 let bytes = fs::read(base.join(&relative_path))?;
                 if sha256_bytes(&bytes) != *expected {
@@ -925,6 +934,45 @@ mod tests {
             baseline
         );
         assert_eq!(fs::read(immutable).unwrap(), immutable_before);
+    }
+
+    #[test]
+    fn discard_restores_manuscript_but_preserves_external_attachment_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut store = ProjectStore::create(&root, "Baseline").unwrap();
+        fs::create_dir_all(root.join("attachments")).unwrap();
+        fs::create_dir_all(root.join("templates")).unwrap();
+        fs::write(root.join("attachments/cover.png"), b"saved cover").unwrap();
+        fs::write(root.join("attachments/removed.png"), b"saved image").unwrap();
+        fs::write(root.join("templates/letter.md"), b"saved template").unwrap();
+        let saved_scene = store.create_unplaced_scene("Saved scene").unwrap();
+        store.save_project_state().unwrap();
+
+        let working_scene = store.create_unplaced_scene("Working scene").unwrap();
+        fs::write(root.join("attachments/cover.png"), b"external cover edit").unwrap();
+        fs::remove_file(root.join("attachments/removed.png")).unwrap();
+        fs::write(root.join("attachments/external.png"), b"external addition").unwrap();
+        fs::write(root.join("templates/letter.md"), b"external template edit").unwrap();
+
+        store.discard_project_changes().unwrap();
+
+        assert_eq!(store.load_text(saved_scene).unwrap().0, "");
+        assert!(store.get_scene(working_scene).is_err());
+        assert_eq!(
+            fs::read(root.join("attachments/cover.png")).unwrap(),
+            b"external cover edit"
+        );
+        assert!(!root.join("attachments/removed.png").exists());
+        assert_eq!(
+            fs::read(root.join("attachments/external.png")).unwrap(),
+            b"external addition"
+        );
+        assert_eq!(
+            fs::read(root.join("templates/letter.md")).unwrap(),
+            b"external template edit"
+        );
+        assert!(store.project_has_unsaved_changes_including_files().unwrap());
     }
 
     #[test]
