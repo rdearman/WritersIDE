@@ -2,13 +2,15 @@
 
 ## Alpha 167 UAT reconciliation and pane-render correction — current work
 
-Follow-up shared-buffer Grammar routing is implemented in the current working
-tree but is not yet committed: proofreading source selection now prefers the
+Follow-up shared-buffer Grammar routing is committed and pushed as `3ff23ee4`:
+proofreading source selection now prefers the
 activity's author-owned origin pane when multiple panes display the same
 scene. A production PTY opens Grammar from Pane 2 with Pane 1 showing the
 same scene, verifies Escape restores Pane 2, applies a correction, observes
 the shared edit in both panes, then reopens the project and checks persisted
-text (1/1, 23.85s). Exact highlight-color rendering, other pane allocations,
+text (1/1, 23.85s). Focused unit test passes 1/1; the existing Outline/Grammar
+isolation PTY passes 1/1 (25.40s). Formatting, Python syntax, strict terminal
+Clippy and diff checks pass. Exact highlight-color rendering, other pane allocations,
 stale finding rebasing after edits, and human acceptance remain open.
 
 All three author reports (167-01–45) are reconciled in

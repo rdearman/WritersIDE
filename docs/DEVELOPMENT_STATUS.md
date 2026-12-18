@@ -1,3 +1,15 @@
+# 18 December 2026 — Alpha 167 proofreading source-pane identity correction
+
+Pushed `3ff23ee4`. Proofreading source-follow now prefers the activity's
+originating author pane when multiple panes share the same scene buffer. The
+production Pane 2 Grammar journey applies a correction visible in both panes
+and persisted after reopening (1/1, 23.85s); focused unit and existing
+Grammar/Outline PTY regressions pass. Formatting, Python syntax, warnings-
+denied terminal Clippy and diff checks pass. This is not human acceptance and
+does not establish all pane layouts, yellow highlight rendering or stale
+finding rebasing after arbitrary edits. See the handover and Alpha 167
+reconciliation for outstanding criteria.
+
 # 18 December 2026 — Alpha 167-06/07 stronger linked-inspector regression
 
 Strengthened the production four-pane Editor/Characters/linked Scene Metadata/
