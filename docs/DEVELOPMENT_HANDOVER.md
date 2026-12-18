@@ -25,11 +25,11 @@ crate passes strict Clippy; formatting, PTY script syntax and `git diff --check`
 pass. These are focused Linux checks, not T4 or human acceptance. Alpha 173
 packages this correction for human retest.
 
-The same fallback audit found Research and Issues panes also rendered generic
-placeholder strings when inactive. Both now use a registered list-pane
-projection and preserve the pane-local selected row while showing current
-project records. A focused TestBackend regression exercises both views while a
-different Editor pane owns keyboard focus (1/1); strict terminal Clippy,
+The same fallback audit found Research, Issues and Story Bible panes also
+rendered generic placeholder strings when inactive. They now use a registered
+list-pane projection and preserve pane-local selection while showing current
+project records. A focused TestBackend regression exercises all three views
+while another Editor pane owns keyboard focus (1/1); strict terminal Clippy,
 formatting and diff checks pass. This follow-up is newer than Alpha 173 and
 still needs production package/human verification. Continue auditing the
 remaining non-editor workspaces through this common dispatch path, prioritizing

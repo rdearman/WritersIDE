@@ -51713,6 +51713,76 @@ fn draw_registered_inactive_pane(
         );
         return;
     }
+    if pane.workspace == Workspace::StoryBible {
+        let mut rows = Vec::new();
+        rows.extend(
+            state
+                .app
+                .list_characters()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|item| format!("Character · {}", item.name)),
+        );
+        rows.extend(
+            state
+                .app
+                .list_locations()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|item| format!("Location · {}", item.name)),
+        );
+        rows.extend(
+            state
+                .app
+                .list_plotlines()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|item| format!("Plotline · {}", item.name)),
+        );
+        rows.extend(
+            state
+                .app
+                .list_events()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|item| format!("Event · {} · {}", item.title, item.source_time)),
+        );
+        rows.extend(
+            state
+                .app
+                .list_approved_knowledge_claims()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|claim| {
+                    format!(
+                        "Approved knowledge · {} · {}: {} · evidence [{}:{} · {}]",
+                        claim.kind,
+                        claim.name,
+                        claim.claim,
+                        claim.source_kind,
+                        claim.source_id,
+                        claim.evidence_quote
+                    )
+                }),
+        );
+        rows.extend(
+            state
+                .app
+                .list_story_objects()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|item| format!("Object · {}", item.name)),
+        );
+        draw_registered_list_pane(
+            f,
+            pane,
+            pane_area,
+            number,
+            Workspace::StoryBible.pane_title(),
+            rows,
+        );
+        return;
+    }
     if pane.workspace == Workspace::Characters && pane.source_key == "workspace:character-matrix" {
         draw_character_relationship_matrix_for_pane(
             f,
@@ -96636,7 +96706,11 @@ mod tests {
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         app.create_research_item("Survey map", "coastal map", "text", None, None)
             .unwrap();
+        app.create_research_item("Tide records", "tide notes", "text", None, None)
+            .unwrap();
         app.create_issue("Check the coastal map").unwrap();
+        app.create_issue("Verify tide records").unwrap();
+        app.create_character("Ilyra Sen").unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.pane_bounds = pane_layout::PaneRect {
             x: 0,
@@ -96654,7 +96728,7 @@ mod tests {
             let pane = state.pane_states.get_mut(research_pane).unwrap();
             pane.workspace = Workspace::Research;
             pane.source_key = workspace_source_key(Workspace::Research);
-            pane.selected = 0;
+            pane.selected = 1;
         }
         assert!(state.focus_manual_pane(editor_pane));
 
@@ -96680,7 +96754,10 @@ mod tests {
             .collect::<String>();
         assert!(rendered.contains("Research"), "{rendered}");
         assert!(rendered.contains("Survey map"), "{rendered}");
+        assert!(rendered.contains("Tide records"), "{rendered}");
         assert!(!rendered.contains("Research view"), "{rendered}");
+        let tide_row = rendered.find("Tide records").unwrap();
+        assert_eq!(rendered[..tide_row].matches('▸').count(), 1, "{rendered}");
 
         let pane = state.pane_states.get_mut(research_pane).unwrap();
         pane.workspace = Workspace::Issues;
@@ -96705,6 +96782,37 @@ mod tests {
             .collect::<String>();
         assert!(rendered.contains("Issues"), "{rendered}");
         assert!(rendered.contains("Check the coastal map"), "{rendered}");
+        assert!(rendered.contains("Verify tide records"), "{rendered}");
+        let selected_issue = rendered.find("Verify tide records").unwrap();
+        assert_eq!(
+            rendered[..selected_issue].matches('▸').count(),
+            1,
+            "{rendered}"
+        );
+
+        let pane = state.pane_states.get_mut(research_pane).unwrap();
+        pane.workspace = Workspace::StoryBible;
+        pane.source_key = workspace_source_key(Workspace::StoryBible);
+        terminal
+            .draw(|frame| {
+                draw_registered_inactive_pane(
+                    frame,
+                    &mut state,
+                    research_pane,
+                    Rect::new(0, 0, 58, 30),
+                    &layout,
+                );
+            })
+            .unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Story Bible"), "{rendered}");
+        assert!(rendered.contains("Character · Ilyra Sen"), "{rendered}");
     }
 
     #[test]
