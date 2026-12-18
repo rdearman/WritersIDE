@@ -57,6 +57,10 @@ Inspection of `/tmp/wide-wod-focused-group.log` showed the isolated failure occu
 
 `production_pty_independent_pane_buffers_external_reference_and_focus_workflow` passed 1/1 in 151.56s. The production terminal journey exercised independent manuscript/external-text buffers, pane focus, and reference selection without changing manuscript source. Research Coverage has separate production drill-down tests. Human retest remains open for external read-only behavior, selection and clipboard, research links, cross-pane state and SSH clipboard. Reproduce with `cargo test --offline -p writers-ide-terminal --test pty_smoke production_pty_independent_pane_buffers_external_reference_and_focus_workflow -- --exact --nocapture`; this is a targeted regression, not T4.
 
+## Current-source character authoring workflow recheck
+
+`production_pty_character_authoring_workflow_is_discoverable_and_persistent` passed 1/1 in 38.15s on current source. Starting with an empty cast, the production terminal workflow uses the contextual Characters menu, creates cast members, edits dossiers repeatedly, searches names/aliases, assigns a primary plotline, creates an asymmetric directional relationship, opens the matrix and returns to profiles. Reopen verifies character roles, dossier values, plotline and both directional relationship records. Human acceptance remains open. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke production_pty_character_authoring_workflow_is_discoverable_and_persistent -- --exact --nocapture`.
+
 ## Book metadata, compiler variables and publication UI regression
 
 On the current development source, the production PTY
