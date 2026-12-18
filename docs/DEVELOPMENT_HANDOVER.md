@@ -7935,3 +7935,14 @@ expected visible prompt allowed the complete metadata workflow to finish,
 including custom field creation, rename, association editing, save/reopen and
 query checks. Exact PTY passes 1/1 in 291.20s. This is a test-reference
 correction; it does not establish human acceptance.
+
+The remapped-pane identity PTY exposed two stale diagnostic/test assumptions,
+not a manuscript-buffer routing defect. Diagnostics intentionally hashed the
+fixed `scratch-buffer:singleton` identifier because its suffix was not UUID
+hex; the PTY could not verify that new panes used the approved shared Scratch
+buffer. Diagnostics now expose only the fixed singleton name (and numbered
+singleton suffixes), while still hashing external paths. The test now checks
+the shared singleton's accumulated dirty text after successive pane split/
+close cycles rather than expecting a fresh scratch document per pane. A focused
+diagnostic privacy unit test and the complete remapped-pane recovery PTY pass;
+human acceptance remains open.

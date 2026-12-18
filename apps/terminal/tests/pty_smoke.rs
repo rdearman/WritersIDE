@@ -12790,23 +12790,25 @@ fn run_restored_pane_focus_journey(remap_identities: bool) {
             &std::fs::read(project.join(".writers-ide/session.json")).unwrap(),
         )
         .unwrap();
-        for round in 0..2 {
-            let marker = format!("PANE-ID-ROUND-{round}");
-            let recovered = snapshot["buffer_recovery"]
+        let recovered_text = (0..2)
+            .rev()
+            .map(|round| format!("PANE-ID-ROUND-{round}"))
+            .collect::<String>();
+        let recovered = snapshot["buffer_recovery"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|buffer| buffer["id"] == "scratch-buffer:singleton")
+            .expect("the shared Scratch buffer remains recoverable after its pane closes");
+        assert_eq!(recovered["lines"], serde_json::json!([recovered_text]));
+        assert_eq!(recovered["dirty"], true);
+        assert!(
+            snapshot["pane_view_states"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|buffer| buffer["lines"] == serde_json::json!([marker]))
-                .expect("closed-pane working text remains in document recovery");
-            assert_eq!(recovered["dirty"], true);
-            assert!(
-                snapshot["pane_view_states"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .all(|pane| pane["source_key"] != recovered["id"])
-            );
-        }
+                .all(|pane| pane["source_key"] != recovered["id"])
+        );
     }
     assert_eq!(
         std::fs::read_to_string(changed).unwrap(),

@@ -12834,3 +12834,9 @@ remain open.
 The Scene Custom Metadata production PTY's prompt expectation is corrected as
 well; the complete create/rename/associate/save/reopen/query workflow passes
 1/1 in 291.20s. This is a harness correction, not human acceptance.
+
+The remapped-pane identity production PTY now passes (1/1): diagnostics expose
+the fixed Scratch singleton identity needed by the assertion but continue to
+hash external paths, and recovery checks the shared Scratch contents across
+successive split/close cycles. This confirmed the singleton behavior rather
+than a new buffer per pane. Human acceptance remains open.

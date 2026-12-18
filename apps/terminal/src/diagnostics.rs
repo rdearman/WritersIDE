@@ -218,9 +218,14 @@ fn identity(value: &str) -> String {
             kind,
             "scene" | "content-unit" | "scratch-buffer" | "assembly-draft"
         )
-        && id
+        && (id
             .chars()
             .all(|character| character.is_ascii_hexdigit() || character == '-')
+            || (kind == "scratch-buffer"
+                && (id == "singleton"
+                    || id.strip_prefix("singleton:").is_some_and(|suffix| {
+                        !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+                    }))))
     {
         return value.to_owned();
     }
@@ -858,6 +863,19 @@ pub(super) fn log_path() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_identity_exposes_stable_scratch_name_but_masks_external_paths() {
+        assert_eq!(
+            identity("scratch-buffer:singleton"),
+            "scratch-buffer:singleton"
+        );
+        assert_eq!(
+            identity("scratch-buffer:singleton:2"),
+            "scratch-buffer:singleton:2"
+        );
+        assert!(identity("external:/private/author/manuscript.txt").starts_with("opaque:"));
+    }
 
     #[test]
     fn persistence_failure_preserves_categories_and_system_codes_not_private_payloads() {
