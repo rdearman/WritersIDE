@@ -56,6 +56,14 @@ was caused by failing to focus the new Pane 4 before issuing its view command;
 the screen confirmed the command was routed to Pane 2. The corrected test now
 explicitly focuses each intended pane.
 
+**Alpha 167-05 — F4 from Scene Metadata:** Reproduced and corrected in the
+current source. Opening a Scene or structural prose buffer now clears the
+linked reference's `follow_context` flag. Otherwise the ensuing follow refresh
+reclassified the just-opened manuscript buffer as a Scene Card, leaving the
+metadata view rendered. The focused state regression and production four-pane
+workflow pass (1/1 each), including F4 to prose and reopening Scene Metadata.
+Alpha 168 predates this correction; human retest remains required.
+
 | Ref | Priority | Implementation | Automated verification | Human acceptance | Remaining work / dependency |
 |---|---:|---|---|---|---|
 | #38, #70 — Discard and external asset safety | P0 data safety | Corrected and pushed in `2ba6bb10`: project Discard leaves `attachments/` and `templates/` unchanged because these author-owned files have no storage-level working revision. Discard still restores managed manuscript state; explicit-save divergence can remain and must be surfaced. | Storage project-save tests pass 16/16, including reproduced external edit/add/delete/template changes; production Save/Discard/reopen PTY passes 1/1 with external attachment modification during the real workflow. Strict Clippy, format, Python syntax, diff and Linux tmux prefix checks pass. | Open; no author retest. | Retest explicit Save/Discard, external modifications and visible saved-state reporting. Full T4 remains reserved for release preparation. |

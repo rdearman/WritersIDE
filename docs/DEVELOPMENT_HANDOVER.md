@@ -12,6 +12,17 @@ diagnostic sidebar PTY passed. Full T4 was not run; human acceptance is
 pending. The package is immutable and exploratory; see its manifest,
 verification, limitations and checklist.
 
+**Current uncommitted correction:** Alpha 167-05 F4 from Scene Metadata was
+reproduced in a production PTY. `open_scene` changed the view to Editor but
+left the pane's `follow_context` flag enabled; the subsequent follow-refresh
+reclassified that same buffer as `scene-card:<id>`, leaving Metadata rendered.
+Opening Scene or structural prose now clears follow-context ownership. The
+focused state test and real four-pane PTY pass (1/1 each); the PTY visibly
+returns to manuscript prose, back to Scene Metadata, and retains a distinct
+inactive Outliner. Strict terminal Clippy, formatting, PTY Python syntax and
+diff checks pass. Alpha 168 does not contain this correction; human retest is
+pending. Commit/push this fix and record it on #105 before the next Alpha.
+
 Alpha 167 remains preserved as the previous immutable fallback at
 `test-builds/alpha-uat-167-d3af1f1`. Commit
 `2ba6bb103732419ad5ada3af8269449a70fde9f2` is pushed and contains a focused

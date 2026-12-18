@@ -1,3 +1,20 @@
+# 18 December 2026 — Alpha 167-05 F4 manuscript return from Scene Metadata
+
+Reproduced the reported failure in the production PTY: F4 opened the correct
+scene title, but `refresh_following_scene_cards` immediately rewrote the
+focused pane's source identity to `scene-card:<id>` because the former linked
+Scene Metadata pane still had `follow_context = true`. The pane therefore
+continued rendering metadata instead of manuscript prose. Opening a Scene or
+structural prose document now clears that reference-follow lifecycle flag.
+The focused linked-metadata state test now verifies F4 converts the same pane
+to `Workspace::Editor`, source `scene:<id>`, and the correct focused scene.
+The production four-pane PTY verifies the visible manuscript prose after F4,
+returns the pane to Scene Metadata, creates a separate Outliner, and checks
+that inactive pane regions remain distinct; it passes 1/1 (36.13s). The unit
+test passes 1/1. Strict terminal Clippy, format, PTY Python syntax and diff
+checks pass. Alpha 168 predates this source correction. Human acceptance and
+T4 remain open.
+
 # 18 December 2026 — Alpha 167 four-pane rendering regression
 
 Alpha UAT 168 is packaged at `test-builds/alpha-uat-168-f716d40` from exact

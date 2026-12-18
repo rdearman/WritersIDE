@@ -6152,6 +6152,37 @@ def main():
             if not wait_for_screen_fragments((b"Saved character participation",), timeout=4.0):
                 raise AssertionError("the scene inspector did not save character participation")
 
+            # Reopen the originating manuscript in the metadata pane using
+            # the documented F4 route, then verify the pane can return to its
+            # linked inspector without closing or dismantling the workspace.
+            os.write(master, b"\x1c3")
+            if not wait_for_focused_pane(3, ("Scene Metadata",), timeout=3.0):
+                raise AssertionError("Pane 3 did not focus before the manuscript command")
+            os.write(master, b"\x1b[14~")
+            if not wait_for_pane_title(3, "Editor — Scene One", timeout=3.0):
+                snapshot = terminal_snapshot(output, screen_rows, screen_columns)
+                raise AssertionError(
+                    "F4 did not restore the linked scene's manuscript in Pane 3; screen: "
+                    + repr(snapshot)
+                    + "; Pane 3 heading: "
+                    + repr(pane_heading(3, snapshot))
+                )
+            if not wait_for_pane_fragments(3, ("The archive door stood open",), timeout=3.0):
+                raise AssertionError(
+                    "F4 opened the wrong document in the metadata pane; pane: "
+                    + repr(current_pane_text(3))
+                    + "; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1c3")
+            view_start = open_global_menu_category("View")
+            if not wait_for_screen_fragments((b"Open Scene Metadata Pane",), view_start, timeout=3.0):
+                raise AssertionError("View menu did not offer Scene Metadata from the restored editor")
+            select_visible_menu_item("Open Scene Metadata Pane")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(3, "Scene Metadata", timeout=3.0):
+                raise AssertionError("the editor pane could not return to Scene Metadata")
+
             # Reproduce Alpha 167's four-pane arrangement: retain the linked
             # inspector and create a separate Outliner while the cast remains
             # independently editable in its own pane.

@@ -26405,6 +26405,10 @@ impl AppState {
             pane.text_selection_anchor = None;
             pane.cursor = view_cursor;
             pane.scroll = view_scroll;
+            // A linked Scene Metadata view becomes an authoring buffer when
+            // the author opens its scene. It must stop following as a
+            // reference pane before the follow-refresh runs below.
+            pane.follow_context = false;
             pane.editor_selection = view_selection;
             pane.narrowed_passage = view_narrowing;
             pane.extra_cursors = view_extra_cursors;
@@ -26871,6 +26875,7 @@ impl AppState {
             pane.title = title.clone();
             pane.content.clear();
             pane.shared_scene = false;
+            pane.follow_context = false;
             pane.editor_selection = view_selection;
             pane.cursor = view_cursor;
             pane.scroll = view_scroll;
@@ -95060,6 +95065,18 @@ mod tests {
             "{rendered}"
         );
         assert!(!rendered.contains("Outline · Scene Metadata"), "{rendered}");
+
+        // F4 must replace the focused metadata-only view with its linked
+        // manuscript document rather than merely changing global workspace.
+        assert!(state.focus_manual_pane(metadata_pane_id));
+        handle(&mut state, KeyEvent::new(KeyCode::F(4), KeyModifiers::NONE)).unwrap();
+        let pane = state.pane_states.get(metadata_pane_id).unwrap();
+        assert_eq!(pane.workspace, Workspace::Editor);
+        assert_eq!(pane.source_key, format!("scene:{first}"));
+        assert_eq!(state.focused_scene_id(), Some(first));
+        state
+            .dispatch_registered_command_id("view.reference-scene-metadata")
+            .unwrap();
 
         handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
         assert!(
