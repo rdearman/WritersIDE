@@ -61,6 +61,10 @@ Inspection of `/tmp/wide-wod-focused-group.log` showed the isolated failure occu
 
 `production_pty_character_authoring_workflow_is_discoverable_and_persistent` passed 1/1 in 38.15s on current source. Starting with an empty cast, the production terminal workflow uses the contextual Characters menu, creates cast members, edits dossiers repeatedly, searches names/aliases, assigns a primary plotline, creates an asymmetric directional relationship, opens the matrix and returns to profiles. Reopen verifies character roles, dossier values, plotline and both directional relationship records. Human acceptance remains open. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke production_pty_character_authoring_workflow_is_discoverable_and_persistent -- --exact --nocapture`.
 
+## Current-source multi-document pane journey
+
+`production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard` passed 1/1 in 132.33s. In the production terminal it reorders two Scenes across Chapters, edits two distinct manuscript buffers in a three-pane layout, opens a peer view of a shared document, performs cross-pane Undo, saves, exits, reopens the layout, and verifies both exact text and persisted order. This covers the current multi-document authoring/Save path; it does not establish atomicity across file writes, full T4 or human acceptance. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard -- --exact --nocapture`.
+
 ## Book metadata, compiler variables and publication UI regression
 
 On the current development source, the production PTY
