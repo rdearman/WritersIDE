@@ -6,6 +6,13 @@ Latest pushed revision: `c8ce75dd`. `06d798d3` adds best-effort SIGHUP/SIGTERM p
 
 At exact source `c8ce75dd`, `keybinding_manager_assigns_and_dispatches_captured_alt_k_through_the_pty` passes 1/1 (12.94s), demonstrating command assignment via captured terminal input and later dispatch. `production_pty_restores_verified_backup_without_replacing_open_project` passes 1/1 (11.58s), checking restore and preservation of the open project through the production UI. These focused T2 checks do not constitute T4 or human acceptance. Logs: `/tmp/wide-keymap-current.log`, `/tmp/wide-backup-current.log`.
 
+## Current-source scratch quit decision regression — 18 December 2026
+
+`modified_scratch_can_be_saved_discarded_or_cancelled_from_the_quit_workflow`
+passes 1/1 (5.29s) at `8d08e0d2`, exercising visible Cancel/preservation, Save
+As, and explicit Discard before application exit. This is a targeted production
+PTY check, not T4 or human acceptance. Log: `/tmp/wide-scratch-current.log`.
+
 ## Current-source B31/B33 regression checkpoint — 18 December 2026
 
 At exact pushed source `c8ce75dd`, the production PTY merge workflow passes
