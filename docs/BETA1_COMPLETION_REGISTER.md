@@ -8,6 +8,8 @@
 
 The current-source focused Analysis production PTY group also passes 12/12 (157.92s), covering the retained report journeys except the recursive-Scene-parent report explicitly deferred as B34. The group includes manuscript inclusion drill-down, structural headings, selected-passage analysis, readability, semantic images/tables, issue status, character events/conflicts, metadata completeness, research coverage, scene purpose and plot coverage. This is targeted Linux production-PTY evidence only; independent analytical reference-data comparison and human acceptance remain open.
 
+Issue #43 follow-up: the Replace All production PTY now asserts visible behavior after applying the bulk preview: both Find/Replace fields are absent, the updated manuscript is back on screen, Undo restores the original, and save/reopen preserves it. Focused PTY passes 1/1 (11.52s). This strengthens observable regression coverage; human Find/Replace acceptance remains open.
+
 
 ## Release-blocking and recent UAT work
 

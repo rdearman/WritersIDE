@@ -18,6 +18,12 @@ inclusion, headings, passage analysis, readability, semantic images/tables,
 issue state, character events/conflicts, metadata, research, scene purpose
 and plots. Independent reference-data comparison and human acceptance remain.
 
+Issue #43's Replace All production PTY now verifies the actual rendered result:
+the panel fields disappear, updated prose is visible, Undo restores the
+original and save/reopen preserves it. Exact test passes 1/1 (11.52s). No
+product behavior changed; the author-facing closure requirement remains open
+for human retest.
+
 The latest #105 comment check found no new author UAT findings after the
 current package evidence. Next development continues from the retained Beta 1
 register; use targeted verification and keep author acceptance gates open.

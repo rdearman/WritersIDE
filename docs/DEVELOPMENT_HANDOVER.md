@@ -25,9 +25,10 @@ The old recursive-Scene PTY remains outside the retained Beta 1 scope because
 do not expand or require that functionality for Beta 1. The historical full
 T4 result is still failed/incomplete and has not been rerun.
 
-The working tree has no tracked implementation changes pending. Untracked
-`.serena/`, `UAT/` and Python cache directories are preserved user/work data;
-do not stage or remove them. Latest human UAT findings were checked in #105;
+The only pending application-tree change is this focused PTY assertion and
+its status documentation; no runtime implementation change is pending.
+Untracked `.serena/`, `UAT/` and Python cache directories are preserved
+user/work data; do not stage or remove them. Latest human UAT findings were checked in #105;
 the most recent comments there record existing verification only, with no new
 author finding after the Alpha 164/165 checkpoint.
 
@@ -36,6 +37,17 @@ Next: continue the retained Beta 1 backlog from
 authoring workflow. Use focused PTY/unit tests, not routine T4. Check #105 and
 #120 again at the next coherent workstream checkpoint. Keep human acceptance
 open until the author retests Alpha 165 or a later immutable package.
+
+## Focused #43 Find/Replace acceptance assertion
+
+The existing Replace All PTY now checks the visible post-action state, not
+only the result message and internal state: Find/Replace fields are gone,
+the updated manuscript is displayed, Undo restores the original prose, and
+save/reopen preserves it. Exact test
+`find_replace_replace_all_can_be_undone_and_the_original_persists` passes
+1/1 (11.52s); PTY Python syntax and diff checks pass. This is test coverage
+for already implemented behavior, not a product-code change or human
+acceptance. #43 remains open pending author retest.
 
 ## Reopen/view-menu PTY failure classification — 18 December 2026
 

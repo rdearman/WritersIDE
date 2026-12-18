@@ -14328,6 +14328,17 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Applied 2 replacement(s) to 1 scene(s)",), undo_start, timeout=4.0):
                 raise AssertionError("Replace All did not apply the two reviewed replacements")
+            replacement_screen = "\n".join(terminal_snapshot(output, 24, 80))
+            if "Find:" in replacement_screen or "Replace with:" in replacement_screen:
+                raise AssertionError(
+                    "completed Replace All left the Find and Replace panel visible: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            if "The fox waits." not in replacement_screen:
+                raise AssertionError(
+                    "completed Replace All did not return to the updated manuscript: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             os.write(master, b"\x1a")  # Ctrl+Z: undo the completed replacement operation.
             if not wait_for_screen_fragments((b"The cat waits. The cat sleeps.",), undo_start, timeout=4.0):
                 raise AssertionError(
