@@ -20962,7 +20962,6 @@ impl AppState {
             });
         }
         self.refresh_selected_spelling_suggestions();
-        self.focus_other_pane();
         self.set_spelling_review_notice(&format!("{} · N/P documents", unicode_scope_label(scope)));
         self.message =
             "Spell Check · Tab actions · Enter selected action · ↑/↓ errors · Esc closes".into();
@@ -22267,7 +22266,7 @@ impl AppState {
             self.message = "Spelling result no longer points to a valid text position".into();
             return Ok(());
         };
-        let Some(end) = editor_position_from_byte(&text, occurrence.byte_range.end) else {
+        let Some(_end) = editor_position_from_byte(&text, occurrence.byte_range.end) else {
             self.message = "Spelling result no longer points to a valid text boundary".into();
             return Ok(());
         };
@@ -22278,8 +22277,6 @@ impl AppState {
             return Ok(());
         }
         self.switch(Workspace::Editor);
-        self.editor_selection = Some(end);
-        self.cursor = start;
         let source_pane_id = self.focused_pane_id();
         if let (Some(buffer_revision), Some(source_pane)) = (
             self.editor
@@ -22292,6 +22289,8 @@ impl AppState {
                 end_byte: occurrence.byte_range.end,
                 buffer_revision,
             });
+            // Following a diagnostic changes this pane's viewport and
+            // transient highlight, not the author's edit cursor or selection.
             source_pane.scroll = start
                 .0
                 .saturating_sub(source_pane.editor_viewport_height.saturating_div(2));
@@ -22303,18 +22302,9 @@ impl AppState {
         {
             review.jumped_to_source = true;
         }
-        self.ensure_manuscript_pane_cursor_visible();
-        let selection_matches = self.selected_text().as_deref() == Some(occurrence.word.as_str());
         self.message = format!(
-            "Selected spelling occurrence '{}' at line {}, column {} · {} · manuscript unchanged",
-            occurrence.word,
-            occurrence.line,
-            occurrence.column,
-            if selection_matches {
-                "selection active"
-            } else {
-                "selection unavailable"
-            }
+            "Highlighted spelling occurrence '{}' at line {}, column {} · manuscript unchanged",
+            occurrence.word, occurrence.line, occurrence.column
         );
         if self.pane_states.get(review_pane_id).is_some() {
             self.focus_manual_pane(review_pane_id);
@@ -46319,22 +46309,6 @@ impl AppState {
             return;
         }
         self.update_editor_scroll_to_cursor_for_buffer(buffer_id);
-    }
-    /// Keep a manuscript pane following a result while another pane retains
-    /// focus (for example, when Spell Check selects an occurrence).
-    fn ensure_manuscript_pane_cursor_visible(&mut self) {
-        if self.workspace == Workspace::Editor
-            && self
-                .focused_registered_buffer()
-                .is_some_and(|buffer| !buffer.lines().is_empty())
-        {
-            self.update_editor_scroll_to_cursor();
-        }
-    }
-    fn update_editor_scroll_to_cursor(&mut self) {
-        if let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) {
-            self.update_editor_scroll_to_cursor_for_buffer(&buffer_id);
-        }
     }
     fn update_editor_scroll_to_cursor_for_buffer(&mut self, buffer_id: &str) {
         self.update_editor_scroll_to_cursor_for_buffer_with_context(buffer_id, false);
@@ -85359,6 +85333,22 @@ mod tests {
             let review = state.focused_registered_pane().unwrap();
             assert_ne!(review.pane_id, origin);
             assert!(review.spelling.is_some());
+            assert_eq!(state.focused_pane_id(), review.pane_id);
+            let source = state.pane_states.get(origin).unwrap();
+            assert_eq!(source.cursor, original_panes[0].2);
+            assert_eq!(source.editor_selection, original_panes[0].3);
+            assert_eq!(
+                source.proofreading_highlight,
+                Some(ProofreadingHighlight {
+                    start_byte: 0,
+                    end_byte: 4,
+                    buffer_revision: state
+                        .editor
+                        .get_buffer(&format!("scene:{scene}"))
+                        .unwrap()
+                        .revision,
+                })
+            );
             assert_eq!(state.selected_scene(), "Spell Check > Opening");
             let mut terminal =
                 ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
@@ -85525,7 +85515,7 @@ mod tests {
         );
         state.jump_to_selected_spelling_occurrence().unwrap();
         assert!(
-            state.message.contains("selection active"),
+            state.message.contains("Highlighted spelling occurrence"),
             "{}",
             state.message
         );
@@ -85784,7 +85774,7 @@ mod tests {
             .iter()
             .find(|pane| pane.source_key == buffer_id)
             .unwrap();
-        assert_eq!(author_pane.editor_selection, Some((0, 4)));
+        assert_eq!(author_pane.editor_selection, None);
         assert_eq!(author_pane.cursor, (0, 0));
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert_eq!(state.focused_pane_id(), origin_pane_id);

@@ -1,8 +1,26 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 169; latest source: `400703ab`)
 
+## Current corrective increment — preserve pane view state during Spell Check follow
+
+The pane lifecycle review reproduced a common view-state violation in Spell
+Check: following a diagnostic assigned the finding to the manuscript pane's
+ordinary editor cursor and selection. That conflated transient review state
+with author editing state and could destroy an existing selection. Spell Check
+now updates only the source pane's diagnostic highlight and scroll position;
+the focused activity remains the keyboard target. The redundant focus hop was
+removed. Focused regressions preserve the source pane cursor and selection
+through opening, following and dismissing the activity while verifying the
+separate highlight and retained author panes. Three spelling state tests pass.
+Production PTYs pass for shared-origin Spell Check (13.12s), Grammar Escape
+(17.43s), Thesaurus replacement/reopen (43.57s), and Spell Check Escape
+(8.61s). Strict warnings-denied terminal Clippy, formatting and diff checks
+pass. Human retest, other pane layouts and a complete temporary-activity matrix remain open. This
+corrective source is not yet committed or packaged; latest pushed source is
+`2140740f`, and latest package remains exploratory Alpha 169.
+
 ## Current corrective increment — Grammar finding re-anchoring
 
-Uncommitted work against `origin/master` `54617ab9` addresses Alpha 167-44.
+Committed and pushed revision `2140740f` addresses part of Alpha 167-44.
 Each finding now retains up to 32 bytes of same-line context on both sides.
 When text shifts, the original range is kept only if text and context both
 match; otherwise re-anchoring requires one unique text/context match. Saved
