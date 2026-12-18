@@ -43,6 +43,12 @@ completion register.
 Continue with independently actionable retained author workflows; do not wait
 for human acceptance or treat package smoke as T4 or acceptance.
 
+## Production sustained typing measurement — current uncommitted test addition
+
+The new production PTY journey `production_pty_sustained_typing_autosaves_and_reopens_exact_manuscript_text` writes seven Unicode paragraphs (490 characters) at a paced 20-key/s terminal cadence, spans the autosave deadline, sends SIGTERM and verifies exact reopened text. It passed 1/1 in 30.26s. Across 506 observed input-to-render samples, p95 was 57 ms and maximum 85 ms; 11 autosave checkpoints were traced. These numbers describe this isolated synthetic terminal journey only, not months-long authoring, large-project performance, full T4 or human acceptance.
+
+The initial harness sent input at 1 ms/key and lost synchronization with the rendered editor; the screen showed it was still processing earlier text. A 12 ms/key retry also outpaced the event loop. The test now drains the PTY at a measured, paced input interval. A subsequent assertion mismatch (expected 30 paragraphs after reducing the fixture to seven) was a test-fixture error; the corrected exact-content regression passes. No manuscript data loss was observed in these attempts. The test code and this handover entry remain uncommitted at this checkpoint; protected user data and untracked directories must not be staged.
+
 ## Book metadata, compiler variables and publication UI regression
 
 On the current development source, the production PTY

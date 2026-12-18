@@ -312,6 +312,7 @@ def main():
     challenge_append_conflict = modes == ["challenge-append-conflict"]
     signal_hangup = modes == ["signal-hangup"]
     signal_terminate = modes == ["signal-terminate"]
+    sustained_typing = modes == ["sustained-typing"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
     startup_project_open = modes == ["startup-project-open"]
@@ -10195,6 +10196,51 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after recovered-draft save")
             print("PTY challenge recovery passed: Tools picker saved the isolated draft as a new Scene.")
+            return
+
+        if sustained_typing:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=5.0):
+                raise AssertionError("View menu could not open the manuscript Outline")
+            if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                raise AssertionError("Scene One was not selectable in the unified Outline")
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=4.0):
+                raise AssertionError("Scene One did not open in the manuscript editor")
+            paragraphs = [
+                f"Draft paragraph {index:02}: café — the tide turns beneath the harbour lights."
+                for index in range(1, 8)
+            ]
+            typing_started = time.monotonic()
+            characters = 0
+            for paragraph in paragraphs:
+                for index, character in enumerate(paragraph):
+                    os.write(master, character.encode("utf-8"))
+                    characters += 1
+                    # Pace input at a steady authoring rate and drain the
+                    # terminal after every key so the PTY cannot overwhelm the
+                    # application's input queue.
+                    read_for(0.05)
+                os.write(master, b"\r")
+                characters += 1
+            if not wait_for_screen_fragments((paragraphs[-1].encode("utf-8"),), timeout=8.0):
+                raise AssertionError(
+                    "sustained terminal typing lost or failed to render the final paragraph; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            typing_seconds = time.monotonic() - typing_started
+            os.kill(child_pid, signal.SIGTERM)
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.05)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status):
+                raise AssertionError("WIDE did not checkpoint and exit after sustained typing")
+            print(f"Sustained typing PTY entered {characters} characters in {typing_seconds:.2f}s.")
             return
 
         if signal_hangup or signal_terminate:

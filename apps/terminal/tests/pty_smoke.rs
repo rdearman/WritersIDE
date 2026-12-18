@@ -11890,6 +11890,85 @@ fn production_pty_flushes_dirty_manuscript_on_sighup_and_sigterm() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn production_pty_sustained_typing_autosaves_and_reopens_exact_manuscript_text() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Sustained Typing Project");
+    let trace_path = root.path().join("sustained-typing-trace.json");
+    let mut app = WriterApp::create_project(&project, "Sustained Typing").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+    drop(app);
+
+    let result = Command::new("python3")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("sustained-typing")
+        .env("WIDE_RENDER_TRACE", &trace_path)
+        .output()
+        .expect("type continuously through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "sustained typing PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let expected = (1..=7)
+        .map(|index| {
+            format!("Draft paragraph {index:02}: café — the tide turns beneath the harbour lights.")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        expected,
+        "continuous typing and shutdown checkpoint preserve the entire manuscript"
+    );
+
+    let trace: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&trace_path).unwrap()).unwrap();
+    let mut render_latencies = trace["samples"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|sample| sample["input_to_render_us"].as_u64())
+        .collect::<Vec<_>>();
+    assert!(
+        render_latencies.len() >= 500,
+        "trace should include hundreds of production input-to-render samples"
+    );
+    render_latencies.sort_unstable();
+    let p95 = render_latencies[(render_latencies.len() * 95 / 100).min(render_latencies.len() - 1)];
+    let max = render_latencies.last().copied().unwrap_or_default();
+    let autosaves = trace["persistence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|sample| sample["operation"] == "autosave")
+        .count();
+    assert!(
+        autosaves >= 1,
+        "the sustained production typing interval must cross the bounded autosave deadline; trace: {trace}"
+    );
+    eprintln!(
+        "sustained production typing: 7 paragraphs, {} characters, {} input/render samples, p95={}ms, max={}ms, autosave checkpoints={autosaves}",
+        expected.chars().count(),
+        render_latencies.len(),
+        p95 / 1_000,
+        max / 1_000
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn recovered_write_or_die_draft_can_be_saved_from_the_visible_tools_dialogue() {
