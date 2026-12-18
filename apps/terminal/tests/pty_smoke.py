@@ -9594,6 +9594,46 @@ def main():
                     raise AssertionError("Escape did not restore the activity's Pane 2 origin")
                 if not wait_for_screen_absence(b"Pane 3", timeout=3.0):
                     raise AssertionError("Escape left the temporary Spell Check pane registered")
+
+                # Repeat the same activity from a different author-pane
+                # identity in a nested top-to-bottom layout. This guards the
+                # shared origin routing against pane-number and orientation
+                # assumptions rather than only testing the first split.
+                os.write(master, b"\x1c2")
+                if not wait_for_focused_pane(2, ("Editor", "Baad"), timeout=3.0):
+                    raise AssertionError("could not restore the second author pane for the orientation check")
+                os.write(master, b"\x1cH")
+                if not wait_for_pane_title(3, "Scratch buffer", timeout=3.0):
+                    raise AssertionError("top-to-bottom split did not create pane 3")
+                os.write(master, b"\x1c3")
+                if not wait_for_focused_pane(3, ("Scratch buffer",), timeout=3.0):
+                    raise AssertionError("could not focus the top-to-bottom source pane")
+                choose_pane_view(3, "Outline")
+                if not move_outline_selection_until_in_pane(
+                    3, lambda row: "Arrival" in row, "down"
+                ):
+                    raise AssertionError("pane 3 Outline could not select Arrival")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(3, ("Editor", "Baad"), timeout=4.0):
+                    raise AssertionError("pane 3 did not open the shared Arrival manuscript")
+                menu_start = open_global_menu_category("Review")
+                select_visible_menu_item("Spell Check")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Spell Check", b"Arrival", b"Baad", b"remaining"),
+                    menu_start,
+                    timeout=40.0,
+                ):
+                    raise AssertionError("Spell Check did not open from the top-to-bottom Pane 3 editor")
+                if not wait_for_pane_title(4, "Spell Check", timeout=3.0):
+                    raise AssertionError("Spell Check did not preserve Pane 3 and register a separate activity pane")
+                if not wait_for_pane_fragments(3, ("> Baad",), timeout=3.0):
+                    raise AssertionError("Pane 3 did not follow its selected spelling finding")
+                os.write(master, b"\x1b")
+                if not wait_for_focused_pane(3, ("Editor", "Baad"), timeout=3.0):
+                    raise AssertionError("Escape did not restore the top-to-bottom Pane 3 origin")
+                if not wait_for_screen_absence(b"Pane 4", timeout=3.0):
+                    raise AssertionError("Escape left the Pane 3 Spell Check activity registered")
                 if not request_saved_quit():
                     raise AssertionError("shared-origin Spell Check did not quit cleanly")
                 quit_deadline = time.monotonic() + 5.0
@@ -9604,7 +9644,7 @@ def main():
                     finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit cleanly after shared-origin Spell Check")
-                print("PTY shared-origin Spell Check passed: Pane 2 source, independent review focus, Escape return and shared buffer visibility.")
+                print("PTY shared-origin Spell Check passed from side-by-side Pane 2 and top-to-bottom Pane 3, with independent review focus, source highlighting, Escape return and shared-buffer visibility.")
                 return
             if review_spellcheck_suggestions and not wait_for_screen_fragments(
                 (

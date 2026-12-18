@@ -51179,7 +51179,7 @@ fn draw_inactive_revision_pane(
     let outer = pane_frame(number, Workspace::Revisions.pane_title(), false);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
-    let Some(snapshot_id) = pane.revision_diff else {
+    let Some(diff_view) = revision_diff_view(state, pane) else {
         let items = rows.iter().cloned().map(ListItem::new).collect::<Vec<_>>();
         let selected = (!items.is_empty()).then_some(pane.revision_index.min(items.len() - 1));
         frame.render_stateful_widget(
@@ -51205,22 +51205,40 @@ fn draw_inactive_revision_pane(
         sections[0],
         &mut ListState::default().with_selected(selected),
     );
+    frame.render_widget(
+        Paragraph::new(diff_view.lines)
+            .scroll((pane.scroll.min(u16::MAX as usize) as u16, 0))
+            .wrap(Wrap { trim: false })
+            .block(
+                Block::default()
+                    .title(diff_view.title)
+                    .borders(Borders::ALL),
+            ),
+        sections[1],
+    );
+}
+
+struct RevisionDiffView {
+    lines: Vec<Line<'static>>,
+    title: String,
+}
+
+/// Build revision output from the pane that owns the review state. Focused
+/// and unfocused Revision panes share this projection, so focus cannot change
+/// which snapshot, scene, or hunk is displayed.
+fn revision_diff_view(state: &AppState, pane: &PaneState) -> Option<RevisionDiffView> {
+    let snapshot_id = pane.revision_diff?;
     let Some(scene_id) = pane.revision_scene else {
-        frame.render_widget(
-            Paragraph::new("Choose a revision to inspect its difference.")
-                .block(Block::default().title("Revision difference")),
-            sections[1],
-        );
-        return;
+        return Some(RevisionDiffView {
+            lines: vec![Line::from("Choose a revision to inspect its difference.")],
+            title: "Revision difference".into(),
+        });
     };
-    let diff = state.app.diff_snapshot(scene_id, snapshot_id).ok();
-    let Some(diff) = diff else {
-        frame.render_widget(
-            Paragraph::new("Unable to load snapshot diff")
-                .block(Block::default().title("Revision difference")),
-            sections[1],
-        );
-        return;
+    let Ok(diff) = state.app.diff_snapshot(scene_id, snapshot_id) else {
+        return Some(RevisionDiffView {
+            lines: vec![Line::from("Unable to load snapshot diff")],
+            title: "Revision difference".into(),
+        });
     };
     let hunks = revision_hunks(&diff);
     let selected_hunk = pane.revision_hunk.min(hunks.len().saturating_sub(1));
@@ -51265,17 +51283,15 @@ fn draw_inactive_revision_pane(
     let title = if state.scene_buffer_is_dirty(scene_id) {
         format!("Saved version only · save draft to restore · {label}")
     } else if hunks.is_empty() {
-        format!("{label} · no changes")
+        format!("{label} · no changes · Esc close")
     } else {
-        format!("{label} · hunk {}/{}", selected_hunk + 1, hunks.len())
+        format!(
+            "{label} · hunk {}/{} · [ ] select · r restore hunk · R restore document · Esc close",
+            selected_hunk + 1,
+            hunks.len()
+        )
     };
-    frame.render_widget(
-        Paragraph::new(lines)
-            .scroll((pane.scroll.min(u16::MAX as usize) as u16, 0))
-            .wrap(Wrap { trim: false })
-            .block(Block::default().title(title).borders(Borders::ALL)),
-        sections[1],
-    );
+    Some(RevisionDiffView { lines, title })
 }
 
 fn draw_selected_outline_item_panel(
@@ -52998,84 +53014,20 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             }
         }
         if s.workspace == Workspace::Revisions
-            && let Some(snapshot_id) = s.revision_diff
+            && let Some(pane) = s.focused_registered_pane()
+            && let Some(diff_view) = revision_diff_view(s, pane)
         {
-            let diff = s
-                .revision_scene
-                .and_then(|scene| s.app.diff_snapshot(scene, snapshot_id).ok());
-            if let Some(diff) = diff {
-                let hunks = revision_hunks(&diff);
-                let selected_hunk = s.revision_hunk.min(hunks.len().saturating_sub(1));
-                let lines = diff
-                    .iter()
-                    .enumerate()
-                    .map(|(index, line)| {
-                        let marker = match line.kind {
-                            story_storage::SnapshotLineKind::Equal => ' ',
-                            story_storage::SnapshotLineKind::Added => '+',
-                            story_storage::SnapshotLineKind::Removed => '-',
-                        };
-                        let in_hunk = hunks
-                            .get(selected_hunk)
-                            .is_some_and(|hunk| hunk.diff_lines.contains(&index));
-                        let style = if in_hunk {
-                            Style::default().fg(Color::Black).bg(Color::Yellow)
-                        } else {
-                            match line.kind {
-                                story_storage::SnapshotLineKind::Equal => Style::default(),
-                                story_storage::SnapshotLineKind::Added => {
-                                    Style::default().fg(Color::Green)
-                                }
-                                story_storage::SnapshotLineKind::Removed => {
-                                    Style::default().fg(Color::Red)
-                                }
-                            }
-                        };
-                        Line::from(Span::styled(
-                            format!("{marker}{}", line.text.trim_end()),
-                            style,
-                        ))
-                    })
-                    .collect::<Vec<_>>();
-                let snapshot_label = s
-                    .revision_scene
-                    .and_then(|scene| {
-                        s.app
-                            .list_snapshots(scene)
-                            .ok()?
-                            .into_iter()
-                            .find(|snapshot| snapshot.id == snapshot_id)
-                            .map(|snapshot| snapshot.label)
-                    })
-                    .unwrap_or_else(|| snapshot_id.to_string());
-                let diff_title = if s.revision_scene_buffer_is_dirty() {
-                    format!("Saved version only · save draft to restore · {snapshot_label}")
-                } else if hunks.is_empty() {
-                    format!("{snapshot_label} · no changes · Esc close")
-                } else {
-                    format!(
-                        "{snapshot_label} · hunk {}/{} · [ ] select · r restore hunk · R restore document · Esc close",
-                        selected_hunk + 1,
-                        hunks.len()
-                    )
-                };
-                f.render_widget(
-                    Paragraph::new(lines)
-                        .scroll((s.scroll as u16, 0))
-                        .wrap(Wrap { trim: false })
-                        .block(Block::default().title(diff_title).borders(Borders::ALL)),
-                    body[1],
-                );
-            } else {
-                f.render_widget(
-                    Paragraph::new("Unable to load snapshot diff").block(
+            f.render_widget(
+                Paragraph::new(diff_view.lines)
+                    .scroll((pane.scroll.min(u16::MAX as usize) as u16, 0))
+                    .wrap(Wrap { trim: false })
+                    .block(
                         Block::default()
-                            .title("Revision diff")
+                            .title(diff_view.title)
                             .borders(Borders::ALL),
                     ),
-                    body[1],
-                );
-            }
+                body[1],
+            );
         } else if s.workspace == Workspace::PlanningBoards
             && let Some(board) = s.planning_board_id
         {
