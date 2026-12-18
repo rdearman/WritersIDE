@@ -28,6 +28,8 @@ Correction to that movement rule, pushed as `510dfd2d`: the approved hierarchy m
 
 The follow-up production PTY now exercises the explicit Move To dialogue for Section→Chapter as well as the existing Section→Section route. Both pass 2/2; the Chapter destination is visibly offered and the moved Section identity and prose persist after save/reopen. See test `section_move_to_chapter_is_offered_and_persists_through_the_production_pty`; this is automated Linux evidence only, not human acceptance.
 
+At pushed revision `62914e2c`, `production_pty_structural_insert_preserves_unfocused_outline_selection` and `production_pty_grammar_activity_preserves_unfocused_outline_selection` also pass (2/2), verifying structural insertion and temporary Grammar activity leave the inactive Outliner's selection intact. #79 human acceptance and T4 remain open.
+
 The Section movement production PTY now also asserts the rendered `▸` selection marker identifies the moved Section after both Shift+Down and Shift+Up. The strengthened exact PTY passes 1/1 (6.12s); formatting and Python syntax checks pass. It remains Linux automation, not human acceptance.
 
 The current-source focused Analysis production PTY group also passes 12/12 (157.92s), covering the retained report journeys except the recursive-Scene-parent report explicitly deferred as B34. The group includes manuscript inclusion drill-down, structural headings, selected-passage analysis, readability, semantic images/tables, issue status, character events/conflicts, metadata completeness, research coverage, scene purpose and plot coverage. This is targeted Linux production-PTY evidence only; independent analytical reference-data comparison and human acceptance remain open.

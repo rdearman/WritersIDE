@@ -18,8 +18,9 @@ disposition and human-acceptance status to `KNOWN-LIMITATIONS.md`. This
 correction is committed after Alpha 166 and will first appear in a later
 numbered bundle.
 
-The latest pushed source is `510dfd2d` (`fix(outline): allow sections beneath
-chapters`). Review found that the preceding author-facing destination filter
+The latest pushed revision is `62914e2c`; hierarchy implementation is in
+`510dfd2d` (`fix(outline): allow sections beneath chapters`). Review found
+that the preceding author-facing destination filter
 had over-constrained the approved matrix by preventing a Section from moving
 under a Chapter. Move To and Shift+Up/Down now allow that valid parent while
 still rejecting Scene parents; Scenes remain leaves for Beta 1. Focused unit
@@ -27,6 +28,13 @@ tests pass 2/2 and the production save/reopen PTY verifies moving a populated
 Section under a Chapter and back under a Section with identity and prose
 intact. Strict terminal Clippy, format, harness syntax and diff checks pass.
 Human acceptance and full T4 remain open. Issue #120 records this correction.
+
+Current production PTYs `production_pty_structural_insert_preserves_unfocused_outline_selection`
+and `production_pty_grammar_activity_preserves_unfocused_outline_selection`
+also pass 1/1 each (33.81s and 24.31s), verifying that structural insertion
+and temporary Grammar activity do not overwrite the inactive Outliner's
+selection. These checks reinforce the retained independent-pane behavior; they
+do not close #79 human acceptance or T4.
 
 Exact Alpha 166 source rechecks: `production_pty_character_authoring_workflow_is_discoverable_and_persistent`
 passes 1/1 (39.15s), and
