@@ -49,6 +49,23 @@ smokes and integrity checks pass; full T4 and human retesting remain open.
 Latest #105 follow-ups on Underline/Strikethrough menu availability and Org
 block quotes remain outstanding.
 
+# 18 December 2026 — pane-local editor viewport correction
+
+Committed as `86a5427147d1a24260e051b2de00bb28ae2e3248`, the terminal renderer
+now takes cursor and scroll from the focused pane's own state, updates that
+pane's viewport dimensions on split/terminal changes, and preserves nearby
+text context when a wider viewport moves the caret above the previous offset.
+This fixes the current production viewport restore/resize workflow without a
+global T4 rerun.
+
+Verification: production PTY
+`cargo test -p writers-ide-terminal --test pty_smoke editor_cursor_scrolls_a_long_document_and_tracks_terminal_resizes_in_a_real_pty -- --nocapture`
+passes 1/1 (16.20s); focused independent-view scroll tests pass 2/2; strict
+terminal Clippy, workspace fmt, PTY Python syntax and diff checks pass. T4 and
+human Windows Terminal/SSH/tmux acceptance remain open. Next: push the commit
+and continue focused investigation of the remaining PTY failures in
+`/tmp/wide-beta1-t4-17aeea1c.log`.
+
 # 14 December 2026 — Beta 1 scope #120 checkpoint
 
 Issue #120 now controls Beta 1 implementation: deferred requirements are not

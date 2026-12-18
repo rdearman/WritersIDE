@@ -1,4 +1,31 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `c8ce75dd`; latest package: Alpha 164)
+# Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `86a54271`; latest package: Alpha 164)
+
+## Pane-local editor viewport restoration — 18 December 2026
+
+Commit `86a5427147d1a24260e051b2de00bb28ae2e3248` fixes editor cursor and
+scroll rendering to use the focused registered pane's own state. Terminal
+resizes and split-layout changes now refresh that pane's viewport dimensions;
+when a wider viewport moves the caret above the old scroll offset, the redraw
+keeps surrounding manuscript context visible rather than pinning the caret to
+the top edge. This addresses the previously reported 19-versus-17 row
+restoration failure through the real terminal path.
+
+Targeted production PTY
+`cargo test -p writers-ide-terminal --test pty_smoke editor_cursor_scrolls_a_long_document_and_tracks_terminal_resizes_in_a_real_pty -- --nocapture`
+passes 1/1 (16.20s), exercising long-document scrolling, continuous edits,
+save/reopen, the emitted terminal caret position and both resize directions.
+The test now compares the terminal's actual cursor-position escape sequence
+relative to its pane header, rather than using a wrapped prose marker as a
+caret proxy. Focused pane-scroll unit tests pass 2/2. Strict terminal Clippy,
+workspace formatting, PTY Python syntax and `git diff --check` pass. No T4
+rerun or human acceptance is claimed. Windows Terminal/SSH/tmux acceptance and
+the other T4 failures remain open.
+
+Next: push this viewport correction, then continue isolating the
+remaining production PTY failures from `/tmp/wide-beta1-t4-17aeea1c.log` using
+focused journeys. In particular, retest the project reopen → View menu → tree
+Outline route before changing its test or runtime behavior. Do not restart T4
+until a coherent integration checkpoint.
 
 ## Screen/tmux PTY cleanup correction — 18 December 2026
 
