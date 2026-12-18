@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `c8ce75dd`; latest package: Alpha 164)
 
-Latest pushed revision: `e5583653` (status documentation and T3 evidence; implementation source remains `c8ce75dd`). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover/register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion, proofreading, import and plot analytics evidence. The latest sustained typing trace splits end-to-end 58 ms p95 latency into 5 ms handler p95 and 50 ms draw p95; autosave and session-save maxima are 16 ms and 6 ms, respectively. Alpha 164 packages revision `43d316f1` and includes the signal checkpoint, sustained-typing instrumentation and synchronized Write or Die PTY changes, alongside the refreshed limitations note. No T4 or human acceptance is claimed. Protected untracked `.serena/`, `UAT/` and Python cache paths remain untouched.
+Latest pushed revision: `1ab9212a` (verification documentation; application source remains `c8ce75dd`, latest PTY tests are `6231e69c`). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover/register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion, proofreading, import and plot analytics evidence. The latest sustained typing trace splits end-to-end 58 ms p95 latency into 5 ms handler p95 and 50 ms draw p95; autosave and session-save maxima are 16 ms and 6 ms, respectively. Alpha 164 packages revision `43d316f1` and includes the signal checkpoint, sustained-typing instrumentation and synchronized Write or Die PTY changes, alongside the refreshed limitations note. The latest package is Alpha 164 from `43d316f1`; test-only activity Escape coverage and subsequent documentation postdate that package. No T4 or human acceptance is claimed. Protected untracked `.serena/`, `UAT/` and Python cache paths remain untouched.
 
 ## Current-source keybinding and backup regression checkpoint — 18 December 2026
 
@@ -23,6 +23,16 @@ including nested Sections, preserved identities/content/metadata/associations,
 and save/reopen between conversion directions. These are focused T2 checks,
 not T4 and not human acceptance. Logs: `/tmp/wide-b31-merge-current.log` and
 `/tmp/wide-b33-current.log`.
+
+## Multi-document Save All author workflow — current source
+
+`split_editor_panes_switch_and_save_independent_scenes_in_the_production_pty`
+passes 1/1 (24.22s). Through the actual terminal it edits two different Scene
+buffers in separate panes, selects/copies in one pane, pastes into the other,
+invokes Ctrl+S, then quits/reopens and checks exact persisted contents for
+both document identities. This complements the three-pane Save All/undo journey
+recorded above; neither test establishes atomic multi-buffer writes. Focused T2
+only; human acceptance remains open. Log: `/tmp/wide-multipane-saveall-164.log`.
 
 ## Cross-activity pane Escape regression — source `6231e69c`
 
