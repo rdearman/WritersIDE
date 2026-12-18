@@ -22,11 +22,12 @@ UAT-CHECKLIST.md. Human acceptance is pending.
 
 ## Current source checkpoint — 18 December 2026
 
-Latest implementation and focused-test source is `c8ce75dd` (current pushed
-branch may include documentation-only commits after it). Alpha 163 remains the
-latest published package until the next verified candidate is atomically
-published. Alpha 163 contains source `6d19c8c7a017d447701e62a2a2840c08b5e3c775`;
-it predates the subsequent changes below.
+Current application implementation source is `c8ce75dd`; current focused PTY
+test source is `6231e69c`; latest pushed documentation checkpoint is
+`c60041e7`. Alpha 164 is the latest published package, built from
+`43d316f139174fbd0536f979b4a292652ac77bcf`. It contains the current application
+implementation, but predates the subsequent test-only activity-pane Escape and
+Save All regression additions described below.
 
 Current source adds best-effort persistence of dirty manuscript buffers and
 session recovery on Unix SIGHUP/SIGTERM. A production PTY sends both signals in
@@ -41,8 +42,7 @@ autosave, scratch Save/Discard/Cancel, verified backup restore, keybinding
 assignment, split/merge and B33 subtree conversion, Write or Die, publication
 heading/TOC controls, imports, proofreading, basic analytics, and picture
 insertion. See `docs/BETA1_COMPLETION_REGISTER.md` and the issue-linked exact
-test records for durations and limitations. These targeted checks are not a
-full T4 regression.
+test records for durations and limitations. On current test source, the multi-document production Save All journey (two distinct panes, cross-pane clipboard, Ctrl+S, close/reopen and exact contents) passes 1/1 (24.22s). Temporary Unicode Inspection, Spell Check and Grammar Escape journeys pass 3/3 (18.76s); the five-mode Thesaurus PTY group passes 1/1 (43.70s), including Escape cleanup and unchanged-source reopen. These additions postdate Alpha 164. All checks are targeted and are not a full T4 regression.
 
 The first serialized Write or Die PTY group once showed partial typed input
 (5/6). Investigation found the test sent a whole sentence as one PTY burst and
