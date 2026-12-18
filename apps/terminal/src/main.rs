@@ -67297,12 +67297,16 @@ fn truncate_cell(value: &str, max: usize) -> String {
 
 fn draw_character_relationship_matrix(f: &mut ratatui::Frame<'_>, area: Rect, s: &AppState) {
     let focused_id = s.pane_states.focused_id();
+    let selected = s
+        .focused_registered_pane()
+        .filter(|pane| pane.source_key == "workspace:character-matrix")
+        .map_or(s.selected, |pane| pane.selected);
     let number = s
         .pane_layout
         .as_ref()
         .and_then(|layout| layout.number(focused_id))
         .unwrap_or(1);
-    draw_character_relationship_matrix_for_pane(f, area, s, s.selected, number, true);
+    draw_character_relationship_matrix_for_pane(f, area, s, selected, number, true);
 }
 
 fn draw_character_relationship_matrix_for_pane(
@@ -75079,6 +75083,27 @@ mod tests {
             .collect::<String>();
         assert!(rendered.contains("Associated Scenes"), "{rendered}");
         assert!(rendered.contains("No associated scenes"), "{rendered}");
+
+        let matrix = state.pane_states.get_mut(matrix_id).unwrap();
+        matrix.source_key = "workspace:character-matrix".into();
+        matrix.selected = matrix_selection;
+        assert!(state.focus_manual_pane(matrix_id));
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        assert!(
+            terminal.backend().buffer().content().iter().any(|cell| {
+                cell.symbol() == "●" && cell.fg == Color::Black && cell.bg == Color::Yellow
+            }),
+            "the focused relationship matrix must also render its pane-owned cell selection; state selected={}, pane selected={}, screen={} ",
+            state.selected,
+            state.pane_states.get(matrix_id).unwrap().selected,
+            terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+        );
     }
 
     #[test]
