@@ -29254,7 +29254,6 @@ impl AppState {
             }
         }
         if menu_index == VIEW_MENU_INDEX {
-            let editor = self.workspace == Workspace::Editor;
             let focused_reference = self
                 .focused_registered_pane()
                 .is_some_and(|pane| !pane_is_authoring_view(pane));
@@ -29263,6 +29262,11 @@ impl AppState {
                     && (pane.workspace == Workspace::Editor
                         || pane.source_key == "manuscript-editor")
             });
+            // View actions that operate on manuscript panes remain available
+            // when another pane's workspace (for example Characters) is the
+            // app-wide active workspace. The registered pane set is the
+            // authoritative context in a multi-pane layout.
+            let editor = self.workspace == Workspace::Editor || has_authoring_view;
             let multiple_windows = self
                 .pane_layout
                 .as_ref()
@@ -29273,7 +29277,11 @@ impl AppState {
                 "view.rendered-markdown" => editor || self.workspace == Workspace::Reading,
                 "view.follow-scene-card" => editor && self.focused_scene_id().is_some(),
                 "view.character-reference" => editor && self.focused_scene_id().is_some(),
-                "view.pin-reference" => editor && focused_reference && multiple_windows,
+                // Pinning applies to the focused registered reference pane,
+                // regardless of the legacy app-wide workspace value. A
+                // Characters/Outline pane elsewhere must not hide this
+                // context-specific lifecycle command.
+                "view.pin-reference" => focused_reference && multiple_windows,
                 "view.reference-outline"
                 | "view.reference-scene-metadata"
                 | "view.reference-timeline"
@@ -116056,8 +116064,19 @@ mod tests {
         activate(&mut state, "view.reference-outline");
         assert_eq!(state.pane_states.additional().len(), 1);
         assert!(state.pane_states.focused_id() != 1);
+        // The View menu's pin action belongs to the focused reference pane,
+        // not to the app-wide workspace value left by another pane.
+        state.workspace = Workspace::Characters;
         open_view_menu(&mut state);
         assert!(has_action(&state, "view.pin-reference"));
+        assert!(has_action(&state, "view.reference-scene-metadata"));
+        activate(&mut state, "view.pin-reference");
+        let reference_id = state.pane_states.focused_id();
+        let pinned = state.pane_states.get(reference_id).unwrap();
+        assert!(!pinned.follow_context);
+        assert_eq!(pinned.ownership, PaneOwnership::Author);
+        state.workspace = Workspace::Editor;
+        open_view_menu(&mut state);
         assert!(!has_action(&state, "view.toggle-references"));
         assert!(has_action(&state, "window.maximize"));
         assert!(has_action(&state, "window.return-to-writing"));

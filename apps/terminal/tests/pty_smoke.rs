@@ -10324,6 +10324,47 @@ fn production_pty_three_pane_author_journey_preserves_outline_editors_and_clipbo
 
 #[cfg(target_os = "linux")]
 #[test]
+fn scene_metadata_reference_can_be_pinned_while_characters_workspace_is_active_through_production_pty()
+ {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scene Metadata Pinning");
+    let mut app = WriterApp::create_project(&project, "Scene Metadata Pinning").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let second = app.create_scene(chapter, "Scene Two", 1).unwrap();
+    for (scene_id, synopsis) in [
+        (first, "Scene One synopsis"),
+        (second, "Scene Two synopsis"),
+    ] {
+        let mut metadata = app.get_scene(scene_id).unwrap().scene;
+        metadata.synopsis = synopsis.into();
+        app.update_scene_metadata(&metadata).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("scene-metadata-pin")
+        .output()
+        .expect("run the Scene Metadata pin workflow in a production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Scene Metadata pin workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -306,6 +306,7 @@ def main():
     three_pane_reopen = modes == ["three-pane-reopen"]
     three_pane_character_metadata = modes == ["three-pane-character-metadata"]
     three_pane_character_reopen = modes == ["three-pane-character-reopen"]
+    scene_metadata_pin = modes == ["scene-metadata-pin"]
     research_context_menu = modes == ["research-context-menu"]
     split_research_context = modes == ["split-research-context"]
     split_workspace_switch = modes == ["split-workspace-switch"]
@@ -534,6 +535,7 @@ def main():
         or three_pane_reopen
         or three_pane_character_metadata
         or three_pane_character_reopen
+        or scene_metadata_pin
         or research_context_menu
         or split_research_context
         or no_function_authoring
@@ -6029,6 +6031,63 @@ def main():
             print("PTY three-pane reopen passed: editor, character dossier and linked scene metadata identities restored.")
             return
 
+        if scene_metadata_pin:
+            set_size(master, 42, 150)
+            screen_rows, screen_columns = 42, 150
+            read_for(0.3)
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                raise AssertionError("pinning workflow could not select Scene One")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(1, "Scene One", timeout=3.0):
+                raise AssertionError("Scene One did not open in the manuscript pane")
+
+            os.write(master, b"\x1cV\x1c2")
+            if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
+                raise AssertionError("side-by-side split did not create Pane 2")
+            choose_pane_view(2, "Characters")
+            os.write(master, b"\x1c2\x1cH\x1c3")
+            if not wait_for_pane_title(3, "Scratch buffer", timeout=3.0):
+                raise AssertionError("top-to-bottom split did not create Pane 3")
+            open_global_menu_category("View")
+            select_visible_menu_item("Open Scene Metadata Pane")
+            os.write(master, b"\r")
+            if not wait_for_pane_fragments(3, ("Scene One", "Scene One synopsis"), timeout=3.0):
+                raise AssertionError(
+                    "Scene Metadata did not open beside the active manuscript; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            open_global_menu_category("View")
+            select_visible_menu_item("Pin Reference Pane")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Pinned reference: Scene Metadata",), timeout=3.0):
+                raise AssertionError("the focused Scene Metadata pane did not pin its scene")
+
+            os.write(master, b"\x1c1")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Open Scene in Focused Pane", b"Scene One", b"Scene Two"), timeout=3.0
+            ):
+                raise AssertionError("Navigate did not offer the second scene")
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_pane_title(1, "Scene Two", timeout=3.0):
+                raise AssertionError("the manuscript pane did not switch to Scene Two")
+            if not wait_for_pane_fragments(3, ("Scene One synopsis",), timeout=3.0):
+                raise AssertionError(
+                    "pinned Scene Metadata followed the manuscript to Scene Two; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if wait_for_pane_fragments(3, ("Scene Two synopsis",), timeout=0.4):
+                raise AssertionError("pinned Scene Metadata displayed the new scene's synopsis")
+            request_saved_quit()
+            print("PTY Scene Metadata pin passed: View menu pin action retained its scene while the manuscript pane changed.")
+            return
+
         if three_pane_character_metadata:
             set_size(master, 42, 150)
             screen_rows, screen_columns = 42, 150
@@ -6210,6 +6269,7 @@ def main():
                     "linked Scene Metadata mixed stale Scene One text into Scene Two; pane: "
                     + repr(scene_two_metadata)
                 )
+
             choose_pane_view(4, "Outline")
 
             # Return to precisely the editor buffer, add prose, then save and
