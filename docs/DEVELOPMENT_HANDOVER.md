@@ -28,6 +28,13 @@ asymmetric relationships with save/reopen, and the three-pane outline/editor,
 shared-buffer, clipboard, undo and workspace-restoration journey. They are
 focused Linux PTYs; human SSH/tmux visual acceptance and full T4 remain open.
 
+Follow-up test coverage for #121 extends the production Character journey to
+open the author-defined Character Category chooser, select the shared optional
+Gender Enum, and verify the visible `Unspecified` group while retaining the
+selected dossier. This exact PTY passes 1/1 (44.25s). No application code
+changed; this test update is not yet included in Alpha 166. Human acceptance
+remains open.
+
 Alpha UAT 165 remains the latest package, built from
 `6e5fc82b0a08e016506908f74f9c0a1b410f51f4` at
 `test-builds/alpha-uat-165-6e5fc82`; `test-builds/current-test/run.sh` launches

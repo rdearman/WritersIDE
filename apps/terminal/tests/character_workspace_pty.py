@@ -254,6 +254,12 @@ try:
     wait("Find the lost atlas", "The Main Thread")
     choose_character_menu("Group by Role")
     wait("Supporting (2)", "Find the lost atlas")
+    choose_character_menu("Group by Character Category")
+    wait("Group Characters By", "Gender")
+    send(b"\r")  # Use the shared optional Gender Enum as an author category.
+    wait("Unspecified (2)", "Find the lost atlas")
+    choose_character_menu("Group by Role")
+    wait("Supporting (2)", "Find the lost atlas")
     send(b"\x1b[2~")  # Insert in the selected Supporting role group.
     wait("Create a character record")
     send(b"Mara Vale\r")
