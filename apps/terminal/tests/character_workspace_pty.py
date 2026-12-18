@@ -218,6 +218,18 @@ try:
     wait("Quietly suspicious", "Reciprocal perspective")
     send(b"\x1b")
     wait("Relationship matrix focused")
+    # Keep the matrix visible in an author pane while another pane owns input.
+    # This exercises production workspace rendering after focus transfer, not
+    # only the TestBackend projection of an inactive pane.
+    send(b"\x1cV")  # Ctrl+Backslash, V: split side-by-side.
+    wait("Pane 2 opened with an empty scratch buffer")
+    send(b"\x1c\t")  # Focus the other author pane.
+    wait("Pane 2 · Scratch buffer", "Pane 1 · Relationship Matrix")
+    wait("Ilyra Sen", "Orin Hale")
+    send(b"\x1c1")  # Return to the matrix before changing its view.
+    wait("Relationship Matrix", "Ilyra Sen", "Orin Hale")
+    send(b"\x1c2\x1cx")  # Close the temporary scratch pane used by this check.
+    wait("Pane 1 · Relationship Matrix")
     character_menu()
     send(b"\x1b[B" * 7 + b"\r")  # Characters → Character Profiles.
     wait("Ilyra Sen", "Orin Hale")
