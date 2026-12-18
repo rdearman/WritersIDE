@@ -136,6 +136,14 @@ def terminal_snapshot(data, rows, columns, initial=None):
     return ["".join(line).rstrip() for line in cells]
 
 
+def terminal_cursor_position(data):
+    """Return the last absolute cursor position emitted by the application."""
+    positions = re.findall(rb"\x1b\[([0-9]+);([0-9]+)H", bytes(data))
+    if not positions:
+        return None
+    return tuple(int(value) - 1 for value in positions[-1])
+
+
 def assert_visible_sentence(data, rows, columns, sentence, context):
     screen = terminal_snapshot(data, rows, columns)
     if not any(sentence in line for line in screen):
@@ -7212,13 +7220,15 @@ def main():
                 )
             expected_cursor_row_path = os.path.join(isolated_home, "expected-viewport-cursor-row.txt")
             expected_cursor_row = int(open(expected_cursor_row_path, encoding="utf-8").read())
-            marker_row = next(
-                (index for index, row in enumerate(rows) if "QRSTUVWXYZ" in row),
-                None,
+            if pane_header is None:
+                raise AssertionError("restored viewport did not render its owning pane header")
+            cursor_position = terminal_cursor_position(output)
+            restored_relative_cursor_row = (
+                cursor_position[0] - pane_header if cursor_position is not None else None
             )
-            if marker_row != expected_cursor_row:
+            if restored_relative_cursor_row != expected_cursor_row:
                 raise AssertionError(
-                    f"the cursor's relative terminal row changed across project reopen: expected {expected_cursor_row}, got {marker_row}; "
+                    f"the terminal cursor's relative pane row changed across project reopen: expected {expected_cursor_row}, got {restored_relative_cursor_row}; "
                     + repr(rows)
                 )
             before_resize = terminal_snapshot(output, 24, 80)
@@ -7260,8 +7270,14 @@ def main():
                 raise AssertionError("restored viewport test application did not exit cleanly")
             return
         if editor_viewport:
-            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+            # On a cold PTY start, the Welcome overlay may render after the
+            # process has already emitted an earlier screen. Dismiss only while
+            # that overlay is still the current visible screen.
+            for _ in range(3):
+                if not wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.2):
+                    break
                 os.write(master, b"\x1b")
+                read_for(0.25)
             if not wait_for_workspace_title("Editor", timeout=5.0):
                 raise AssertionError(
                     "long manuscript did not open in the Editor; screen: "
@@ -7325,18 +7341,21 @@ def main():
             if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
                 raise AssertionError("the continuous-typing tail did not save cleanly")
             rows = terminal_snapshot(output, 24, 80)
-            cursor_row = next(
-                (index for index, row in enumerate(rows) if "QRSTUVWXYZ" in row),
+            cursor_position = terminal_cursor_position(output)
+            if cursor_position is None:
+                raise AssertionError("could not locate the terminal cursor for reopen comparison")
+            pane_header = next(
+                (index for index, row in enumerate(rows) if "Pane 1 · Editor" in row),
                 None,
             )
-            if cursor_row is None:
-                raise AssertionError("could not locate the saved cursor context for reopen comparison")
+            if pane_header is None:
+                raise AssertionError("could not locate the editor pane for viewport comparison")
             with open(
                 os.path.join(isolated_home, "expected-viewport-cursor-row.txt"),
                 "w",
                 encoding="utf-8",
             ) as expected_row_file:
-                expected_row_file.write(str(cursor_row))
+                expected_row_file.write(str(cursor_position[0] - pane_header))
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

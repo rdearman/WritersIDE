@@ -45860,6 +45860,13 @@ impl AppState {
         }
     }
     fn update_editor_scroll_to_cursor_for_buffer(&mut self, buffer_id: &str) {
+        self.update_editor_scroll_to_cursor_for_buffer_with_context(buffer_id, false);
+    }
+    fn update_editor_scroll_to_cursor_for_buffer_with_context(
+        &mut self,
+        buffer_id: &str,
+        preserve_context: bool,
+    ) {
         let pane_id = self.pane_states.focused_id();
         let Some((width, visible_height, current_scroll, cursor_position, narrowed_passage)) = self
             .pane_states
@@ -45978,7 +45985,11 @@ impl AppState {
                 }
             }
             if display_row < current_scroll {
-                display_row
+                if preserve_context {
+                    display_row.saturating_sub(visible_height.saturating_div(2))
+                } else {
+                    display_row
+                }
             } else if display_row >= current_scroll.saturating_add(visible_height) {
                 display_row.saturating_add(1).saturating_sub(visible_height)
             } else {
@@ -51411,6 +51422,17 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             || s.editor_viewport_height != viewport_height;
         s.editor_viewport_width = viewport_width;
         s.editor_viewport_height = viewport_height;
+        // The saved cursor-follow calculation is pane-local. Keep its
+        // geometry current when the terminal or split layout changes; stale
+        // dimensions otherwise rebase the restored scroll offset against the
+        // wrong wrapping width and move the caret after reopen/resize.
+        let focused_pane_id = s.pane_states.focused_id();
+        if let Some(pane) = s.pane_states.get_mut(focused_pane_id)
+            && pane.workspace == Workspace::Editor
+        {
+            pane.editor_viewport_width = viewport_width;
+            pane.editor_viewport_height = viewport_height;
+        }
         // A split, resize or maximise changes wrapping and visible row count.
         // Preserve the pane's current passage when possible, adjusting only
         // enough to keep its caret visible. Reference panes have their own
@@ -51422,8 +51444,11 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let authoring_buffer = s.pane_states.get(focused_pane).is_some_and(|pane| {
                 pane.workspace == Workspace::Editor && pane_is_authoring_view(pane)
             });
-            if authoring_buffer && !preserve_restored_scroll {
-                s.update_editor_scroll_to_cursor();
+            if authoring_buffer
+                && !preserve_restored_scroll
+                && let Some(buffer_id) = s.focused_registered_buffer_identity().map(str::to_owned)
+            {
+                s.update_editor_scroll_to_cursor_for_buffer_with_context(&buffer_id, true);
             }
         }
     }
@@ -51432,7 +51457,10 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     } else if s.workspace == Workspace::Search {
         draw_search_workspace(f, s, s, active_workspace_area);
     } else if s.workspace == Workspace::Editor {
-        let main_cursor = s.cursor;
+        let main_cursor = s
+            .focused_registered_pane()
+            .filter(|pane| pane.workspace == Workspace::Editor)
+            .map_or(s.cursor, |pane| pane.cursor);
         let mention_ranges = match s.editor_mention_ranges() {
             Ok(ranges) => ranges,
             Err(error) => {
@@ -51454,7 +51482,11 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     && !pane.source_key.starts_with("content-unit:")
                     && !pane.source_key.starts_with("assembly-draft:")
             });
-        let continuous_render_scroll = s.scroll;
+        let focused_editor_scroll = s
+            .focused_registered_pane()
+            .filter(|pane| pane.workspace == Workspace::Editor)
+            .map_or(s.scroll, |pane| pane.scroll);
+        let continuous_render_scroll = focused_editor_scroll;
         let continuous_render_rows = s.editor_viewport_height;
         let (content, editor_title) = if let Some(pane) = active_editor_view {
             let title = pane.title.clone();
@@ -51806,7 +51838,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 {
                     0
                 } else {
-                    s.scroll.min(u16::MAX as usize) as u16
+                    focused_editor_scroll.min(u16::MAX as usize) as u16
                 },
                 0,
             ))

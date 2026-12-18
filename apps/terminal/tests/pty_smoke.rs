@@ -8016,9 +8016,12 @@ fn editor_cursor_scrolls_a_long_document_and_tracks_terminal_resizes_in_a_real_p
             .expect("run the long-document terminal viewport workflow");
         assert!(
             result.status.success(),
-            "{mode} PTY failed\nstdout:\n{}\nstderr:\n{}",
+            "{mode} PTY failed\nstdout:\n{}\nstderr:\n{}\nsession snapshot:\n{}",
             String::from_utf8_lossy(&result.stdout),
-            String::from_utf8_lossy(&result.stderr)
+            String::from_utf8_lossy(&result.stderr),
+            // The project is a temporary fixture; include only its synthetic
+            // saved view state in failure diagnostics before TempDir removes it.
+            std::fs::read_to_string(project.join(".writers-ide/session.json")).unwrap_or_default()
         );
     }
 
