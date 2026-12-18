@@ -18688,6 +18688,33 @@ def main():
         read_for(0.4)
         assert_visible_sentence(output, 24, 80, "Reference only stays clear.", "Reference at 80x24")
 
+        # The Reference Library is a registered pane view, not content that
+        # disappears when another author pane receives keyboard focus.
+        split_start = len(output)
+        os.write(master, b"\x1cV")  # approved pane prefix + side-by-side split
+        if not wait_for_screen_fragments((b"Pane 2",), split_start, timeout=3.0):
+            raise AssertionError("splitting the Reference Library did not create Pane 2")
+        os.write(master, b"\x1c2")
+        if not wait_for_focused_pane(2, timeout=3.0):
+            raise AssertionError("keyboard focus did not move to the second pane")
+        if not wait_for_pane_title(1, "Reference Library", timeout=3.0) or not wait_for_pane_fragments(
+            1, ("Reference only stays clear.",), timeout=3.0
+        ):
+            raise AssertionError(
+                "unfocused Reference Library did not retain its selected document text; screen: "
+                + repr(terminal_snapshot(output, 24, 80))
+            )
+        os.write(master, b"\x1c1")
+        if not wait_for_focused_pane(1, timeout=3.0):
+            raise AssertionError("the Reference Library pane could not be focused again")
+        assert_visible_sentence(
+            output, 24, 80, "Reference only stays clear.", "Reference Library after focus return"
+        )
+        # Close only the clean Scratch pane created by this test so that the
+        # later explicit workspace switch exercises the single-pane route.
+        os.write(master, b"\x1c2\x1cX")
+        if not wait_for_focused_pane(1, timeout=3.0):
+            raise AssertionError("closing the test Scratch pane did not retain Reference Library focus")
         # Idle/repeated Escape must leave the displayed view and reference
         # buffer unchanged. Returning to the manuscript is an explicit View
         # command, never an implicit history or buffer-close side effect.
@@ -18709,7 +18736,12 @@ def main():
         if not wait_for_workspace_title("Editor", timeout=3.0):
             raise AssertionError("the explicit View switch did not return to the manuscript editor")
         if not wait_for_screen_fragments((b"The opening paragraph remains readable.",), timeout=3.0):
-            raise AssertionError("manuscript prose was not rendered after returning from Reference Library")
+            raise AssertionError(
+                "manuscript prose was not rendered after returning from Reference Library; screen: "
+                + repr(terminal_snapshot(output, 24, 80))
+                + "; recent output: "
+                + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+            )
         assert_sample_prose_visible(output, 24, 80, "screen after returning from Reference Library")
         if any("Reference only stays clear." in row for row in terminal_snapshot(output, 24, 80)):
             raise AssertionError("reference prose leaked into the manuscript editor")

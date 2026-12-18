@@ -1,5 +1,15 @@
 # 18 December 2026 — shared inactive-pane rendering checkpoint
 
+## 18 December 2026 — Reference Library unfocused pane correction
+
+Confirmed and corrected a further shared-renderer gap: inactive Reference
+Library panes displayed placeholder text instead of their pane-owned reference.
+The TestBackend state/content regression passes 1/1, and the production
+Reference Library split/focus/switch/save/exit PTY passes 1/1 (12.53s). Terminal
+Clippy, formatting, PTY script compilation and diff checks pass. No T4 run or
+human acceptance is claimed. This source change is newer than Alpha 172; the
+next pushed coherent checkpoint should be packaged for author retest.
+
 Alpha 172 is pushed-source `dcae64e42bcc818a19276f06d3d507ab8caf1231` at
 `test-builds/alpha-uat-172-dcae64e`; `current-test` points to it. Locked
 isolated build, two synthetic sample integrity checks, launch/sample-open/clean-

@@ -1,4 +1,25 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 170; latest source: `71497073`)
+# Beta 1 development handover — 18 December 2026
+
+## Latest pane-render follow-up — Reference Library
+
+The shared inactive-pane dispatcher rendered Reference Library as generic
+placeholder text, despite each registered pane retaining its selected
+reference identity. Added a renderer that uses that pane's selected reference,
+source text and annotations without borrowing the focused pane's identity. This
+corrects one confirmed inactive-view defect; it does not establish correct
+rendering for every activity and workspace in every layout.
+
+Verification: the TestBackend independent-reference rendering/session test
+passes 1/1; the production Reference Library PTY passes 1/1 (12.53s), opening a
+reference, splitting, moving focus to a second pane, confirming the unfocused
+pane still shows its own source, returning focus, closing the test Scratch pane,
+switching explicitly to Manuscript and cleanly saving/exiting. The terminal
+crate passes strict Clippy; formatting, PTY script syntax and `git diff --check`
+pass. These are focused Linux checks, not T4 or human acceptance. Alpha 172
+predates this correction. Package the next pushed source checkpoint before
+requesting retest.
+
+## Previous coherent checkpoint — Alpha 172 (`dcae64e4`)
 
 ## Latest pane-render follow-up — `71497073`
 
