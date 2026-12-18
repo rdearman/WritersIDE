@@ -13,6 +13,10 @@ pending. Package smoke does not imply full regression or acceptance. The
 package's copied `KNOWN-LIMITATIONS.md` contains an older checkpoint header;
 its frozen contents were not edited. This handover and the source
 `tools/UAT_KNOWN_LIMITATIONS.md` are being refreshed for subsequent packages.
+Packaging now prepends each candidate's exact revision, build time, T4
+disposition and human-acceptance status to `KNOWN-LIMITATIONS.md`. This
+correction is committed after Alpha 166 and will first appear in a later
+numbered bundle.
 
 The latest pushed implementation increment constrains author-facing Move To
 and Shift+Up/Down to the approved Beta hierarchy, and verifies that the moved

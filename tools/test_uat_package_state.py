@@ -72,6 +72,17 @@ class UatPackageStateTests(unittest.TestCase):
                 f"unescaped Markdown backtick in expanded UAT checklist heredoc line {line_number}: {line}",
             )
 
+    def test_known_limitations_snapshot_is_stamped_for_the_candidate(self):
+        script = pathlib.Path(__file__).with_name("package_uat.sh").read_text(encoding="utf-8")
+        start = script.index('{\n  cat <<EOF\n# Alpha UAT $NUMBER — known limitations snapshot')
+        end = script.index('\n} > "$BUNDLE_STAGE/KNOWN-LIMITATIONS.md"', start)
+        block = script[start:end]
+        self.assertIn("Frozen source commit: $RESOLVED_COMMIT", block)
+        self.assertIn("Build timestamp (UTC): $PACKAGE_TIMESTAMP", block)
+        self.assertIn("Full T4 workspace and production PTY regression: not run", block)
+        self.assertIn("Human acceptance: pending.", block)
+        self.assertIn("cat \"$WORK/source/tools/UAT_KNOWN_LIMITATIONS.md\"", block)
+
     def test_fixture_samples_are_classified_only_when_unmodified(self):
         projects = pathlib.Path(__file__).resolve().parents[1] / "test-builds/alpha-uat-107-3b6cd83/data/projects"
         if not projects.is_dir():

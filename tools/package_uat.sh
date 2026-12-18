@@ -131,8 +131,32 @@ install -m 0755 "$WORK/cargo-target/release/writers-ide-terminal" "$BUNDLE_STAGE
 install -m 0755 "$WORK/cargo-target/release/writers-ide" "$BUNDLE_STAGE/bin/writers-ide"
 install -m 0755 "$WORK/source/tools/pane_navigation_diagnostic.py" \
   "$BUNDLE_STAGE/tools/pane_navigation_diagnostic.py"
-install -m 0644 "$WORK/source/tools/UAT_KNOWN_LIMITATIONS.md" \
-  "$BUNDLE_STAGE/KNOWN-LIMITATIONS.md"
+{
+  cat <<EOF
+# Alpha UAT $NUMBER — known limitations snapshot
+
+- Frozen source commit: $RESOLVED_COMMIT
+- Build timestamp (UTC): $PACKAGE_TIMESTAMP
+EOF
+  if [[ -n "$REGRESSION_SUMMARY" ]]; then
+    echo "- Full T4 evidence for this exact revision: see REGRESSION-RESULTS.md"
+  else
+    echo "- Full T4 workspace and production PTY regression: not run for this package."
+  fi
+  cat <<'EOF'
+- Human acceptance: pending.
+- Exact package verification and changes: see BUILD-MANIFEST.md, VERIFICATION.md and UAT-CHECKLIST.md.
+
+The source-maintained limitations and historical verification notes below
+are copied from this exact source revision. Any package numbers mentioned in
+those notes are historical checkpoints; this snapshot header and the build
+manifest identify the current bundle.
+
+---
+
+EOF
+  cat "$WORK/source/tools/UAT_KNOWN_LIMITATIONS.md"
+} > "$BUNDLE_STAGE/KNOWN-LIMITATIONS.md"
 
 # Build disposable samples from text-only committed inputs using the same
 # production CLI shipped in this bundle. Never copy from a used UAT project.
