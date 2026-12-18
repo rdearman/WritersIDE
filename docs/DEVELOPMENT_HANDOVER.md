@@ -45,6 +45,8 @@ At pushed source `4036a7f1`, focused production rechecks for `inline_plotline_cr
 
 The historical T4 `whole_document_snapshot_restore_requires_confirmation_in_the_production_pty` failure was rechecked against the current production executable at `4036a7f1` and passes 1/1 (7.52s), including the restore confirmation and clean exit. The old log only records the clean-exit assertion, so its original cause remains unverified; no T4 rerun or human acceptance is claimed.
 
+The approved Ctrl+Backslash pane-prefix regression was rerun at `138cd6d8` outside the sandbox: `window_prefix_survives_installed_screen_and_tmux_pty_layers` passes 1/1 (32.78s) with the installed nested Screen and tmux paths active. A sandboxed attempt skipped those nested paths because socket/PTY creation was denied; do not count that attempt as tmux evidence. This still does not verify Windows Terminal over SSH or human acceptance.
+
 The current implementation increment corrects mixed-type insertion ordering
 for Chapters and Sections. It removes a duplicate legacy chapter-insertion
 path that could nest Chapters beneath Chapters or create structural children

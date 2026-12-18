@@ -66,6 +66,10 @@ production reruns pass. Association semantics still require author retesting.
 The historical T4 `whole_document_snapshot_restore_requires_confirmation_in_the_production_pty`
 failure also passes a current-source production recheck 1/1 (7.52s); the old
 log exposes only its clean-exit assertion, so its original cause is unknown.
+At `138cd6d8`, the pane-prefix PTY also passes 1/1 (32.78s) with both nested
+Screen and tmux paths active outside the sandbox; the sandboxed run skipped
+those paths due socket/PTY restrictions. Windows Terminal over SSH remains
+unverified.
 
 1. Continue with the highest-priority incomplete retained Beta 1 author workflow after checking current UAT comments; Alpha 165 is available for human testing, and independent work continues while that acceptance gate is open.
 2. Reconcile and verify the multi-pane authoring, character workspace, editor formatting/navigation, publication and data-safety flows against #105, #120 and #121.
