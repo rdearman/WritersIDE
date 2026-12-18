@@ -2832,6 +2832,76 @@ fn section_move_to_preserves_its_owned_prose_through_the_production_pty() {
 }
 
 #[cfg(target_os = "linux")]
+#[test]
+fn section_move_to_chapter_is_offered_and_persists_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::ContentUnitKind;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Move Section To Chapter Project");
+    let mut app = WriterApp::create_project(&project, "Move Section To Chapter").unwrap();
+    let part = app.create_section("Part One", 0).unwrap();
+    let moving = app
+        .create_structural_node(
+            Some(part),
+            story_core::NodeKind::Section,
+            "Moving Section",
+            0,
+        )
+        .unwrap();
+    let chapter = app.create_chapter(None, "Chapter Bridge", 1).unwrap();
+    let prose = app
+        .create_content_unit(
+            ContentUnitKind::SectionBody,
+            "Section Introduction",
+            Some(moving),
+            0,
+            None,
+        )
+        .unwrap();
+    let (_, hash) = app.load_content_unit_text(prose).unwrap();
+    app.save_content_unit_text(prose, Some(&hash), "Move To keeps this prose attached.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("section-move-to-chapter")
+        .output()
+        .expect("move a Section beneath a Chapter through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Section Move To Chapter PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let moved = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.id == moving)
+        .unwrap();
+    assert_eq!(moved.parent_id, Some(chapter));
+    assert_eq!(moved.position, 0);
+    assert_eq!(
+        reopened.get_content_unit(prose).unwrap().parent_id,
+        Some(moving)
+    );
+    assert_eq!(
+        reopened.load_content_unit_text(prose).unwrap().0,
+        "Move To keeps this prose attached."
+    );
+}
+
+#[cfg(target_os = "linux")]
 fn lock_pty_test() -> PtyTestPermit {
     let mut active = ACTIVE_PTY_TESTS
         .lock()

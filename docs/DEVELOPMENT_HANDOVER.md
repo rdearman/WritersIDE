@@ -8122,5 +8122,8 @@ Verification: the two focused hierarchy unit tests pass; the production PTY
 `outline_section_move_earlier_later_crosses_section_parents_and_persists_through_the_pty`
 passes 1/1, moving a populated Section under a Chapter, saving/reopening, then
 moving it back under a Section while checking identity and prose persistence.
-Formatting, PTY Python compilation, and `git diff --check` pass. T4 and human
-acceptance remain open.
+The explicit `section_move_to_chapter_is_offered_and_persists_through_the_production_pty`
+also passes, including the rendered Chapter destination, whole-branch movement,
+save/reopen and retained Section prose; the existing Section-to-Section Move To
+PTY passes alongside it (2/2). Formatting, terminal Clippy, PTY Python
+compilation, and `git diff --check` pass. T4 and human acceptance remain open.

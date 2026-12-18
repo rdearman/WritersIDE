@@ -12885,3 +12885,9 @@ reordering unit tests pass 2/2. A production PTY moves a populated Section
 under a Chapter, saves/reopens, then returns it under a Section and verifies
 identity and prose persistence (1/1). Formatting, Python PTY syntax, strict
 terminal Clippy and diff checks pass. Full T4 and human acceptance remain open.
+
+The explicit Outline → Move To path is covered separately: the production PTY
+visibly selects `Chapter: Chapter Bridge`, moves the populated Section, then
+checks saved/reopened parent identity and prose. It and the existing
+Section-to-Section Move To PTY pass 2/2. This is Linux automation, not human
+acceptance.

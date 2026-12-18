@@ -371,6 +371,7 @@ def main():
     )
     cross_parent_section_into_chapter = modes == ["cross-parent-section-into-chapter"]
     cross_parent_section_out_of_chapter = modes == ["cross-parent-section-out-of-chapter"]
+    section_move_to_chapter = modes == ["section-move-to-chapter"]
     section_owned_prose_move = modes == ["section-owned-prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
     convert_outline_item_reverse = modes == ["convert-outline-item-reverse"]
@@ -13200,6 +13201,66 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after cross-parent Section movement")
             print("PTY Section movement passed: the Section subtree moved under a Chapter, then back under a Section.")
+            return
+
+        if section_move_to_chapter:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("the manuscript Outline did not open")
+            if not move_outline_selection_until(lambda row: "Moving Section" in row, "down"):
+                raise AssertionError("the nested Section was not selectable for Move To")
+            action_start = open_outline_menu()
+            select_visible_menu_item("Move To…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                ("Move “Moving Section” into:".encode("utf-8"), b"Book root"),
+                action_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Move To did not open its structural destination chooser: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+
+            destination_selected = False
+            for _ in range(10):
+                if wait_for_screen_fragments(
+                    ("Move branch into “Chapter: Chapter Bridge”".encode("utf-8"),),
+                    timeout=0.15,
+                ):
+                    destination_selected = True
+                    break
+                os.write(master, b"\x1b[B")
+                read_for(0.15)
+            if not destination_selected:
+                raise AssertionError(
+                    "Move To did not offer Chapter Bridge for a Section: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            move_start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                ("Moved “Moving Section” to Chapter: Chapter Bridge".encode("utf-8"),),
+                move_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Move To did not move the Section beneath its selected Chapter: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            rows = terminal_snapshot(output, 24, 80)
+            chapter_row = next((i for i, row in enumerate(rows) if "Chapter Bridge" in row), None)
+            section_row = next((i for i, row in enumerate(rows) if "Moving Section" in row), None)
+            if chapter_row is None or section_row is None or not chapter_row < section_row:
+                raise AssertionError(f"Move To did not render the Section below its Chapter: {rows!r}")
+            selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
+            if "Moving Section" not in selected:
+                raise AssertionError(f"Move To did not keep the Section selected: {rows!r}")
+            if not request_saved_quit():
+                raise AssertionError("Move To did not permit saving and quitting")
+            print("PTY Move To passed: a Section was moved beneath a Chapter through the author-facing destination dialogue.")
             return
 
         if section_owned_prose_move:
