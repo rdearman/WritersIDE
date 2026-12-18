@@ -50,7 +50,11 @@ production PTY creates Editor, Characters, linked Scene Metadata and a
 separate Outliner, then returns focus to the manuscript and inspects each
 actual pane rectangle. The unfocused dossier, metadata fields and Outliner
 remain visible; Outliner empty-state text is absent from the metadata region
-(1/1, 30.06s). Current source did not reproduce 167-03/07. Alpha 167 binary
+(1/1, 30.06s). The follow-up linked-inspector PTY additionally proves the
+Scene Two synopsis replaces Scene One while the Outliner opens Scene Two, and
+that Scene Two's unique synopsis is absent from the metadata pane after focus
+returns to Scene One (1/1, 51.83s). Current source did not reproduce 167-03/07.
+Alpha 167 binary
 inclusion and human acceptance remain unverified. The initial test failure
 was caused by failing to focus the new Pane 4 before issuing its view command;
 the screen confirmed the command was routed to Pane 2. The corrected test now

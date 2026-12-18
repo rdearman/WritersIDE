@@ -12,8 +12,8 @@ diagnostic sidebar PTY passed. Full T4 was not run; human acceptance is
 pending. The package is immutable and exploratory; see its manifest,
 verification, limitations and checklist.
 
-**Latest pushed source:** `949b2a34d4e8a7b17f529126ec9911bde5b83ad5` on
-`origin/master`. Since Alpha 168, two focused fixes address UAT 167-05/06:
+**Latest pushed source:** `2132b55f` on `origin/master`. Since Alpha 168,
+five commits address UAT 167-01/04/05/06:
 F4 from linked Scene Metadata now clears its follow lifecycle when the pane
 becomes a manuscript editor, and linked metadata refreshes when focus transfers
 between manuscript panes. The four-pane production PTY verifies F4, View-menu
@@ -60,6 +60,13 @@ accurately states that New Project begins in private temporary storage and
 first Save creates the permanent project copy; the previous text incorrectly
 implied that New Project itself asks for a permanent location.
 
+The current four-pane PTY for UAT 167-06/07 now asserts the unique Scene Two
+synopsis disappears from the metadata rectangle after focus returns to
+Scene One; the inverse check ensures no stale Scene One synopsis is mixed into
+Scene Two. It passes 1/1 (51.83s). This strengthens evidence against the
+reported rendering bleed; the exact Alpha 167 binary remains unavailable for
+reproduction and human acceptance is still required.
+
 Changed source: `crates/story-storage/src/project_save.rs`,
 `apps/terminal/src/main.rs`, `apps/terminal/tests/pty_smoke.rs`, and
 `apps/terminal/tests/pty_smoke.py`. Updated the Beta completion register to
@@ -81,9 +88,9 @@ Pane 2 correctly received the command. The test now explicitly focuses Pane
 and human acceptance remain unverified. The test/doc update is committed in
 `f716d40554a9ea542229c0d13db6f990ba0cda2d`, the packaged source.
 
-Next actions: commit the updated file-browser PTY regression/evidence, then
-take the next actionable retained Beta 1/UAT defect from #105. Do not run T4
-during routine Alpha work.
+Next actions: commit the strengthened linked-inspector rendering regression
+and evidence, then take the next actionable retained Beta 1/UAT defect from
+#105. Do not run T4 during routine Alpha work.
 
 ## Previous resume checkpoint — 18 December 2026, 15:23 UTC
 

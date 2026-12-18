@@ -1,3 +1,13 @@
+# 18 December 2026 — Alpha 167-06/07 stronger linked-inspector regression
+
+Strengthened the production four-pane Editor/Characters/linked Scene Metadata/
+Outliner journey for stale-content bleed. It now asserts that Scene Two's
+synopsis replaces Scene One in the inspector, and that on returning focus to
+Scene One the Scene Two synopsis is absent from the actual Pane 3 rectangle.
+The production Linux PTY passes 1/1 (51.83s); PTY Python syntax and
+`git diff --check` pass. This is current-source regression evidence, not proof
+of the exact Alpha 167 binary and not human acceptance. T4 remains outstanding.
+
 # 18 December 2026 — UAT-18 populated Save As and first-save instructions
 
 Reran the production Save As journey against the #38 concern that author-owned

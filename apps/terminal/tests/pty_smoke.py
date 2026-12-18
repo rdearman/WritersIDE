@@ -6204,6 +6204,12 @@ def main():
                 3, ("Second scene follows the arriving visitor",), timeout=3.0
             ):
                 raise AssertionError("linked Scene Metadata did not follow the active Scene Two pane")
+            scene_two_metadata = current_pane_text(3) or ""
+            if "First scene follows the archive door" in scene_two_metadata:
+                raise AssertionError(
+                    "linked Scene Metadata mixed stale Scene One text into Scene Two; pane: "
+                    + repr(scene_two_metadata)
+                )
             choose_pane_view(4, "Outline")
 
             # Return to precisely the editor buffer, add prose, then save and
@@ -6227,6 +6233,12 @@ def main():
                 raise AssertionError(
                     "Scene Metadata did not follow the focused manuscript pane back to Scene One; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            scene_one_metadata = current_pane_text(3) or ""
+            if "Second scene follows the arriving visitor" in scene_one_metadata:
+                raise AssertionError(
+                    "linked Scene Metadata retained Scene Two text or Outliner content after focus returned; pane: "
+                    + repr(scene_one_metadata)
                 )
             if not wait_for_pane_fragments(4, ("Outline", "Scene One"), timeout=3.0):
                 raise AssertionError(
