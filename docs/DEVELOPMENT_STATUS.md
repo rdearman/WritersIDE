@@ -12760,3 +12760,19 @@ matches the separately preserved copy by SHA-256. Its origin is unverified,
 and the packaging script does not allocate or build Alpha 89. The duplicate
 was removed after verification. If it reappears, identify the creating process
 before removal.
+# 18 December 2026 — latest T4 / targeted regression status
+
+T4 on exact revision `17aeea1c91f90c7fbe4ce94a0f9c44836aaaec66` is failed
+and incomplete: 801 terminal unit tests passed (4 ignored), then production
+PTY reported 213 passed, 25 failed and 1 ignored. Cargo stopped before later
+workspace suites. Full diagnostics: `/tmp/wide-beta1-t4-17aeea1c.log`.
+Do not claim a release gate pass.
+
+Current uncommitted corrective work fixes three Analysis report groupings and
+revises stale PTY navigation/assertions for the production report tree. Three
+unit cases pass, the analysis production PTY group passes 13/13, and the
+live-count/paste/undo-redo/autosave/save/reopen production PTY passes 1/1.
+Strict terminal Clippy, formatting, Python syntax and diff checks pass. Human
+acceptance remains open; no full T4 rerun has been started. Current next task:
+commit this correction, then isolate another reproducible Beta 1 authoring
+failure from the retained T4 log.

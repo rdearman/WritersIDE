@@ -59125,6 +59125,10 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                 if trimmed.starts_with("Character timeline")
                     || trimmed.starts_with("Parallel character events")
                     || trimmed.starts_with("Character event lane ·")
+                    || (current == "Timeline"
+                        && (trimmed.starts_with("Event ·")
+                            || trimmed.starts_with("Interval ·")
+                            || trimmed.starts_with("No linked manuscript scene")))
                     || trimmed.starts_with("Mentioned-only links")
                     || trimmed.starts_with("First/last appearance ·")
                     || trimmed.starts_with("Longest absence ·")
@@ -59195,9 +59199,13 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             "Structure & budgets"
                 if trimmed.starts_with("Scene purpose coverage")
                     || trimmed.starts_with("Scene purpose ·")
-                    || trimmed.starts_with("Unspecified scene purpose") =>
+                    || trimmed.starts_with("Unspecified scene purpose")
+                    || (trimmed.starts_with("Scene ·") && current == "Scene purpose") =>
             {
                 "Scene purpose"
+            }
+            "Issues" if trimmed.starts_with("Scene ·") && current == "Issue records" => {
+                "Issue records"
             }
             "Structure & budgets" => "Structural distribution",
             "Writing activity"
@@ -107700,6 +107708,16 @@ mod tests {
                 .iter()
                 .any(|row| row.contains("Evidence missing"))
         );
+        let issue_records = analytics_subsections("Issues", issue_rows)
+            .into_iter()
+            .find(|subsection| subsection.title == "Issue records")
+            .expect("linked issue details have a dedicated report");
+        assert!(
+            issue_records
+                .rows
+                .iter()
+                .any(|row| row == "  Scene · Evidence missing")
+        );
     }
 
     #[test]
@@ -108538,6 +108556,26 @@ mod tests {
                 .map(|(name, _)| name.as_str()),
             Some("Characters")
         );
+        let characters = analytics_sections(&rows)
+            .into_iter()
+            .find(|(name, _)| name == "Characters")
+            .unwrap();
+        let timeline = analytics_subsections(&characters.0, &characters.1)
+            .into_iter()
+            .find(|subsection| subsection.title == "Timeline")
+            .expect("character events have a navigable Timeline report");
+        assert!(
+            timeline
+                .rows
+                .iter()
+                .any(|row| row == "  Event · The signal · witness · before dawn")
+        );
+        assert!(
+            timeline
+                .rows
+                .iter()
+                .any(|row| row == "    Scene · The council")
+        );
     }
 
     #[test]
@@ -109153,6 +109191,17 @@ mod tests {
         );
         assert!(rows.iter().any(|row| row == "  Scene · Setup Two"));
         assert!(rows.iter().any(|row| row == "  Scene · Unassigned"));
+        let sections = analytics_sections(&rows);
+        let (category, category_rows) = sections
+            .iter()
+            .find(|(name, _)| name == "Structure & budgets")
+            .unwrap();
+        let purpose = analytics_subsections(category, category_rows)
+            .into_iter()
+            .find(|subsection| subsection.title == "Scene purpose")
+            .expect("scene-purpose results have a dedicated report");
+        assert!(purpose.rows.iter().any(|row| row == "  Scene · Setup One"));
+        assert!(purpose.rows.iter().any(|row| row == "  Scene · Unassigned"));
     }
 
     #[test]

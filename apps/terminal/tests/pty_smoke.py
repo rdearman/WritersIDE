@@ -1307,9 +1307,16 @@ def main():
         """Finish a successful author journey by explicitly committing its changes."""
         os.write(master, b"\x11")
         deadline = time.monotonic() + 5.0
+        backup_wait_extended = False
         while time.monotonic() < deadline:
             read_for(0.1)
             screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if not backup_wait_extended and "Creating required exit backup" in screen:
+                # Project-exit protection is asynchronous. Wait for this
+                # explicit operation to complete instead of mistaking a
+                # healthy backup in progress for a failed quit interaction.
+                deadline = time.monotonic() + 45.0
+                backup_wait_extended = True
             if any(label in screen for label in (
                 "Save and Quit (s)", "Save and quit (s)", "Save Project and Quit (s)"
             )):
@@ -1793,6 +1800,128 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
 
+            # Analysis now presents a category tree with explicit report
+            # children and a separate result pane. Keep PTY journeys on that
+            # production interaction path instead of assuming a category
+            # immediately displays every report and result.
+            def analysis_title():
+                for row in terminal_snapshot(output, screen_rows, screen_columns):
+                    if "results · Tab tree · ↑/↓ · Enter opens" in row:
+                        return row.split("┌")[-1].split("┐", 1)[0]
+                return None
+
+            def analysis_result_text():
+                return "\n".join(
+                    row.split("││", 1)[1].rsplit("│", 1)[0]
+                    for row in terminal_snapshot(output, screen_rows, screen_columns)
+                    if "││" in row
+                )
+
+            def analysis_key(key):
+                before = analysis_title()
+                os.write(master, key)
+                deadline = time.monotonic() + 1.0
+                while time.monotonic() < deadline:
+                    read_for(0.03)
+                    after = analysis_title()
+                    if after and after != before:
+                        return after
+                return analysis_title()
+
+            def select_analysis_category(category):
+                title = analysis_title()
+                if title and " / " in title:
+                    analysis_key(b"\x1b[D")
+                # Normalize to the first rendered tree entry, then scan the
+                # live category/report order. This avoids assumptions about
+                # optional categories or stale selection indices.
+                for _ in range(64):
+                    title = analysis_title()
+                    if title and title.startswith(f"{category} ·") and " / " not in title:
+                        return
+                    before = title
+                    after = analysis_key(b"k")
+                    if after == before:
+                        break
+                visited = []
+                for _ in range(64):
+                    title = analysis_title()
+                    if title and title.startswith(f"{category} ·") and " / " not in title:
+                        return
+                    before = title
+                    after = analysis_key(b"j")
+                    visited.append(after)
+                    if after == before:
+                        break
+                raise AssertionError(
+                    f"Analysis category {category!r} was not selected; current title {title!r}; "
+                    f"navigation: {visited!r}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            def select_analysis_report(category, marker):
+                select_analysis_category(category)
+                os.write(master, b"\x1b[C")
+                if not wait_for_screen_fragments(
+                    ("reports · expand the category".encode("utf-8"),),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        f"{category} did not expose its report choices; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                for _ in range(16):
+                    if marker in analysis_result_text():
+                        return
+                    title = analysis_key(b"j")
+                    if title and not (
+                        title.startswith(f"{category} ·")
+                        or title.startswith(f"{category} / ")
+                    ):
+                        break
+                raise AssertionError(
+                    f"{category} had no report containing {marker!r}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
+            def collapse_analysis_category(category):
+                analysis_key(b"\x1b[D")
+                title = analysis_title()
+                if not title or not title.startswith(f"{category} ·") or " / " in title:
+                    raise AssertionError(
+                        f"Left did not collapse {category}; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+
+            def focus_analysis_result(marker):
+                os.write(master, b"\t")
+                if not wait_for_screen_fragments(
+                    (b"Analysis results focused",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError("Tab did not focus the Analysis results pane")
+                def selected_row():
+                    for row in terminal_snapshot(output, screen_rows, screen_columns):
+                        columns = row.split("││")
+                        if len(columns) >= 2 and "▸" in columns[1]:
+                            return columns[1].rsplit("▸", 1)[-1].split("│", 1)[0].strip()
+                    return None
+
+                for _ in range(100):
+                    selected = selected_row()
+                    if selected and marker in selected:
+                        return selected
+                    os.write(master, b"\x1b[B")
+                    deadline = time.monotonic() + 1.0
+                    while time.monotonic() < deadline:
+                        read_for(0.03)
+                        if selected_row() != selected:
+                            break
+                raise AssertionError(
+                    f"Analysis results did not expose selectable row {marker!r}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
             if analytics_recursive_hierarchy:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
@@ -1840,7 +1969,7 @@ def main():
                     )
                 os.write(master, b"\x1b[D")  # Return to the report categories.
                 read_for(0.16)
-                os.write(master, b"j")  # Structure & budgets.
+                select_analysis_report("Structure & budgets", "Book · 8/100 words")
                 budget_category = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -1855,9 +1984,6 @@ def main():
                         "hierarchical budget category omitted Scene-parent totals; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-                os.write(master, b"\x1b[C")
-                read_for(0.16)
-                os.write(master, b"j")  # Select Word budgets.
                 budget_rows = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -1873,7 +1999,10 @@ def main():
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
                 if not request_saved_quit():
-                    raise AssertionError("recursive Analysis workflow did not quit cleanly")
+                    raise AssertionError(
+                        "recursive Analysis workflow did not quit cleanly; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 quit_deadline = time.monotonic() + 5.0
                 finished_pid = 0
                 status = 0
@@ -1889,7 +2018,7 @@ def main():
                 screen_rows, screen_columns = 70, 320
                 os.write(master, b"\x1cM")  # Maximise Analytics with the approved pane prefix.
                 read_for(0.2)
-                os.write(master, b"j")  # Scene status.
+                select_analysis_report("Scene status", "Prose-document inclusion")
                 inclusion_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -1903,25 +2032,7 @@ def main():
                         "Scene status omitted prose-document inclusion and drill-down rows; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-                target_selected = False
-                for _ in range(40):
-                    rows = terminal_snapshot(output, screen_rows, screen_columns)
-                    if any(
-                        row.rsplit("▸", 1)[-1].strip().startswith(
-                            "Document source · Prose document · Endnotes"
-                        )
-                        for row in rows
-                        if "▸" in row
-                    ):
-                        target_selected = True
-                        break
-                    os.write(master, b"\x1b[6~")
-                    read_for(0.1)
-                if not target_selected:
-                    raise AssertionError(
-                        "excluded prose result was not selectable; screen: "
-                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                    )
+                focus_analysis_result("Document source · Prose document · Endnotes")
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
                     (b"ENDNOTES-COPY-SOURCE",), menu_start, timeout=3.0
@@ -1945,9 +2056,7 @@ def main():
             if analytics_media_inventory:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
-                for _ in range(11):
-                    os.write(master, b"j")
-                    read_for(0.04)
+                select_analysis_report("Figures and Objects", "Embedded images · 2")
                 media_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -1981,9 +2090,7 @@ def main():
             if analytics_heading_hierarchy:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
-                for _ in range(7):
-                    os.write(master, b"j")
-                    read_for(0.08)
+                select_analysis_report("Structural Analysis", "Manuscript heading hierarchy")
                 heading_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -1999,9 +2106,7 @@ def main():
                         "Structural Analysis omitted heading levels, gaps or document results; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-                for _ in range(9):
-                    os.write(master, b"\x1b[6~")
-                    read_for(0.1)
+                focus_analysis_result("Heading document · Prose document · Preface")
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
                     (b"Preface prose target.",), menu_start, timeout=3.0
@@ -2141,9 +2246,7 @@ def main():
             if analytics_selection_readability:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
-                for _ in range(10):
-                    os.write(master, b"j")
-                    read_for(0.08)
+                select_analysis_report("Linguistic Analysis", "Selection readability · Scene · Opening")
                 selection_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -2174,26 +2277,33 @@ def main():
             if analytics_issue_coverage:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
-                for _ in range(8):
-                    os.write(master, b"j")
-                    read_for(0.04)
+                select_analysis_report("Issues", "Issue status · open · 1/1 issues")
                 issue_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
                         "Issues",
                         "Issue status · open · 1/1 issues (100.0%)",
-                        "Issue · Verify source · open · 1 linked scenes",
-                        "Scene · Evidence missing",
                     )
                 )
                 if not wait_for_screen_fragments(issue_markers, menu_start, timeout=3.0):
                     raise AssertionError(
-                        "Analysis Issues did not show issue status and linked scene; screen: "
+                        "Analysis Issues did not show the issue status summary; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-                for _ in range(3):
-                    os.write(master, b"\x1b[6~")
-                    read_for(0.04)
+                select_analysis_report("Issues", "Issue · Verify source · open · 1 linked scenes")
+                if not wait_for_screen_fragments(
+                    (
+                        "Issue · Verify source · open · 1 linked scenes".encode("utf-8"),
+                        "Scene · Evidence missing".encode("utf-8"),
+                    ),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "Issue records report omitted its linked scene; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                focus_analysis_result("Scene · Evidence missing")
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
                     (b"This passage needs source verification.",), menu_start, timeout=3.0
@@ -2383,9 +2493,7 @@ def main():
             if analytics_metadata_completeness:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
-                for _ in range(7):
-                    os.write(master, b"j")
-                    read_for(0.04)
+                select_analysis_report("Custom metadata", "Required metadata completeness")
                 metadata_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -2401,9 +2509,7 @@ def main():
                         "Custom metadata did not show required-field completeness and missing scenes; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-                for _ in range(3):
-                    os.write(master, b"\x1b[6~")
-                    read_for(0.04)
+                focus_analysis_result("Missing required metadata · Scene · Second scene")
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
                     (b"Opened Second scene from its Analysis result",), menu_start, timeout=3.0
@@ -2427,24 +2533,7 @@ def main():
             if analytics_character_events:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
-                for _ in range(3):
-                    os.write(master, b"j")
-                    read_for(0.04)
-                for _ in range(120):
-                    rows = terminal_snapshot(output, screen_rows, screen_columns)
-                    if any(
-                        "▸" in row
-                        and row.rsplit("▸", 1)[1].strip().startswith("Scene · The council")
-                        for row in rows
-                    ):
-                        break
-                    os.write(master, b"\x1b[6~")
-                    read_for(0.04)
-                else:
-                    raise AssertionError(
-                        "parallel character event results did not expose the linked scene; screen: "
-                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                    )
+                select_analysis_report("Characters", "Character event lane · Mara")
                 event_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -2460,6 +2549,7 @@ def main():
                         "parallel character event lane omitted independent or scene-linked events; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
+                focus_analysis_result("Scene · The council")
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
                     (b"Opened The council from its Analysis result",), menu_start, timeout=3.0
@@ -2483,9 +2573,7 @@ def main():
             if analytics_scene_purpose:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
-                for _ in range(6):
-                    os.write(master, b"j")
-                    read_for(0.04)
+                select_analysis_report("Structure & budgets", "Scene purpose coverage")
                 purpose_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -2500,25 +2588,7 @@ def main():
                         "Scene purpose report omitted its denominator, category, or unspecified scenes; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-                target_selected = False
-                for _ in range(analytics_purpose_target_index):
-                    os.write(master, b"\x1b[6~")
-                    read_for(0.1)
-                    rows = terminal_snapshot(output, screen_rows, screen_columns)
-                    if any(
-                        "▸" in row
-                        and row.rsplit("▸", 1)[1].strip().startswith("Scene · Setup One")
-                        for row in rows
-                    ):
-                        target_selected = True
-                        break
-                if not target_selected:
-                    raise AssertionError(
-                        "Scene purpose result did not expose its contributing manuscript scene; screen: "
-                        + repr(rows)
-                        + " selected lines: "
-                        + repr([row for row in rows if "▸" in row])
-                    )
+                focus_analysis_result("Scene · Setup One")
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
                     (b"Purpose analysis first.",), menu_start, timeout=3.0
@@ -2592,19 +2662,13 @@ def main():
             if analytics_conflict_profile:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
-                for _ in range(4):
-                    os.write(master, b"j")
-                    read_for(0.04)
+                select_analysis_report("Conflict Analysis", "Character conflict analysis · 2 defined characters")
                 conflict_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
                         "Conflict Analysis",
-                        "Character conflict analysis · 2 defined characters · internal recorded 1/2 · external recorded 1",
-                        "/2",
+                        "Character conflict analysis · 2 defined characters · internal recorded 1/2 · external recorded 1/2",
                         "Character conflict · Mara · internal recorded · external recorded",
-                        "Internal conflict · Mara · Torn between duty and safety.",
-                        "External conflict · Mara · The council insists she reveal the source.",
-                        "Scene · The argument",
                         "Characters without recorded conflict text · 1/2",
                     )
                 )
@@ -2613,11 +2677,21 @@ def main():
                         "Conflict Analysis omitted a recorded profile or its denominator; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-                # The first scene evidence row follows the report summary,
-                # both character rows, and the internal-conflict detail.
-                for _ in range(4):
-                    os.write(master, b"\x1b[6~")
-                    read_for(0.1)
+                select_analysis_report("Conflict Analysis", "Internal conflict · Mara · Torn between duty and safety.")
+                if not wait_for_screen_fragments(
+                    (
+                        "Internal conflict · Mara · Torn between duty and safety.".encode("utf-8"),
+                        "External conflict · Mara · The council insists she reveal the source.".encode("utf-8"),
+                        "Scene · The argument".encode("utf-8"),
+                    ),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "Conflict Analysis omitted recorded conflict details; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                focus_analysis_result("Scene · The argument")
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
                     (b"Conflict profile evidence in this scene.",), menu_start, timeout=3.0
@@ -2644,109 +2718,6 @@ def main():
             set_size(master, 70, 320)
             screen_rows, screen_columns = 70, 320
             read_for(0.25)
-
-            def analysis_title():
-                for row in terminal_snapshot(output, screen_rows, screen_columns):
-                    if "results · Tab tree · ↑/↓ · Enter opens" in row:
-                        return row.split("┌")[-1].split("┐", 1)[0]
-                return None
-
-            def analysis_result_text():
-                return "\n".join(
-                    row.split("││", 1)[1].rsplit("│", 1)[0]
-                    for row in terminal_snapshot(output, screen_rows, screen_columns)
-                    if "││" in row
-                )
-
-            def analysis_key(key):
-                before = analysis_title()
-                os.write(master, key)
-                deadline = time.monotonic() + 0.4
-                while time.monotonic() < deadline:
-                    read_for(0.03)
-                    after = analysis_title()
-                    if after and after != before:
-                        return after
-                return analysis_title()
-
-            analysis_category_order = (
-                "Overview",
-                "Scene status",
-                "Point of view",
-                "Characters",
-                "Conflict Analysis",
-                "Locations",
-                "Plots and subplots",
-                "Structure & budgets",
-                "Structural Analysis",
-                "Custom metadata",
-                "Issues",
-                "Research Coverage",
-                "Chronology",
-                "Writing activity",
-                "Linguistic Analysis",
-                "Content Composition",
-                "Topics and Themes",
-                "Figures and Objects",
-            )
-
-            def select_analysis_category(category):
-                title = analysis_title()
-                if title and " / " in title:
-                    analysis_key(b"\x1b[D")
-                    title = analysis_title()
-                current = title.split(" ·", 1)[0] if title else None
-                try:
-                    current_index = analysis_category_order.index(current)
-                    target_index = analysis_category_order.index(category)
-                except ValueError as error:
-                    raise AssertionError(
-                        f"unknown current/target Analysis category {current!r} → {category!r}; "
-                        f"screen: {terminal_snapshot(output, screen_rows, screen_columns)!r}"
-                    ) from error
-                direction = b"j" if target_index > current_index else b"k"
-                for _ in range(64):
-                    title = analysis_title()
-                    if title and title.startswith(f"{category} ·") and " / " not in title:
-                        return
-                    if title and " / " in title:
-                        analysis_key(b"\x1b[D")
-                    else:
-                        analysis_key(direction)
-                raise AssertionError(
-                    f"Analysis category {category!r} was not selected; current title {title!r}; screen: "
-                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                )
-
-            def select_analysis_report(category, marker):
-                select_analysis_category(category)
-                os.write(master, b"\x1b[C")
-                if not wait_for_screen_fragments(
-                    ("reports · expand the category".encode("utf-8"),),
-                    menu_start,
-                    timeout=3.0,
-                ):
-                    raise AssertionError(
-                        f"{category} did not expose its report choices; screen: "
-                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                    )
-                for _ in range(12):
-                    if marker in analysis_result_text():
-                        return
-                    analysis_key(b"j")
-                raise AssertionError(
-                    f"{category} had no report containing {marker!r}; screen: "
-                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                )
-
-            def collapse_analysis_category(category):
-                analysis_key(b"\x1b[D")
-                title = analysis_title()
-                if not title or not title.startswith(f"{category} ·") or " / " in title:
-                    raise AssertionError(
-                        f"Left did not collapse {category}; screen: "
-                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                    )
 
             if analytics_challenge_hall:
                 select_analysis_report("Writing activity", "Hall of Shame")
@@ -11553,10 +11524,12 @@ def main():
                 while time.monotonic() < deadline:
                     outline = current_pane_text(1) or ""
                     cards = current_pane_text(2) or ""
+                    count = rf"\[{words} / (?:—|~?\d+)\]"
+                    parent_count = rf"\[{words + 4} / (?:—|~?\d+)\]"
                     if (
-                        re.search(rf"Draft scene[^\n]*\b{words} words\b", outline)
-                        and re.search(rf"Draft chapter[^\n]*\b{words + 4} words\b", outline)
-                        and re.search(rf"Draft section[^\n]*\b{words + 4} words\b", outline)
+                        re.search(rf"Draft scene[^\n]*{count}", outline)
+                        and re.search(rf"Draft chapter[^\n]*{parent_count}", outline)
+                        and re.search(rf"Draft section[^\n]*{parent_count}", outline)
                         and re.search(rf"Draft scene.*?\b{words} words\b", cards, re.S)
                     ):
                         return

@@ -1,5 +1,36 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `c8ce75dd`; latest package: Alpha 164)
 
+## Latest regression checkpoint — 18 December 2026
+
+The latest complete-workspace attempt used exact pushed revision
+`17aeea1c91f90c7fbe4ce94a0f9c44836aaaec66` in isolated worktree
+`/tmp/wide-beta1-t4-17aeea1c`, log `/tmp/wide-beta1-t4-17aeea1c.log`.
+Terminal unit tests passed 801 with 4 ignored. The production PTY suite then
+reported 213 passed, 25 failed and 1 ignored, so Cargo stopped before later
+workspace suites: this is a failed, incomplete T4, not release verification.
+The failures include stale UI expectations around analysis report trees,
+live word-count rendering and project-exit backups; unresolved authoring
+checks around editor viewport/cursor restoration, pane identity, formatting
+rendering and recovery; and three recursive-Scene cases outside Beta 1
+acceptance. Exact failing names and diagnostics remain in the log. No full T4
+rerun has been started.
+
+Since that revision, analysis report grouping was corrected for character
+timeline events, issue-linked scenes and scene-purpose scenes. Three focused
+unit tests pass; the production analysis PTY group passes 13/13 (261.05s).
+The `live_manuscript_counts` PTY journey had obsolete assertions: Outliner rows
+render `[actual / planned]`, while Scene Cards render `N words`. After updating
+the assertions to match both views, the full menu paste → undo/redo → live pane
+counts → autosave → explicit save → quit workflow passes 1/1 (36.79s). This was
+a test expectation correction, not a production count defect. Strict terminal
+Clippy, Rust fmt, Python syntax and diff checks pass. Human acceptance and T4
+remain open.
+
+Next: commit this coherent analytics/report-test correction, then continue
+isolating reproducible production failures, prioritizing retained Beta 1
+authoring, data-integrity and pane workflows. Re-run T4 only at a coherent
+integration checkpoint and retain all failure diagnostics.
+
 Latest pushed implementation/test revision: `190d2a80` (Save All external-conflict PTY and handover/register update; application source remains `c8ce75dd`). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover/register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion, proofreading, import and plot analytics evidence. The latest sustained typing trace splits end-to-end 58 ms p95 latency into 5 ms handler p95 and 50 ms draw p95; autosave and session-save maxima are 16 ms and 6 ms, respectively. Alpha 164 packages revision `43d316f1` and includes the signal checkpoint, sustained-typing instrumentation and synchronized Write or Die PTY changes, alongside the refreshed limitations note. The latest package is Alpha 164 from `43d316f1`; test-only activity Escape coverage and subsequent documentation postdate that package. No T4 or human acceptance is claimed. Protected untracked `.serena/`, `UAT/` and Python cache paths remain untouched.
 
 ## Current-source keybinding and backup regression checkpoint — 18 December 2026
