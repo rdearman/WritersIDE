@@ -22,12 +22,28 @@ UAT-CHECKLIST.md. Human acceptance is pending.
 
 ## Current source checkpoint — 18 December 2026
 
+**Latest package:** Alpha 166 at `test-builds/alpha-uat-166-c451539`, frozen
+from `c45153925fd8c7bd7b8fd8554ad1cc02e44545a4`; `current-test` points to it.
+The isolated locked release build, synthetic sample integrity, package launch,
+sample-open/clean-exit smoke, diagnostic and pane-navigation PTY smokes,
+relocation and checksums passed. Complete T4 was not run and human acceptance
+is pending. This package is an exploratory snapshot, not a release candidate.
+
+Alpha 166 adds Beta-hierarchy constraints to author-facing Move To and
+Shift+Up/Down, plus a visible-selection assertion after cross-parent Section
+movement. Focused unit and production PTY evidence is in the source handover
+and the package verification/checklist files. The frozen package's copied
+limitations file retains the previous checkpoint header; it remains immutable.
+
 Current application implementation source is `c8ce75dd`; current focused PTY
 test source is `6231e69c`; latest pushed documentation checkpoint is
 `c60041e7`. Alpha 164 is the latest published package, built from
 `43d316f139174fbd0536f979b4a292652ac77bcf`. It contains the current application
 implementation, but predates the subsequent test-only activity-pane Escape and
 Save All regression additions described below.
+
+The preceding paragraph describes the Alpha 164 source snapshot, not the
+latest package. The current package is Alpha 166 from `c45153925fd8c7bd7b8fd8554ad1cc02e44545a4`.
 
 Current source adds best-effort persistence of dirty manuscript buffers and
 session recovery on Unix SIGHUP/SIGTERM. A production PTY sends both signals in

@@ -1,6 +1,32 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 165)
+# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 166)
 
 ## Current checkpoint — 18 December 2026
+
+Alpha UAT 166 is the latest immutable exploratory package at
+`test-builds/alpha-uat-166-c451539`, built from pushed commit
+`c45153925fd8c7bd7b8fd8554ad1cc02e44545a4`. `test-builds/current-test`
+resolves to this package; launch with `./test-builds/current-test/run.sh`.
+The locked isolated release build, generated sample integrity, launch/sample
+open/clean exit, diagnostic and pane-navigation production PTY smokes,
+relocation and SHA-256 checks passed. Full T4 was not run; human acceptance is
+pending. Package smoke does not imply full regression or acceptance. The
+package's copied `KNOWN-LIMITATIONS.md` contains an older checkpoint header;
+its frozen contents were not edited. This handover and the source
+`tools/UAT_KNOWN_LIMITATIONS.md` are being refreshed for subsequent packages.
+
+The latest pushed implementation increment constrains author-facing Move To
+and Shift+Up/Down to the approved Beta hierarchy, and verifies that the moved
+Section remains visibly selected after cross-parent movement. Focused unit and
+production PTY checks pass; issue #120 was refreshed after the last UAT
+comment review. No new author UAT findings were present on #105 at that check.
+
+Exact Alpha 166 source rechecks: `production_pty_character_authoring_workflow_is_discoverable_and_persistent`
+passes 1/1 (39.15s), and
+`production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard`
+passes 1/1 (138.03s). These exercise empty-cast creation, dossier/plotline and
+asymmetric relationships with save/reopen, and the three-pane outline/editor,
+shared-buffer, clipboard, undo and workspace-restoration journey. They are
+focused Linux PTYs; human SSH/tmux visual acceptance and full T4 remain open.
 
 Alpha UAT 165 remains the latest package, built from
 `6e5fc82b0a08e016506908f74f9c0a1b410f51f4` at
