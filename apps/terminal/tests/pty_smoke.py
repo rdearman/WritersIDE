@@ -4921,38 +4921,49 @@ def main():
             if not wait_for_screen_fragments((b"PERFBASELINE",), timeout=3.0):
                 raise AssertionError("synthetic performance prose was not rendered")
 
-            os.write(master, b"\x1b[H")
-            read_for(0.05)
+            def visible_screen_text():
+                return "".join(
+                    "".join(terminal_snapshot(output, screen_rows, screen_columns)).split()
+                )
 
-            def wait_for_output_fragment(start, marker, timeout=1.0):
+            def wait_for_visible_state(required, forbidden=(), timeout=1.0):
                 deadline = time.monotonic() + timeout
                 while time.monotonic() < deadline:
-                    if marker in ANSI_CONTROL.sub(b"", output[start:]):
+                    visible = visible_screen_text()
+                    if required in visible and all(marker not in visible for marker in forbidden):
                         return True
                     read_for(min(0.002, max(0, deadline - time.monotonic())))
-                return marker in ANSI_CONTROL.sub(b"", output[start:])
+                visible = visible_screen_text()
+                return required in visible and all(marker not in visible for marker in forbidden)
+
+            def wait_for_terminal_update(start, timeout=1.0):
+                deadline = time.monotonic() + timeout
+                while len(output) <= start and time.monotonic() < deadline:
+                    read_for(min(0.05, max(0.0, deadline - time.monotonic())))
+                return len(output) > start
 
             edit_latencies_us = []
             for _ in range(60):
-                start = len(output)
                 started = time.perf_counter_ns()
                 os.write(master, b"X")
-                if not wait_for_output_fragment(start, b"XPERFBASELINE"):
+                if not wait_for_visible_state("XPERFBASELINE"):
                     raise AssertionError(
-                        "inserted marker did not reach the PTY within one second"
+                        "inserted marker did not reach the PTY within one second; "
+                        "current screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
                 edit_latencies_us.append((time.perf_counter_ns() - started) // 1000)
 
-                start = len(output)
                 os.write(master, b"\x7f")
-                if not wait_for_output_fragment(start, b"PERFBASELINE"):
+                if not wait_for_visible_state(
+                    "PERFBASELINE", forbidden=("XPERFBASELINE",)
+                ):
                     raise AssertionError(
                         "backspace did not restore the synthetic line within one second"
                     )
 
-            start = len(output)
             os.write(master, b"X")
-            if not wait_for_output_fragment(start, b"XPERFBASELINE"):
+            if not wait_for_visible_state("XPERFBASELINE"):
                 raise AssertionError("final dirty marker did not reach the PTY")
 
             read_for(0.8)
@@ -4961,13 +4972,13 @@ def main():
 
             navigation_inputs = 60
             for _ in range(navigation_inputs):
+                start = len(output)
                 os.write(master, b"\x1b[C")
-                read_for(0.002)
+                if not wait_for_terminal_update(start):
+                    raise AssertionError(
+                        "right-arrow input did not produce a terminal update within one second"
+                    )
 
-            # Let the production event loop drain the queued arrows before the
-            # quit command; otherwise the measurement harness can enqueue Ctrl+Q
-            # behind still-pending input and mistake that for a runtime hang.
-            read_for(0.5)
             if not request_saved_quit():
                 raise AssertionError(
                     "latency fixture did not expose the normal Save and Quit action; screen: "
@@ -5009,6 +5020,10 @@ def main():
                 for sample in render_samples
                 if "code: Right" in sample["event"]
             ]
+            editing_samples = [
+                sample for sample in render_samples
+                if "code: Char('X')" in sample["event"]
+            ]
             if len(navigation_samples) < navigation_inputs:
                 raise AssertionError(
                     f"render trace captured only {len(navigation_samples)} Right events"
@@ -5021,6 +5036,15 @@ def main():
                             os.environ.get("WIDE_PTY_LATENCY_TEXT_BYTES", "0")
                         ),
                         "editing_input_to_visible_output": distribution(edit_latencies_us),
+                        "editing_input_to_render": distribution(
+                            [sample["input_to_render_us"] for sample in editing_samples]
+                        ),
+                        "editing_handler": distribution(
+                            [sample["handler_us"] for sample in editing_samples]
+                        ),
+                        "editing_draw": distribution(
+                            [sample["draw_us"] for sample in editing_samples]
+                        ),
                         "navigation_event_to_render": distribution(navigation_samples),
                         "navigation_handler": distribution(
                             [

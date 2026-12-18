@@ -285,8 +285,15 @@ fn production_pty_latency_probe_measures_visible_edits_and_navigation() {
     let scene = app
         .create_scene(chapter, "Performance baseline", 0)
         .unwrap();
+    let target_document_bytes = 64 * 1024;
+    let mut performance_text = String::from("PERFBASELINE\n");
+    while performance_text.len() < target_document_bytes {
+        performance_text.push_str(
+            "A representative manuscript sentence exercises scrolling, wrapping, and editing.\n",
+        );
+    }
     let (_, hash) = app.load_scene_text(scene).unwrap();
-    app.save_scene_text(scene, Some(&hash), "PERFBASELINE")
+    app.save_scene_text(scene, Some(&hash), &performance_text)
         .unwrap();
     drop(app);
 
@@ -297,7 +304,10 @@ fn production_pty_latency_probe_measures_visible_edits_and_navigation() {
         .arg(&project)
         .arg(root.path().join("isolated-home"))
         .arg("latency-probe")
-        .env("WIDE_PTY_LATENCY_TEXT_BYTES", "12")
+        .env(
+            "WIDE_PTY_LATENCY_TEXT_BYTES",
+            performance_text.len().to_string(),
+        )
         .output()
         .expect("run the production terminal latency probe in an isolated Linux PTY");
     assert!(

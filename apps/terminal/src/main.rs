@@ -50920,12 +50920,15 @@ fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
         }
         let spelling_line = options.spelling.is_some_and(|(r, _, _)| r == row);
         let line_end = line_start.saturating_add(line.len());
-        let quote_line = options.projection.is_some_and(|projection| {
-            projection.graphemes.iter().any(|grapheme| {
-                grapheme.style.block_quote
-                    && grapheme.source.start < line_end
-                    && grapheme.source.end > line_start
-            })
+        let quote_line = graphemes.is_some_and(|items| {
+            // Projection graphemes follow source order. Start at the first
+            // grapheme intersecting this line rather than scanning the entire
+            // manuscript for every rendered line (O(lines × graphemes)).
+            let first = items.partition_point(|grapheme| grapheme.source.end <= line_start);
+            items[first..]
+                .iter()
+                .take_while(|grapheme| grapheme.source.start < line_end)
+                .any(|grapheme| grapheme.style.block_quote)
         });
         let prefix = if spelling_line {
             "! "
