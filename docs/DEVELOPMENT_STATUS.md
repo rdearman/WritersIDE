@@ -1,5 +1,13 @@
 # 18 December 2026 — shared inactive-pane rendering checkpoint
 
+Alpha 172 is pushed-source `dcae64e42bcc818a19276f06d3d507ab8caf1231` at
+`test-builds/alpha-uat-172-dcae64e`; `current-test` points to it. Locked
+isolated build, two synthetic sample integrity checks, launch/sample-open/clean-
+exit, diagnostics, prefix create/restore and checksum smokes passed. T4 was not
+run; human acceptance is pending. Earlier this checkpoint, the consolidated
+inactive renderer passed its focused TestBackend case and production
+Character authoring/save/reopen PTY. Alpha 172 includes the renderer correction.
+
 Alpha 171 is packaged from pushed `ffea511fc33094178f437131b79ed81e96f26b75`;
 the build, generated-sample integrity, diagnostic and chooser/sample-open/clean-
 exit PTYs, pane-prefix smoke tests, and checksums passed. T4 was not run and
