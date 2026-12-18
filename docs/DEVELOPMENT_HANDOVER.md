@@ -1,6 +1,21 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `ce586729`; latest package: Alpha 163)
+# Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `c8ce75dd`; latest package: Alpha 163)
 
-Latest pushed revision: `ea1838e4` (before this checkpoint’s status update). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover/register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion, proofreading, import and plot analytics evidence. The latest sustained typing trace splits end-to-end 58 ms p95 latency into 5 ms handler p95 and 50 ms draw p95; autosave and session-save maxima are 16 ms and 6 ms, respectively. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. Protected untracked `.serena/`, `UAT/` and Python cache paths remain untouched.
+Latest pushed revision: `c8ce75dd`. `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover/register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion, proofreading, import and plot analytics evidence. The latest sustained typing trace splits end-to-end 58 ms p95 latency into 5 ms handler p95 and 50 ms draw p95; autosave and session-save maxima are 16 ms and 6 ms, respectively. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. Protected untracked `.serena/`, `UAT/` and Python cache paths remain untouched.
+
+## Current-source keybinding and backup regression checkpoint — 18 December 2026
+
+At exact source `c8ce75dd`, `keybinding_manager_assigns_and_dispatches_captured_alt_k_through_the_pty` passes 1/1 (12.94s), demonstrating command assignment via captured terminal input and later dispatch. `production_pty_restores_verified_backup_without_replacing_open_project` passes 1/1 (11.58s), checking restore and preservation of the open project through the production UI. These focused T2 checks do not constitute T4 or human acceptance. Logs: `/tmp/wide-keymap-current.log`, `/tmp/wide-backup-current.log`.
+
+## Current-source B31/B33 regression checkpoint — 18 December 2026
+
+At exact pushed source `c8ce75dd`, the production PTY merge workflow passes
+1/1 (22.10s): adjacent Scene selection, explicit metadata-conflict
+confirmation, merge, session-local Undo/Redo, Save/Quit/reopen and persisted
+result. The populated B33 subtree conversion round-trip passes 1/1 (26.74s),
+including nested Sections, preserved identities/content/metadata/associations,
+and save/reopen between conversion directions. These are focused T2 checks,
+not T4 and not human acceptance. Logs: `/tmp/wide-b31-merge-current.log` and
+`/tmp/wide-b33-current.log`.
 
 ## Alpha UAT 163 package checkpoint
 
