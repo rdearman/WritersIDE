@@ -51,6 +51,15 @@ and terminal, format, PTY Python syntax and diff checks pass. The tmux-wrapped
 pane-prefix production PTY passes on the host outside the sandbox (1/1,
 16.41s). T4 and human acceptance remain open.
 
+The populated Save As author journey was also rerun on current source against
+the #38 UAT-18 concern. `save_as_preserves_populated_project_trees_through_the_production_pty`
+passes 1/1 (9.17s). It verifies the original and independent copy both retain
+project identity, manuscript prose, attachments, templates, exports, research,
+custom files and an empty author-owned directory. The author guide now
+accurately states that New Project begins in private temporary storage and
+first Save creates the permanent project copy; the previous text incorrectly
+implied that New Project itself asks for a permanent location.
+
 Changed source: `crates/story-storage/src/project_save.rs`,
 `apps/terminal/src/main.rs`, `apps/terminal/tests/pty_smoke.rs`, and
 `apps/terminal/tests/pty_smoke.py`. Updated the Beta completion register to

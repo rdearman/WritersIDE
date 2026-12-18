@@ -1,3 +1,14 @@
+# 18 December 2026 — UAT-18 populated Save As and first-save instructions
+
+Reran the production Save As journey against the #38 concern that author-owned
+project files might be omitted. `save_as_preserves_populated_project_trees_through_the_production_pty`
+passes 1/1 (9.17s), checking source and independent copy contents after the
+actual File-menu workflow: project identity, prose, attachments, templates,
+exports, research, custom files and empty directories. The user-facing
+Getting Started and Author Guide wording was corrected: New Project begins in
+private temporary storage; first Save creates the permanent copy. Human
+acceptance and T4 remain open.
+
 # 18 December 2026 — Alpha 167-04 author workflow guide
 
 Repository review found a brief Getting Started page but no practical manual

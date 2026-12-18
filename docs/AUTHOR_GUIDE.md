@@ -7,9 +7,11 @@ imports and compiled output before relying on them.
 
 ## Start or open a project
 
-Choose **File → New Project**, select Fiction or Non-fiction, enter a project
-title, and choose where to create it. To reopen a project, choose **File → Open
-Project**. You can also launch WIDE with a project path:
+Choose **File → New Project**, select Fiction or Non-fiction, and enter a
+project title. WIDE starts it in private temporary storage. The first
+**File → Save Project** prompts you to choose a permanent folder and creates
+the project there. To reopen a saved project, choose **File → Open Project**.
+You can also launch WIDE with a project path:
 
 ```sh
 cargo run -p writers-ide-terminal -- /path/to/project

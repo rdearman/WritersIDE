@@ -16,8 +16,10 @@ cargo run -p writers-ide-terminal
 ```
 
 The start screen is temporary. Choose **File → New Project**, select Fiction or
-Non-fiction, then choose a parent folder and enter a project name. WIDE creates
-the project folder for you. An existing project can be opened with:
+Non-fiction, and enter a project name. WIDE keeps the new project in private
+temporary storage until you first choose **File → Save Project**, which asks
+for a permanent destination and creates a saved project copy. An existing
+saved project can be opened with:
 
 ```sh
 cargo run -p writers-ide-terminal -- /path/to/project
