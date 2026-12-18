@@ -56,6 +56,106 @@ fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() 
 
 #[cfg(target_os = "linux")]
 #[test]
+fn character_reference_follows_scene_and_shows_directional_relationships_through_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::{CharacterRelationship, ParticipationRole};
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Character Reference Workflow");
+    let mut app = WriterApp::create_project(&project, "Character Reference Workflow").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let second = app.create_scene(chapter, "Scene Two", 1).unwrap();
+    let mara = app.create_character("Mara Vale").unwrap();
+    let ilyra = app.create_character("Ilyra Sen").unwrap();
+    let oren = app.create_character("Oren Pell").unwrap();
+    app.set_character_field(mara, "goals", "Recover the atlas")
+        .unwrap();
+    app.set_character_field(ilyra, "motivations", "Protect the harbour")
+        .unwrap();
+    app.set_character_field(oren, "goals", "Keep the lighthouse")
+        .unwrap();
+    app.set_scene_characters(
+        first,
+        &[
+            (mara, ParticipationRole::Pov),
+            (ilyra, ParticipationRole::Major),
+        ],
+    )
+    .unwrap();
+    app.set_scene_characters(second, &[(oren, ParticipationRole::Pov)])
+        .unwrap();
+    for (source, target, public, private, trust) in [
+        (mara, ilyra, "Uneasy allies", "Ilyra is useful", 4),
+        (ilyra, mara, "Business partners", "Mara is dangerous", 1),
+    ] {
+        app.set_character_relationship(&CharacterRelationship {
+            source_character_id: source,
+            target_character_id: target,
+            public_relationship: public.into(),
+            private_attitude: private.into(),
+            hidden_agenda: String::new(),
+            leverage: String::new(),
+            trust: Some(trust),
+            notes: String::new(),
+        })
+        .unwrap();
+    }
+    for (scene, text) in [(first, "FIRST-SCENE-PROSE"), (second, "SECOND-SCENE-PROSE")] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("character-reference-follow")
+        .output()
+        .expect("exercise linked Character Reference through production terminal UI");
+    assert!(
+        result.status.success(),
+        "character reference PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(first).unwrap().0,
+        "FIRST-SCENE-PROSEFOCUS-REMAINS"
+    );
+    assert_eq!(
+        reopened.load_scene_text(second).unwrap().0,
+        "SECOND-SCENE-PROSEFOCUS-REMAINS"
+    );
+    let forward = reopened.character_relationships(mara).unwrap();
+    assert_eq!(
+        forward
+            .iter()
+            .find(|item| item.target_character_id == ilyra)
+            .unwrap()
+            .trust,
+        Some(4)
+    );
+    let reciprocal = reopened.character_relationships(ilyra).unwrap();
+    assert_eq!(
+        reciprocal
+            .iter()
+            .find(|item| item.target_character_id == mara)
+            .unwrap()
+            .trust,
+        Some(1)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_picture_insert_imports_and_compiles_managed_image() {
     let _guard = lock_pty_test();
     use std::process::Command;

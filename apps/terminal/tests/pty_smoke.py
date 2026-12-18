@@ -248,6 +248,7 @@ def main():
     bulk_scene_characters = modes == ["bulk-scene-characters"]
     bulk_scene_character_create = modes == ["bulk-scene-character-create"]
     inline_character_pending = modes == ["inline-character-pending"]
+    character_reference_follow = modes == ["character-reference-follow"]
     bulk_scene_synopsis = modes == ["bulk-scene-synopsis"]
     bulk_scene_planning_text = modes == ["bulk-scene-planning-text"]
     bulk_scene_custom_clear = modes == ["bulk-scene-custom-clear"]
@@ -16360,6 +16361,84 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after inline character editing")
             print("PTY inline character workflow passed: nested creation preserved pending additions, removals and roles; cancel/save semantics persisted.")
+            return
+
+        if character_reference_follow:
+            set_size(master, 48, 120)
+            screen_rows, screen_columns = 48, 120
+            read_for(0.2)
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Scene One" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select Scene One for the linked cast reference")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"FIRST-SCENE-PROSE",), timeout=4.0):
+                raise AssertionError("Scene One did not open in the manuscript pane")
+
+            reference_start = open_global_menu_category("View")
+            select_visible_menu_item("Character Reference")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (
+                    b"Pane 2 \xc2\xb7 Character Reference",
+                    b"Characters in Scene One",
+                    b"Mara Vale",
+                    b"Recover the atlas",
+                    b"Uneasy allies",
+                    b"Mara Vale \xe2\x86\x92 Ilyra Sen",
+                    b"trust: 4",
+                    b"Ilyra Sen \xe2\x86\x92 Mara Vale",
+                    b"trust: 1",
+                ),
+                reference_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "Character Reference did not show both directional relationships or preserve the manuscript context; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            relationship_rows = [
+                row for row in terminal_snapshot(output, screen_rows, screen_columns)
+                if "Relationship ·" in row
+            ]
+            if len(relationship_rows) != 2:
+                raise AssertionError(
+                    f"expected exactly two directional relationships for the scene cast, found {relationship_rows!r}"
+                )
+            os.write(master, b"\x1b[FFOCUS-REMAINS")
+            if not wait_for_screen_fragments((b"FOCUS-REMAINS",), reference_start, timeout=3.0):
+                raise AssertionError("typing after opening Character Reference did not reach the manuscript pane")
+
+            scene_start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Open Scene in Focused Pane…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Open Scene in Focused Pane", b"Scene One", b"Scene Two"), scene_start, timeout=3.0
+            ):
+                raise AssertionError("could not open the focused manuscript scene chooser")
+            os.write(master, b"\x1b[B")
+            read_for(0.2)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"SECOND-SCENE-PROSE",), scene_start, timeout=4.0):
+                raise AssertionError("Scene Two did not open in the focused manuscript pane")
+            if not wait_for_screen_fragments(
+                (b"Characters in Scene Two", b"Oren Pell", b"Keep the lighthouse"),
+                scene_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("linked Character Reference did not follow the editor to Scene Two")
+            if any("Mara Vale" in row or "Ilyra Sen" in row for row in terminal_snapshot(output, screen_rows, screen_columns)):
+                raise AssertionError("the linked cast reference retained characters from the previous scene")
+            os.write(master, b"\x1b[FFOCUS-REMAINS")
+            if not wait_for_screen_fragments((b"SECOND-SCENE-PROSE", b"FOCUS-REMAINS"), timeout=3.0):
+                raise AssertionError("the editor lost focus after the linked reference followed scene navigation")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
+                raise AssertionError("the two authoring buffers did not save after reference use")
+            if not request_saved_quit():
+                raise AssertionError("project did not complete a clean save and quit")
+            print("PTY character reference passed: directional scene cast follows the focused manuscript scene without taking editing focus.")
             return
 
         if bulk_scene_characters or bulk_scene_character_create:

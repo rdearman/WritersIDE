@@ -1851,6 +1851,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "view.rendered-markdown",
         "view.follow-scene-card",
         "view.pin-reference",
+        "view.character-reference",
         "view.reference-outline",
         "view.reference-scene-metadata",
         "view.reference-timeline",
@@ -29261,6 +29262,7 @@ impl AppState {
                 "view.formatting-marks" => editor,
                 "view.rendered-markdown" => editor || self.workspace == Workspace::Reading,
                 "view.follow-scene-card" => editor && self.focused_scene_id().is_some(),
+                "view.character-reference" => editor && self.focused_scene_id().is_some(),
                 "view.pin-reference" => editor && focused_reference && multiple_windows,
                 "view.reference-outline"
                 | "view.reference-scene-metadata"
@@ -67622,7 +67624,15 @@ fn character_reference_text(app: &WriterApp, scene: Option<SceneId>) -> String {
             .character_relationships(*source)
             .unwrap_or_default()
             .into_iter()
-            .filter(|relation| ids.contains(&relation.target_character_id))
+            // The storage query intentionally returns both incoming and
+            // outgoing relationships for a character. This pane walks
+            // each scene participant as a source, so keep only that
+            // participant's outgoing direction here; otherwise every
+            // reciprocal pair is rendered twice.
+            .filter(|relation| {
+                relation.source_character_id == *source
+                    && ids.contains(&relation.target_character_id)
+            })
         {
             let source_name = app
                 .get_character(relation.source_character_id)
