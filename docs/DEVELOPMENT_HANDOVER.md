@@ -1,11 +1,14 @@
 # Beta 1 development handover — 18 December 2026
 
-Latest pushed source `18d3e7b50e60bd9d36d44093641806beda6d9795` is packaged as
-Alpha 173 at `test-builds/alpha-uat-173-18d3e7b`; run
+Latest verified package is Alpha 173 from
+`18d3e7b50e60bd9d36d44093641806beda6d9795` at
+`test-builds/alpha-uat-173-18d3e7b`; current pushed source is `58745fd6`. Run
 `./test-builds/current-test/run.sh`. Package build, sample integrity, diagnostic,
 sample-open/clean-exit, pane-prefix, relocation and checksum smokes passed; T4
 was not run and human acceptance is pending. Alpha 172 remains an immutable
-fallback. See Alpha 173's `VERIFICATION.md` and `UAT-CHECKLIST.md`.
+fallback. Alpha 174 is being prepared from current source with a focused
+pane-rendering checklist at `tools/ALPHA_174_UAT_CHECKLIST.md`. See the package
+verification and checklist files once published.
 
 ## Latest pane-render follow-up — Reference Library
 
