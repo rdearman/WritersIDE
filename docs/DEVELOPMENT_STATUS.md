@@ -1,19 +1,22 @@
-# 18 December 2026 — Alpha 175 Analytics pane checkpoint
+# 18 December 2026 — Alpha 176 registered workspace panes
 
-Alpha 175 is verified at `test-builds/alpha-uat-175-bdb729f` from source
-`bdb729f98d383bca69e0c4ebe51f56832384ec08`; `test-builds/current-test` points to
-it. The isolated release build, sample integrity, diagnostic and
+Alpha 176 is verified at `test-builds/alpha-uat-176-78d80dd` from source
+`78d80dde0c1391c1715299231b6ad1c02c485a9e`; `test-builds/current-test` points
+to it. The isolated release build, sample integrity, diagnostic and
 sample-open/clean-exit, pane-prefix, relocation and checksum checks passed. The
-Analytics inactive-pane TestBackend test and adjacent selection-readability
-unit test pass 1/1 each; strict terminal Clippy, formatting and diff checks
-pass. Full T4 was not run and human acceptance remains pending. See package
+focused TestBackend renderer test for Dashboard, Plot Grid, Timeline, Revisions,
+Assemblies and Planning Boards passes (1/1), as do the Analytics inactive-pane
+and selected-passage tests. Strict terminal Clippy, formatting and diff checks
+pass. Full T4 was not run; human acceptance is pending. See package
 `VERIFICATION.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`.
 
-The renderer now shares report construction between focused and inactive
-Analytics views, using the pane-local selected-passage snapshot and navigation
-state. This follows earlier inactive Reference Library, Research, Issues and
-Story Bible corrections. Continue the common renderer audit for author-facing
-registered views; do not count automated rendering checks as author acceptance.
+This extends the shared inactive renderer so project-backed workspaces remain
+visible while another pane receives keyboard input. Analytics selected-passage
+snapshots and expansion/result navigation remain pane-owned. Earlier Alpha 174
+Reference Library/Research/Issues/Story Bible and Alpha 175 Analytics content
+checks remain in scope for human retest. Continue auditing other activity
+projections and lifecycle transitions; these render tests do not establish
+interactive equivalence or overall pane architecture completion.
 
 Current package: Alpha 174 from `891cceb8eb8b9a8628ebfd354cf2688aa76222c3`
 (`test-builds/alpha-uat-174-891cceb`); `current-test` points to it. Clean

@@ -1,15 +1,15 @@
 # Beta 1 development handover — 18 December 2026
 
-Latest verified package is Alpha 175 from
-`bdb729f98d383bca69e0c4ebe51f56832384ec08` at
-`test-builds/alpha-uat-175-bdb729f`; `current-test` points there. Run
+Latest verified package is Alpha 176 from
+`78d80dde0c1391c1715299231b6ad1c02c485a9e` at
+`test-builds/alpha-uat-176-78d80dd`; `current-test` points there. Run
 `./test-builds/current-test/run.sh`. Isolated locked release build, synthetic
 sample integrity, diagnostic and sample-open/clean-exit, pane-prefix,
-relocation and checksum smokes passed. Focused Analytics inactive-renderer and
-selected-passage unit tests, strict terminal Clippy, formatting and diff checks
-passed. Full T4 was not run; human acceptance is pending. Alpha 173 and 174
+relocation and checksum smokes passed. Focused registered-workspace rendering
+and Analytics pane tests, strict terminal Clippy, formatting and diff checks
+passed. Full T4 was not run; human acceptance is pending. Alpha 174 and 175
 remain immutable fallbacks. Retest using the packaged `UAT-CHECKLIST.md` (source
-checklist: `tools/ALPHA_175_UAT_CHECKLIST.md`).
+checklist: `tools/ALPHA_176_UAT_CHECKLIST.md`).
 
 The first Alpha 174 package smoke hit the prefix-restore exit-backup timeout.
 The exact production prefix test passed on the optimized current-source build
@@ -58,8 +58,20 @@ state. A TestBackend regression renders a pane-local selected-passage report
 while an Editor pane holds focus (1/1); the adjacent selected-passage
 readability regression passes (1/1), terminal strict Clippy, formatting and
 diff checks pass. This is focused rendering evidence, not a production PTY or
-human acceptance. Alpha 175 packages this correction; the focused acceptance
-steps are in its checklist.
+human acceptance. Alpha 175 packages this correction; its focused acceptance
+steps are in that package's checklist.
+
+## Current renderer follow-up — other registered workspaces
+
+The same fallback path omitted visible project data for unfocused Dashboard,
+Plot Grid, Timeline, Revisions, Assemblies and Planning Boards panes. Their
+inactive renderers now use existing project services and pane-local view
+identity/selection rather than generic `… view` text. A single TestBackend
+workflow renders project-backed rows for all six views while Editor owns focus
+(1/1); strict terminal Clippy, formatting and diff checks pass. Alpha 176
+packages the change. It is focused render verification, not production PTY,
+T4 or human acceptance. Continue checking remaining activity and workspace
+projections for pane identity and stale focused-state access.
 
 ## Previous coherent checkpoint — Alpha 172 (`dcae64e4`)
 
