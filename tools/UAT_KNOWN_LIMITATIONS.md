@@ -20,47 +20,57 @@ UAT-CHECKLIST.md. Human acceptance is pending.
 
 # Current Alpha UAT limitations
 
-## Alpha 163 current status — 17 December 2026
+## Current source checkpoint — 18 December 2026
 
-Alpha 163 is an exploratory UAT package built from exact pushed revision
-`6d19c8c7a017d447701e62a2a2840c08b5e3c775`. It is not a Beta release
-candidate. The package verification in `BUILD-MANIFEST.md` and
-`VERIFICATION.md` covers the locked isolated build, sample-project database
-integrity, startup/sample-open/clean-exit, selected PTY smoke checks, relocation
-and checksum integrity. A full T4 suite was not run; no human acceptance is
-claimed.
+Latest implementation and focused-test source is `c8ce75dd` (current pushed
+branch may include documentation-only commits after it). Alpha 163 remains the
+latest published package until the next verified candidate is atomically
+published. Alpha 163 contains source `6d19c8c7a017d447701e62a2a2840c08b5e3c775`;
+it predates the subsequent changes below.
 
-Known unresolved items include:
+Current source adds best-effort persistence of dirty manuscript buffers and
+session recovery on Unix SIGHUP/SIGTERM. A production PTY sends both signals in
+separate synthetic projects, reopens each, and verifies exact persisted text.
+This does not protect against SIGKILL or power loss and does not guarantee an
+exit-time backup after an abrupt disconnect.
 
-- The serialized Write or Die PTY group once showed partial typed input before
-  the inactivity timer (5/6 on the first group). Three isolated runs and a
-  later complete serial group passed (6/6); checkpoint timing did not explain
-  the initial observation. Keep this classified as an unreproduced
-  intermittent PTY/application-responsiveness concern pending author retest.
-- Human acceptance remains open for the retained Beta 1 workflows tracked in
-  [GitHub #105](https://github.com/rdearman/WritersIDE/issues/105),
-  [#120](https://github.com/rdearman/WritersIDE/issues/120),
-  [#121](https://github.com/rdearman/WritersIDE/issues/121), and
-  [#3](https://github.com/rdearman/WritersIDE/issues/3). In particular, retest
-  multi-pane sustained authoring, character and Scene Metadata editing,
-  formatting and Find/Replace, scratch save/discard, backups/recovery,
-  proofreading, Write or Die, imports, and EPUB/DOCX output in the author's
-  Windows Terminal/SSH/tmux environment.
-- Full T4 regression and the remaining retained Beta 1 requirements have not
-  been completed. See the package's `UAT-CHECKLIST.md` and the repository's
-  `docs/BETA1_COMPLETION_REGISTER.md` for revision-specific evidence and
-  outstanding work.
+Focused production PTY evidence on current source also covers multi-pane
+manuscript/Characters/Scene Metadata authoring, external reference panes,
+character creation and asymmetric relationships, sustained typing and
+autosave, scratch Save/Discard/Cancel, verified backup restore, keybinding
+assignment, split/merge and B33 subtree conversion, Write or Die, publication
+heading/TOC controls, imports, proofreading, basic analytics, and picture
+insertion. See `docs/BETA1_COMPLETION_REGISTER.md` and the issue-linked exact
+test records for durations and limitations. These targeted checks are not a
+full T4 regression.
 
-The historical checkpoint entries below are dated records. Their package
-limitations and test totals must not be read as current Alpha 163 status.
+The first serialized Write or Die PTY group once showed partial typed input
+(5/6). Investigation found the test sent a whole sentence as one PTY burst and
+then sent completion input before the command palette was visibly ready. The
+harness now paces keystrokes and waits for the visible transition; the repeated
+inactivity/consecutive-challenge workflow passed twice (29.89s and 29.27s),
+and the six-case group passed 6/6. This is classified as a PTY input
+synchronization defect, not a confirmed production application defect. Human
+Kamikaze acceptance remains open.
 
-## Post-Alpha 163 source correction — 18 December 2026
+Human acceptance remains open for retained Beta 1 workflows tracked in
+[GitHub #105](https://github.com/rdearman/WritersIDE/issues/105),
+[#120](https://github.com/rdearman/WritersIDE/issues/120),
+[#121](https://github.com/rdearman/WritersIDE/issues/121), and
+[#3](https://github.com/rdearman/WritersIDE/issues/3). In particular, retest
+multi-pane sustained authoring, character and Scene Metadata editing,
+formatting and Find/Replace, scratch save/discard, backup/recovery,
+proofreading, Write or Die, imports, and EPUB/DOCX output in the author's
+Windows Terminal/SSH/tmux environment.
 
-The next source checkpoint adds best-effort persistence on Unix SIGHUP and
-SIGTERM. A focused production PTY passes for both signals and verifies exact
-manuscript text after reopening. This correction is **not** present in the
-immutable Alpha 163 bundle. It does not promise recovery from SIGKILL or power
-loss, and no exit-time backup is guaranteed for a disconnected session.
+Full T4 regression and all retained Beta 1 requirements have not been
+completed. This next UAT remains exploratory, not a Beta release candidate.
+Package smoke, targeted automated checks and human acceptance are separate
+claims. Consult the exact package `BUILD-MANIFEST.md`, `VERIFICATION.md`, and
+`UAT-CHECKLIST.md` for candidate-specific evidence.
+
+Historical checkpoint entries below are dated records. Their package
+limitations and test totals do not describe current source.
 
 ## Alpha 124 checkpoint — verification limitations and new #105 findings
 
