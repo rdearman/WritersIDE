@@ -1,5 +1,39 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 166)
 
+## Resume checkpoint — 18 December 2026, 13:56 UTC
+
+**Current pushed source:** `0b41dbf4` (`origin/master`). The worktree has no
+tracked edits; preserve untracked `.serena/`, `UAT/`, and Python cache paths.
+**Latest package:** Alpha UAT 166, source `c45153925fd8c7bd7b8fd8554ad1cc02e44545a4`,
+at `test-builds/alpha-uat-166-c451539`; `current-test` points there. It is
+exploratory, with full T4 and human acceptance still open. The next package is
+due at the next coherent pushed checkpoint around 14:07 UTC under the two-hour
+cadence; Alpha 167 should include all of `0b41dbf4` and any later pushed
+correction, unless that exact revision is already packaged.
+
+The latest implementation completes direct Scene↔Section/Chapter conversion
+alongside Section↔Chapter subtree conversion (B33). Focused storage and
+terminal conversion tests pass; the actual Outline-menu Scene↔Chapter/Section
+round-trip PTY passes with save/reopen, preserved identity, prose and inclusion.
+The expanded three-pane Character + Scene Metadata production journey also
+passes on this exact source (1/1, 24.29s). No full T4 or human acceptance is
+claimed. Exact evidence and acceptance requirements are in the B33 and pane
+rows of `BETA1_COMPLETION_REGISTER.md` and GitHub #120.
+
+Four additional historical T4 PTY failures were rerun on `0b41dbf4` and pass:
+live word counts (33.09s), Keybinding Manager direct/menu routes (10.51s),
+SIGHUP staged-project recovery (5.35s), and external Unicode review (8.21s).
+These are focused rechecks, not a T4 rerun. Recursive Scene tests remain
+deferred under #120. The current sandbox cannot create nested tmux sockets; its
+skip is not tmux evidence. Host-side tmux and Screen checks previously passed
+at `c32cb1b1`; Windows Terminal/SSH human acceptance remains open.
+
+**Next:** continue the highest-priority independently actionable retained
+Beta 1 correction from #105/#120, keeping acceptance open. At the next
+coherent pushed checkpoint, update #120/#105 and package the latest verified
+revision if the two-hour cadence is due. Do not treat packaging or focused
+passes as completion or as a substitute for final T4 and human acceptance.
+
 ## Current checkpoint — 18 December 2026
 
 Alpha UAT 166 is the latest immutable exploratory package at
