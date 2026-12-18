@@ -1,4 +1,36 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 168)
+# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 168; latest source: `6532a78b`)
+
+## Resume checkpoint — 18 December 2026, latest pushed correction
+
+Alpha 168 remains the latest immutable UAT package at
+`test-builds/alpha-uat-168-f716d40`; `current-test` still launches it. The
+latest pushed source is `6532a78b` on `origin/master`, with two focused #38/#70
+commits after the prior `ba8b0812` checkpoint:
+
+- `5ba67a8c` separates external project-file divergence from WIDE's ordinary
+  unsaved project state and exposes a cached `[FILES CHANGED]` footer status.
+  This avoids repeated hashing during render and avoids routing an already
+  external attachment/template change through the ordinary unsaved prompt.
+- `6532a78b` extends the real AppState status regression through explicit
+  Discard: preserved external files render `[FILES CHANGED]`, and explicit
+  Save clears it back to `[SAVED]`.
+
+Focused verification passes: storage external-asset Discard test 1/1;
+terminal rendered status workflow 1/1; the existing production Save/Discard/
+reopen PTY 1/1; affected-crate warnings-denied Clippy; format; Python harness
+syntax; and `git diff --check`. The production PTY also confirms the external
+attachment survives Discard and close/reopen. This is automated evidence only;
+human retest remains required. The file divergence check is refreshed when
+project file state is explicitly checked or discarded, while the cached result
+is safe for the per-frame renderer. T4 remains open. This correction does not
+change the latest UAT bundle; Alpha 168 predates it.
+
+The latest #105 comments through 17:14 UTC on 18 December are Codex evidence
+for Alpha 167 corrections; there are no later author UAT findings in the
+fetched comments. Latest reviewed controlling scope is #120; no new amendment
+was present. #121 and #3 remain retained work with author acceptance open.
+Next package eligibility check is after 18:10 UTC at a coherent pushed
+checkpoint; do not republish an already packaged revision.
 
 ## Resume checkpoint — 18 December 2026, current working tree
 
