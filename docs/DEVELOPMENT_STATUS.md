@@ -1,9 +1,18 @@
-# 18 December 2026 — shared inactive-pane rendering checkpoint
+# 18 December 2026 — inactive registered-workspace rendering
 
-Current package is Alpha 173 from `18d3e7b50e60bd9d36d44093641806beda6d9795`
-(`test-builds/alpha-uat-173-18d3e7b`); `current-test` points to it. Clean
-isolated release build, integrity and launch smokes passed. T4 was not run;
-human acceptance is pending.
+Current package: Alpha 174 from `891cceb8eb8b9a8628ebfd354cf2688aa76222c3`
+(`test-builds/alpha-uat-174-891cceb`); `current-test` points to it. Clean
+isolated release build, synthetic database integrity, diagnostic/start/clean-exit,
+pane-prefix, relocation and checksum smokes passed. T4 was not run; human
+acceptance is pending. Alpha 172 and 173 remain retained fallbacks.
+
+The shared inactive-pane dispatcher now renders pane-owned Reference Library
+content and visible project records for Research, Issues and Story Bible instead
+of generic placeholders. Reference Library has focused TestBackend and
+production split/focus/switch/save/exit PTY coverage (1/1); the three list views
+have a focused TestBackend selected-row test (1/1). The first package attempt's
+restore smoke timed out during exit backup; an optimized-build reproduction and
+clean package retry both passed. This isolated failure is recorded, not hidden.
 
 ## 18 December 2026 — Reference Library unfocused pane correction
 

@@ -1,14 +1,19 @@
 # Beta 1 development handover — 18 December 2026
 
-Latest verified package is Alpha 173 from
-`18d3e7b50e60bd9d36d44093641806beda6d9795` at
-`test-builds/alpha-uat-173-18d3e7b`; current pushed source is `58745fd6`. Run
+Latest verified package is Alpha 174 from
+`891cceb8eb8b9a8628ebfd354cf2688aa76222c3` at
+`test-builds/alpha-uat-174-891cceb`; `current-test` points there. Run
 `./test-builds/current-test/run.sh`. Package build, sample integrity, diagnostic,
 sample-open/clean-exit, pane-prefix, relocation and checksum smokes passed; T4
-was not run and human acceptance is pending. Alpha 172 remains an immutable
-fallback. Alpha 174 is being prepared from current source with a focused
-pane-rendering checklist at `tools/ALPHA_174_UAT_CHECKLIST.md`. See the package
-verification and checklist files once published.
+was not run and human acceptance is pending. Alpha 173 and 172 remain immutable
+fallbacks. The focused pane-rendering retest is in the packaged
+`UAT-CHECKLIST.md` (source checklist: `tools/ALPHA_174_UAT_CHECKLIST.md`).
+
+The first Alpha 174 package smoke hit the prefix-restore exit-backup timeout.
+The exact production prefix test passed on the optimized current-source build
+(both create and restore, 1/1), then a clean package retry passed the same
+regression and all package checks. The initial failure was not hidden or used
+to weaken assertions; keep the human save/exit workflow on the checklist.
 
 ## Latest pane-render follow-up — Reference Library
 
