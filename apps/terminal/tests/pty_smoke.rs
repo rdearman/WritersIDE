@@ -1809,7 +1809,12 @@ fn structural_move_to_reparents_a_chapter_branch_through_the_production_pty() {
     let first_section = app.create_section("Part One", 0).unwrap();
     let second_section = app.create_section("Part Two", 1).unwrap();
     let nested_destination = app
-        .create_chapter(Some(second_section), "Chapter Destination", 0)
+        .create_structural_node(
+            Some(second_section),
+            story_core::NodeKind::Section,
+            "Section Destination",
+            0,
+        )
         .unwrap();
     let chapter = app
         .create_chapter(Some(first_section), "Chapter One", 0)
@@ -2587,7 +2592,7 @@ fn nested_scene_outline_is_visible_and_collapsible_through_the_production_pty() 
 
 #[cfg(target_os = "linux")]
 #[test]
-fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_through_the_pty() {
+fn outline_section_move_earlier_later_crosses_section_parents_and_persists_through_the_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
     use story_app::WriterApp;
@@ -2596,11 +2601,10 @@ fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_throu
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Cross Parent Section Project");
     let mut app = WriterApp::create_project(&project, "Cross Parent Section").unwrap();
-    let first_chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
-    let second_chapter = app.create_chapter(None, "Chapter Two", 1).unwrap();
-    let first_section = app
+    let first_section = app.create_section("Part One", 0).unwrap();
+    let first_nested_section = app
         .create_structural_node(
-            Some(first_chapter),
+            Some(first_section),
             story_core::NodeKind::Section,
             "Part One A",
             0,
@@ -2608,7 +2612,7 @@ fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_throu
         .unwrap();
     let moving = app
         .create_structural_node(
-            Some(first_chapter),
+            Some(first_section),
             story_core::NodeKind::Section,
             "Part One B",
             1,
@@ -2633,14 +2637,7 @@ fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_throu
     let (_, hash) = app.load_content_unit_text(prose).unwrap();
     app.save_content_unit_text(prose, Some(&hash), "The Section's own prose is retained.")
         .unwrap();
-    let destination = app
-        .create_structural_node(
-            Some(second_chapter),
-            story_core::NodeKind::Section,
-            "Part Two A",
-            0,
-        )
-        .unwrap();
+    let destination = app.create_section("Part Two", 1).unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -2668,7 +2665,7 @@ fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_throu
             .find(|node| node.id == moving)
             .unwrap()
             .parent_id,
-        Some(first_chapter)
+        None
     );
     assert_eq!(
         nodes
@@ -2676,15 +2673,23 @@ fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_throu
             .find(|node| node.id == moving)
             .unwrap()
             .position,
-        1
+        2
     );
     assert_eq!(
         nodes
             .iter()
-            .find(|node| node.id == first_section)
+            .find(|node| node.id == first_nested_section)
             .unwrap()
             .position,
         0
+    );
+    assert_eq!(
+        nodes
+            .iter()
+            .find(|node| node.id == first_nested_section)
+            .unwrap()
+            .parent_id,
+        Some(first_section)
     );
     assert_eq!(
         nodes
@@ -2700,7 +2705,7 @@ fn outline_section_move_earlier_later_crosses_chapter_parents_and_persists_throu
             .find(|node| node.id == destination)
             .unwrap()
             .parent_id,
-        Some(second_chapter)
+        None
     );
     assert_eq!(
         reopened.get_scene(scene).unwrap().chapter_id,

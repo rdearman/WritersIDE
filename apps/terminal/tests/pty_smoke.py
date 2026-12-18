@@ -12512,8 +12512,8 @@ def main():
                 raise AssertionError("destination Section Part Two was not selectable")
             os.write(master, b"\x1b[D")
             read_for(0.2)
-            if b"Chapter Destination" in "\n".join(terminal_snapshot(output, 24, 80)).encode():
-                raise AssertionError("fixture Chapter Destination should be hidden under collapsed Part Two")
+            if b"Section Destination" in "\n".join(terminal_snapshot(output, 24, 80)).encode():
+                raise AssertionError("fixture Section Destination should be hidden under collapsed Part Two")
             if not move_outline_selection_until(lambda row: "Chapter One" in row, "up"):
                 raise AssertionError(
                     "the chapter branch to move was not selectable; screen: "
@@ -12527,13 +12527,13 @@ def main():
                     "Move To did not show valid structural destinations; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x1b[B" * 4)  # Include Chapter Destination beneath Part Two.
+            os.write(master, b"\x1b[B" * 4)  # Include Section Destination beneath Part Two.
             read_for(0.3)
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Moved", b"Chapter One"), start, timeout=3.0):
                 read_for(0.4)
             screen = "\n".join(terminal_snapshot(output, 24, 80))
-            if "Chapter One" not in screen or "Arrival" not in screen or "Chapter Destination" not in screen:
+            if "Chapter One" not in screen or "Arrival" not in screen or "Section Destination" not in screen:
                 raise AssertionError("moved branch was not revealed beneath its collapsed destination; screen: " + repr(screen))
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
@@ -12544,7 +12544,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after structural Move To")
-            print("PTY structural Move To passed: chapter branch moved into a nested Chapter through Outline > Move To.")
+            print("PTY structural Move To passed: chapter branch moved into a nested Section through Outline > Move To.")
             return
 
         if collapsed_outline_scene_move:
@@ -13141,21 +13141,21 @@ def main():
                 raise AssertionError("the manuscript Outline did not open")
             if not move_outline_selection_until(lambda row: "Part One B" in row, "up"):
                 raise AssertionError(
-                    "the Section beneath Chapter One was not selectable; screen: "
+                    "the Section beneath Part One was not selectable; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             down_start = len(output)
             os.write(master, b"\x1b[1;2B")
             if not wait_for_screen_fragments((b"Outline item moved down",), down_start, timeout=4.0):
                 raise AssertionError(
-                    "Shift+Down did not move the Section to Chapter Two; screen: "
+                    "Shift+Down did not move the Section into Part Two; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             rows = terminal_snapshot(output, 24, 80)
             order = {name: next((i for i, row in enumerate(rows) if name in row), None)
-                     for name in ("Chapter Two", "Part One B", "Nested Chapter")}
+                     for name in ("Part Two", "Part One B", "Nested Chapter")}
             if any(value is None for value in order.values()) or not (
-                order["Chapter Two"] < order["Part One B"] < order["Nested Chapter"]
+                order["Part Two"] < order["Part One B"] < order["Nested Chapter"]
             ):
                 raise AssertionError(f"moved Section subtree was not visible in destination order: {rows!r}")
 
@@ -13163,13 +13163,11 @@ def main():
             os.write(master, b"\x1b[1;2A")
             if not wait_for_screen_fragments((b"Outline item moved up",), up_start, timeout=4.0):
                 raise AssertionError(
-                    "Shift+Up did not return the Section to Chapter One; screen: "
+                    "Shift+Up did not move the Section to the preceding valid Book-level position; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             rows = terminal_snapshot(output, 24, 80)
-            if not any("Chapter One" in row for row in rows) or not any(
-                "Part One B" in row for row in rows
-            ):
+            if not any("Part One B" in row for row in rows) or not any("Part Two" in row for row in rows):
                 raise AssertionError(
                     f"reverse Section move did not leave the moved item visible in its destination: {rows!r}"
                 )
@@ -13182,7 +13180,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after cross-parent Section movement")
-            print("PTY cross-parent Section movement passed: Shift+Down/Up preserved its subtree across Chapter parents.")
+            print("PTY cross-parent Section movement passed: Shift+Down/Up preserved its subtree across Section parents.")
             return
 
         if section_owned_prose_move:
