@@ -1,15 +1,19 @@
-# 18 December 2026 — inactive registered-workspace rendering
+# 18 December 2026 — Alpha 175 Analytics pane checkpoint
 
-## Current uncommitted checkpoint — Analytics pane rendering
+Alpha 175 is verified at `test-builds/alpha-uat-175-bdb729f` from source
+`bdb729f98d383bca69e0c4ebe51f56832384ec08`; `test-builds/current-test` points to
+it. The isolated release build, sample integrity, diagnostic and
+sample-open/clean-exit, pane-prefix, relocation and checksum checks passed. The
+Analytics inactive-pane TestBackend test and adjacent selection-readability
+unit test pass 1/1 each; strict terminal Clippy, formatting and diff checks
+pass. Full T4 was not run and human acceptance remains pending. See package
+`VERIFICATION.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`.
 
-After Alpha 174, the shared inactive-pane renderer audit found that an unfocused
-Analytics pane displayed a placeholder and used the focused pane's selected
-passage snapshot. Focused and inactive views now share report construction and
-the inactive pane supplies its own snapshot and navigation state. The focused
-TestBackend renderer and selected-passage readability regressions pass (1/1
-each); strict terminal Clippy, formatting and diff checks pass. Alpha 174 does
-not contain this correction. No T4 or human acceptance is claimed; package it
-at the next coherent pushed checkpoint.
+The renderer now shares report construction between focused and inactive
+Analytics views, using the pane-local selected-passage snapshot and navigation
+state. This follows earlier inactive Reference Library, Research, Issues and
+Story Bible corrections. Continue the common renderer audit for author-facing
+registered views; do not count automated rendering checks as author acceptance.
 
 Current package: Alpha 174 from `891cceb8eb8b9a8628ebfd354cf2688aa76222c3`
 (`test-builds/alpha-uat-174-891cceb`); `current-test` points to it. Clean

@@ -1,13 +1,15 @@
 # Beta 1 development handover — 18 December 2026
 
-Latest verified package is Alpha 174 from
-`891cceb8eb8b9a8628ebfd354cf2688aa76222c3` at
-`test-builds/alpha-uat-174-891cceb`; `current-test` points there. Run
-`./test-builds/current-test/run.sh`. Package build, sample integrity, diagnostic,
-sample-open/clean-exit, pane-prefix, relocation and checksum smokes passed; T4
-was not run and human acceptance is pending. Alpha 173 and 172 remain immutable
-fallbacks. The focused pane-rendering retest is in the packaged
-`UAT-CHECKLIST.md` (source checklist: `tools/ALPHA_174_UAT_CHECKLIST.md`).
+Latest verified package is Alpha 175 from
+`bdb729f98d383bca69e0c4ebe51f56832384ec08` at
+`test-builds/alpha-uat-175-bdb729f`; `current-test` points there. Run
+`./test-builds/current-test/run.sh`. Isolated locked release build, synthetic
+sample integrity, diagnostic and sample-open/clean-exit, pane-prefix,
+relocation and checksum smokes passed. Focused Analytics inactive-renderer and
+selected-passage unit tests, strict terminal Clippy, formatting and diff checks
+passed. Full T4 was not run; human acceptance is pending. Alpha 173 and 174
+remain immutable fallbacks. Retest using the packaged `UAT-CHECKLIST.md` (source
+checklist: `tools/ALPHA_175_UAT_CHECKLIST.md`).
 
 The first Alpha 174 package smoke hit the prefix-restore exit-backup timeout.
 The exact production prefix test passed on the optimized current-source build
@@ -56,8 +58,8 @@ state. A TestBackend regression renders a pane-local selected-passage report
 while an Editor pane holds focus (1/1); the adjacent selected-passage
 readability regression passes (1/1), terminal strict Clippy, formatting and
 diff checks pass. This is focused rendering evidence, not a production PTY or
-human acceptance. Package Alpha 174 predates this correction; package the next
-coherent pushed checkpoint for retest.
+human acceptance. Alpha 175 packages this correction; the focused acceptance
+steps are in its checklist.
 
 ## Previous coherent checkpoint — Alpha 172 (`dcae64e4`)
 
