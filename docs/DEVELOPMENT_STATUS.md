@@ -1,3 +1,21 @@
+# 18 December 2026 — Alpha 165 targeted current-source follow-up
+
+Latest pushed revision: `6e5fc82b0a08e016506908f74f9c0a1b410f51f4`.
+Alpha 165 is built from that exact commit and `current-test` points to it.
+Package build, smoke, integrity and checksum evidence is in its
+`VERIFICATION.md`; complete T4 and human acceptance remain open.
+
+Four previously failing cases from T4 at `17aeea1c` were individually rerun
+against current source and pass: selected-passage analysis (1/1, 11.60s),
+long-document cursor/resize (1/1, 16.42s), fiction project creation and
+reopen/edit/save/compile (1/1, 19.33s), and semantic image/table report (1/1,
+6.94s). These focused passes do not change the historical T4 result. The
+recursive-Scene PTY is deferred with B34 under #120 and was not altered.
+
+The latest #105 comment check found no new author UAT findings after the
+current package evidence. Next development continues from the retained Beta 1
+register; use targeted verification and keep author acceptance gates open.
+
 # 18 December 2026 — Production PTY reopen/view-menu harness correction
 
 The fiction project reopen test was redundantly opening a second file browser

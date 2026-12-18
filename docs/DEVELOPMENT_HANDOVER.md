@@ -1,4 +1,36 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `86a54271`; latest package: Alpha 164)
+# Beta 1 development checkpoint — 18 December 2026 (latest source/package: `6e5fc82b`; Alpha 165)
+
+## Current checkpoint — 18 December 2026
+
+The latest pushed implementation is `6e5fc82b0a08e016506908f74f9c0a1b410f51f4`.
+Alpha UAT 165 was built from that exact revision and is available at
+`test-builds/alpha-uat-165-6e5fc82`; `test-builds/current-test/run.sh` launches
+it. Package launch/sample-open/clean-exit, pane regression, diagnostic PTY,
+SQLite integrity, relocation and checksum verification passed. The package
+manifest correctly states that full T4 was not run and human acceptance is
+pending.
+
+Four cases that failed in historical T4 at `17aeea1c` were rerun against the
+current committed source and pass unchanged: selected-passage analysis
+(1/1, 11.60s), long-document cursor/resize (1/1, 16.42s), fiction project
+create/reopen/save/compile (1/1, 19.33s), and semantic image/table analysis
+(1/1, 6.94s). The current production terminal was not changed for these runs.
+The old recursive-Scene PTY remains outside the retained Beta 1 scope because
+#120 defines Scene as a leaf and explicitly defers recursive Scene descendants;
+do not expand or require that functionality for Beta 1. The historical full
+T4 result is still failed/incomplete and has not been rerun.
+
+The working tree has no tracked implementation changes pending. Untracked
+`.serena/`, `UAT/` and Python cache directories are preserved user/work data;
+do not stage or remove them. Latest human UAT findings were checked in #105;
+the most recent comments there record existing verification only, with no new
+author finding after the Alpha 164/165 checkpoint.
+
+Next: continue the retained Beta 1 backlog from
+`docs/BETA1_COMPLETION_REGISTER.md`, prioritizing a concrete incomplete
+authoring workflow. Use focused PTY/unit tests, not routine T4. Check #105 and
+#120 again at the next coherent workstream checkpoint. Keep human acceptance
+open until the author retests Alpha 165 or a later immutable package.
 
 ## Reopen/view-menu PTY failure classification — 18 December 2026
 
