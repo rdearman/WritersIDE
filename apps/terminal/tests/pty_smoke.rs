@@ -2465,9 +2465,14 @@ fn book_root_outline_workflow_inserts_moves_and_collapses_containers_through_the
     let reopened = WriterApp::open_project(&project).unwrap();
     let nodes = reopened.list_structural_nodes().unwrap();
     let section_node = nodes.iter().find(|node| node.id == section).unwrap();
+    let second_section = nodes
+        .iter()
+        .find(|node| node.kind == "section" && node.title == "Part Two")
+        .expect("Section inserted after a Book-level Scene remains a Book child");
     let chapter_one_node = nodes.iter().find(|node| node.id == chapter_one).unwrap();
     let chapter_two_node = nodes.iter().find(|node| node.id == chapter_two).unwrap();
     assert_eq!(section_node.parent_id, None);
+    assert_eq!(second_section.parent_id, None);
     assert_eq!(chapter_one_node.parent_id, None);
     assert_eq!(chapter_two_node.parent_id, Some(section));
     let prologue = reopened
@@ -2478,7 +2483,8 @@ fn book_root_outline_workflow_inserts_moves_and_collapses_containers_through_the
         .unwrap();
     assert_eq!(section_node.position, 0);
     assert_eq!(prologue.position, Some(1));
-    assert_eq!(chapter_one_node.position, 2);
+    assert_eq!(second_section.position, 2);
+    assert_eq!(chapter_one_node.position, 3);
     let book_prologues = reopened
         .list_scenes(false)
         .unwrap()

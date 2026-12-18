@@ -1,14 +1,15 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest source/package: `6e5fc82b`; Alpha 165)
+# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 165)
 
 ## Current checkpoint — 18 December 2026
 
-The latest pushed implementation is `6e5fc82b0a08e016506908f74f9c0a1b410f51f4`.
-Alpha UAT 165 was built from that exact revision and is available at
+Alpha UAT 165 remains the latest package, built from
+`6e5fc82b0a08e016506908f74f9c0a1b410f51f4` at
 `test-builds/alpha-uat-165-6e5fc82`; `test-builds/current-test/run.sh` launches
 it. Package launch/sample-open/clean-exit, pane regression, diagnostic PTY,
 SQLite integrity, relocation and checksum verification passed. The package
 manifest correctly states that full T4 was not run and human acceptance is
-pending.
+pending. A bounded hierarchy insertion correction is now in progress after
+that package; do not claim it is in Alpha 165.
 
 Four cases that failed in historical T4 at `17aeea1c` were rerun against the
 current committed source and pass unchanged: selected-passage analysis
@@ -25,18 +26,31 @@ The old recursive-Scene PTY remains outside the retained Beta 1 scope because
 do not expand or require that functionality for Beta 1. The historical full
 T4 result is still failed/incomplete and has not been rerun.
 
-The only pending application-tree change is this focused PTY assertion and
-its status documentation; no runtime implementation change is pending.
-Untracked `.serena/`, `UAT/` and Python cache directories are preserved
-user/work data; do not stage or remove them. Latest human UAT findings were checked in #105;
-the most recent comments there record existing verification only, with no new
-author finding after the Alpha 164/165 checkpoint.
+The current implementation increment corrects mixed-type insertion ordering
+for Chapters and Sections. It removes a duplicate legacy chapter-insertion
+path that could nest Chapters beneath Chapters or create structural children
+beneath a Scene, routes that command through the shared insertion logic, and
+prevents stale Scene Cards selection from overriding the focused Outline
+selection. It retains existing recursive-Scene support/data but does not add
+or expand that deferred behavior. Focused unit tests pass for legacy Chapter
+creation from Sections, Chapters and Scenes, Section placement from Chapter
+or Scene, and appending a Chapter after mixed siblings. The production PTY
+`book_root_outline_workflow_inserts_moves_and_collapses_containers_through_the_pty`
+passes 1/1 (19.40s), checking Book-level placement, mixed ordering, movement,
+collapse and persistence. `cargo check`, strict terminal Clippy, formatting,
+Python syntax and diff checks pass. This increment is not yet packaged or
+human-accepted.
 
-Next: continue the retained Beta 1 backlog from
-`docs/BETA1_COMPLETION_REGISTER.md`, prioritizing a concrete incomplete
-authoring workflow. Use focused PTY/unit tests, not routine T4. Check #105 and
-#120 again at the next coherent workstream checkpoint. Keep human acceptance
-open until the author retests Alpha 165 or a later immutable package.
+Untracked `.serena/`, `UAT/` and Python cache directories are preserved
+user/work data; do not stage or remove them. Latest #105 comments (09:38 UTC)
+record focused test evidence and no later author UAT finding; #120 remains the
+controlling reduced Beta 1 scope. Recheck both at the next coherent checkpoint.
+
+Next: finish checking the mixed hierarchy insertion correction, commit and
+push it with this handover, then select the next incomplete retained Beta 1
+author workflow from `docs/BETA1_COMPLETION_REGISTER.md`. Use focused PTY/unit
+tests, not routine T4. Keep human acceptance open until the author retests an
+immutable package.
 
 ## Focused #43 Find/Replace acceptance assertion
 

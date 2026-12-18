@@ -4405,8 +4405,8 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         legacy_command(
             "scene.subchapter",
-            "New Chapter under Selected Item",
-            "Create a chapter under the selected structural container",
+            "New Chapter at Selected Location",
+            "Create a Chapter at the selected outline location using a valid parent and mixed sibling order",
             "Insert",
             "subchapter",
             true,
@@ -14540,10 +14540,13 @@ impl AppState {
             .focused_registered_pane()
             .map(|pane| pane.workspace)
             .unwrap_or(self.workspace);
-        let focused_card_chapter = self
-            .focused_registered_pane()
-            .and_then(|pane| pane.selected_card_chapter)
-            .or(self.selected_card_chapter);
+        let focused_card_chapter = (selection_workspace == Workspace::Cards)
+            .then(|| {
+                self.focused_registered_pane()
+                    .and_then(|pane| pane.selected_card_chapter)
+                    .or(self.selected_card_chapter)
+            })
+            .flatten();
         let outline_row = if selection_workspace == Workspace::Outline {
             focused_outline_row(self).or_else(|| outline_rows(self).get(self.selected).cloned())
         } else {
@@ -14613,49 +14616,63 @@ impl AppState {
                 .iter()
                 .find(|node| node.id == selected_chapter)
                 .ok_or("selected Chapter is no longer present")?;
-            self.app.create_chapter(
-                selected.parent_id,
-                title.trim(),
-                selected.position.saturating_add(1),
-            )?
+            let parent = selected.parent_id;
+            let destination =
+                parent.map_or(OutlineDestination::Book, OutlineDestination::Structural);
+            let insertion = self.mixed_outline_position_after(
+                destination,
+                MixedOutlineSibling::Structural(selected_chapter),
+            )?;
+            self.app.create_chapter(parent, title.trim(), insertion)?
         } else if let Some(scene_id) = selected_scene {
             let scene = self.app.get_scene(scene_id)?;
             let (parent, insertion) = if scene.parent_scene_id.is_some() {
                 // Preserve the Beta 1 leaf-node rule for legacy nested scenes:
                 // a structural item is never created beneath a Scene.
-                (None, self.app.next_structural_node_position(None)?)
+                (
+                    None,
+                    self.next_mixed_outline_position(OutlineDestination::Book)?,
+                )
             } else if let Some(parent_id) = scene.chapter_id {
                 let parent = nodes
                     .iter()
                     .find(|node| node.id == parent_id)
                     .ok_or("selected Scene parent is no longer present")?;
                 if parent.kind == "chapter" {
-                    (parent.parent_id, parent.position.saturating_add(1))
+                    let structural_parent = parent.parent_id;
+                    let destination = structural_parent
+                        .map_or(OutlineDestination::Book, OutlineDestination::Structural);
+                    (
+                        structural_parent,
+                        self.mixed_outline_position_after(
+                            destination,
+                            MixedOutlineSibling::Structural(parent.id),
+                        )?,
+                    )
                 } else {
                     (
                         Some(parent.id),
-                        scene.position.unwrap_or_default().saturating_add(1),
+                        self.mixed_outline_position_after(
+                            OutlineDestination::Structural(parent.id),
+                            MixedOutlineSibling::Scene(scene_id),
+                        )?,
                     )
                 }
             } else {
                 (
                     None,
-                    scene
-                        .position
-                        .map_or(self.app.next_structural_node_position(None)?, |position| {
-                            position.saturating_add(1)
-                        }),
+                    self.mixed_outline_position_after(
+                        OutlineDestination::Book,
+                        MixedOutlineSibling::Scene(scene_id),
+                    )?,
                 )
             };
             self.app.create_chapter(parent, title.trim(), insertion)?
         } else {
-            let (parent, insertion) = match anchor {
-                Some(node) => (
-                    Some(node.id),
-                    self.app.next_structural_node_position(Some(node.id))?,
-                ),
-                None => (None, self.app.next_structural_node_position(None)?),
-            };
+            let parent = anchor.map(|node| node.id);
+            let destination =
+                parent.map_or(OutlineDestination::Book, OutlineDestination::Structural);
+            let insertion = self.next_mixed_outline_position(destination)?;
             self.app.create_chapter(parent, title.trim(), insertion)?
         };
         self.refresh()?;
@@ -14683,61 +14700,134 @@ impl AppState {
             .focused_registered_pane()
             .map(|pane| pane.workspace)
             .unwrap_or(self.workspace);
-        let focused_card_chapter = self
-            .focused_registered_pane()
-            .and_then(|pane| pane.selected_card_chapter)
-            .or(self.selected_card_chapter);
+        let focused_card_chapter = (selection_workspace == Workspace::Cards)
+            .then(|| {
+                self.focused_registered_pane()
+                    .and_then(|pane| pane.selected_card_chapter)
+                    .or(self.selected_card_chapter)
+            })
+            .flatten();
         let outline_row = if selection_workspace == Workspace::Outline {
             focused_outline_row(self).or_else(|| outline_rows(self).get(self.selected).cloned())
         } else {
             None
         };
-        let outline_node = if selection_workspace == Workspace::Outline {
-            match outline_row.as_ref() {
-                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Some(*id),
-                Some(OutlineRow::ContentUnit(id)) => self.app.get_content_unit(*id)?.parent_id,
-                Some(OutlineRow::Scene(_)) | Some(OutlineRow::Book(_)) => None,
-                None => None,
+        let selected_scene = match selection_workspace {
+            Workspace::Outline => match outline_row.as_ref() {
+                Some(OutlineRow::Scene(id)) => Some(*id),
+                _ => None,
+            },
+            Workspace::Cards if focused_card_chapter.is_none() => {
+                selected_scene_for_workspace(self)
             }
-        } else {
-            None
+            Workspace::Cards => None,
+            _ => selected_scene_for_workspace(self),
         };
-        let selected_node = match selection_workspace {
-            Workspace::Cards => focused_card_chapter.map(|(chapter, _)| chapter),
-            Workspace::Outline => outline_node,
-            _ => selected_scene_for_workspace(self)
-                .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
-        };
-        let parent = selected_node.filter(|id| nodes.iter().any(|node| node.id == *id));
-        let parent_scene = match outline_row {
-            Some(OutlineRow::Scene(id)) => Some(id),
+        let selected_node = match (selection_workspace, outline_row.as_ref()) {
+            (Workspace::Cards, _) => focused_card_chapter.map(|(chapter, _)| chapter),
+            (Workspace::Outline, Some(OutlineRow::Section { id, .. })) => Some(*id),
+            (Workspace::Outline, Some(OutlineRow::Chapter { id, .. })) => Some(*id),
+            (Workspace::Outline, Some(OutlineRow::ContentUnit(id))) => {
+                self.app.get_content_unit(*id)?.parent_id
+            }
             _ => None,
         };
-        let section = if let Some(parent_scene) = parent_scene {
-            let position = self.outline_destination_insertion_position(
-                OutlineDestination::Scene(parent_scene),
-                None,
-                None,
-            )?;
-            self.app.create_structural_node_under_scene(
-                parent_scene,
-                story_core::NodeKind::Section,
-                title.trim(),
-                position,
-            )?
+
+        // Sections cannot be children of Chapters or Scenes. Keep the action
+        // useful by inserting beside the nearest valid structural owner, while
+        // using the same mixed sibling order as Outline rendering and movement.
+        let (destination, position) = if let Some(mut scene_id) = selected_scene {
+            let mut scene = self.app.get_scene(scene_id)?;
+            let mut visited = BTreeSet::new();
+            while let Some(parent_scene) = scene.parent_scene_id {
+                if !visited.insert(scene_id) {
+                    return Err("cannot create a Section from a cyclic Scene hierarchy".into());
+                }
+                scene_id = parent_scene;
+                scene = self.app.get_scene(scene_id)?;
+            }
+            if let Some(owner_id) = scene.chapter_id {
+                let owner = nodes
+                    .iter()
+                    .find(|node| node.id == owner_id)
+                    .ok_or("selected Scene's outline parent is no longer present")?;
+                if owner.kind == "section" {
+                    let destination = OutlineDestination::Structural(owner.id);
+                    (
+                        destination,
+                        self.mixed_outline_position_after(
+                            destination,
+                            MixedOutlineSibling::Scene(scene_id),
+                        )?,
+                    )
+                } else if owner.kind == "chapter" {
+                    let parent = owner
+                        .parent_id
+                        .map_or(OutlineDestination::Book, OutlineDestination::Structural);
+                    (
+                        parent,
+                        self.mixed_outline_position_after(
+                            parent,
+                            MixedOutlineSibling::Structural(owner.id),
+                        )?,
+                    )
+                } else {
+                    (
+                        OutlineDestination::Book,
+                        self.mixed_outline_position_after(
+                            OutlineDestination::Book,
+                            MixedOutlineSibling::Scene(scene_id),
+                        )?,
+                    )
+                }
+            } else {
+                (
+                    OutlineDestination::Book,
+                    self.mixed_outline_position_after(
+                        OutlineDestination::Book,
+                        MixedOutlineSibling::Scene(scene_id),
+                    )?,
+                )
+            }
+        } else if let Some(node_id) = selected_node {
+            let node = nodes
+                .iter()
+                .find(|node| node.id == node_id)
+                .ok_or("selected outline item is no longer present")?;
+            if node.kind == "chapter" {
+                let parent = node
+                    .parent_id
+                    .map_or(OutlineDestination::Book, OutlineDestination::Structural);
+                (
+                    parent,
+                    self.mixed_outline_position_after(
+                        parent,
+                        MixedOutlineSibling::Structural(node.id),
+                    )?,
+                )
+            } else {
+                let destination = OutlineDestination::Structural(node.id);
+                (destination, self.next_mixed_outline_position(destination)?)
+            }
         } else {
-            let position = self.app.next_structural_node_position(parent)?;
-            self.app.create_structural_node(
-                parent,
-                story_core::NodeKind::Section,
-                title.trim(),
-                position,
-            )?
+            let destination = OutlineDestination::Book;
+            (destination, self.next_mixed_outline_position(destination)?)
         };
+        let parent = match destination {
+            OutlineDestination::Book => None,
+            OutlineDestination::Structural(id) => Some(id),
+            OutlineDestination::Scene(_) => {
+                return Err("Sections cannot be placed beneath Scenes".into());
+            }
+        };
+        let section = self.app.create_structural_node(
+            parent,
+            story_core::NodeKind::Section,
+            title.trim(),
+            position,
+        )?;
         self.refresh()?;
-        if let Some(parent_scene) = parent_scene {
-            self.reveal_outline_destination(OutlineDestination::Scene(parent_scene))?;
-        }
+        self.reveal_outline_destination(destination)?;
         if selection_workspace == Workspace::Cards {
             // Sections are structural headings in the shared outline; switch
             // to its tree presentation so the newly created child is visible.
@@ -14965,6 +15055,28 @@ impl AppState {
             (*position, identity)
         });
         Ok(siblings)
+    }
+
+    fn next_mixed_outline_position(
+        &self,
+        parent: OutlineDestination,
+    ) -> Result<u32, Box<dyn std::error::Error>> {
+        u32::try_from(self.mixed_outline_siblings_at(parent)?.len())
+            .map_err(|_| "outline contains more items than can be positioned".into())
+    }
+
+    fn mixed_outline_position_after(
+        &self,
+        parent: OutlineDestination,
+        item: MixedOutlineSibling,
+    ) -> Result<u32, Box<dyn std::error::Error>> {
+        let siblings = self.mixed_outline_siblings_at(parent)?;
+        let index = siblings
+            .iter()
+            .position(|(_, sibling)| *sibling == item)
+            .ok_or("selected outline item is no longer among its siblings")?;
+        u32::try_from(index + 1)
+            .map_err(|_| "outline contains more items than can be positioned".into())
     }
 
     fn ordered_outline_containers(
@@ -36250,54 +36362,13 @@ impl AppState {
                 if cmd.is_empty() {
                     return Err("Chapter not created · enter a title or press Esc to cancel".into());
                 }
-                let Some(selected_row) = focused_outline_row(self)
+                if focused_outline_row(self)
                     .or_else(|| outline_rows(self).get(self.selected).cloned())
-                else {
-                    return Err("Select an outline item before adding a chapter".into());
-                };
-                let chapter =
-                    match selected_row {
-                        OutlineRow::Section { id: parent, .. }
-                        | OutlineRow::Chapter { id: parent, .. } => {
-                            let position = self.app.next_structural_node_position(Some(parent))?;
-                            self.app.create_chapter(Some(parent), &cmd, position)?
-                        }
-                        OutlineRow::Scene(parent) => {
-                            let position = self.outline_destination_insertion_position(
-                                OutlineDestination::Scene(parent),
-                                None,
-                                None,
-                            )?;
-                            self.app.create_structural_node_under_scene(
-                                parent,
-                                story_core::NodeKind::Chapter,
-                                &cmd,
-                                position,
-                            )?
-                        }
-                        _ => return Err(
-                            "Select a section, chapter or scene in Outline before adding a chapter"
-                                .into(),
-                        ),
-                    };
-                self.refresh()?;
-                if let Some(parent) = self
-                    .app
-                    .list_structural_nodes()?
-                    .iter()
-                    .find(|node| node.id == chapter)
-                    .and_then(|node| node.parent_scene_id)
+                    .is_none()
                 {
-                    self.reveal_outline_destination(OutlineDestination::Scene(parent))?;
+                    return Err("Select an outline item before adding a chapter".into());
                 }
-                self.workspace = Workspace::Outline;
-                self.select_outline_item(OutlineRow::Chapter {
-                    id: chapter,
-                    title: cmd.clone(),
-                    scene_count: 0,
-                    collapsed: false,
-                });
-                self.message = format!("Created chapter “{cmd}” under the selected item");
+                self.create_empty_chapter_at_selection(&cmd)?;
                 Ok(())
             })();
             if let Err(error) = result {
@@ -36690,17 +36761,25 @@ impl AppState {
             _ => {}
         }
         if cmd == "subchapter" {
+            let selected_outline_row = focused_outline_row(self)
+                .or_else(|| outline_rows(self).get(self.selected).cloned());
             if !matches!(
-                outline_rows(self).get(self.selected),
-                Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
+                selected_outline_row,
+                Some(
+                    OutlineRow::Book(_)
+                        | OutlineRow::Section { .. }
+                        | OutlineRow::Chapter { .. }
+                        | OutlineRow::Scene(_)
+                )
             ) {
                 self.message =
-                    "Select a structural container in Outline before adding a chapter".into();
+                    "Select a Book, Section, Chapter or Scene in Outline before adding a chapter"
+                        .into();
                 return Ok(());
             }
             self.mode = Some('h');
             self.prompt.clear();
-            self.message = "New chapter under the selected item · enter a title".into();
+            self.message = "New Chapter at selected location · Enter a title · Esc cancels".into();
             return Ok(());
         }
         if let Some(arguments) = cmd.strip_prefix("content-open ") {
@@ -75684,10 +75763,12 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.refresh().unwrap();
         state.workspace = Workspace::Outline;
-        state.selected = outline_rows(&state)
+        let chapter_row = outline_rows(&state)
             .iter()
-            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
+            .find(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
+            .cloned()
             .unwrap();
+        state.select_outline_item(chapter_row);
 
         handle(
             &mut state,
@@ -77801,10 +77882,7 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.refresh().unwrap();
         state.workspace = Workspace::Outline;
-        state.selected = outline_rows(&state)
-            .iter()
-            .position(|row| *row == OutlineRow::Scene(scene))
-            .unwrap();
+        state.select_outline_item(OutlineRow::Scene(scene));
 
         handle(
             &mut state,
@@ -77907,7 +77985,7 @@ mod tests {
             .unwrap();
         assert_eq!(state.mode, Some('h'));
         assert!(state.prompt.is_empty());
-        assert!(state.message.contains("selected item"));
+        assert!(state.message.contains("selected location"));
         state.prompt = "Background".into();
         state.command().unwrap();
 
@@ -77927,7 +78005,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_chapter_creates_nested_chapter_without_uuid_prompt() {
+    fn selected_chapter_creates_sibling_chapter_without_uuid_prompt() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project_with_type(
             root.path().join("Book"),
@@ -77962,11 +78040,166 @@ mod tests {
             .into_iter()
             .find(|node| node.title == "Nested Chapter")
             .unwrap();
-        assert_eq!(child.parent_id, Some(parent));
+        assert_eq!(child.parent_id, Some(section));
+        assert_eq!(child.position, 1);
+        assert_eq!(
+            state
+                .app
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .find(|node| node.id == stale_cards_selection)
+                .unwrap()
+                .position,
+            2,
+            "insertion must retain valid contiguous positions"
+        );
         assert!(
             outline_rows(&state)
                 .iter()
                 .any(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == child.id))
+        );
+    }
+
+    #[test]
+    fn selected_scene_creates_chapter_at_valid_outline_parent() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.workspace = Workspace::Outline;
+        state.select_outline_item(OutlineRow::Scene(scene));
+
+        state
+            .dispatch_registered_command_id("scene.subchapter")
+            .unwrap();
+        state.prompt = "Chapter Two".into();
+        state.command().unwrap();
+
+        let created = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.title == "Chapter Two")
+            .unwrap();
+        assert_eq!(created.parent_id, Some(section));
+        assert_eq!(created.position, 1);
+        assert_eq!(
+            state.app.get_scene(scene).unwrap().chapter_id,
+            Some(chapter)
+        );
+        let mixed = state
+            .mixed_outline_siblings_at(OutlineDestination::Structural(section))
+            .unwrap();
+        assert_eq!(mixed[0].1, MixedOutlineSibling::Structural(chapter));
+        assert_eq!(mixed[1].1, MixedOutlineSibling::Structural(created.id));
+    }
+
+    #[test]
+    fn section_creation_from_chapter_or_scene_uses_a_valid_mixed_outline_parent() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let part = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(part), "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.workspace = Workspace::Outline;
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
+            .unwrap();
+
+        state.create_section_at_selection("After Chapter").unwrap();
+        let after_chapter = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.title == "After Chapter")
+            .unwrap();
+        assert_eq!(after_chapter.parent_id, Some(part));
+        assert_eq!(after_chapter.position, 1);
+
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(scene))
+            .unwrap();
+        state.create_section_at_selection("After Scene").unwrap();
+        let after_scene = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.title == "After Scene")
+            .unwrap();
+        assert_eq!(after_scene.parent_id, Some(part));
+        assert_eq!(after_scene.position, 1);
+        assert_eq!(
+            state.app.get_scene(scene).unwrap().chapter_id,
+            Some(chapter),
+            "creating a Section from a Scene must leave that Scene beneath its Chapter"
+        );
+        let mixed = state
+            .mixed_outline_siblings_at(OutlineDestination::Structural(part))
+            .unwrap();
+        assert_eq!(mixed[0].1, MixedOutlineSibling::Structural(chapter));
+        assert_eq!(mixed[1].1, MixedOutlineSibling::Structural(after_scene.id));
+        assert_eq!(
+            mixed[2].1,
+            MixedOutlineSibling::Structural(after_chapter.id)
+        );
+    }
+
+    #[test]
+    fn chapter_creation_appends_after_mixed_section_children() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let first_chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let titles = vec!["Section Interlude".to_owned()];
+        let inserted_scene = app
+            .create_scenes_batch_at_outline_parent(
+                Some((story_storage::OutlineParent::Structural(section), 1)),
+                &titles,
+            )
+            .unwrap()[0];
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.workspace = Workspace::Outline;
+        let section_row = outline_rows(&state)
+            .iter()
+            .find(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
+            .cloned()
+            .unwrap();
+        state.select_outline_item(section_row);
+
+        state
+            .create_empty_chapter_at_selection("Chapter Two")
+            .unwrap();
+
+        let nodes = state.app.list_structural_nodes().unwrap();
+        let second_chapter = nodes
+            .iter()
+            .find(|node| node.kind == "chapter" && node.title == "Chapter Two")
+            .unwrap();
+        assert_eq!(second_chapter.parent_id, Some(section));
+        assert_eq!(second_chapter.position, 2);
+        let scene = state.app.get_scene(inserted_scene).unwrap();
+        assert_eq!(scene.chapter_id, Some(section));
+        assert_eq!(scene.position, Some(1));
+        let mixed = state
+            .mixed_outline_siblings_at(OutlineDestination::Structural(section))
+            .unwrap();
+        assert_eq!(mixed[0].1, MixedOutlineSibling::Structural(first_chapter));
+        assert_eq!(mixed[1].1, MixedOutlineSibling::Scene(inserted_scene));
+        assert_eq!(
+            mixed[2].1,
+            MixedOutlineSibling::Structural(second_chapter.id)
         );
     }
 

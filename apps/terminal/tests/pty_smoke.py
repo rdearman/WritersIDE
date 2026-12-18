@@ -3862,6 +3862,20 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
 
+            # A Section selected after a Book-level Scene is placed beside it
+            # in the Book's mixed sibling order; Scene is never a parent.
+            open_named_menu("Outline")
+            select_visible_menu_item("New Section")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"New section", b"Enter creates"), timeout=3.0):
+                raise AssertionError("New Section did not open from the selected Book-level Scene")
+            os.write(master, b"Part Two\r")
+            if not wait_for_screen_fragments(("Created section ‘Part Two’".encode("utf-8"),), timeout=3.0):
+                raise AssertionError(
+                    "Section insertion after the Book-level Scene failed: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
             if not move_outline_selection_until_in_pane(
                 1, lambda row: "Chapter One" in row, "up", attempts=20
             ):
@@ -3879,9 +3893,9 @@ def main():
                 )
             rows = terminal_snapshot(output, screen_rows, screen_columns)
             positions = {title: next((i for i, row in enumerate(rows) if title in row[:65]), None)
-                         for title in ("Part One", "Prologue", "Chapter One")}
+                         for title in ("Part One", "Prologue", "Part Two", "Chapter One")}
             if any(value is None for value in positions.values()) or not (
-                positions["Part One"] < positions["Prologue"] < positions["Chapter One"]
+                positions["Part One"] < positions["Prologue"] < positions["Part Two"] < positions["Chapter One"]
             ):
                 raise AssertionError(f"Move To Book root did not append after existing mixed siblings: {rows!r}")
 
