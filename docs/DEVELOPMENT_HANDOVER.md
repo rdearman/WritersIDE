@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `ce586729`; latest package: Alpha 163)
 
-Latest pushed revision: `e7e4afd66c36a130b445bbaf90bddd2b0edaeb31`. `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
+Latest pushed revision: `fc8290ca050c3d8c4595b69ccf55c908d41e104e`. `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane/authoring evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
 ## Alpha UAT 163 package checkpoint
 
