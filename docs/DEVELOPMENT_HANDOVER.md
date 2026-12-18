@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `ce586729`; latest package: Alpha 163)
 
-Latest pushed revision: `7157643ebd6bf47d9ad72a7eb04fdab3a7b6876f` (before this checkpoint’s status update). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion and proofreading evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
+Latest pushed revision: `b13e0e45d56eeab8beb88a9cf7fe08305b15ef78` (before this checkpoint’s status update). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion, proofreading and import evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
 ## Alpha UAT 163 package checkpoint
 
@@ -88,6 +88,10 @@ Inspection of `/tmp/wide-wod-focused-group.log` showed the isolated failure occu
 ## Current-source import, authoring and publication workflow
 
 `scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty` passed 1/1 in 34.97s. It imports a synthetic Scrivener project through the production author UI, edits the resulting manuscript, saves/quits/reopens, and compiles a DOCX whose contents are inspected. No private fixtures were accessed; this does not establish fidelity on the author's real Windows Scrivener project or human acceptance. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty -- --exact --nocapture`.
+
+## Current-source narrative analytics workflow
+
+`production_pty_analysis_shows_plot_coverage_from_the_author_menu` passed 1/1 in 112.64s. From Analysis, it checks included-scene denominators, overlapping main/subplot assignments and word totals, zero-coverage plotlines, POV/character/location coverage, budgets and custom metadata; it navigates results by keyboard and Enter opens the exact contributing manuscript Scene. The synthetic fixture includes excluded and unassigned Scenes. This is one retained basic analytics journey, not complete #102 coverage or independent reference-data validation; human acceptance and T4 remain open.
 
 ## Book metadata, compiler variables and publication UI regression
 
