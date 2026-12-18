@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `ce586729`; latest package: Alpha 163)
 
-Latest pushed revision: `06d798d393e277c9c0a755d042f5efc415386054`. Commit `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; its production signal PTY passes for both signals. Commit `d6a9b10d` adds expanded production publication heading/TOC verification across Section, Chapter and Scene headings in Markdown and EPUB. The Write or Die serial group had one unreproduced partial-input failure followed by a full 6/6 serial pass; keep that concern open. Publication heading/TOC PTY passes 1/1. Strict affected-terminal Clippy, formatting, Python syntax and diff checks pass. Alpha 163 packages `6d19c8c7`, not the later signal correction. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
+Latest pushed revision: `e7e4afd66c36a130b445bbaf90bddd2b0edaeb31`. `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
 ## Alpha UAT 163 package checkpoint
 
@@ -52,6 +52,10 @@ The first sustained-typing harness sent input at 1 ms/key and lost synchronizati
 ## Write or Die PTY timing correction — commit `ce586729`
 
 Inspection of `/tmp/wide-wod-focused-group.log` showed the isolated failure occurred before the two-second Kamikaze idle timer: the harness injected `alpha beta gamma delta` as one PTY write, while only `alpha beta` had rendered. Pacing that input exposed the same harness mistake at test completion, where Ctrl+P, the command name and Enter were sent in one write. The PTY now enters text at 50 ms/key, waits for the command palette to render, then types the completion command. The exact Kamikaze journey passed twice (29.89s and 29.27s), including the grace pause, repeated one-word penalties, resumed writing, re-armed penalty, a second challenge and persistence checks. It measured 77 challenge-draft checkpoints with a 5 ms maximum in both runs. The earlier six-case serial WOD group passed 6/6. These observations classify the intermittently failing automation as unrealistic unsynchronized input; they do not claim human acceptance or exclude every possible WOD defect. Targeted check: `cargo test --offline -p writers-ide-terminal --test pty_smoke write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_production_pty -- --exact --nocapture`. The test was rerun twice; Python syntax and `git diff --check` pass. No T4.
+
+## Current-source external reference pane recheck
+
+`production_pty_independent_pane_buffers_external_reference_and_focus_workflow` passed 1/1 in 151.56s. The production terminal journey exercised independent manuscript/external-text buffers, pane focus, and reference selection without changing manuscript source. Research Coverage has separate production drill-down tests. Human retest remains open for external read-only behavior, selection and clipboard, research links, cross-pane state and SSH clipboard. Reproduce with `cargo test --offline -p writers-ide-terminal --test pty_smoke production_pty_independent_pane_buffers_external_reference_and_focus_workflow -- --exact --nocapture`; this is a targeted regression, not T4.
 
 ## Book metadata, compiler variables and publication UI regression
 
