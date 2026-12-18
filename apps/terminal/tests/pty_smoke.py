@@ -6152,8 +6152,19 @@ def main():
             if not wait_for_screen_fragments((b"Saved character participation",), timeout=4.0):
                 raise AssertionError("the scene inspector did not save character participation")
 
+            # Reproduce Alpha 167's four-pane arrangement: retain the linked
+            # inspector and create a separate Outliner while the cast remains
+            # independently editable in its own pane.
+            os.write(master, b"\x1c2\x1cV")
+            if not wait_for_pane_title(4, "Characters", timeout=3.0):
+                raise AssertionError("splitting the Characters pane did not create Pane 4")
+            os.write(master, b"\x1c4")
+            if not wait_for_focused_pane(4, ("Scratch buffer",), timeout=3.0):
+                raise AssertionError("Pane 4 did not receive focus before its view was changed")
+            choose_pane_view(4, "Outline")
+
             # Return to precisely the editor buffer, add prose, then save and
-            # reopen the project to verify all three pane identities.
+            # reopen the project to verify all four pane identities.
             os.write(master, b"\x1c1")
             if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
                 raise AssertionError("pane focus did not return to the manuscript editor")
@@ -6165,6 +6176,17 @@ def main():
             if not wait_for_pane_fragments(3, ("Synopsis", "Purpose", "Characters"), timeout=3.0):
                 raise AssertionError(
                     "unfocused Scene Metadata pane stopped rendering its linked inspector; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_fragments(4, ("Outline", "Scene One"), timeout=3.0):
+                raise AssertionError(
+                    "unfocused Outliner pane stopped rendering its selected scene; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            metadata_region = current_pane_text(3) or ""
+            if "Outline menu" in metadata_region or "No outline items yet" in metadata_region:
+                raise AssertionError(
+                    "the separate Outliner rendered into the Scene Metadata rectangle: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             if not wait_for_pane_fragments(1, ("PRE-SWITCH-DRAFT",), timeout=3.0):
@@ -6182,7 +6204,7 @@ def main():
             if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
                 raise AssertionError("Save did not persist the three-pane authoring session")
             request_saved_quit()
-            print("PTY three-pane author workflow passed: editable Characters and Scene Metadata, shared scene identity, save and reopen.")
+            print("PTY four-pane author workflow passed: Editor, Characters, linked Scene Metadata and separate Outliner remain distinct.")
             return
 
         if three_pane_author_journey:

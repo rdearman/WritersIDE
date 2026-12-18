@@ -1,15 +1,17 @@
-# 18 December 2026 — Alpha 167 inactive-pane rendering regression
+# 18 December 2026 — Alpha 167 four-pane rendering regression
 
-Strengthened the production three-pane author journey for UAT 167-03. After
-creating and editing a character and linked Scene Metadata, the PTY returns
-focus to the manuscript and reads each numbered pane's actual terminal
-rectangle. The unfocused Characters pane must still show `Neris Vale` and her
-Goals text; the unfocused metadata pane must still show its inspector fields.
-The test passes on the current source (1/1, 24.32s). Existing pane renderers
-already provide this inactive content path; this focused run did not reproduce
-167-03 in the current source. It does not establish that Alpha 167's packaged
-binary contains the path, nor resolve the separately reported pane-content
-bleed (167-07). Human retest remains required. No T4 was run.
+Strengthened the production author journey for UAT 167-03/07 to reproduce the
+four-pane layout. It creates Editor, Characters, linked Scene Metadata and a
+separate Outliner, explicitly focuses Pane 4 before changing its view, returns
+focus to the manuscript, and checks each numbered pane's actual terminal
+rectangle. The unfocused dossier, metadata inspector and Outliner remain
+visible; unique Outliner empty-state text does not appear inside the metadata
+rectangle. The exact Linux PTY passes 1/1 (30.06s). The first attempt failed
+because the test did not focus newly split Pane 4 before switching its view;
+captured output showed Pane 2 changed instead. Explicitly focusing Pane 4
+corrected the test sequence; this was not an application defect. Current
+source did not reproduce 167-03/07, but Alpha 167 binary inclusion and human
+acceptance remain unverified. No T4 was run.
 
 # 18 December 2026 — Project Discard preserves external attachments/templates
 

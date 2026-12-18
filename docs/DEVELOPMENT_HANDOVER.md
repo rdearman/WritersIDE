@@ -25,14 +25,16 @@ existing implementation and tests. `.serena/`, `UAT/`, and generated Python
 cache paths are untracked user/local data and must not be staged.
 
 The latest #105 comments (15:39 UTC) add Alpha 167 findings 01–07. The
-current-source three-pane Characters/Scene Metadata PTY was strengthened to
-inspect the actual inactive pane rectangles after focus returns to the
-manuscript. It passes 1/1 (24.32s), with the character dossier and metadata
-fields still visible. Thus 167-03 was not reproduced in this current-source
-journey, though Alpha 167 binary inclusion and human retest are unknown. The
-test does not prove resolution of 167-07's reported text bleed; no four-pane
-reproduction has been run. The focused PTY assertion and this handover update
-remain uncommitted.
+current-source production PTY now reproduces the four-pane Editor, Characters,
+Scene Metadata and separate Outliner layout, focuses each target explicitly,
+then returns focus to the manuscript and inspects each actual pane rectangle.
+The inactive dossier, metadata fields and Outliner remain visible; the
+Outliner's empty-state text does not appear inside the metadata rectangle.
+It passes 1/1 (30.06s). Initial failure was test setup: the harness attempted
+to change Pane 4's view before focusing it, and the captured screen showed
+Pane 2 correctly received the command. The test now explicitly focuses Pane
+4. Current source did not reproduce 167-03/07, but Alpha 167 binary inclusion
+and human acceptance remain unverified. This PTY/doc update is uncommitted.
 
 Next actions: commit/push the regression assertion and evidence update, then continue an
 independently actionable retained Beta 1 item. Do not run T4 during routine
