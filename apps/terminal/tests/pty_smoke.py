@@ -10408,7 +10408,17 @@ def main():
                 print("PTY Write or Die early-exit workflow passed: visible Save/Discard/Continue and isolated draft handling.")
                 return
             if challenge_kamikaze:
-                os.write(master, b"alpha beta gamma delta")
+                def type_steadily(text):
+                    # A PTY write of a whole sentence is not a realistic key
+                    # cadence and can exceed the terminal's measured
+                    # input-to-render throughput. Drain between characters so
+                    # this timed challenge tests typing rather than queueing
+                    # an instantaneous burst ahead of its 2s idle timer.
+                    for character in text:
+                        os.write(master, character.encode("utf-8"))
+                        read_for(0.05)
+
+                type_steadily("alpha beta gamma delta")
                 wait_for_challenge_text("alpha beta gamma delta", (), "initial draft")
 
                 if not wait_for_fragments((b"grace pause used",), challenge_start, timeout=3.5):
@@ -10417,17 +10427,24 @@ def main():
                 wait_for_challenge_text("alpha beta gamma", ("delta",), "after first penalty", timeout=3.5)
                 wait_for_challenge_text("alpha beta", ("gamma",), "after repeated inactivity", timeout=3.5)
 
-                os.write(master, b" RESUMED")
+                type_steadily(" RESUMED")
                 wait_for_challenge_text("alpha beta RESUMED", (), "after typing resumed")
                 read_for(0.8)
                 assert_challenge_text("alpha beta RESUMED", (), "shortly after typing resumed")
                 wait_for_challenge_text("alpha beta", ("RESUMED",), "after re-armed penalty", timeout=3.5)
 
-                os.write(master, b"\x10challenge-finish\r")
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments((b"Search commands",), timeout=3.0):
+                    raise AssertionError("the command palette did not open to finish Kamikaze")
+                type_steadily("challenge-finish")
+                os.write(master, b"\r")
                 if not wait_for_screen_fragments(
                     (b"YOU HAVE FAILED", b"FIRST-PROSE-ANCHOR"), timeout=4.0
                 ):
-                    raise AssertionError("finishing Kamikaze did not restore the original manuscript")
+                    raise AssertionError(
+                        "finishing Kamikaze did not restore the original manuscript; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
 
                 # The author's regression report also described a second
                 # challenge in the same process becoming inert. Start a new
@@ -10449,7 +10466,7 @@ def main():
                 )
                 if not wait_for_screen_fragments((b"Writing Challenge",), second_challenge, timeout=4.0):
                     raise AssertionError("the second challenge did not start from the setup dialogue")
-                os.write(master, b"omega sigma")
+                type_steadily("omega sigma")
                 wait_for_challenge_text("omega sigma", (), "second challenge initial draft")
                 if not wait_for_fragments((b"grace pause used",), second_challenge, timeout=3.5):
                     raise AssertionError("the second challenge did not start a fresh grace-pause sequence")
