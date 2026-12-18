@@ -1,6 +1,6 @@
 # 18 December 2026 — Character Reference workflow correction
 
-A focused #121 author journey exposed two real interface defects: Character
+A focused #121 author journey, fixed and pushed in `68496fbe`, exposed two real interface defects: Character
 Reference existed in command registration but was absent from View, and the
 linked pane duplicated reciprocal relationship entries because its storage
 query includes incoming and outgoing edges. The correction exposes the command

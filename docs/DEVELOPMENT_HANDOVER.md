@@ -31,14 +31,15 @@ sandbox with `WIDE_PTY_MULTIPLEXER_ONLY=tmux` on source `9894e83a`; it passed
 1/1 in 16.73s with real tmux PTY/socket creation. This validates Linux tmux
 routing, not Windows Terminal-over-SSH human acceptance.
 
-The #121 Character Reference workflow audit found it missing from the actual
+Commit `68496fbe` corrects the #121 Character Reference workflow. The audit
+found it missing from the actual
 View menu despite having a registry entry and working command handler. The
 command is now exposed in View when a manuscript scene is open. A second
 production PTY assertion found reciprocal relationships rendered twice
 because the storage lookup includes incoming and outgoing directions; the
 reference now filters to each participant's outgoing edge. New production PTY
 `character_reference_follows_scene_and_shows_directional_relationships_through_pty`
-passes on the current uncommitted code: opens the View command, inspects both
+passes on `68496fbe`: opens the View command, inspects both
 asymmetric perspectives exactly once, proves typing remains in the manuscript,
 opens a second Scene and verifies the linked cast updates without stale people,
 then saves/quits and checks both prose and relationship records after reopen.
