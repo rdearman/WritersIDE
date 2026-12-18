@@ -65,6 +65,10 @@ Inspection of `/tmp/wide-wod-focused-group.log` showed the isolated failure occu
 
 `production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard` passed 1/1 in 132.33s. In the production terminal it reorders two Scenes across Chapters, edits two distinct manuscript buffers in a three-pane layout, opens a peer view of a shared document, performs cross-pane Undo, saves, exits, reopens the layout, and verifies both exact text and persisted order. This covers the current multi-document authoring/Save path; it does not establish atomicity across file writes, full T4 or human acceptance. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke production_pty_three_pane_author_journey_preserves_outline_editors_and_clipboard -- --exact --nocapture`.
 
+## Current-source revision snapshot and selective restore
+
+`named_snapshot_compare_and_selective_restore_work_through_the_production_pty` passed 1/1 in 12.95s. Using the visible production interface, it creates named manuscript checkpoints, compares revisions, selectively restores content, reopens the project, and verifies that the restored manuscript is exact and a pre-restore snapshot remains. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke named_snapshot_compare_and_selective_restore_work_through_the_production_pty -- --exact --nocapture`. This is a targeted Linux synthetic workflow; human recovery acceptance and T4 remain open.
+
 ## Book metadata, compiler variables and publication UI regression
 
 On the current development source, the production PTY
