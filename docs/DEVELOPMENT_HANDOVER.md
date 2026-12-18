@@ -18,7 +18,7 @@ disposition and human-acceptance status to `KNOWN-LIMITATIONS.md`. This
 correction is committed after Alpha 166 and will first appear in a later
 numbered bundle.
 
-The latest pushed revision is `62914e2c`; hierarchy implementation is in
+The latest pushed revision is `c32cb1b1`; hierarchy implementation is in
 `510dfd2d` (`fix(outline): allow sections beneath chapters`). Review found
 that the preceding author-facing destination filter
 had over-constrained the approved matrix by preventing a Section from moving
@@ -28,6 +28,9 @@ tests pass 2/2 and the production save/reopen PTY verifies moving a populated
 Section under a Chapter and back under a Section with identity and prose
 intact. Strict terminal Clippy, format, harness syntax and diff checks pass.
 Human acceptance and full T4 remain open. Issue #120 records this correction.
+The normative HIER-01 clause now states that Part is a Section title and
+includes the approved Book/Section/Chapter/Scene parent-child matrix, linked to
+#120 so future implementations and tests share one explicit rule.
 
 Current production PTYs `production_pty_structural_insert_preserves_unfocused_outline_selection`
 and `production_pty_grammar_activity_preserves_unfocused_outline_selection`

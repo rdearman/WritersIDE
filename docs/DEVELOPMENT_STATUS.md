@@ -12900,3 +12900,9 @@ isolated reruns and the combined rerun passed. Classify the single failure as
 intermittent PTY startup readiness, not a confirmed WIDE pane defect. The
 sandboxed skips are not counted; Windows Terminal-over-SSH acceptance remains
 open.
+
+The normative HIER-01 clause was aligned to the author-approved Beta 1 matrix:
+Book→Section/Chapter/Scene; Section→Section/Chapter/Scene; Chapter→Section/Scene;
+Scene→none. “Part” is documented as a Section title. All consumers are directed
+to apply the same matrix; recursive Scene support remains outside Beta 1
+acceptance.

@@ -29,7 +29,24 @@ earlier assignments; see [menu-design-v1.0.md](menu-design-v1.0.md).
 
 ## 2. Manuscript hierarchy (HIER)
 
-HIER-01: Flexible typed tree, with Book root, Part, Section, Chapter, Scene, Document and Folder. Parts/sections/chapters can contain prose and children; Documents can contain prose and children; Folders organise children without compulsory headings. Scenes are leaves with narrative metadata. Arbitrary applicable structural depth, no cycles. Front matter, back matter, research and unplaced scenes are logical collections with distinct publication policies.
+HIER-01: Flexible typed tree with one selectable Book root, Section, Chapter, Scene, Document and Folder. “Part” is an author-selected Section title, not a distinct structural entity type. Sections and Chapters can contain prose and children; Documents can contain prose and children; Folders organise children without compulsory headings. Scenes are leaves with narrative metadata. Arbitrary applicable Section depth is supported; cycles are prohibited. Front matter, back matter, research and unplaced scenes are logical collections with distinct publication policies.
+
+**Beta 1 outline parent/child matrix** (approved hierarchy clarification and
+controlling scope issue [#120](https://github.com/rdearman/WritersIDE/issues/120)):
+
+| Parent | Permitted direct children |
+|---|---|
+| Book | Section, Chapter, Scene |
+| Section | Section, Chapter, Scene |
+| Chapter | Section, Scene |
+| Scene | None |
+
+Use this same matrix for creation, insertion, Move To, adjacent movement,
+promotion/demotion, duplication, type conversion, import, word budgeting,
+analytics and compilation. Reject invalid parent/child combinations before
+persisting changes; preserve stable identities and all descendant data during
+valid operations. Existing recursive Scene data and compatibility support do
+not expand Beta 1 acceptance beyond the Scene-leaf rule.
 
 HIER-02: A container's own prose precedes its children. Independently ordered prose documents can be interleaved with scenes and structural children. No fabricated scenes for non-fiction. Preserve stable identity, metadata, links and content when moving or renaming. Type conversion must preserve data; reject incompatible conversions safely or request explicit resolution. Scene placement is singular; unplaced scenes remain accessible. Heading visibility and generated numbering are independent of title and structural identity.
 
