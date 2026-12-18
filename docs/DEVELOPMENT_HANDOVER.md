@@ -12,26 +12,36 @@ focused and unfocused rendering. The TestBackend workflow verifies the
 relationship cell remains selected across focus transfer, both character
 subviews render in the inactive pane, and the 1,000-character sparse viewport
 still renders. Focused tests, formatting, warnings-denied terminal Clippy and
-diff checks pass. Commit `71497073` is pushed. No production PTY, full T4,
-package, or human UAT was run for this follow-up; Alpha 170 remains the latest
-package and does not include `71497073`.
+diff checks pass. Commit `71497073` is pushed.
+
+The production character authoring PTY was then extended and passed against
+this source (`46dd9da3`, 1/1, 44.62s). After editing asymmetric relationships,
+it splits the matrix pane, focuses a second scratch pane, and asserts that Pane
+1 still visibly renders the matrix, both characters, and relationship content.
+It closes the test pane and continues the existing save/reopen, dossier and
+relationship checks. Initial attempts exposed test assumptions about the
+actual scratch-pane title and persisted test layout; the final journey keeps
+the assertions and removes the temporary pane before save/reopen. Production
+Linux PTY evidence is now present; human acceptance and full T4 remain open.
+Alpha 170 still does not include these corrections.
 
 ## Current corrective increment — render every registered Character subview
 
 The renderer audit found that inactive panes special-cased only the Cast list.
 Character Relationship Matrix and character-associated-scene views carry
 distinct registered `source_key` identities, but both inactive render paths
-fell through to generic `workspace_reference_text(Characters)`. The matrix
-also read global `AppState.selected` instead of its pane's selection. Both
-paths now render the actual pane subview; matrix rendering accepts the
-pane-local selected source/target cell, and the associated-scene view renders
-its pane-local selection and scroll. A TestBackend regression exercises both
-multi-pane render paths and the top-level production `draw()` routing while an
-Outline pane remains focused; it checks the matrix cell, character names and
-the associated-scenes view. The unfocused matrix test and 1,000-character
-sparse matrix test pass; terminal format, strict Clippy and diff checks pass.
-This correction is pushed as `2324bb69`. It has no production PTY or human UAT
-evidence yet. Alpha 170 remains the latest package and does not include it.
+fell through to generic `workspace_reference_text(Characters)`. The focused
+matrix wrapper also supplied its selection through the focused-pane alias
+instead of explicitly resolving its matrix pane. Both inactive paths now
+render the actual pane subview; the focused matrix now uses its pane-local
+selection, and associated-scenes rendering uses pane-local selection and
+scroll. TestBackend coverage exercises both inactive render paths, focus
+transfer and the 1,000-character sparse viewport. The production character
+authoring PTY (`46dd9da3`, 1/1, 44.62s) keeps the matrix and relationship
+content visible after focus moves to a second scratch pane, then completes
+character save/reopen checks. Source correction is `2324bb69` plus `71497073`;
+production regression is `46dd9da3`. Human UAT remains open. Alpha 170 does
+not include these changes.
 
 ## Current corrective increment — preserve pane view state during Spell Check follow
 
