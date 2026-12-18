@@ -51133,6 +51133,30 @@ fn draw_reading_pane(
     );
 }
 
+fn draw_registered_list_pane(
+    frame: &mut ratatui::Frame<'_>,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+    title: &str,
+    rows: Vec<String>,
+) {
+    let outer = pane_frame(number, title, false);
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    let items = rows.into_iter().map(ListItem::new).collect::<Vec<_>>();
+    let selected = (!items.is_empty()).then_some(pane.selected.min(items.len() - 1));
+    let mut list_state = ListState::default().with_selected(selected);
+    frame.render_stateful_widget(
+        List::new(items)
+            .highlight_symbol("▸ ")
+            .highlight_style(Style::default().add_modifier(Modifier::BOLD))
+            .block(Block::default().borders(Borders::NONE)),
+        inner,
+        &mut list_state,
+    );
+}
+
 fn draw_selected_outline_item_panel(
     frame: &mut ratatui::Frame<'_>,
     state: &AppState,
@@ -51633,6 +51657,60 @@ fn draw_registered_inactive_pane(
     }
     if pane.workspace == Workspace::Reading {
         draw_reading_pane(f, state, pane, pane_area, number);
+        return;
+    }
+    if pane.workspace == Workspace::Research {
+        let rows = state
+            .app
+            .list_research_items()
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|item| {
+                        format!(
+                            "{}   {}   {}",
+                            item.title,
+                            item.media_type,
+                            item.source_path.unwrap_or_default()
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_else(|error| vec![format!("Research unavailable: {error}")]);
+        draw_registered_list_pane(
+            f,
+            pane,
+            pane_area,
+            number,
+            Workspace::Research.pane_title(),
+            rows,
+        );
+        return;
+    }
+    if pane.workspace == Workspace::Issues {
+        let rows = state
+            .app
+            .list_issues()
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|item| {
+                        format!(
+                            "[{}] {}   ({} scenes)",
+                            item.status, item.title, item.scene_count
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_else(|error| vec![format!("Issues unavailable: {error}")]);
+        draw_registered_list_pane(
+            f,
+            pane,
+            pane_area,
+            number,
+            Workspace::Issues.pane_title(),
+            rows,
+        );
         return;
     }
     if pane.workspace == Workspace::Characters && pane.source_key == "workspace:character-matrix" {
@@ -96550,6 +96628,83 @@ mod tests {
                 .join("\n"),
             first_text.extracted_text
         );
+    }
+
+    #[test]
+    fn inactive_research_pane_renders_its_project_items() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        app.create_research_item("Survey map", "coastal map", "text", None, None)
+            .unwrap();
+        app.create_issue("Check the coastal map").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 120,
+            height: 40,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let layout = state.pane_layout.clone().unwrap();
+        let research_pane = layout.panes()[0];
+        let editor_pane = layout.panes()[1];
+        {
+            let pane = state.pane_states.get_mut(research_pane).unwrap();
+            pane.workspace = Workspace::Research;
+            pane.source_key = workspace_source_key(Workspace::Research);
+            pane.selected = 0;
+        }
+        assert!(state.focus_manual_pane(editor_pane));
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 40)).unwrap();
+        terminal
+            .draw(|frame| {
+                draw_registered_inactive_pane(
+                    frame,
+                    &mut state,
+                    research_pane,
+                    Rect::new(0, 0, 58, 30),
+                    &layout,
+                );
+            })
+            .unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Research"), "{rendered}");
+        assert!(rendered.contains("Survey map"), "{rendered}");
+        assert!(!rendered.contains("Research view"), "{rendered}");
+
+        let pane = state.pane_states.get_mut(research_pane).unwrap();
+        pane.workspace = Workspace::Issues;
+        pane.source_key = workspace_source_key(Workspace::Issues);
+        terminal
+            .draw(|frame| {
+                draw_registered_inactive_pane(
+                    frame,
+                    &mut state,
+                    research_pane,
+                    Rect::new(0, 0, 58, 30),
+                    &layout,
+                );
+            })
+            .unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Issues"), "{rendered}");
+        assert!(rendered.contains("Check the coastal map"), "{rendered}");
     }
 
     #[test]
