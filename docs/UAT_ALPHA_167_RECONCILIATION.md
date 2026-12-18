@@ -10,7 +10,7 @@
 |---|---:|---|---|
 | 167-01 | P2 | Shared file chooser must show active region using double-line border, inactive region single-line, without colour dependence. | **Automated only:** current source has TestBackend and picture-import PTY coverage; human retest open. Shared dialogue focus and persistence workstream. |
 | 167-02 | P1 | Scene Metadata was not discoverable; View → Open Scene Metadata Pane was eventually found. | **Discoverability failed; command exists.** Do not report as missing functionality. Improve flat View/menu/help discoverability with linked inspector workstream. |
-| 167-03 | P1 | Unfocused Characters/Reference panes showed placeholders instead of their contents. | **Confirmed source defect, corrected and packaged in Alpha 172:** generic workspace switching stored `workspace:Characters`, while inactive dispatch matched only lowercase `workspace:characters`; it fell through to generic “Characters view”. Canonical semantic view recognition, a shared inactive renderer keyed by registered pane identity, and immediate-focus-transfer PTY regressions now cover the route. Matrix TestBackend and Character authoring PTY pass; human retest remains open. Other workspace/activity types and layouts still require verification. |
+| 167-03 | P1 | Unfocused Characters/Reference panes showed placeholders instead of their contents. | **Confirmed source defects, automated corrections packaged in Alpha 172/173; human retest open.** Character source-key mismatch and omitted Matrix/associated-scenes renderers were corrected by semantic pane identity and shared inactive dispatch. A follow-up audit found Reference Library still used generic placeholder text when inactive; Alpha 173 adds pane-owned reference selection/content/annotation rendering. Matrix TestBackend and Character plus Reference Library production PTYs pass. Other workspace/activity types and layouts remain unverified. |
 | 167-04 | P1 | No practical author workflow manual was found by the tester. | **Partial:** `docs/AUTHOR_GUIDE.md` exists and documents core workflows; not a command-by-command manual or demonstrated discoverable from every activity. Accuracy and usability acceptance open. |
 | 167-05 | P1 | F4 from linked Scene Metadata did not return to manuscript; metadata could remain instead of editor. | **Automated only:** current source clears linked follow mode when opening prose; state and four-pane PTY coverage recorded in handover. Author retest open. |
 | 167-06 | P1 | Linked metadata navigated independently and could describe another scene than the designated manuscript pane. | **Automated only:** focus changes refresh the linked inspector from the focused Editor pane; current PTY checks unique synopsis per scene and focus return. Human retest open. Explicit pinning remains supported. |
@@ -95,6 +95,18 @@ Character authoring PTY verifies the inactive matrix following focus transfer
 and relationship persistence (1/1, 45.72s). Human UAT, wider layouts and the
 remaining activity cases are open; this does not close 167-03/38 or related
 pane acceptance.
+
+**Reference Library rendering follow-up (Alpha 173):** The shared inactive
+dispatcher still sent `Workspace::Reading` to a generic `workspace_reference_text`
+fallback (`"Reference view"`), so the library's actual selected source was
+not visible after focus moved. `draw_reading_pane` now resolves the reference
+through that registered pane's `reading_document`, pane-specific buffer key,
+selection and annotations. TestBackend verifies two panes displaying different
+references do not cross-render; the production PTY opens a reference, splits,
+transfers focus, confirms the inactive pane retains its selected title/text,
+returns focus, closes only its clean test Scratch pane, and explicitly switches
+to Manuscript. It passes 1/1 (12.53s). Alpha 173 packages this correction;
+full activity/layout coverage, T4 and human acceptance remain open.
 
 **18 December follow-up (167-44; current source):** Grammar findings retain a
 same-line context around the exact source text. A valid original range is

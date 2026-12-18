@@ -22,9 +22,8 @@ reference, splitting, moving focus to a second pane, confirming the unfocused
 pane still shows its own source, returning focus, closing the test Scratch pane,
 switching explicitly to Manuscript and cleanly saving/exiting. The terminal
 crate passes strict Clippy; formatting, PTY script syntax and `git diff --check`
-pass. These are focused Linux checks, not T4 or human acceptance. Alpha 172
-predates this correction. Package the next pushed source checkpoint before
-requesting retest.
+pass. These are focused Linux checks, not T4 or human acceptance. Alpha 173
+packages this correction for human retest.
 
 ## Previous coherent checkpoint — Alpha 172 (`dcae64e4`)
 
