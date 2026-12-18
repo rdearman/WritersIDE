@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `ce586729`; latest package: Alpha 163)
 
-Latest pushed revision: `96491ca3a50c3790db8f264c75cfae82be6aa21e` (before this checkpoint’s status update). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane, character, snapshot, bulk-authoring, publication and subtree conversion evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
+Latest pushed revision: `7157643ebd6bf47d9ad72a7eb04fdab3a7b6876f` (before this checkpoint’s status update). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion and proofreading evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
 ## Alpha UAT 163 package checkpoint
 
@@ -84,6 +84,10 @@ Inspection of `/tmp/wide-wod-focused-group.log` showed the isolated failure occu
 ## Current-source spell-check correction workflow
 
 `spell_check_from_review_can_correct_and_reopen_the_open_document` passed 1/1 in 10.06s. It uses the production Review → Spell Check workflow, applies a correction to the active manuscript error, then quits/reopens and verifies persisted text. This complements detailed current-source coverage for suggestion selection, broader document scope, interactive Grammar follow-up and selected-text Thesaurus. Human verification of the approved Word-style workflow and Windows Terminal/SSH behavior remains open. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke spell_check_from_review_can_correct_and_reopen_the_open_document -- --exact --nocapture`.
+
+## Current-source import, authoring and publication workflow
+
+`scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty` passed 1/1 in 34.97s. It imports a synthetic Scrivener project through the production author UI, edits the resulting manuscript, saves/quits/reopens, and compiles a DOCX whose contents are inspected. No private fixtures were accessed; this does not establish fidelity on the author's real Windows Scrivener project or human acceptance. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty -- --exact --nocapture`.
 
 ## Book metadata, compiler variables and publication UI regression
 
