@@ -1,5 +1,32 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `86a54271`; latest package: Alpha 164)
 
+## Reopen/view-menu PTY failure classification — 18 December 2026
+
+The failing `full_screen_terminal_creates_a_fiction_project_and_saves_a_scene_in_a_pty`
+journey was a harness defect, not a runtime focus or project-open defect. Its
+second Python process was already launched with the saved project path, which
+is the actual reopen. The test then redundantly opened another project
+browser, navigated the isolated HOME instead of the intended project directory,
+matched stale scene text from the already-open editor, and sent later keys
+while the browser modal was active. It now verifies the reopened Editor and
+saved prose directly, continues editing, saves, and verifies persistence and
+compilation. The View menu PTY also now selects the actual rendered presentation
+command and checks the matching pane title; this replaces stale/sequential
+expectations. No application source changed.
+
+Verification on the current working tree:
+
+- `cargo test -p writers-ide-terminal --test pty_smoke full_screen_terminal_creates_a_fiction_project_and_saves_a_scene_in_a_pty -- --exact --nocapture` — pass (1/1; 19.27s).
+- `cargo test -p writers-ide-terminal --test pty_smoke view_menu_switches_between_unified_outline_presentations_in_a_real_pty -- --exact --nocapture` — pass (1/1; 4.28s).
+- `cargo test -p writers-ide-terminal --test pty_smoke switch_view_remains_in_the_named_view_menu_outside_the_editor_in_a_real_pty -- --exact --nocapture` — pass (1/1; 9.48s).
+- PTY Python syntax check passes. The historical T4 at `17aeea1c` remains failed/incomplete (213 PTY passed, 25 failed, 1 ignored); this focused harness correction does not close T4 or any human acceptance gate.
+
+The View-menu navigation helpers now detect an active bordered menu popup
+rather than confusing a selected Outline row with an open menu, and wait for
+the currently visible presentation choice. Continue with another reproducible
+retained Beta 1 failure from `/tmp/wide-beta1-t4-17aeea1c.log`; do not rerun T4
+yet.
+
 ## Pane-local editor viewport restoration — 18 December 2026
 
 Commit `86a5427147d1a24260e051b2de00bb28ae2e3248` fixes editor cursor and

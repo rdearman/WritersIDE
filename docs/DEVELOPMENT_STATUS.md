@@ -1,3 +1,19 @@
+# 18 December 2026 — Production PTY reopen/view-menu harness correction
+
+The fiction project reopen test was redundantly opening a second file browser
+after the test process had already launched with the saved project. It then
+matched stale editor text and sent subsequent input while the browser modal was
+active. The journey now verifies the second-process reopen directly, continues
+editing and checks save/reopen/compiler effects. The View menu PTY now selects
+the visible presentation command and checks the corresponding pane title.
+No application code changed.
+
+Focused production PTYs pass: project create/reopen/edit/save (1/1, 19.27s),
+Outline Tree/Scene Cards switching (1/1, 4.28s), and Switch View outside Editor
+(1/1, 9.48s). PTY Python syntax passes. The historical T4 at `17aeea1c` remains
+failed/incomplete (213 passed, 25 failed, 1 ignored); no T4 or human acceptance
+is claimed. Continue focused failure isolation.
+
 # 14 December 2026 — Alpha UAT 129 bounded corrective checkpoint
 
 Alpha 129's bounded changes and targeted evidence are summarized in `docs/DEVELOPMENT_HANDOVER.md` and `tools/ALPHA_129_UAT_CHECKLIST.md`. The production PTY created 25 Chapters with three Scenes apiece from the Outline bulk dialogue and copied a populated outline subtree through Ctrl+C/Ctrl+V, then verified persisted structure/prose after reopening. Focused tests cover the current editor/publication/UI changes; full T4 was not run. Known incomplete acceptance: P0 128-004 subtree type conversion, P1 128-009 selection split/merge, partial rendered match-highlight and analytics interactions, and human UAT. This is an exploratory package only.

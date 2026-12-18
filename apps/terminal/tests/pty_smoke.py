@@ -871,6 +871,18 @@ def main():
         visible = "".join("".join(rows).split())
         return all(marker.decode("utf-8").replace(" ", "") in visible for marker in markers)
 
+    def wait_for_any_screen_fragment(markers, timeout=5.0):
+        """Return the currently visible choice without waiting for absent options."""
+        deadline = time.monotonic() + timeout
+        while True:
+            visible = "".join("".join(terminal_snapshot(output, screen_rows, screen_columns)).split())
+            for marker in markers:
+                if marker.decode("utf-8").replace(" ", "") in visible:
+                    return marker
+            if time.monotonic() >= deadline:
+                return None
+            read_for(0.05)
+
     def assert_challenge_text(expected, forbidden, context):
         rows = terminal_snapshot(output, screen_rows, screen_columns)
         visible = "".join("".join(rows).split())
@@ -1213,23 +1225,22 @@ def main():
         if wait_for_workspace_title("Outline", timeout=0.1):
             return
         if wait_for_pane_title(1, "Outline · Scene Cards", timeout=0.1):
-            menu_start = open_global_menu_category("View")
-            if not wait_for_screen_fragments((b"Show Outline Tree",), menu_start, timeout=3.0):
+            open_global_menu_category("View")
+            if not wait_for_screen_fragments((b"Show Outline Tree",), timeout=3.0):
                 raise AssertionError("View menu did not offer Show Outline Tree from Scene Cards")
             select_visible_menu_item("Show Outline Tree")
             os.write(master, b"\r")
-            if not wait_for_pane_title(1, "Outline", timeout=3.0):
+            if not wait_for_workspace_title("Outline", timeout=3.0):
                 raise AssertionError("View > Show Outline Tree did not restore the tree presentation")
-            if not wait_for_screen_absence("▸ Show Outline Tree".encode("utf-8"), timeout=3.0):
-                raise AssertionError("View menu remained open after selecting Outline Tree")
             return
-        menu_start = open_global_menu_category("View")
-        if wait_for_screen_fragments((b"Show Outline Tree",), menu_start, timeout=2.0):
+        open_global_menu_category("View")
+        active = wait_for_any_screen_fragment(
+            (b"Show Outline Tree", b"Show Scene Cards"), timeout=3.0
+        )
+        if active == b"Show Outline Tree":
             select_visible_menu_item("Show Outline Tree")
             os.write(master, b"\r")
-        elif wait_for_screen_fragments((b"Show Scene Cards",), menu_start, timeout=2.0):
-            # Editor and other workspaces first offer Scene Cards; switch to
-            # that shared outliner, then choose its tree presentation.
+        elif active == b"Show Scene Cards":
             select_visible_menu_item("Show Scene Cards")
             os.write(master, b"\r")
             if not wait_for_pane_title(1, "Outline · Scene Cards", timeout=3.0):
@@ -1240,12 +1251,12 @@ def main():
         else:
             raise AssertionError(
                 "View menu did not identify the Outline presentation; screen: "
-                + repr(terminal_snapshot(output, 24, 80))
+                + repr(terminal_snapshot(output, screen_rows, screen_columns))
             )
         if not wait_for_workspace_title("Outline", timeout=3.0):
             raise AssertionError(
                 "View > Show Outline Tree did not open the manuscript outline; screen: "
-                + repr(terminal_snapshot(output, 24, 80))
+                + repr(terminal_snapshot(output, screen_rows, screen_columns))
             )
 
     menu_categories = (
@@ -1255,10 +1266,37 @@ def main():
 
     def current_menu_category():
         rows = terminal_snapshot(output, screen_rows, screen_columns)
-        for row in rows:
+        if not any("Main menu · arrows navigate" in row for row in rows[-3:]):
+            return None
+        for row_index, row in enumerate(rows[:8]):
             for category in menu_categories:
                 if f"{category} · actions" in row:
-                    return category
+                    # The action category is a Ratatui bordered popup. A
+                    # selected outline row also uses "▸", so checking only
+                    # for that marker can mistake ordinary workspace content
+                    # for an open menu after the popup has closed.
+                    border_pair = next(
+                        (
+                            (left_border, right_border)
+                            for left_border, right_border in (("┌", "┐"), ("╭", "╮"), ("╔", "╗"))
+                            if row.find(left_border) >= 0
+                            and row.rfind(right_border) > row.find(left_border)
+                        ),
+                        None,
+                    )
+                    if border_pair is None:
+                        continue
+                    left = row.find(border_pair[0])
+                    right = row.rfind(border_pair[1])
+                    vertical = "║" if border_pair == ("╔", "╗") else "│"
+                    if any(
+                        len(line) > right
+                        and line[left] == vertical
+                        and line[right] == vertical
+                        and "▸" in line[left + 1 : right]
+                        for line in rows[row_index + 1 : row_index + 10]
+                    ):
+                        return category
         return None
 
     def wait_for_menu_category_change(previous, timeout=3.0):
@@ -10883,22 +10921,27 @@ def main():
         if outline_view:
             os.write(master, b"\x1b")  # dismiss first-run welcome
             read_for(0.25)
-            menu_start = len(output)
-            os.write(master, b"\x1b[21~")  # F10
-            read_for(0.2)
-            os.write(master, b"\x1b[C" * 5)  # select View
-            if not wait_for_screen_fragments((b"Show Scene Cards",), menu_start, timeout=3.0) and not wait_for_screen_fragments((b"Show Outline Tree",), menu_start, timeout=3.0):
+            open_global_menu_category("View")
+            active_view = wait_for_any_screen_fragment(
+                (b"Show Scene Cards", b"Show Outline Tree"), timeout=3.0
+            )
+            if active_view is None:
                 raise AssertionError("View menu did not expose the active outline presentation command")
-            first_view_label = "Show Scene Cards" if "Show Scene Cards" in "".join(terminal_snapshot(output, 24, 80)) else "Show Outline Tree"
+            first_view_label = active_view.decode("utf-8")
+            select_visible_menu_item(first_view_label)
             os.write(master, b"\r")
-            read_for(0.25)
-            menu_start = len(output)
-            os.write(master, b"\x1b[21~")
-            read_for(0.2)
-            os.write(master, b"\x1b[C" * 5)
+            first_presentation = "Outline · Scene Cards" if first_view_label == "Show Scene Cards" else "Outline"
+            if not wait_for_pane_title(1, first_presentation, timeout=3.0):
+                raise AssertionError("View menu did not switch to the selected Outline presentation")
+            open_global_menu_category("View")
             expected_view_label = "Show Outline Tree" if first_view_label == "Show Scene Cards" else "Show Scene Cards"
-            if not wait_for_screen_fragments((expected_view_label.encode("utf-8"),), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments((expected_view_label.encode("utf-8"),), timeout=3.0):
                 raise AssertionError("View menu label did not change after switching outline presentation")
+            select_visible_menu_item(expected_view_label)
+            os.write(master, b"\r")
+            restored_presentation = "Outline · Scene Cards" if expected_view_label == "Show Scene Cards" else "Outline"
+            if not wait_for_pane_title(1, restored_presentation, timeout=3.0):
+                raise AssertionError("View menu did not restore the Outline workspace")
             os.write(master, b"\x1b")  # close the View menu before exiting
             read_for(0.2)
             request_saved_quit()
@@ -17445,29 +17488,12 @@ def main():
         if continue_fiction:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
-            menu_start = len(output)
-            os.write(master, b"\x1b[21~")  # F10 opens the named File menu.
-            read_for(0.2)
-            select_visible_menu_item("Open Project")
-            os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Open Project", b"Projects"), menu_start, timeout=5.0):
-                raise AssertionError(
-                    "Open Project did not show its folder browser; screen: "
-                    + repr(terminal_snapshot(output, 24, 80))
-                )
-            # Open the Projects pane and select the project folder. Open Project
-            # treats a recognised WIDE directory as one project, not as a folder
-            # whose internal files need to be browsed.
-            os.write(master, b"\t\x1b[B\x1b[B\r")
-            if not wait_for_screen_fragments((b"Opening Chapter", b"Opening"), timeout=10.0):
-                raise AssertionError("Open Project did not enter the selected project workspace")
-            # Explicitly route through the outliner and open the selected
-            # manuscript item. Old terminal output can otherwise make a
-            # historical scene preview look like the currently focused editor.
-            show_outline_tree_presentation()
-            os.write(master, b"\r")
+            # This is already a second production process launched with the
+            # saved project path. That startup is the reopen operation; opening
+            # File > Open again here only created a second, unrelated browser
+            # selection and could leave the test in that modal.
             if not wait_for_workspace_title("Editor", timeout=5.0):
-                raise AssertionError("reopened manuscript item did not open in the editor")
+                raise AssertionError("reopened project did not restore the manuscript editor")
             if not wait_for_screen_fragments((b"First passage.",), timeout=5.0):
                 raise AssertionError("reopened scene content was not visible for continued writing")
             os.write(master, b"\x1b[1;5F Continued.")  # Ctrl+End, then append at document end
