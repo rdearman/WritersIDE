@@ -24,6 +24,16 @@ and save/reopen between conversion directions. These are focused T2 checks,
 not T4 and not human acceptance. Logs: `/tmp/wide-b31-merge-current.log` and
 `/tmp/wide-b33-current.log`.
 
+## Current-source temporary activity-pane Escape regression — 18 December 2026
+
+At current implementation source `c8ce75dd` (included in Alpha 164),
+`escape_dismisses_unicode_activity_and_returns_to_author_pane_through_production_pty`
+passes 1/1 (5.56s). The production terminal focuses the application-owned
+Unicode inspection pane, sends Escape, verifies Pane 2 is removed and the
+original registered editor pane is visible/focused, then saves and exits. This
+is focused Linux PTY evidence; Windows Terminal/SSH human acceptance remains
+open. Log: `/tmp/wide-activity-escape-164.log`.
+
 ## Affected-crate T3 regression checkpoint — 18 December 2026
 
 At current revision `e5583653`, the complete `story-storage` crate suite passes
