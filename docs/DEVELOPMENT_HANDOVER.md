@@ -15,6 +15,11 @@ current committed source and pass unchanged: selected-passage analysis
 (1/1, 11.60s), long-document cursor/resize (1/1, 16.42s), fiction project
 create/reopen/save/compile (1/1, 19.33s), and semantic image/table analysis
 (1/1, 6.94s). The current production terminal was not changed for these runs.
+The retained Analysis production-PTY journeys pass 12/12 (157.92s) when the
+single recursive-Scene-parent report is excluded as deferred B34. This covers
+inclusion, headings, passage statistics, readability, semantic objects,
+issues, characters/conflicts, metadata, research, scene purpose and plots.
+Independent analytical reference-data comparison is still outstanding.
 The old recursive-Scene PTY remains outside the retained Beta 1 scope because
 #120 defines Scene as a leaf and explicitly defers recursive Scene descendants;
 do not expand or require that functionality for Beta 1. The historical full

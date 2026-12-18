@@ -12,6 +12,12 @@ reopen/edit/save/compile (1/1, 19.33s), and semantic image/table report (1/1,
 6.94s). These focused passes do not change the historical T4 result. The
 recursive-Scene PTY is deferred with B34 under #120 and was not altered.
 
+The retained Analysis production PTY group passes 12/12 in 157.92s when the
+recursive-Scene-parent report is excluded as deferred B34. The group covers
+inclusion, headings, passage analysis, readability, semantic images/tables,
+issue state, character events/conflicts, metadata, research, scene purpose
+and plots. Independent reference-data comparison and human acceptance remain.
+
 The latest #105 comment check found no new author UAT findings after the
 current package evidence. Next development continues from the retained Beta 1
 register; use targeted verification and keep author acceptance gates open.
