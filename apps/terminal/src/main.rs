@@ -34754,7 +34754,7 @@ impl AppState {
             // The view is the pane's persisted identity. Keep the selected
             // manuscript item in `scene_id`; overloading source_key with a
             // scene made a Timeline/Research pane restore as a scene editor.
-            pane.source_key = format!("workspace:{workspace:?}");
+            pane.source_key = workspace_source_key(workspace);
             pane.title = title;
             pane.content = content;
             pane.shared_scene = false;
@@ -50726,6 +50726,18 @@ fn is_scene_metadata_pane(pane: &PaneState) -> bool {
     pane.source_key == "workspace:scene-metadata-linked"
 }
 
+fn workspace_source_key(workspace: Workspace) -> String {
+    match workspace {
+        Workspace::Characters => "workspace:characters".into(),
+        _ => format!("workspace:{workspace:?}"),
+    }
+}
+
+fn is_character_workspace_pane(pane: &PaneState) -> bool {
+    pane.workspace == Workspace::Characters
+        && pane.source_key.eq_ignore_ascii_case("workspace:characters")
+}
+
 fn draw_scene_metadata_pane(
     frame: &mut ratatui::Frame<'_>,
     state: &AppState,
@@ -51242,7 +51254,7 @@ fn draw_manual_pane_layout(
             draw_search_pane(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
             continue;
         }
-        if pane.workspace == Workspace::Characters && pane.source_key == "workspace:characters" {
+        if is_character_workspace_pane(pane) {
             draw_character_workspace_pane(
                 f,
                 state,
@@ -51427,9 +51439,7 @@ fn draw_inactive_workspace_panes(
             );
             continue;
         }
-        if let Some(pane) = pane_state.filter(|pane| {
-            pane.workspace == Workspace::Characters && pane.source_key == "workspace:characters"
-        }) {
+        if let Some(pane) = pane_state.filter(|pane| is_character_workspace_pane(pane)) {
             draw_character_workspace_pane(
                 f,
                 state,
@@ -95609,6 +95619,12 @@ mod tests {
         state
             .switch_view_in_focused_window(Workspace::Characters)
             .unwrap();
+        let character_pane = state.focused_registered_pane().unwrap();
+        assert_eq!(character_pane.source_key, "workspace:characters");
+        assert!(is_character_workspace_pane(character_pane));
+        let mut legacy_case = character_pane.clone();
+        legacy_case.source_key = "workspace:Characters".into();
+        assert!(is_character_workspace_pane(&legacy_case));
         state
             .execute_legacy_palette_command("character-group-flat")
             .unwrap();

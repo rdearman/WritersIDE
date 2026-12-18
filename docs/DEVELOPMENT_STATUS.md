@@ -13094,3 +13094,26 @@ tests pass 4/4, storage conversion tests pass 2/2, the production Scene↔Chapte
 and Scene↔Section PTY round trips pass 1/1 (27.24s), and populated
 Section↔Chapter subtree PTY
 passes 1/1 (24.66s). Human acceptance and T4 remain open.
+# 18 December 2026 — Alpha 167 UAT reconciliation / inactive Characters pane
+
+Reviewed all three #105 author reports, findings 167-01 through 167-45, against
+#120, #121, the completion register and current source. The complete item-level
+triage and grouped implementation order are in
+`docs/UAT_ALPHA_167_RECONCILIATION.md`; the Beta register and handover link it.
+Reports contain 30 P1 and 15 P2 findings, several explicit narrow human passes,
+and unaccepted/blocked workflows. These remain distinct from subsequent
+automated evidence.
+
+Confirmed the 167-03 inactive Characters pane bug in source: generic Switch
+View used `workspace:Characters`; inactive renderer conditions required
+`workspace:characters`, so both inactive render paths used the generic
+placeholder. Added canonical workspace key generation plus legacy
+case-insensitive recognition in both rendering paths. Extended the production
+three-pane author journey to move focus away immediately after opening
+Characters and assert that Cast and Character profile render before any
+character command. The Character group/key unit passes 1/1 and the production
+three-pane Character/Scene Metadata PTY passes 1/1 (43.30s) after canonical key
+generation. `cargo fmt --all -- --check`, PTY Python compilation,
+`git diff --check`, and terminal Clippy with warnings denied pass. Human
+acceptance and T4 remain open. The same audit found separate activity-source
+identity risks; do not claim all pane findings solved by this correction.

@@ -1,0 +1,96 @@
+# Alpha 167 UAT reconciliation
+
+**Source:** the three author reports on issue [#105](https://github.com/rdearman/WritersIDE/issues/105), comments [7845269093](https://github.com/rdearman/WritersIDE/issues/105#issuecomment-7845269093), [7848824350](https://github.com/rdearman/WritersIDE/issues/105#issuecomment-7848824350), and [7849663023](https://github.com/rdearman/WritersIDE/issues/105#issuecomment-7849663023).  
+**Scope:** retained Beta 1 requirements in #120 and linked work; no requirement is downgraded by this triage.  
+**Status vocabulary:** *UAT failed* is the author's observation on Alpha 167; *automated only* means later source/tests do not yet amount to author acceptance; *partial* records a usable part alongside a failure; *accepted* is limited to the explicit human pass noted below.
+
+## Findings register
+
+| ID | Priority | UAT observation and requirement | Current disposition / workstream |
+|---|---:|---|---|
+| 167-01 | P2 | Shared file chooser must show active region using double-line border, inactive region single-line, without colour dependence. | **Automated only:** current source has TestBackend and picture-import PTY coverage; human retest open. Shared dialogue focus and persistence workstream. |
+| 167-02 | P1 | Scene Metadata was not discoverable; View → Open Scene Metadata Pane was eventually found. | **Discoverability failed; command exists.** Do not report as missing functionality. Improve flat View/menu/help discoverability with linked inspector workstream. |
+| 167-03 | P1 | Unfocused Characters/Reference panes showed placeholders instead of their contents. | **Confirmed source defect, corrected in current uncommitted change:** generic workspace switching stores `workspace:Characters`, while both inactive render paths matched only lowercase `workspace:characters`; they fell through to generic “Characters view”. Case-insensitive semantic view recognition and immediate-focus-transfer PTY regression added. Focused test passes; human retest open. Other pane types still require audit. |
+| 167-04 | P1 | No practical author workflow manual was found by the tester. | **Partial:** `docs/AUTHOR_GUIDE.md` exists and documents core workflows; not a command-by-command manual or demonstrated discoverable from every activity. Accuracy and usability acceptance open. |
+| 167-05 | P1 | F4 from linked Scene Metadata did not return to manuscript; metadata could remain instead of editor. | **Automated only:** current source clears linked follow mode when opening prose; state and four-pane PTY coverage recorded in handover. Author retest open. |
+| 167-06 | P1 | Linked metadata navigated independently and could describe another scene than the designated manuscript pane. | **Automated only:** focus changes refresh the linked inspector from the focused Editor pane; current PTY checks unique synopsis per scene and focus return. Human retest open. Explicit pinning remains supported. |
+| 167-07 | P1 | Apparent text bleed from an Outliner into Scene Metadata. | **Not reproduced in later current-source four-pane PTY** with unique scene values and region assertions. No root cause confirmed; exact Alpha 167 binary not available. Keep acceptance open; do not confuse the intentionally separate Pane 4 Outliner with bleed. |
+| 167-08 | P1 | Editing Preferred Name overwrote the canonical Character Name. | **UAT failure; unresolved here.** Character identity/name separation and all links must be verified through edit/rename/save/reopen. Character data model. |
+| 167-09 | P1 | Custom dossier values were hidden behind a separate dialogue; custom fields should appear in the dossier. | **UAT failure; unresolved here.** Show labels and values, including unset fields, inline with standard dossier fields. Character inspector. |
+| 167-10 | P2 | Multiline text editor lacks a visible block caret. | **UAT failure; unresolved.** Shared editor rendering/caret. |
+| 167-11 | P1 | Shift+Arrow did not select within multiline character fields. | **UAT failure; unresolved.** Shared multiline selection, copy/cut/delete and replacement. Preserve paste-into-dialogue pass. |
+| 167-12 | P1 | Ctrl+Z did not undo multiline field edits. | **UAT failure; unresolved.** Shared text-field undo/redo; keep editing scoped to field until accepted/cancelled. |
+| 167-13 | P2 | Character groups could not be collapsed/expanded. | **UAT failure; unresolved.** Group-header selection and expansion state for each grouping mode. |
+| 167-14 | P2 | Grouping choices fragmented; “Flat Alphabetical” label unclear; author rejects submenus. | **Partial:** alphabetical grouping exists. Rename to “Alphabetical” and provide one flat Group Characters By selection dialogue; no nested menus. |
+| 167-15 | P1 | Custom categorical field could be assigned but not used for grouping. | **UAT failure; eligibility details unverified.** Audit enum/category field eligibility; include unassigned and regroup after edits. |
+| 167-16 | P2 | Search worked, but clearing the active character filter was undiscoverable. | **Discoverability failure; unresolved.** Visible active filter and explicit clear action; preserve grouping. |
+| 167-17 | P1 | Gender choice offered only Unspecified/Clear, preventing assignment. | **UAT failure; unresolved.** Set/change/clear supported values, including author categories. |
+| 167-18 | P2 | Gender should be a standard optional first-class character attribute. | **Requirement not met at author interface.** Existing typed field mechanism is not sufficient if it is not directly editable/displayed as standard dossier information. Migrate without losing data. |
+| 167-19 | P2 | Delete key did not invoke guarded deletion in character list, though menu deletion worked. | **UAT failure; unresolved.** Contextual Delete dispatch only in character-list focus. |
+| 167-20 | P2 | No status feedback for active typing formats. | **UAT failure; unresolved.** Show effective [B], [B I], [B I U S] only while active, updating with pane/caret/toggles. Preserve valid combinations. |
+| 167-21 | P1 | Write or Die draft exposed raw HTML formatting markers. | **UAT failure; root cause unverified.** Challenge typing attributes/buffer isolation and rendered text must not leak markup or count it as words. |
+| 167-22 | P1 | No inactivity warning or repeated Kamikaze deletion was observed. | **UAT failure; runtime setup/timers not independently confirmed.** Reproduce running mode, idle intervals, grace and multiple whole-word penalty ticks; stop on genuine typing. |
+| 167-23 | P1 | A subsequent challenge would not start. | **UAT failure; unresolved.** Reset independent per-challenge state; test consecutive runs in one process. |
+| 167-24 | P2 | Tutorial status displaced challenge controls/status. | **Usability failure; unresolved.** Activity-specific mode, target, timer, grace, penalty and exit instructions take precedence. |
+| 167-25 | P1 | Escape/End Challenge did not return to workspace; File → Quit did work. | **UAT failure, corrected classification:** workspace return lifecycle, not application quit. Provide safe Save/Discard/Continue and preserve prior workspace. |
+| 167-26 | P2 | Destination setup was confusing and showed no destination despite an open manuscript. | **Requirement clarification:** exactly Current Manuscript or Scratch; no scene picker. Protect pre-existing prose and keep recovery actions. Human acceptance open. |
+| 167-27 | P1 | Bulk 25×3 creation worked but structural Undo was absent. | **UAT failure; unresolved.** One atomic undo/redo for bulk creation and other structural operations; preserve IDs, hierarchy and metadata. |
+| 167-28 | P1 | Ctrl+Space selected Scenes but not Chapters/Sections. | **Partial:** scene multi-selection works; structural multi-selection failed. Extend to applicable mixed structural items except Book, preserve order/subtrees, validate atomically, support collective commands and undo. |
+| 167-29 | P2 | Outline menu had too many entries. | **Usability failure; unresolved.** Rationalise as a flat menu with unified selection dialogues where appropriate; explicit rejection of nested menus; retain commands/shortcuts. |
+| 167-30 | P1 | Outline Ctrl+C/Ctrl+V did not copy/paste selected or cursor Chapter subtree. | **UAT failure; unresolved.** No-selection cursor fallback; explicit selection copies selected subtrees with fresh IDs and full content; must not alter manuscript clipboard behavior. |
+| 167-31 | P1 | B33 cascading subtree conversion failed for Section↔Chapter with descendants. | **UAT failure; unresolved.** Validate/preview recursive legal conversions, atomic undoable transformation, preserving IDs/content/order/metadata/associations/budgets; Scenes remain leaves. Error text must not truncate critical information. |
+| 167-32 | P1 | Split at caret worked, but selected passage as editable new title was not discoverable. | **Partial:** caret split with editable default title passed. Add/clarify selected-text title workflow, safe choice whether title text is removed from prose, cancel and one-step undo. |
+| 167-33 | P1 | Duplicate acted on one cursor item despite a multi-selection. | **UAT failure; unresolved.** Duplicate all explicitly selected nodes once, preserve order/subtrees and associations; cursor item fallback otherwise; atomic undo. |
+| 167-34 | P2 | Repeated Insert Picture did not reopen at the last chosen directory. | **UAT failure; unresolved.** Shared file-dialog state must remember directory across workflows, not picture-specific patch. Test fallback and restart persistence. |
+| 167-35 | P1 | Inserted image placeholder could not be removed with normal editing. | **UAT failure; unresolved.** Treat image as semantic object for Delete/Backspace/selection; undo restores; do not delete shared source asset. |
+| 167-36 | P1 | Heading visibility was not discoverable/usable separately from content inclusion. | **UAT failure; unresolved.** Defaults Section hidden, Chapter visible, Scene hidden; per-item override and TOC inclusion independent; hidden headings retain prose/descendants. Verify generated EPUB/DOCX. |
+| 167-37 | P2 | Enter found first search match but did not advance; Alt+N did. | **Partial:** search/highlight and Alt+N passed; repeated Enter failed. Preserve modes/options/scope, reset on query change, signal wrap. |
+| 167-38 | P1 | Spell Check behavior depended on pane allocation; focus/actions/source pane routing failed when manuscript was Pane 2. | **UAT failure; root cause not yet confirmed.** Stable origin pane + buffer/document identity; test every pane index/orientation, reuse and restored session. Do not privilege Pane 1. |
+| 167-39 | P1 | Exact spelling occurrence was not automatically yellow-highlighted in manuscript while review retained focus. | **UAT failure.** Map source range through rendering; scroll and update each finding/replace/ignore; visible unfocused. |
+| 167-40 | P2 | Tutorial status obscured Spell Check controls. | **Usability failure; unresolved.** Apply activity-specific status/hints to challenges and review panes. |
+| 167-41 | P1 | Could not exit Spell Check to workspace without dismantling panes; error was truncated. | **UAT failure.** Escape/close only temporary review activity, restore originating editor/focus/layout and unsaved state; preserve author panes. |
+| 167-42 | P2 | Spell Check action shortcuts were not visibly identified. | **Discoverability failure.** Display only verified mappings with established mnemonic colour; retain Tab/Shift+Tab/Enter action selection. |
+| 167-43 | P1 | Thesaurus Escape returned to Outline instead of originating editor. | **UAT failure; lookup itself passed.** Close only temporary activity and restore origin/workspace/selection without altering unrelated panes. |
+| 167-44 | P1 | Grammar findings became unsynchronised after a correction and deletion above later findings. | **Partial:** first correction/highlight passed; continued review failed. Exact root cause unverified. Validate document identity/revision/text, rebase or rerun findings after edits, and never apply stale offsets. Include line insert/delete and Undo/Redo. |
+| 167-45 | P1 | Grammar Escape returned to Outline rather than originating manuscript. | **UAT failure; unresolved.** Same activity-origin lifecycle as 167-41/43; preserve accepted edits and author panes. |
+
+## Cross-finding cause assessment and corrective work packages
+
+### A. Pane identity, rendering and activity lifecycle — 167-02/03/05/06/07/38/39/41/43/45; #79, #120, #121
+
+The independent-pane tests for Alpha 167 did not protect the generic `Switch View` path before focus was moved. Source inspection found a concrete discriminator defect in current code: the generic workspace transition serializes `Workspace::Characters` using its Rust debug name (`workspace:Characters`), while both inactive-pane renderers expected only lowercase `workspace:characters`. The generic renderer therefore substituted the workspace placeholder when that view became inactive. A case-insensitive semantic recognizer and a PTY assertion immediately after view switch/focus transfer now cover that route. The focused production PTY passes. This confirms one root cause for the character symptom, not the cause of reference-pane corruption or all reported pane failures.
+
+The renderer still has focused and inactive-workspace paths. Continue auditing those paths for consistent pane identity, actual content rendering, shared geometry, scene-follow state, diagnostics, and buffer selection. Temporary activities carry `origin_pane_id`; existing Escape code removes only app-owned activity panes and restores the origin when it still exists. Alpha 167 proves these automated cases did not cover the author's real route. Add a single production journey matrix across pane positions/orientations and activity entry/exit, checking visible content, identity, unsaved prose, focus and restoration. Do not add pane-number branches.
+
+### B. Shared field editing and character dossier — 167-08–19; #121, #68
+
+Group canonical/preferred names, inline typed metadata, standard Gender, custom grouping, list expansion/search and key routing. Existing relationship editing, Insert creation, role grouping, paste-into-field, large cast navigation and matrix navigation are explicit human passes and must remain intact. Use shared multiline editor coverage for selection/caret/undo before adapting dossier controls. Acceptance checks canonical identity separately from preferred display, direct multiline field operations, grouping over large lists, and persisted associations.
+
+### C. Write or Die lifecycle — 167-21–26; #3
+
+Challenge setup, destination, editor style state, timers and cleanup must be tested as one lifecycle. No reliable acceptance evidence exists downstream of the failed section. Run a production PTY for fresh start, existing-draft isolation, continuous inactivity penalties, resumed typing, finish/cancel, recovery, second challenge and clean workspace return. Keep the two author-approved destinations and preserve Hall of Shame/recovery.
+
+### D. Structural editing and history — 167-27–33; #109, #110, #120 B31/B33
+
+Unify explicit mixed selection with cursor-item fallback; route copy/cut/paste/duplicate/move/delete/promote/demote through selected identities; make each bulk transaction undoable. Validate complete transformed subtrees before mutation. Use persisted source comparisons for identities, topology, order, prose, formatting, metadata, associations and budgets after undo/redo/reopen. Scene remains a leaf for Beta 1.
+
+### E. Publication, search, image and file chooser — 167-34–37; #43, #52, #93, #105
+
+The core image insertion/EPUB path and search matching/highlight have human passes and must be retained. Add shared-dialog directory persistence, semantic object deletion, repeated Enter search navigation and independent heading/content/TOC visibility with actual EPUB/DOCX inspection. Do not infer broad publication acceptance from the existing imported-project pass.
+
+## Acceptance evidence and limits
+
+Explicit Alpha 167 human passes: Analysis menu entries opened (numerical accuracy not accepted); character Insert creation, dossier field navigation, role grouping, alphabetical option, search/blank-query workaround, large-cast navigation and menu deletion; ordinary directional relationship editing/matrix movement; bulk 25 chapters × 3 scenes; individual scene duplicate; Ctrl+Space selection of multiple Scenes; adjacent Scene merge; split at caret with editable default title; praised configurable Outliner columns; selected image insertion and EPUB compilation. Earlier human UAT also accepted initial Scrivener import→EPUB. These passes do not imply persistence, edge-case or full release acceptance beyond what each report says.
+
+Automated coverage described in `docs/BETA1_COMPLETION_REGISTER.md` is Linux synthetic evidence. Several pane and inspector checks pass on later source but were not tested by the author against those exact commits. Keep all related human acceptance gates open until author retest. The Alpha 167 source package and original private screenshots are not available for independent reproduction; preserve no manuscript screenshot/content in repository.
+
+## Execution order
+
+1. Pane identity/render/focus/activity lifecycle and proofreading source identity/revision safety (protect correct-document editing first).
+2. Shared multiline editing, character dossier identity/metadata and character navigation.
+3. Structural selection, atomic operations, subtree conversion/copy and undo/redo.
+4. Write or Die complete lifecycle.
+5. Publication heading/TOC, search Enter, semantic image removal and shared file chooser state.
+6. Flat menu rationalisation, manual completion, focused regression matrix, then integrated T4 and human Beta acceptance.
+
+Use T0/T1 for each bounded change, T2 actual production PTY for terminal interactions, T3 at coherent workstream checkpoints and reserve T4 for Beta preparation. Tests must observe visible terminal output and persisted data; command registration alone is insufficient.

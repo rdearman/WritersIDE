@@ -6,6 +6,8 @@
 
 The packaging script now stamps each future `KNOWN-LIMITATIONS.md` with the exact candidate revision, build time, T4 disposition and human-acceptance status before the source-maintained notes. Alpha 166 remains immutable and retains its older source note; this correction will first appear in a later numbered bundle.
 
+**Alpha 167 UAT reconciliation:** all 45 findings (30 P1, 15 P2) from the three author reports are itemised with separate human, automated and unresolved states in [`UAT_ALPHA_167_RECONCILIATION.md`](UAT_ALPHA_167_RECONCILIATION.md). Explicit Alpha 167 passes are recorded there as narrowly scoped acceptance only. The reports reveal common pane/render/activity, shared field editor, structural-selection/undo, challenge lifecycle and proofreading source-revision workstreams; no release scope was reduced. Current-source automation does not close the author's acceptance gates.
+
 **Current-source pane-menu follow-up (`55da6940`):** the View menu previously
 filtered Pin Reference Pane and Open Scene Metadata using only the app-wide
 workspace value. In a multi-pane workspace, Characters could leave that value

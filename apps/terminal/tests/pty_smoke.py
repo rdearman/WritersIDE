@@ -6113,6 +6113,21 @@ def main():
                 raise AssertionError("splitting the manuscript did not create the Characters pane")
             os.write(master, b"\x1c2")
             choose_pane_view(2, "Characters")
+            # Switching Views uses the generic workspace transition, whose
+            # persisted source key may retain the enum's `Characters` case.
+            # The inactive pane must still use its full cast/profile renderer
+            # before any character-specific command normalises that key.
+            os.write(master, b"\x1c1")
+            if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                raise AssertionError("focus did not return to the manuscript after opening Characters")
+            if not wait_for_pane_fragments(2, ("Cast", "Character profile"), timeout=3.0):
+                raise AssertionError(
+                    "inactive Characters pane did not render its real cast and profile view immediately; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if wait_for_pane_fragments(2, ("Characters view",), timeout=0.2):
+                raise AssertionError("inactive Characters pane fell back to the generic workspace placeholder")
+            os.write(master, b"\x1c2")
             os.write(master, b"\x1cH")
             if not wait_for_pane_title(3, "Scratch buffer", timeout=3.0):
                 raise AssertionError("splitting Characters did not create the third independent pane")

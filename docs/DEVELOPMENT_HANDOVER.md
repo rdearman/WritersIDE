@@ -1,5 +1,33 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 169; latest source: `400703ab`)
 
+## Alpha 167 UAT reconciliation and pane-render correction — current work
+
+All three author reports (167-01–45) are reconciled in
+[`UAT_ALPHA_167_RECONCILIATION.md`](UAT_ALPHA_167_RECONCILIATION.md), linked
+from the Beta 1 completion register. This preserves the distinction among
+human failures, narrowly accepted behavior, later automated evidence, and
+untested functionality. The major work packages are pane/render/activity
+lifecycle and proofreading source identity; shared dossier editing; structural
+selection/atomic undo; Write or Die lifecycle; and publication/search/image/file
+chooser behavior. All human acceptance gates remain open unless the report
+explicitly records a narrowly scoped pass.
+
+Source audit found a concrete 167-03 defect: the generic `Switch View`
+transition formatted the Characters view identity using Rust's debug spelling
+(`workspace:Characters`), but both inactive-pane render paths only recognized
+the lowercase literal `workspace:characters`. As a result, after focus moved
+away before a character-specific command ran, the pane took the generic
+reference fallback rather than the cast/profile renderer. Current source now
+canonicalizes the new key and recognizes the legacy spelling case-insensitively
+in both render paths. The production three-pane character/metadata authoring
+PTY now checks the inactive cast pane immediately after switching focus, before
+any character command can normalize view state. The Character group unit passes
+1/1; the full three-pane Character/Scene Metadata production PTY passes 1/1
+(43.30s) after canonical key generation. Formatting, PTY harness syntax,
+diff-check and warnings-denied terminal Clippy pass. This is one confirmed
+cause only; it does not explain 167-07 or other workspace
+rendering and activity failures. Human retest and T4 remain open.
+
 ## Resume checkpoint — 18 December 2026, Alpha 169
 
 Alpha 169 is the latest immutable UAT package at
