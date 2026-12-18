@@ -24,6 +24,17 @@ and save/reopen between conversion directions. These are focused T2 checks,
 not T4 and not human acceptance. Logs: `/tmp/wide-b31-merge-current.log` and
 `/tmp/wide-b33-current.log`.
 
+## Spell Check Escape lifecycle regression — source `c2dd7de1`
+
+Added `escape_dismisses_spellcheck_activity_and_returns_to_its_author_pane_through_production_pty`
+to cover the previously untested Escape route from a temporary Spell Check
+pane. The real terminal PTY passes 1/1 (8.65s): Spell Check closes, focus and
+visibility return to the originating editor, the source text remains unchanged,
+and the project exits cleanly. Strict affected-terminal Clippy, Rust formatting,
+Python syntax and `git diff --check` pass. This test is newer than Alpha 164;
+human Windows Terminal/SSH acceptance remains open. Log:
+`/tmp/wide-spellcheck-escape.log`.
+
 ## Current-source temporary activity-pane Escape regression — 18 December 2026
 
 At current implementation source `c8ce75dd` (included in Alpha 164),
