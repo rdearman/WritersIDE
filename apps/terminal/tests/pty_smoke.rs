@@ -13370,6 +13370,43 @@ fn grammar_review_can_correct_and_reopen_a_scene_through_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn escape_dismisses_grammar_activity_and_returns_to_its_author_pane_through_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Grammar Escape Project");
+    let mut app = WriterApp::create_project(&project, "Grammar Escape Project").unwrap();
+    app.set_project_language("en-GB").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "They is ready.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("review-proofread-escape")
+        .output()
+        .expect("dismiss temporary Grammar review through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "Grammar Escape PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.load_scene_text(scene).unwrap().0, "They is ready.");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn selected_text_thesaurus_can_replace_and_reopen_manuscript_text_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
@@ -13380,6 +13417,7 @@ fn selected_text_thesaurus_can_replace_and_reopen_manuscript_text_in_a_real_pty(
         "review-thesaurus-cursor",
         "review-thesaurus-manual",
         "review-thesaurus-whitespace-selection",
+        "review-thesaurus-escape",
     ] {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("Thesaurus Project");
@@ -13420,7 +13458,7 @@ fn selected_text_thesaurus_can_replace_and_reopen_manuscript_text_in_a_real_pty(
         );
         let reopened = WriterApp::open_project(&project).unwrap();
         let expected = match mode {
-            "review-thesaurus-manual" => "colour appears.\n\n",
+            "review-thesaurus-manual" | "review-thesaurus-escape" => "colour appears.\n\n",
             "review-thesaurus-whitespace-selection" => "colour hue.\n\n",
             _ => "hue appears.\n\n",
         };

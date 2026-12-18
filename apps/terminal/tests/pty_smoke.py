@@ -381,7 +381,7 @@ def main():
     seed_session = modes == ["seed-session"]
     unicode_policy = modes == ["unicode-policy"]
     editor_preferences_dialog = modes == ["editor-preferences-dialog"]
-    review_thesaurus = modes in (["review-thesaurus"], ["review-thesaurus-cursor"], ["review-thesaurus-manual"], ["review-thesaurus-whitespace-selection"])
+    review_thesaurus = modes in (["review-thesaurus"], ["review-thesaurus-cursor"], ["review-thesaurus-manual"], ["review-thesaurus-whitespace-selection"], ["review-thesaurus-escape"])
     review_menu = modes == ["review-menu"] or review_thesaurus
     review_spellcheck_suggestions = modes == ["spellcheck-suggestions"]
     review_spellcheck_dictionary_add = modes == ["spellcheck-dictionary-add"]
@@ -425,7 +425,8 @@ def main():
         ["spellcheck-origin-close"],
         ["spellcheck-escape"],
     )
-    review_proofread = modes == ["review-proofread"]
+    review_proofread = modes in (["review-proofread"], ["review-proofread-escape"])
+    review_proofread_escape = modes == ["review-proofread-escape"]
     removed_scenes = modes == ["removed-scenes"]
     removed_scenes_panes = modes in (
         ["removed-scenes-panes"],
@@ -9055,6 +9056,26 @@ def main():
                         "selected-text lookup did not show offline results alongside the manuscript; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
                     )
+                if modes == ["review-thesaurus-escape"]:
+                    os.write(master, b"\x1c2")
+                    if not wait_for_focused_pane(2, ("Thesaurus",), timeout=3.0):
+                        raise AssertionError("Thesaurus results were not independently focusable")
+                    os.write(master, b"\x1b")
+                    if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                        raise AssertionError("Escape did not return from Thesaurus to its source Editor")
+                    if not wait_for_screen_absence(b"Pane 2", timeout=3.0):
+                        raise AssertionError("Escape retained the temporary Thesaurus pane")
+                    request_saved_quit()
+                    quit_deadline = time.monotonic() + 5.0
+                    finished_pid = 0
+                    status = 0
+                    while finished_pid == 0 and time.monotonic() < quit_deadline:
+                        read_for(0.1)
+                        finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                    if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                        raise AssertionError("application did not exit cleanly after Thesaurus Escape")
+                    print("PTY Thesaurus lifecycle passed: Escape closes the temporary pane and restores its source Editor.")
+                    return
                 if modes == ["review-thesaurus-manual"]:
                     request_saved_quit()
                     quit_deadline = time.monotonic() + 5.0
@@ -9526,6 +9547,29 @@ def main():
                     + "; relevant screen rows: "
                     + repr(key_rows)
                 )
+            if review_proofread_escape:
+                os.write(master, b"\x1b")
+                if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                    raise AssertionError(
+                        "Escape did not close Grammar review and return focus to the author Editor; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                if not wait_for_screen_absence(b"Pane 2", timeout=3.0):
+                    raise AssertionError(
+                        "Escape retained the temporary Grammar pane; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                request_saved_quit()
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after Grammar Escape")
+                print("PTY Grammar lifecycle passed: Escape retires its temporary pane and restores the author Editor.")
+                return
             os.write(master, b"a")  # apply the selected suggestion
             if not wait_for_screen_fragments((b"They are ready", "Grammar · Arrival".encode()), menu_start, timeout=3.0):
                 raise AssertionError(
