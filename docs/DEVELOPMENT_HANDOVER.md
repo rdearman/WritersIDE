@@ -43,6 +43,8 @@ run. The exact focused tests are `author_move_to_destinations_follow_the_beta_le
 
 At pushed source `4036a7f1`, focused production rechecks for `inline_plotline_creation_preserves_pending_membership_through_the_production_pty` and `inline_character_creation_preserves_pending_roles_and_cancel_semantics` pass 1/1 each (17.15s and 28.19s). The historical T4 plotline failure at `17aeea1c` stopped in the PTY harness while the terminal screen was still empty, before a menu rendered. Current rechecks are positive evidence against a persistent runtime defect, not proof of Windows Terminal acceptance; the inline association author workflow remains open for human retest.
 
+The historical T4 `whole_document_snapshot_restore_requires_confirmation_in_the_production_pty` failure was rechecked against the current production executable at `4036a7f1` and passes 1/1 (7.52s), including the restore confirmation and clean exit. The old log only records the clean-exit assertion, so its original cause remains unverified; no T4 rerun or human acceptance is claimed.
+
 The current implementation increment corrects mixed-type insertion ordering
 for Chapters and Sections. It removes a duplicate legacy chapter-insertion
 path that could nest Chapters beneath Chapters or create structural children

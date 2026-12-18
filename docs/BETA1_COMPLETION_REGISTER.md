@@ -63,6 +63,9 @@ and `inline_character_creation_preserves_pending_roles_and_cancel_semantics`
 pass 1/1 each (17.15s and 28.19s). The historical T4 plotline failure was a
 PTY startup/readiness assertion before any menu was rendered; current Linux
 production reruns pass. Association semantics still require author retesting.
+The historical T4 `whole_document_snapshot_restore_requires_confirmation_in_the_production_pty`
+failure also passes a current-source production recheck 1/1 (7.52s); the old
+log exposes only its clean-exit assertion, so its original cause is unknown.
 
 1. Continue with the highest-priority incomplete retained Beta 1 author workflow after checking current UAT comments; Alpha 165 is available for human testing, and independent work continues while that acceptance gate is open.
 2. Reconcile and verify the multi-pane authoring, character workspace, editor formatting/navigation, publication and data-safety flows against #105, #120 and #121.
