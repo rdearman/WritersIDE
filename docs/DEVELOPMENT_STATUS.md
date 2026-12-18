@@ -1,5 +1,12 @@
 # 18 December 2026 — Alpha 167 four-pane rendering regression
 
+Alpha UAT 168 is packaged at `test-builds/alpha-uat-168-f716d40` from exact
+source `f716d40554a9ea542229c0d13db6f990ba0cda2d`; `current-test` points to it.
+The isolated offline locked release build, fresh synthetic sample integrity,
+launch/sample-open/clean-exit smoke, pane regressions, diagnostic PTY,
+relocation and SHA-256 checks passed. T4 was not run and human acceptance is
+pending. Alpha 167 remains preserved as an immutable fallback.
+
 Strengthened the production author journey for UAT 167-03/07 to reproduce the
 four-pane layout. It creates Editor, Characters, linked Scene Metadata and a
 separate Outliner, explicitly focuses Pane 4 before changing its view, returns

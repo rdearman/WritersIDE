@@ -1,9 +1,19 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 167)
+# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 168)
 
 ## Resume checkpoint — 18 December 2026, current working tree
 
-The latest packaged UAT remains Alpha 167 at
-`test-builds/alpha-uat-167-d3af1f1`; it is not modified. Commit
+**Latest package:** Alpha UAT 168 at
+`test-builds/alpha-uat-168-f716d40`, built from exact pushed source
+`f716d40554a9ea542229c0d13db6f990ba0cda2d`. `test-builds/current-test`
+resolves to Alpha 168. Run `./test-builds/current-test/run.sh` in a terminal.
+The isolated locked release build, synthetic sample integrity, immutable
+checksums, launch/sample-open/clean-exit smoke, pane-prefix regressions and
+diagnostic sidebar PTY passed. Full T4 was not run; human acceptance is
+pending. The package is immutable and exploratory; see its manifest,
+verification, limitations and checklist.
+
+Alpha 167 remains preserved as the previous immutable fallback at
+`test-builds/alpha-uat-167-d3af1f1`. Commit
 `2ba6bb103732419ad5ada3af8269449a70fde9f2` is pushed and contains a focused
 #38/#70 safety correction: project Discard no
 longer restores or removes external attachment/template paths that have no
@@ -24,7 +34,8 @@ mark #88/B30 as explicitly deferred for Beta 1 by #120 while preserving its
 existing implementation and tests. `.serena/`, `UAT/`, and generated Python
 cache paths are untracked user/local data and must not be staged.
 
-The latest #105 comments (15:39 UTC) add Alpha 167 findings 01–07. The
+The latest #105 comments (15:39 UTC) add Alpha 167 findings 01–07. Alpha 168
+contains a current-source regression for findings 03/07. The
 current-source production PTY now reproduces the four-pane Editor, Characters,
 Scene Metadata and separate Outliner layout, focuses each target explicitly,
 then returns focus to the manuscript and inspects each actual pane rectangle.
@@ -34,11 +45,12 @@ It passes 1/1 (30.06s). Initial failure was test setup: the harness attempted
 to change Pane 4's view before focusing it, and the captured screen showed
 Pane 2 correctly received the command. The test now explicitly focuses Pane
 4. Current source did not reproduce 167-03/07, but Alpha 167 binary inclusion
-and human acceptance remain unverified. This PTY/doc update is uncommitted.
+and human acceptance remain unverified. The test/doc update is committed in
+`f716d40554a9ea542229c0d13db6f990ba0cda2d`, the packaged source.
 
-Next actions: commit/push the regression assertion and evidence update, then continue an
-independently actionable retained Beta 1 item. Do not run T4 during routine
-Alpha work.
+Next actions: continue the actionable Alpha 167 Beta 1 defects, starting with
+the F4/Outline↔Manuscript transition and linked Scene Metadata identity
+findings. Do not run T4 during routine Alpha work.
 
 ## Previous resume checkpoint — 18 December 2026, 15:23 UTC
 
