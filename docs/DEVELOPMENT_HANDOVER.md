@@ -26,6 +26,10 @@ SIGHUP staged-project recovery (5.35s), and external Unicode review (8.21s).
 Two additional Analysis PTYs pass on the current workspace: drill-down to the
 exact source document (1/1, 7.20s) and heading hierarchy with prose opening
 (1/1, 8.16s).
+The approved Ctrl+Backslash pane-prefix journey was also rerun outside the
+sandbox with `WIDE_PTY_MULTIPLEXER_ONLY=tmux` on source `9894e83a`; it passed
+1/1 in 16.73s with real tmux PTY/socket creation. This validates Linux tmux
+routing, not Windows Terminal-over-SSH human acceptance.
 These are focused rechecks, not a T4 rerun. Recursive Scene tests remain
 deferred under #120. The current sandbox cannot create nested tmux sockets; its
 skip is not tmux evidence. Host-side tmux and Screen checks previously passed

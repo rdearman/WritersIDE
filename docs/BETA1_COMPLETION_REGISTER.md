@@ -79,6 +79,12 @@ Pane input compatibility: the production `window_prefix_survives_installed_scree
 | B40 snapshots/recovery, B44 Reveal Codes, B46 annotations | P2 | Snapshot/recovery, semantic inspector and annotations have implementations. | Current-source production PTY `named_snapshot_compare_and_selective_restore_work_through_the_production_pty` passes 1/1 (12.95s): creates named snapshots through the author UI, compares revisions, selectively restores content and verifies a pre-restore checkpoint remains after reopen. | Open. | Author retests named checkpoints, readable comparisons, selective/full restore safety, Reveal Codes and annotation round trips. |
 | B52 publication fields, B56 LaTeX, B57 preview, B59 help | P2 | Book fields/substitution, LaTeX and preview/help paths exist. | Current-source production PTY `publish_menu_creates_and_runs_compile_configuration_in_a_real_pty` passes 1/1 (43.93s): edits Book standard/custom metadata through Tools, compiles built-in and `<$cover-artist>` tokens, verifies independent heading/TOC controls, saved values and unchanged source after reopen. An earlier expanded heading/TOC PTY verifies visible profile controls, item overrides, generated Markdown and EPUB. Quick Compile DOCX workflow also passes 1/1 with output inspection. | Open; human acceptance pending. | Author retests canonical Book metadata, custom substitution, output formats, diagnostics, publication preview and help; no T4. |
 
+Pane navigation follow-up: on current source `9894e83a`, the exact approved
+Ctrl+Backslash prefix journey passes through a real tmux PTY outside the
+sandbox (1/1, 16.73s). The sandbox attempt skipped nested tmux because socket
+creation is denied and is not counted. Windows Terminal-over-SSH human
+acceptance remains open.
+
 ## Immediate work order
 
 Additional current-source evidence at `4036a7f1`: the production PTYs
