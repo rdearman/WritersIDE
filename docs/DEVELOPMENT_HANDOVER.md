@@ -26,7 +26,7 @@ The old recursive-Scene PTY remains outside the retained Beta 1 scope because
 do not expand or require that functionality for Beta 1. The historical full
 T4 result is still failed/incomplete and has not been rerun.
 
-The latest uncommitted implementation increment corrects author-facing move
+Commit `b3792557` corrects author-facing move
 destinations to match the retained Beta 1 hierarchy: Chapters and Sections
 can move only beneath the Book or a Section, and Scenes cannot be moved beneath
 another Scene. Shift+Up/Down candidate selection now rejects structurally
@@ -37,8 +37,9 @@ relocation, cross-parent Chapter reordering and cross-parent Section movement,
 including save/reopen and preservation of descendants and prose. A reverse
 Section move places it at the preceding valid Book-level position, rather
 than under a Chapter or Scene. These changes are not in Alpha 165 and have not
-received human acceptance. Formatting, terminal build, strict terminal Clippy,
-Python syntax and diff checks pass; full T4 was not run.
+received human acceptance. `cargo fmt --all -- --check`, terminal `cargo check`,
+strict terminal Clippy, PTY Python syntax and diff checks pass; full T4 was not
+run. The exact focused tests are `author_move_to_destinations_follow_the_beta_leaf_hierarchy`, `outline_move_to_reparents_a_chapter_branch_and_preserves_its_scene_content`, `outline_reordering_never_uses_a_chapter_as_a_parent_for_a_section`, `structural_move_to_reparents_a_chapter_branch_through_the_production_pty`, `outline_section_move_earlier_later_crosses_section_parents_and_persists_through_the_pty`, and `outline_move_earlier_later_crosses_sections_and_persists_through_the_pty`.
 
 The current implementation increment corrects mixed-type insertion ordering
 for Chapters and Sections. It removes a duplicate legacy chapter-insertion
@@ -63,8 +64,7 @@ user/work data; do not stage or remove them. Latest #105 comments (09:38 UTC)
 record focused test evidence and no later author UAT finding; #120 remains the
 controlling reduced Beta 1 scope. Recheck both at the next coherent checkpoint.
 
-Next: after committing and pushing the current movement correction, continue
-with the highest-priority independently actionable retained
+Next: continue with the highest-priority independently actionable retained
 Beta 1 requirement in `docs/BETA1_COMPLETION_REGISTER.md`, using focused
 verification rather than routine T4. Keep human acceptance open until the
 author retests an immutable package.
