@@ -30471,7 +30471,7 @@ impl AppState {
                 .get_scene(*id)
                 .is_ok_and(|scene| scene.parent_scene_id.is_some())
         {
-            "New Scene under the selected Scene · enter a title or Esc to cancel".into()
+            "New Scene after the containing outline branch · enter a title or Esc to cancel".into()
         } else if self.workspace == Workspace::Outline
             && matches!(
                 outline_rows(self).get(self.selected),
@@ -36397,63 +36397,70 @@ impl AppState {
                     )
                 })
                 .unwrap_or((self.workspace, self.selected_card_chapter, None));
+            let selected_scene = match (return_workspace, selected_outline_row.as_ref()) {
+                (Workspace::Outline, Some(OutlineRow::Scene(id))) => Some(*id),
+                (Workspace::Cards, _) => None,
+                _ => selected_scene_for_focused_pane(self),
+            };
+            let mut selected_scene_anchor = selected_scene;
+            if let Some(mut scene_id) = selected_scene_anchor {
+                let mut scene = self.app.get_scene(scene_id)?;
+                let mut visited = BTreeSet::new();
+                while let Some(parent_scene) = scene.parent_scene_id {
+                    if !visited.insert(scene_id) {
+                        return Err("cannot insert a Scene from a cyclic Scene hierarchy".into());
+                    }
+                    scene_id = parent_scene;
+                    scene = self.app.get_scene(scene_id)?;
+                }
+                selected_scene_anchor = Some(scene_id);
+            }
             let selected_parent = match return_workspace {
                 Workspace::Cards => selected_card_chapter.map(|(chapter, _)| chapter),
                 Workspace::Outline => match selected_outline_row.as_ref() {
                     Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => {
                         Some(*id)
                     }
-                    Some(OutlineRow::Scene(id)) => self.app.get_scene(*id)?.chapter_id,
+                    Some(OutlineRow::Scene(_)) => {
+                        selected_scene_anchor.and_then(|id| self.app.get_scene(id).ok()?.chapter_id)
+                    }
                     _ => None,
                 },
-                _ => selected_scene_for_focused_pane(self)
+                _ => selected_scene_anchor
                     .and_then(|scene| self.app.get_scene(scene).ok()?.chapter_id),
             };
-            let selected_root_position = match selected_outline_row.as_ref() {
-                Some(OutlineRow::Book(_)) => Some(
+            let selected_root_position = if let Some(id) = selected_scene_anchor {
+                let scene = self.app.get_scene(id)?;
+                if scene.chapter_id.is_none() && scene.position.is_some() {
+                    Some(self.mixed_outline_position_after(
+                        OutlineDestination::Book,
+                        MixedOutlineSibling::Scene(id),
+                    )?)
+                } else {
+                    None
+                }
+            } else if matches!(selected_outline_row, Some(OutlineRow::Book(_))) {
+                Some(
                     self.app
                         .next_outline_item_position(story_storage::OutlineParent::Book)?,
-                ),
-                Some(OutlineRow::Scene(id)) => {
-                    let selected = self.app.get_scene(*id)?;
-                    (selected.chapter_id.is_none() && selected.position.is_some())
-                        .then(|| selected.position.unwrap().saturating_add(1))
-                }
-                _ => None,
+                )
+            } else {
+                None
             };
-            let selected_scene_parent = match selected_outline_row.as_ref() {
-                Some(OutlineRow::Scene(id))
-                    if self
-                        .app
-                        .get_scene(*id)
-                        .is_ok_and(|scene| scene.parent_scene_id.is_some()) =>
-                {
-                    Some(*id)
-                }
-                _ => None,
-            };
-            let created = if let Some(parent_scene) = selected_scene_parent {
-                let position = self.outline_destination_insertion_position(
-                    OutlineDestination::Scene(parent_scene),
-                    None,
-                    None,
-                )?;
-                self.app
-                    .create_scene_under_scene(parent_scene, &cmd, position)
-            } else if let Some(parent) = selected_parent {
-                let position = match selected_outline_row.as_ref() {
-                    Some(OutlineRow::Scene(id))
-                        if self.app.get_scene(*id)?.chapter_id == Some(parent) =>
-                    {
-                        self.app
-                            .get_scene(*id)?
-                            .position
-                            .unwrap_or(0)
-                            .saturating_add(1)
-                    }
-                    _ => self.app.next_outline_item_position(
+            let created = if let Some(parent) = selected_parent {
+                let position = if let Some(anchor) = selected_scene_anchor.filter(|anchor| {
+                    self.app
+                        .get_scene(*anchor)
+                        .is_ok_and(|scene| scene.chapter_id == Some(parent))
+                }) {
+                    self.mixed_outline_position_after(
+                        OutlineDestination::Structural(parent),
+                        MixedOutlineSibling::Scene(anchor),
+                    )?
+                } else {
+                    self.app.next_outline_item_position(
                         story_storage::OutlineParent::Structural(parent),
-                    )?,
+                    )?
                 };
                 self.app.create_scene(parent, &cmd, position)
             } else if let Some(position) = selected_root_position {
@@ -75795,7 +75802,7 @@ mod tests {
     }
 
     #[test]
-    fn creating_scene_under_selected_nested_scene_keeps_its_parent_identity() {
+    fn creating_scene_from_a_nested_legacy_scene_keeps_scenes_as_leaves() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
         let opening = app.create_book_scene("Opening", 0).unwrap();
@@ -75811,6 +75818,7 @@ mod tests {
             .unwrap();
 
         state.start_scene_creation().unwrap();
+        assert!(!state.message.contains("under the selected Scene"));
         state.prompt = "Second subscene".into();
         state.command().unwrap();
 
@@ -75821,8 +75829,14 @@ mod tests {
             .into_iter()
             .find(|record| record.scene.title == "Second subscene")
             .unwrap();
-        assert_eq!(created.parent_scene_id, Some(first));
-        assert_eq!(created.position, Some(0));
+        assert_eq!(created.parent_scene_id, None);
+        assert_eq!(created.chapter_id, None);
+        assert_eq!(created.position, Some(1));
+        assert_eq!(
+            state.app.get_scene(first).unwrap().parent_scene_id,
+            Some(opening),
+            "existing legacy Scene nesting is preserved"
+        );
         assert_eq!(selected_scene_for_workspace(&state), Some(created.scene.id));
     }
 
@@ -78002,6 +78016,39 @@ mod tests {
             OutlineRow::Chapter { id, .. } if *id == chapter.id
         )));
         assert!(state.app.list_scenes(false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn legacy_chapter_command_creates_directly_under_book_root() {
+        let root = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.workspace = Workspace::Outline;
+        state.select_outline_item(
+            outline_rows(&state)
+                .into_iter()
+                .find(|row| matches!(row, OutlineRow::Book(_)))
+                .expect("new project exposes its Book root in Outline"),
+        );
+
+        state
+            .dispatch_registered_command_id("scene.subchapter")
+            .unwrap();
+        assert!(state.message.contains("New Chapter at selected location"));
+        state.prompt = "Opening Chapter".into();
+        state.command().unwrap();
+
+        let chapter = state
+            .app
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.title == "Opening Chapter")
+            .expect("Chapter was created");
+        assert_eq!(chapter.kind, "chapter");
+        assert_eq!(chapter.parent_id, None);
+        assert_eq!(chapter.position, 0);
     }
 
     #[test]

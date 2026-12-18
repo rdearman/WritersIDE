@@ -31,26 +31,28 @@ for Chapters and Sections. It removes a duplicate legacy chapter-insertion
 path that could nest Chapters beneath Chapters or create structural children
 beneath a Scene, routes that command through the shared insertion logic, and
 prevents stale Scene Cards selection from overriding the focused Outline
-selection. It retains existing recursive-Scene support/data but does not add
-or expand that deferred behavior. Focused unit tests pass for legacy Chapter
-creation from Sections, Chapters and Scenes, Section placement from Chapter
-or Scene, and appending a Chapter after mixed siblings. The production PTY
+selection. Normal Scene creation from a selected legacy nested Scene now
+places it beside the containing outline branch rather than creating another
+descendant; existing nested Scene data and specialized compatibility APIs are
+retained. Focused unit tests pass for legacy Chapter creation from Book root,
+Sections, Chapters and Scenes, Section placement from Chapter or Scene,
+appending a Chapter after mixed siblings, and preserving Scenes as leaves when
+creating from legacy nested data. The production PTY
 `book_root_outline_workflow_inserts_moves_and_collapses_containers_through_the_pty`
 passes 1/1 (19.40s), checking Book-level placement, mixed ordering, movement,
 collapse and persistence. `cargo check`, strict terminal Clippy, formatting,
-Python syntax and diff checks pass. This increment is not yet packaged or
-human-accepted.
+Python syntax and diff checks pass. These changes postdate Alpha 165; no human
+acceptance is established.
 
 Untracked `.serena/`, `UAT/` and Python cache directories are preserved
 user/work data; do not stage or remove them. Latest #105 comments (09:38 UTC)
 record focused test evidence and no later author UAT finding; #120 remains the
 controlling reduced Beta 1 scope. Recheck both at the next coherent checkpoint.
 
-Next: finish checking the mixed hierarchy insertion correction, commit and
-push it with this handover, then select the next incomplete retained Beta 1
-author workflow from `docs/BETA1_COMPLETION_REGISTER.md`. Use focused PTY/unit
-tests, not routine T4. Keep human acceptance open until the author retests an
-immutable package.
+Next: continue with the highest-priority independently actionable retained
+Beta 1 requirement in `docs/BETA1_COMPLETION_REGISTER.md`, using focused
+verification rather than routine T4. Keep human acceptance open until the
+author retests an immutable package.
 
 ## Focused #43 Find/Replace acceptance assertion
 
