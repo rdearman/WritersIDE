@@ -88,7 +88,7 @@ renderers recognized the Cast list but not the distinct
 `workspace:character-matrix` and `workspace:character-scenes:<id>` pane
 identities. Those panes fell through to generic Character workspace text, and
 the matrix renderer read global selection rather than its pane's selection.
-Current source now routes both through pane-aware renderers. TestBackend checks
+Pushed source `2324bb69` routes both through pane-aware renderers. TestBackend checks
 both inactive rendering paths, matrix cell identity/style, and the associated
 scenes view while Outline owns focus. Human UAT and production PTY verification
 remain open; this does not close 167-03/38 or related pane acceptance.

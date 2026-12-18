@@ -1,4 +1,4 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 170; latest source: `999b70a6`)
+# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 170; latest source: `2324bb69`)
 
 ## Current corrective increment — render every registered Character subview
 
@@ -14,8 +14,8 @@ multi-pane render paths and the top-level production `draw()` routing while an
 Outline pane remains focused; it checks the matrix cell, character names and
 the associated-scenes view. The unfocused matrix test and 1,000-character
 sparse matrix test pass; terminal format, strict Clippy and diff checks pass.
-This current source is uncommitted and untested by human UAT or a production
-PTY. Alpha 170 remains the latest package and does not include this change.
+This correction is pushed as `2324bb69`. It has no production PTY or human UAT
+evidence yet. Alpha 170 remains the latest package and does not include it.
 
 ## Current corrective increment — preserve pane view state during Spell Check follow
 
