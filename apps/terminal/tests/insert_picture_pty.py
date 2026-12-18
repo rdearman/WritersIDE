@@ -72,6 +72,20 @@ def wait(fragment, timeout=8):
     raise AssertionError(f"missing {fragment!r}; screen={rows()!r}; tail={bytes(output[-1200:])!r}")
 
 
+def wait_region_border(title, expected, timeout=8):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for row in rows():
+            position = row.find(title)
+            if position >= 2 and row[position - 2] == expected:
+                return
+        read_for(0.1)
+    raise AssertionError(
+        f"{title!r} did not show border {expected!r}; screen={rows()!r}; "
+        f"tail={bytes(output[-1200:])!r}"
+    )
+
+
 def send(data, pause=0.2):
     os.write(master, data)
     read_for(pause)
@@ -86,7 +100,11 @@ try:
     send(b"\r")
     wait("Insert Picture")
     send(b"\t")  # folder contents
-    wait("Folder contents · focused")
+    wait_region_border("Folder contents", "╔")
+    send(b"\x1b[Z")  # Shift+Tab returns focus to the directory tree.
+    wait_region_border("Directory tree", "╔")
+    send(b"\t")
+    wait_region_border("Folder contents", "╔")
     send(b"\r")  # select the only image in isolated HOME
     wait("Alternative text")
     send(b"\x01")  # Ctrl+A

@@ -58,14 +58,14 @@ inspector to stay with a particular scene while navigating elsewhere.
 
 ## Develop the cast
 
-Open **Search All Commands** with **Ctrl+P**, search for **Characters**, and
-run the Characters workspace command. The **Characters** menu is contextual
-to that workspace. Use **New Character** to add a cast member, select a name,
-and press **Tab** to edit the dossier fields. Use the menu's relationship
-matrix command to inspect and edit directional relationships. Select a
-source character and target character deliberately: the relationship from A
-to B can differ from B to A. Return to **Character Profiles** from the same
-menu.
+Choose **Navigate → Characters** to open the cast workspace. You can also use
+**Search All Commands** with **Ctrl+P** and search for **Characters**. The
+**Characters** menu is contextual to that workspace. Use **New Character** to
+add a cast member, select a name, and press **Tab** to edit dossier fields.
+Use the menu's relationship matrix command to inspect and edit directional
+relationships. Select a source character and target character deliberately:
+the relationship from A to B can differ from B to A. Return to **Character
+Profiles** from the same menu.
 
 When the Scene Metadata pane is linked, associate characters and other
 planning entities with the current scene through its fields. Save the project

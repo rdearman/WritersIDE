@@ -16,9 +16,11 @@ with the word “focused”; both regions had the same border. The active
 directory-tree or contents region now uses a double-line border while the
 inactive region retains a single-line border, so focus is distinguishable
 without colour. The focused TestBackend render test checks both focus targets
-and passed 1/1. `cargo fmt --all --check` passes. Strict Clippy and commit/push
-are pending. Alpha 168 and `current-test` predate this change. Human acceptance
-and T4 remain open.
+and passed 1/1. The production Insert Picture PTY now tabs between Contents
+and Directory tree and checks the active border glyph before proceeding through
+image import and compilation; it passes 1/1 (6.94s). Python syntax, formatting,
+strict Clippy and diff checks pass. Alpha 168 and `current-test` predate this
+change. Human acceptance and T4 remain open.
 
 # 18 December 2026 — Alpha 167-05 F4 manuscript return from Scene Metadata
 
