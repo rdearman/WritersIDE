@@ -70,6 +70,9 @@ At `138cd6d8`, the pane-prefix PTY also passes 1/1 (32.78s) with both nested
 Screen and tmux paths active outside the sandbox; the sandboxed run skipped
 those paths due socket/PTY restrictions. Windows Terminal over SSH remains
 unverified.
+The stale-focused-pane recovery guard unit test passes 1/1 at this source and
+proves the first ambiguous edit is discarded without modifying either the
+fallback or formerly focused document; this is not human acceptance.
 
 1. Continue with the highest-priority incomplete retained Beta 1 author workflow after checking current UAT comments; Alpha 165 is available for human testing, and independent work continues while that acceptance gate is open.
 2. Reconcile and verify the multi-pane authoring, character workspace, editor formatting/navigation, publication and data-safety flows against #105, #120 and #121.

@@ -47,6 +47,8 @@ The historical T4 `whole_document_snapshot_restore_requires_confirmation_in_the_
 
 The approved Ctrl+Backslash pane-prefix regression was rerun at `138cd6d8` outside the sandbox: `window_prefix_survives_installed_screen_and_tmux_pty_layers` passes 1/1 (32.78s) with the installed nested Screen and tmux paths active. A sandboxed attempt skipped those nested paths because socket/PTY creation was denied; do not count that attempt as tmux evidence. This still does not verify Windows Terminal over SSH or human acceptance.
 
+The focus-recovery guard test `stale_focused_pane_recovery_discards_the_ambiguous_editing_event` also passes 1/1 at the same source: when rendering discovers an invalid focused pane identity, the first ambiguous editing key is discarded and neither the fallback nor formerly focused document changes. This is a focused unit regression; a user-generated stale focus event and human acceptance remain open.
+
 The current implementation increment corrects mixed-type insertion ordering
 for Chapters and Sections. It removes a duplicate legacy chapter-insertion
 path that could nest Chapters beneath Chapters or create structural children
