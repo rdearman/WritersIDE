@@ -51438,7 +51438,7 @@ fn draw_manual_pane_layout(
     };
     for (pane_id, rect) in layout.rectangles(state.pane_states.focused_id(), bounds, 18, 6) {
         let area = Rect::new(rect.x, rect.y, rect.width, rect.height);
-        let Some(pane) = state.pane_states.get(pane_id) else {
+        if state.pane_states.get(pane_id).is_none() {
             f.render_widget(
                 Paragraph::new("This view is no longer available")
                     .block(Block::default().title("Window").borders(Borders::ALL)),
@@ -51450,166 +51450,7 @@ fn draw_manual_pane_layout(
             f.render_widget(editor.clone(), area);
             continue;
         }
-        if is_scene_metadata_pane(pane) {
-            draw_scene_metadata_pane(
-                f,
-                state,
-                pane,
-                area,
-                layout.number(pane_id).unwrap_or(0),
-                false,
-            );
-            continue;
-        }
-        if pane.workspace == Workspace::Outline {
-            draw_outline_preview(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
-            continue;
-        }
-        if pane.workspace == Workspace::Cards {
-            draw_scene_cards_pane(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
-            continue;
-        }
-        if pane.workspace == Workspace::Search {
-            draw_search_pane(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
-            continue;
-        }
-        if pane.workspace == Workspace::Characters
-            && pane.source_key == "workspace:character-matrix"
-        {
-            draw_character_relationship_matrix_for_pane(
-                f,
-                area,
-                state,
-                pane.selected,
-                layout.number(pane_id).unwrap_or(0),
-                false,
-            );
-            continue;
-        }
-        if pane.workspace == Workspace::Characters
-            && pane.source_key.starts_with("workspace:character-scenes:")
-        {
-            draw_character_scenes_pane(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
-            continue;
-        }
-        if is_character_workspace_pane(pane) {
-            draw_character_workspace_pane(
-                f,
-                state,
-                pane,
-                area,
-                layout.number(pane_id).unwrap_or(0),
-                false,
-            );
-            continue;
-        }
-        let pane_workspace = pane.workspace;
-        let pane_content = if pane_workspace == Workspace::CharacterReference {
-            character_reference_text(&state.app, pane.scene_id)
-        } else if pane_workspace != Workspace::Editor {
-            workspace_reference_text(state, pane_workspace)
-        } else {
-            pane_text_buffer(&state.editor, pane)
-        };
-        let lines = if pane_workspace != Workspace::Editor {
-            pane_content.lines().map(str::to_owned).collect::<Vec<_>>()
-        } else {
-            pane_content.split('\n').map(str::to_owned).collect()
-        };
-        let content = if pane.source_key.starts_with("external-text:") {
-            let text = pane_text_buffer(&state.editor, pane);
-            external_reference_render_lines(
-                pane,
-                &text,
-                false,
-                pane.scroll,
-                state.editor_preferences.indent_width.clamp(1, 8),
-            )
-        } else if let Some(view) = continuous_editor_view(
-            &mut state.editor,
-            pane,
-            &state.editor_preferences,
-            false,
-            pane.scroll,
-            area.height.saturating_sub(2) as usize,
-        ) {
-            view.lines
-        } else if pane_workspace == Workspace::Editor
-            && let Some(lines) =
-                inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, pane)
-        {
-            lines
-        } else {
-            lines
-                .iter()
-                .enumerate()
-                .skip(pane.scroll)
-                .map(|(row, line)| {
-                    let prefix = if row == pane.cursor.0 { "> " } else { "  " };
-                    let Some(selection) = pane.editor_selection else {
-                        return Line::from(format!("{prefix}{line}"));
-                    };
-                    let (start, end) = ordered_editor_positions(pane.cursor, selection);
-                    if row < start.0 || row > end.0 {
-                        return Line::from(format!("{prefix}{line}"));
-                    }
-                    let characters = line.chars().collect::<Vec<_>>();
-                    let start_column =
-                        if row == start.0 { start.1 } else { 0 }.min(characters.len());
-                    let end_column = if row == end.0 {
-                        end.1
-                    } else {
-                        characters.len()
-                    }
-                    .min(characters.len());
-                    if start_column >= end_column {
-                        return Line::from(format!("{prefix}{line}"));
-                    }
-                    let before = characters[..start_column].iter().collect::<String>();
-                    let selected = characters[start_column..end_column]
-                        .iter()
-                        .collect::<String>();
-                    let after = characters[end_column..].iter().collect::<String>();
-                    Line::from(vec![
-                        Span::raw(prefix),
-                        Span::raw(before),
-                        Span::styled(
-                            selected,
-                            Style::default()
-                                .fg(Color::Black)
-                                .bg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::raw(after),
-                    ])
-                })
-                .collect::<Vec<_>>()
-        };
-        let number = layout.number(pane_id).unwrap_or(0);
-        let pane_title = if pane_workspace == Workspace::Editor {
-            editor_pane_title(pane)
-        } else {
-            pane_workspace.pane_title().to_owned()
-        };
-        let block = pane_frame(number, &pane_title, false);
-        f.render_widget(
-            Paragraph::new(content)
-                .wrap(Wrap { trim: false })
-                .scroll((
-                    if pane_workspace == Workspace::Editor
-                        && pane.continuous_edit.is_none()
-                        && !pane.source_key.starts_with("external-text:")
-                        && state.editor.get_buffer(&pane.source_key).is_some()
-                    {
-                        pane.scroll.min(u16::MAX as usize) as u16
-                    } else {
-                        0
-                    },
-                    0,
-                ))
-                .block(block),
-            area,
-        );
+        draw_registered_inactive_pane(f, state, pane_id, area, &layout);
     }
 }
 
@@ -51635,139 +51476,123 @@ fn draw_inactive_workspace_panes(
             continue;
         }
         let pane_area = Rect::new(rect.x, rect.y, rect.width, rect.height);
-        let pane_state = state.pane_states.get(pane_id);
-        if let Some(pane) = pane_state.filter(|pane| is_scene_metadata_pane(pane)) {
-            draw_scene_metadata_pane(
-                f,
-                state,
-                pane,
-                pane_area,
-                layout.number(pane_id).unwrap_or(0),
-                false,
-            );
-            continue;
-        }
-        if let Some(pane) = pane_state.filter(|pane| pane.workspace == Workspace::Outline) {
-            draw_outline_preview(
-                f,
-                state,
-                pane,
-                pane_area,
-                layout.number(pane_id).unwrap_or(0),
-            );
-            continue;
-        }
-        if let Some(pane) = pane_state.filter(|pane| pane.workspace == Workspace::Cards) {
-            draw_scene_cards_pane(
-                f,
-                state,
-                pane,
-                pane_area,
-                layout.number(pane_id).unwrap_or(0),
-            );
-            continue;
-        }
-        if let Some(pane) = pane_state.filter(|pane| pane.workspace == Workspace::Search) {
-            draw_search_pane(
-                f,
-                state,
-                pane,
-                pane_area,
-                layout.number(pane_id).unwrap_or(0),
-            );
-            continue;
-        }
-        if let Some(pane) = pane_state.filter(|pane| {
-            pane.workspace == Workspace::Characters
-                && pane.source_key == "workspace:character-matrix"
-        }) {
-            draw_character_relationship_matrix_for_pane(
-                f,
-                pane_area,
-                state,
-                pane.selected,
-                layout.number(pane_id).unwrap_or(0),
-                false,
-            );
-            continue;
-        }
-        if let Some(pane) = pane_state.filter(|pane| {
-            pane.workspace == Workspace::Characters
-                && pane.source_key.starts_with("workspace:character-scenes:")
-        }) {
-            draw_character_scenes_pane(
-                f,
-                state,
-                pane,
-                pane_area,
-                layout.number(pane_id).unwrap_or(0),
-            );
-            continue;
-        }
-        if let Some(pane) = pane_state.filter(|pane| is_character_workspace_pane(pane)) {
-            draw_character_workspace_pane(
-                f,
-                state,
-                pane,
-                pane_area,
-                layout.number(pane_id).unwrap_or(0),
-                false,
-            );
-            continue;
-        }
-        let (workspace, title, content, scroll) = match pane_state {
-            Some(pane) => {
-                let content = if pane.workspace == Workspace::CharacterReference {
-                    character_reference_text(&state.app, pane.scene_id)
-                } else if pane.workspace != Workspace::Editor {
-                    workspace_reference_text(state, pane.workspace)
-                } else {
-                    pane_text_buffer(&state.editor, pane)
-                };
-                let title = if pane.workspace == Workspace::Editor {
-                    editor_pane_title(pane)
-                } else {
-                    pane.title.clone()
-                };
-                (pane.workspace, title, content, pane.scroll)
-            }
-            None => (
-                Workspace::Dashboard,
-                "Unavailable pane".into(),
-                "This view is no longer available".into(),
-                0,
-            ),
-        };
-        let number = layout.number(pane_id).unwrap_or(0);
-        let lines = match pane_state {
-            Some(pane) if pane.source_key.starts_with("external-text:") => {
-                external_reference_render_lines(
-                    pane,
-                    &content,
-                    false,
-                    scroll,
-                    state.editor_preferences.indent_width.clamp(1, 8),
-                )
-            }
-            Some(pane) if pane.workspace == Workspace::Editor => {
-                inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, pane)
-                    .unwrap_or_else(|| content.split('\n').skip(scroll).map(Line::from).collect())
-            }
-            _ => content
-                .lines()
-                .skip(scroll)
+        draw_registered_inactive_pane(f, state, pane_id, pane_area, &layout);
+    }
+}
+
+/// Render a registered, non-focused pane using its stable pane identity and
+/// workspace source key. Both pane-layout paths share this dispatcher so an
+/// activity cannot be visible in one layout and silently fall back to a
+/// generic workspace projection in another.
+fn draw_registered_inactive_pane(
+    f: &mut ratatui::Frame<'_>,
+    state: &mut AppState,
+    pane_id: u64,
+    pane_area: Rect,
+    layout: &pane_layout::PaneLayout,
+) {
+    let Some(pane) = state.pane_states.get(pane_id) else {
+        f.render_widget(
+            Paragraph::new("This view is no longer available")
+                .block(Block::default().title("Window").borders(Borders::ALL)),
+            pane_area,
+        );
+        return;
+    };
+    let number = layout.number(pane_id).unwrap_or(0);
+    if is_scene_metadata_pane(pane) {
+        draw_scene_metadata_pane(f, state, pane, pane_area, number, false);
+        return;
+    }
+    if pane.workspace == Workspace::Outline {
+        draw_outline_preview(f, state, pane, pane_area, number);
+        return;
+    }
+    if pane.workspace == Workspace::Cards {
+        draw_scene_cards_pane(f, state, pane, pane_area, number);
+        return;
+    }
+    if pane.workspace == Workspace::Search {
+        draw_search_pane(f, state, pane, pane_area, number);
+        return;
+    }
+    if pane.workspace == Workspace::Characters && pane.source_key == "workspace:character-matrix" {
+        draw_character_relationship_matrix_for_pane(
+            f,
+            pane_area,
+            state,
+            pane.selected,
+            number,
+            false,
+        );
+        return;
+    }
+    if pane.workspace == Workspace::Characters
+        && pane.source_key.starts_with("workspace:character-scenes:")
+    {
+        draw_character_scenes_pane(f, state, pane, pane_area, number);
+        return;
+    }
+    if is_character_workspace_pane(pane) {
+        draw_character_workspace_pane(f, state, pane, pane_area, number, false);
+        return;
+    }
+
+    let workspace = pane.workspace;
+    let content = if workspace == Workspace::CharacterReference {
+        character_reference_text(&state.app, pane.scene_id)
+    } else if workspace != Workspace::Editor {
+        workspace_reference_text(state, workspace)
+    } else {
+        pane_text_buffer(&state.editor, pane)
+    };
+    let title = if workspace == Workspace::Editor {
+        editor_pane_title(pane)
+    } else {
+        pane.title.clone()
+    };
+    let lines = if pane.source_key.starts_with("external-text:") {
+        external_reference_render_lines(
+            pane,
+            &content,
+            false,
+            pane.scroll,
+            state.editor_preferences.indent_width.clamp(1, 8),
+        )
+    } else if workspace == Workspace::Editor {
+        continuous_editor_view(
+            &mut state.editor,
+            pane,
+            &state.editor_preferences,
+            false,
+            pane.scroll,
+            pane_area.height.saturating_sub(2) as usize,
+        )
+        .map(|view| view.lines)
+        .or_else(|| {
+            inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, pane)
+        })
+        .unwrap_or_else(|| {
+            content
+                .split('\n')
+                .skip(pane.scroll)
                 .map(Line::from)
-                .collect::<Vec<_>>(),
-        };
-        let visual_scroll = pane_state
-            .filter(|pane| {
-                pane.workspace == Workspace::Editor
-                    && pane.continuous_edit.is_none()
-                    && !pane.source_key.starts_with("external-text:")
-                    && state.editor.get_buffer(&pane.source_key).is_some()
-            })
-            .map_or(0, |pane| pane.scroll.min(u16::MAX as usize) as u16);
-        let pane = Paragraph::new(lines)
+                .collect()
+        })
+    } else {
+        content.lines().skip(pane.scroll).map(Line::from).collect()
+    };
+    let visual_scroll = if workspace == Workspace::Editor
+        && pane.continuous_edit.is_none()
+        && !pane.source_key.starts_with("external-text:")
+        && state.editor.get_buffer(&pane.source_key).is_some()
+    {
+        pane.scroll.min(u16::MAX as usize) as u16
+    } else {
+        0
+    };
+    f.render_widget(
+        Paragraph::new(lines)
             .wrap(Wrap { trim: false })
             .scroll((visual_scroll, 0))
             .block(pane_frame(
@@ -51778,9 +51603,9 @@ fn draw_inactive_workspace_panes(
                     format!("{} · {title}", workspace.pane_title())
                 },
                 false,
-            ));
-        f.render_widget(pane, pane_area);
-    }
+            )),
+        pane_area,
+    );
 }
 
 fn single_line_field_line(

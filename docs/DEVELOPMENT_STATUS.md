@@ -1,3 +1,16 @@
+# 18 December 2026 — shared inactive-pane rendering checkpoint
+
+Alpha 171 is packaged from pushed `ffea511fc33094178f437131b79ed81e96f26b75`;
+the build, generated-sample integrity, diagnostic and chooser/sample-open/clean-
+exit PTYs, pane-prefix smoke tests, and checksums passed. T4 was not run and
+human acceptance is pending. The current source increment consolidates the
+two inactive pane layout paths into one registered-pane/source-key renderer.
+Its focused relationship-matrix rendering test passes 1/1, and the production
+Character authoring/save/reopen PTY passes 1/1 (45.72s). Strict terminal
+Clippy, formatting and diff checks pass. This change postdates Alpha 171 and
+requires a new package after it is committed and pushed. See the handover and
+Beta 1 completion register; broader activity/layout acceptance remains open.
+
 # 18 December 2026 — Alpha 167 proofreading source-pane identity correction
 
 Pushed `3ff23ee4`. Proofreading source-follow now prefers the activity's

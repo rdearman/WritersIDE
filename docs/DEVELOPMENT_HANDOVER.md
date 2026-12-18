@@ -8566,3 +8566,35 @@ conversion PTY passes 1/1 (24.66s). `story-storage` structural conversion tests
 pass 2/2. Human acceptance and full T4 remain open. Next: run strict Clippy,
 format/diff checks, inspect the final patch, update issue #120, then commit and
 push. Do not stage `.serena/`, `UAT/`, or Python cache directories.
+
+## 18 December 2026 — shared inactive-pane renderer checkpoint
+
+Alpha 171 is packaged and verified from pushed source
+`ffea511fc33094178f437131b79ed81e96f26b75` at
+`test-builds/alpha-uat-171-ffea511`; `current-test` points there. The reusable
+packager built in an isolated locked release worktree, verified two synthetic
+project databases, exercised diagnostic-sidebar and chooser/sample-open/clean-
+exit PTYs, exercised pane-prefix create/restore regressions, verified package
+checksums, and published atomically. This is package verification, not a full
+T4 run or human acceptance. The test-build registry reports prior numbered
+paths missing; cleanup deferred without touching unrelated data.
+
+The current local source correction removes the duplicate per-pane rendering
+dispatch between `draw_manual_pane_layout` and
+`draw_inactive_workspace_panes`. Both now render every registered inactive
+pane through the same pane-ID and source-key dispatcher, including editor
+projection, continuous editing, external files, metadata, Outline, Cards,
+Search, Characters, Relationship Matrix and associated-scenes views. This
+targets the confirmed common cause behind inactive Character subviews being
+rendered as generic fallback text. Focused TestBackend matrix rendering passes
+1/1; the full production Character workflow PTY passes 1/1 (45.72s) and checks
+the inactive matrix after transferring focus, then completes its existing
+save/reopen assertions. Strict terminal Clippy, formatting and diff checks
+pass. Broader pane/activity layouts, human acceptance and T4 remain open. This
+source change is after Alpha 171 and is not yet committed or packaged.
+
+Next: review this focused diff, commit and push it, update current-source issue
+evidence, then continue the pane/activity acceptance matrix against the shared
+dispatcher. Do not claim the full renderer/lifecycle architecture or all Alpha
+167 findings resolved. After a coherent pushed checkpoint, package the next
+UAT as allocation allows; retain Alpha 171 as a fallback.
