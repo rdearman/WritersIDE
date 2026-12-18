@@ -64,6 +64,15 @@ metadata view rendered. The focused state regression and production four-pane
 workflow pass (1/1 each), including F4 to prose and reopening Scene Metadata.
 Alpha 168 predates this correction; human retest remains required.
 
+**Alpha 167-06 — linked Scene Metadata follows editor focus:** `focus_manual_pane`
+now refreshes linked reference views from the focused Editor's scene. The
+state test opens two different scenes in different editor panes, then verifies
+the inspector follows the second pane on open and returns to the original
+scene when its editor regains focus. The production four-pane journey verifies
+the rendered synopsis changes in the actual metadata rectangle across these
+transitions (1/1, 43.27s), including saved synopsis values after reopen. Alpha
+168 predates this correction; human retest remains required.
+
 | Ref | Priority | Implementation | Automated verification | Human acceptance | Remaining work / dependency |
 |---|---:|---|---|---|---|
 | #38, #70 — Discard and external asset safety | P0 data safety | Corrected and pushed in `2ba6bb10`: project Discard leaves `attachments/` and `templates/` unchanged because these author-owned files have no storage-level working revision. Discard still restores managed manuscript state; explicit-save divergence can remain and must be surfaced. | Storage project-save tests pass 16/16, including reproduced external edit/add/delete/template changes; production Save/Discard/reopen PTY passes 1/1 with external attachment modification during the real workflow. Strict Clippy, format, Python syntax, diff and Linux tmux prefix checks pass. | Open; no author retest. | Retest explicit Save/Discard, external modifications and visible saved-state reporting. Full T4 remains reserved for release preparation. |

@@ -10,10 +10,15 @@ The focused linked-metadata state test now verifies F4 converts the same pane
 to `Workspace::Editor`, source `scene:<id>`, and the correct focused scene.
 The production four-pane PTY verifies the visible manuscript prose after F4,
 returns the pane to Scene Metadata, creates a separate Outliner, and checks
-that inactive pane regions remain distinct; it passes 1/1 (36.13s). The unit
-test passes 1/1. Strict terminal Clippy, format, PTY Python syntax and diff
-checks pass. Alpha 168 predates this source correction. Human acceptance and
-T4 remain open.
+that inactive pane regions remain distinct; it passes 1/1 (43.27s). Follow-up
+for 167-06 also refreshes linked metadata when focus changes between editor
+panes. The focused unit test verifies the inspector follows Scene Two opened
+in another editor pane, then returns to Scene One when the original editor
+pane regains focus. The expanded production PTY creates two scenes and checks
+the visible synopsis change across pane focus; it passes 1/1 (43.27s), including
+saved synopsis values after reopen. Strict terminal Clippy, format, PTY Python
+syntax and diff checks pass. Alpha 168
+predates these source corrections. Human acceptance and T4 remain open.
 
 # 18 December 2026 — Alpha 167 four-pane rendering regression
 

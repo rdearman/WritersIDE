@@ -16,12 +16,16 @@ verification, limitations and checklist.
 reproduced in a production PTY. `open_scene` changed the view to Editor but
 left the pane's `follow_context` flag enabled; the subsequent follow-refresh
 reclassified that same buffer as `scene-card:<id>`, leaving Metadata rendered.
-Opening Scene or structural prose now clears follow-context ownership. The
-focused state test and real four-pane PTY pass (1/1 each); the PTY visibly
-returns to manuscript prose, back to Scene Metadata, and retains a distinct
-inactive Outliner. Strict terminal Clippy, formatting, PTY Python syntax and
-diff checks pass. Alpha 168 does not contain this correction; human retest is
-pending. Commit/push this fix and record it on #105 before the next Alpha.
+Opening Scene or structural prose now clears follow-context ownership. Alpha
+167-06 is also addressed: when focus moves to an editor pane,
+`focus_manual_pane` refreshes linked inspectors from that pane's scene. A
+focused state test and four-pane production PTY verify F4 restores prose,
+Scene Metadata can be reopened, and the inspector follows another scene on
+editor focus then returns to the original editor scene. The PTY passes 1/1
+(43.27s), including saved synopsis values after reopen; the unit test passes
+1/1; strict terminal Clippy, format, PTY Python syntax and diff checks pass.
+Alpha 168 does not contain these corrections;
+human retest is pending. Commit/push and record on #105 before the next Alpha.
 
 Alpha 167 remains preserved as the previous immutable fallback at
 `test-builds/alpha-uat-167-d3af1f1`. Commit

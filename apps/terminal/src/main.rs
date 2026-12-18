@@ -22716,6 +22716,11 @@ impl AppState {
         let focused_pane = self.pane_states.get(self.pane_states.focused_id());
         let target_selection_key = focused_pane.and_then(|pane| pane.selection_key.clone());
         self.restore_outliner_selection_key(target_selection_key.as_deref());
+        if target_workspace == Workspace::Editor
+            && let Err(error) = self.refresh_following_scene_cards()
+        {
+            self.message = format!("Linked references could not follow this scene: {error}");
+        }
         true
     }
     fn reject_pane_focus(&mut self, reason: &'static str, message: &'static str) -> bool {
@@ -95131,6 +95136,19 @@ mod tests {
         assert_eq!(
             state.pane_states.get(metadata_pane_id).unwrap().scene_id,
             Some(second)
+        );
+        assert!(state.focus_manual_pane(character_pane_id));
+        state.open_scene(first).unwrap();
+        assert_eq!(
+            state.pane_states.get(metadata_pane_id).unwrap().scene_id,
+            Some(first),
+            "opening a different scene in another editor pane updates linked metadata"
+        );
+        assert!(state.focus_manual_pane(1));
+        assert_eq!(
+            state.pane_states.get(metadata_pane_id).unwrap().scene_id,
+            Some(second),
+            "focusing the designated manuscript pane restores its scene in the inspector"
         );
         assert_eq!(
             state

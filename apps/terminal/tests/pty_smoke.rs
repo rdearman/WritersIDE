@@ -10334,9 +10334,16 @@ fn production_pty_three_pane_character_and_scene_metadata_workspaces_are_editabl
     let mut app = WriterApp::create_project(&project, "Three Pane Character Authoring").unwrap();
     let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
     let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let second_scene = app.create_scene(chapter, "Scene Two", 1).unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "The archive door stood open.")
         .unwrap();
+    let mut first_metadata = app.get_scene(scene).unwrap().scene;
+    first_metadata.synopsis = "First scene follows the archive door.".into();
+    app.update_scene_metadata(&first_metadata).unwrap();
+    let mut second_metadata = app.get_scene(second_scene).unwrap().scene;
+    second_metadata.synopsis = "Second scene follows the arriving visitor.".into();
+    app.update_scene_metadata(&second_metadata).unwrap();
     app.define_custom_field_for_owners(
         &story_core::CustomFieldDefinition {
             id: story_core::FieldId::new(),
@@ -10407,6 +10414,14 @@ fn production_pty_three_pane_character_and_scene_metadata_workspaces_are_editabl
         reopened.load_scene_text(scene).unwrap().0,
         "The archive door stood open. PRE-SWITCH-CHECKPOINT- THREE-PANE-RETURN-POINT",
         "unsaved prose, the pane-local selection and its original manuscript buffer survive switching"
+    );
+    assert_eq!(
+        reopened.get_scene(scene).unwrap().scene.synopsis,
+        "First scene follows the archive door."
+    );
+    assert_eq!(
+        reopened.get_scene(second_scene).unwrap().scene.synopsis,
+        "Second scene follows the arriving visitor."
     );
     drop(reopened);
 

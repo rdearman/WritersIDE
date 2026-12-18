@@ -6193,6 +6193,18 @@ def main():
             if not wait_for_focused_pane(4, ("Scratch buffer",), timeout=3.0):
                 raise AssertionError("Pane 4 did not receive focus before its view was changed")
             choose_pane_view(4, "Outline")
+            if not move_outline_selection_until_in_pane(
+                4, lambda row: "Scene Two" in row, "down"
+            ):
+                raise AssertionError("the separate Outliner could not select Scene Two")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(4, "Scene Two", timeout=3.0):
+                raise AssertionError("opening Scene Two in Pane 4 did not open its manuscript")
+            if not wait_for_pane_fragments(
+                3, ("Second scene follows the arriving visitor",), timeout=3.0
+            ):
+                raise AssertionError("linked Scene Metadata did not follow the active Scene Two pane")
+            choose_pane_view(4, "Outline")
 
             # Return to precisely the editor buffer, add prose, then save and
             # reopen the project to verify all four pane identities.
@@ -6207,6 +6219,13 @@ def main():
             if not wait_for_pane_fragments(3, ("Synopsis", "Purpose", "Characters"), timeout=3.0):
                 raise AssertionError(
                     "unfocused Scene Metadata pane stopped rendering its linked inspector; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_fragments(
+                3, ("First scene follows the archive door",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Scene Metadata did not follow the focused manuscript pane back to Scene One; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             if not wait_for_pane_fragments(4, ("Outline", "Scene One"), timeout=3.0):
