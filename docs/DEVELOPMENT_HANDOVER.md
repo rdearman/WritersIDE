@@ -8102,3 +8102,21 @@ the shared singleton's accumulated dirty text after successive pane split/
 close cycles rather than expecting a fresh scratch document per pane. A focused
 diagnostic privacy unit test and the complete remapped-pane recovery PTY pass;
 human acceptance remains open.
+
+## 18 December 2026 — Approved Section-under-Chapter movement correction
+
+Review against the approved hierarchy matrix found that a recent movement
+filter had incorrectly rejected placing a Section beneath a Chapter. The
+author-approved matrix permits Sections beneath Book, Section, or Chapter;
+Scenes remain leaf items for Beta 1. Both Move Earlier/Later and Move To now
+offer valid Chapter parents for Sections while continuing to reject Scene
+parents. The corrected unit test is
+`outline_reordering_allows_sections_under_chapters_per_the_approved_matrix`
+(the superseded test name in the earlier T4 note encoded the wrong rule).
+
+Verification: the two focused hierarchy unit tests pass; the production PTY
+`outline_section_move_earlier_later_crosses_section_parents_and_persists_through_the_pty`
+passes 1/1, moving a populated Section under a Chapter, saving/reopening, then
+moving it back under a Section while checking identity and prose persistence.
+Formatting, PTY Python compilation, and `git diff --check` pass. T4 and human
+acceptance remain open.

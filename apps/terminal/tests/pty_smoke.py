@@ -364,7 +364,13 @@ def main():
     uat108_populated_cross_parent_move = modes == ["uat108-populated-cross-parent-move"]
     mixed_structural_outline_move = modes == ["mixed-structural-outline-move"]
     book_root_hierarchy = modes == ["book-root-hierarchy"]
-    cross_parent_section_move = modes == ["cross-parent-section-move"]
+    cross_parent_section_move = modes in (
+        ["cross-parent-section-move"],
+        ["cross-parent-section-into-chapter"],
+        ["cross-parent-section-out-of-chapter"],
+    )
+    cross_parent_section_into_chapter = modes == ["cross-parent-section-into-chapter"]
+    cross_parent_section_out_of_chapter = modes == ["cross-parent-section-out-of-chapter"]
     section_owned_prose_move = modes == ["section-owned-prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
     convert_outline_item_reverse = modes == ["convert-outline-item-reverse"]
@@ -13144,35 +13150,42 @@ def main():
                     "the Section beneath Part One was not selectable; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            down_start = len(output)
-            os.write(master, b"\x1b[1;2B")
-            if not wait_for_screen_fragments((b"Outline item moved down",), down_start, timeout=4.0):
-                raise AssertionError(
-                    "Shift+Down did not move the Section into Part Two; screen: "
-                    + repr(terminal_snapshot(output, 24, 80))
-                )
-            rows = terminal_snapshot(output, 24, 80)
-            order = {name: next((i for i, row in enumerate(rows) if name in row), None)
-                     for name in ("Part Two", "Part One B", "Nested Chapter")}
-            if any(value is None for value in order.values()) or not (
-                order["Part Two"] < order["Part One B"] < order["Nested Chapter"]
-            ):
-                raise AssertionError(f"moved Section subtree was not visible in destination order: {rows!r}")
-            selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
-            if "Part One B" not in selected:
-                raise AssertionError(f"Shift+Down did not keep the moved Section selected: {rows!r}")
+            if not cross_parent_section_out_of_chapter:
+                down_start = len(output)
+                os.write(master, b"\x1b[1;2B")
+                if not wait_for_screen_fragments((b"Outline item moved down",), down_start, timeout=4.0):
+                    raise AssertionError(
+                        "Shift+Down did not move the Section into the valid Chapter parent; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                rows = terminal_snapshot(output, 24, 80)
+                order = {name: next((i for i, row in enumerate(rows) if name in row), None)
+                         for name in ("Chapter Bridge", "Part One B", "Nested Chapter")}
+                if any(value is None for value in order.values()) or not (
+                    order["Chapter Bridge"] < order["Part One B"] < order["Nested Chapter"]
+                ):
+                    raise AssertionError(f"moved Section subtree was not visible under Chapter: {rows!r}")
+                selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
+                if "Part One B" not in selected:
+                    raise AssertionError(f"Shift+Down did not keep the moved Section selected: {rows!r}")
+
+                if cross_parent_section_into_chapter:
+                    if not request_saved_quit():
+                        raise AssertionError("moving a Section under a Chapter did not save and quit")
+                    print("PTY Section-to-Chapter movement passed: Shift+Down moved and selected the intact Section subtree.")
+                    return
 
             up_start = len(output)
             os.write(master, b"\x1b[1;2A")
             if not wait_for_screen_fragments((b"Outline item moved up",), up_start, timeout=4.0):
                 raise AssertionError(
-                    "Shift+Up did not move the Section to the preceding valid Book-level position; screen: "
+                    "Shift+Up did not move the Section back to a valid Section parent; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             rows = terminal_snapshot(output, 24, 80)
-            if not any("Part One B" in row for row in rows) or not any("Part Two" in row for row in rows):
+            if not any("Part One" in row for row in rows) or not any("Part One B" in row for row in rows):
                 raise AssertionError(
-                    f"reverse Section move did not leave the moved item visible in its destination: {rows!r}"
+                    f"reverse Section move did not leave the moved item visible beneath Part One: {rows!r}"
                 )
             selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
             if "Part One B" not in selected:
@@ -13186,7 +13199,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after cross-parent Section movement")
-            print("PTY cross-parent Section movement passed: Shift+Down/Up preserved its subtree across Section parents.")
+            print("PTY Section movement passed: the Section subtree moved under a Chapter, then back under a Section.")
             return
 
         if section_owned_prose_move:

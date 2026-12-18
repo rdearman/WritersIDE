@@ -26473,9 +26473,11 @@ impl AppState {
                 candidate.parent_id
             };
             destination_parent.is_none_or(|parent_id| {
-                nodes
-                    .iter()
-                    .any(|parent| parent.id == parent_id && parent.kind == "section")
+                nodes.iter().any(|parent| {
+                    parent.id == parent_id
+                        && (parent.kind == "section"
+                            || (node.kind == "section" && parent.kind == "chapter"))
+                })
             })
         };
         let target = if move_down {
@@ -30702,9 +30704,19 @@ impl AppState {
         moving: NodeId,
     ) -> Result<OutlineMoveDestinations, Box<dyn std::error::Error>> {
         let nodes = self.app.list_structural_nodes()?;
+        let moving_kind = nodes
+            .iter()
+            .find(|node| node.id == moving)
+            .map(|node| node.kind.as_str())
+            .ok_or("selected outline item no longer exists")?;
         let sections = nodes
             .iter()
             .filter(|node| node.kind == "section")
+            .map(|node| node.id)
+            .collect::<BTreeSet<_>>();
+        let chapters = nodes
+            .iter()
+            .filter(|node| node.kind == "chapter")
             .map(|node| node.id)
             .collect::<BTreeSet<_>>();
         Ok(self
@@ -30712,7 +30724,9 @@ impl AppState {
             .into_iter()
             .filter(|(destination, _)| match destination {
                 OutlineDestination::Book => true,
-                OutlineDestination::Structural(id) => sections.contains(id),
+                OutlineDestination::Structural(id) => {
+                    sections.contains(id) || (moving_kind == "section" && chapters.contains(id))
+                }
                 OutlineDestination::Scene(_) => false,
             })
             .collect())
@@ -77243,6 +77257,14 @@ mod tests {
         let chapter = app
             .create_chapter(Some(first_section), "Chapter One", 0)
             .unwrap();
+        let nested_section = app
+            .create_structural_node(
+                Some(first_section),
+                story_core::NodeKind::Section,
+                "Nested Section",
+                1,
+            )
+            .unwrap();
         let scene = app.create_scene(chapter, "Opening", 0).unwrap();
         let nested_scene = app
             .create_scene_under_scene(scene, "Legacy child", 0)
@@ -77263,10 +77285,25 @@ mod tests {
                 .iter()
                 .all(|(destination, _)| match destination {
                     OutlineDestination::Book => true,
-                    OutlineDestination::Structural(id) =>
-                        *id == first_section || *id == second_section,
+                    OutlineDestination::Structural(id) => {
+                        *id == first_section || *id == second_section || *id == nested_section
+                    }
                     OutlineDestination::Scene(_) => false,
                 })
+        );
+
+        let section_destinations = state
+            .author_structural_move_destinations(nested_section)
+            .unwrap();
+        assert!(
+            section_destinations.iter().any(|(destination, _)| {
+                *destination == OutlineDestination::Structural(chapter)
+            })
+        );
+        assert!(
+            section_destinations
+                .iter()
+                .all(|(destination, _)| !matches!(destination, OutlineDestination::Scene(_)))
         );
 
         let scene_destinations = state.author_scene_move_destinations(nested_scene).unwrap();
@@ -81073,7 +81110,7 @@ mod tests {
     }
 
     #[test]
-    fn outline_reordering_never_uses_a_chapter_as_a_parent_for_a_section() {
+    fn outline_reordering_allows_sections_under_chapters_per_the_approved_matrix() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
         let first_section = app.create_section("Part One", 0).unwrap();
@@ -81085,8 +81122,8 @@ mod tests {
                 0,
             )
             .unwrap();
-        let invalid_parent = app.create_chapter(None, "Chapter", 1).unwrap();
-        let valid_parent = app.create_section("Part Two", 2).unwrap();
+        let chapter_parent = app.create_chapter(None, "Chapter", 1).unwrap();
+        let section_parent = app.create_section("Part Two", 2).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.switch(Workspace::Outline);
         state.refresh().unwrap();
@@ -81095,10 +81132,17 @@ mod tests {
             .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == moving))
             .unwrap();
 
+        let destinations = state.author_structural_move_destinations(moving).unwrap();
+        assert!(destinations.iter().any(|(destination, _)| {
+            *destination == OutlineDestination::Structural(chapter_parent)
+        }));
+        assert!(destinations.iter().any(|(destination, _)| {
+            *destination == OutlineDestination::Structural(section_parent)
+        }));
+
         let destination = state.outline_move_destination(true).unwrap();
         assert_eq!(destination.0, moving);
-        assert_eq!(destination.1, Some(valid_parent));
-        assert_ne!(destination.1, Some(invalid_parent));
+        assert_eq!(destination.1, Some(chapter_parent));
 
         state.move_selected_outline_item(true).unwrap();
         let moved = state
@@ -81108,7 +81152,7 @@ mod tests {
             .into_iter()
             .find(|node| node.id == moving)
             .unwrap();
-        assert_eq!(moved.parent_id, Some(valid_parent));
+        assert_eq!(moved.parent_id, Some(chapter_parent));
     }
 
     #[test]
