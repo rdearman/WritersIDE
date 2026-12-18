@@ -1,3 +1,27 @@
+# 18 December 2026 — 64 KiB production rendering latency correction
+
+Pushed implementation `489200a2` replaces a per-line full-projection scan in
+editor rendering with a source-range lookup for block-quote detection. The
+production Linux PTY now seeds 65,542 bytes and exercises 60 visible edit /
+backspace cycles plus 60 independently rendered navigation events. On the
+release-profile binary, p95 edit input-to-visible output is 28.6 ms, draw is
+10.3 ms; navigation event-to-render is 34.4 ms, draw is 17.8 ms, handler is
+17.1 ms. This is synthetic local PTY evidence, not sustained human, SSH or
+Windows Terminal acceptance. Debug-profile p95 was 220.3 ms visible edit and
+125.6 ms draw, so profile matters.
+
+The probe now waits for changes in the reconstructed screen because terminal
+diff output may contain only the changed cell; it also waits for an output
+update after each navigation input instead of queuing a fixed burst. The full
+release-profile PTY passes 1/1 (9.32 s). The existing block-quote rendered and
+persistence unit test passes; strict terminal Clippy, formatting, PTY Python
+syntax and diff checks pass. The first optimized build hit a stale local
+November `story-core` `.rmeta`; removing that single generated cache file set
+forced a rebuild, after which optimized build and PTY passed. This was local
+build-cache state, not a source change. Full T4 and human acceptance remain
+open. Alpha 167 is still the latest immutable package and does not contain
+this correction.
+
 # 18 December 2026 — Character Reference workflow correction
 
 A focused #121 author journey, fixed and pushed in `68496fbe`, exposed two real interface defects: Character

@@ -1,5 +1,44 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 167)
 
+## Resume checkpoint — 18 December 2026, 15:23 UTC
+
+Latest pushed source is `489200a2` (`perf(terminal): avoid repeated full
+projection scans`). Alpha 167 remains the latest immutable package from
+`d3af1f166fdd42d74a13ce00fd282eec19faa412`; `current-test` still launches
+Alpha 167. The new Character Reference correction and this renderer correction
+are not in that package. Human acceptance and full T4 remain open.
+
+The renderer no longer scans every projected grapheme for every manuscript
+line when detecting block-quote rows. A 64 KiB synthetic manuscript exposed
+the former repeated full projection scan. The full production PTY probe now
+reconstructs visible terminal state (rather than requiring unchanged text to
+be retransmitted in a terminal diff) and waits for rendered output between
+navigation events. On the release-profile binary, 60 edit/backspace and 60
+navigation samples pass: edit input-to-visible p95 28.6 ms, edit draw p95
+10.3 ms, navigation event-to-render p95 34.4 ms, navigation draw p95 17.8 ms,
+and navigation handler p95 17.1 ms. The same workload in the debug test
+profile measured edit visible p95 220.3 ms and draw p95 125.6 ms. These are
+synthetic Linux PTY measurements, not sustained human or Windows Terminal/SSH
+acceptance. Quote rendering regression passes; strict terminal Clippy, format,
+Python syntax and diff checks pass. Exact command:
+
+```sh
+cargo test --release --offline -p writers-ide-terminal --test pty_smoke production_pty_latency_probe_measures_visible_edits_and_navigation -- --exact --nocapture
+```
+
+A stale local November `story-core` release metadata artifact initially made
+`cargo build --release` report missing current public types. Removing that
+single generated cache artifact caused Cargo to rebuild the current crate; the
+optimized terminal build and release PTY then passed. No source or project data
+was removed. Full T4 was not run. Latest GitHub checks found no new author
+comments on #105, #120 or #121 since the recorded 09:38/14:13/14:35 updates.
+
+**Next:** continue the retained Beta 1 author workflow backlog, checking #105
+and functional-owner issues at the next coherent checkpoint. At the next
+push/package checkpoint around 16:04 UTC, build the latest pushed revision if
+it is not already packaged; preserve Alpha 167 and keep T4/human gates open.
+Do not stage `.serena/`, `UAT/` or generated Python cache paths.
+
 ## Resume checkpoint — 18 December 2026, 14:11 UTC
 
 **Packaged source:** `d3af1f166fdd42d74a13ce00fd282eec19faa412`, Alpha UAT 167
