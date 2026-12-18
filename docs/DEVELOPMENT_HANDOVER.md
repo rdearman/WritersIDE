@@ -43,6 +43,22 @@ still needs production package/human verification. Continue auditing the
 remaining non-editor workspaces through this common dispatch path, prioritizing
 author-facing panes over decorative views.
 
+## Current implementation — inactive Analytics pane
+
+The same shared renderer audit found that Analytics became a generic
+placeholder whenever another pane held focus. Its data builder also read the
+selected-passage snapshot through the focused-pane alias, so an unfocused
+Analytics pane could lose its own snapshot. The Analytics row builder is now
+shared by focused and inactive rendering and accepts the pane whose local
+selection snapshot it should include. Inactive rendering uses that registered
+pane's selected category/result, expanded categories, scroll and result-focus
+state. A TestBackend regression renders a pane-local selected-passage report
+while an Editor pane holds focus (1/1); the adjacent selected-passage
+readability regression passes (1/1), terminal strict Clippy, formatting and
+diff checks pass. This is focused rendering evidence, not a production PTY or
+human acceptance. Package Alpha 174 predates this correction; package the next
+coherent pushed checkpoint for retest.
+
 ## Previous coherent checkpoint — Alpha 172 (`dcae64e4`)
 
 ## Latest pane-render follow-up — `71497073`

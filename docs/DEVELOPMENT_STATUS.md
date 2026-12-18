@@ -1,5 +1,16 @@
 # 18 December 2026 — inactive registered-workspace rendering
 
+## Current uncommitted checkpoint — Analytics pane rendering
+
+After Alpha 174, the shared inactive-pane renderer audit found that an unfocused
+Analytics pane displayed a placeholder and used the focused pane's selected
+passage snapshot. Focused and inactive views now share report construction and
+the inactive pane supplies its own snapshot and navigation state. The focused
+TestBackend renderer and selected-passage readability regressions pass (1/1
+each); strict terminal Clippy, formatting and diff checks pass. Alpha 174 does
+not contain this correction. No T4 or human acceptance is claimed; package it
+at the next coherent pushed checkpoint.
+
 Current package: Alpha 174 from `891cceb8eb8b9a8628ebfd354cf2688aa76222c3`
 (`test-builds/alpha-uat-174-891cceb`); `current-test` points to it. Clean
 isolated release build, synthetic database integrity, diagnostic/start/clean-exit,

@@ -51783,6 +51783,22 @@ fn draw_registered_inactive_pane(
         );
         return;
     }
+    if pane.workspace == Workspace::Analytics {
+        let outer = pane_frame(number, Workspace::Analytics.pane_title(), false);
+        let inner = outer.inner(pane_area);
+        f.render_widget(outer, pane_area);
+        let rows = analytics_workspace_items(state, Some(pane));
+        draw_analytics_browser(
+            f,
+            inner,
+            &rows,
+            pane.selected,
+            pane.analytics_selected_result.as_deref(),
+            &pane.analytics_expanded_categories,
+            (pane.scroll, pane.analytics_results_focused),
+        );
+        return;
+    }
     if pane.workspace == Workspace::Characters && pane.source_key == "workspace:character-matrix" {
         draw_character_relationship_matrix_for_pane(
             f,
@@ -65650,6 +65666,357 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
         .collect()
 }
 
+fn analytics_workspace_items(s: &AppState, pane: Option<&PaneState>) -> Vec<String> {
+    let mut data = match s.app.analytics_dataset() {
+        Ok(data) => data,
+        Err(error) => return vec![format!("Analysis unavailable: {error}")],
+    };
+    for scene in &mut data {
+        let id = match uuid::Uuid::parse_str(&scene.scene_id) {
+            Ok(id) => SceneId(id),
+            Err(error) => return vec![format!("Analysis unavailable: {error}")],
+        };
+        scene.actual_words = s.displayed_scene_words(id, scene.actual_words);
+    }
+    let units = match s.app.list_content_units(false) {
+        Ok(units) => units,
+        Err(error) => return vec![format!("Analysis unavailable: {error}")],
+    };
+    let structural_nodes = match s.app.list_structural_nodes() {
+        Ok(nodes) => nodes,
+        Err(error) => return vec![format!("Analysis unavailable: {error}")],
+    };
+    let names = structural_nodes
+        .iter()
+        .filter(|node| node.kind == "chapter")
+        .map(|node| (node.id.to_string(), node.title.clone()))
+        .collect::<BTreeMap<_, _>>();
+    let containers = structural_nodes
+        .iter()
+        .filter(|node| matches!(node.kind.as_str(), "section" | "group" | "chapter"))
+        .map(|node| {
+            let kind = if matches!(node.kind.as_str(), "section" | "group") {
+                "Section"
+            } else {
+                "Chapter"
+            };
+            (node.id.to_string(), (kind.to_owned(), node.title.clone()))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let scene_containers = match s.app.list_scenes(false) {
+        Ok(scenes) => scenes
+            .into_iter()
+            .map(|scene| {
+                (
+                    scene.scene.id.to_string(),
+                    ("Scene".to_owned(), scene.scene.title),
+                )
+            })
+            .collect::<Vec<_>>(),
+        Err(error) => return vec![format!("Analysis unavailable: {error}")],
+    };
+    let containers = containers
+        .into_iter()
+        .chain(scene_containers)
+        .collect::<BTreeMap<_, _>>();
+    let total = data
+        .iter()
+        .map(|scene| u64::from(scene.actual_words))
+        .chain(
+            units
+                .iter()
+                .map(|unit| u64::from(s.displayed_content_unit_words(unit))),
+        )
+        .sum::<u64>()
+        .min(u64::from(u32::MAX)) as u32;
+    let draft = s
+        .scenes
+        .iter()
+        .filter(|x| matches!(x.2, SceneStatus::DraftComplete | SceneStatus::Complete))
+        .count();
+    let target = s.app.get_project().ok().and_then(|p| p.target_words);
+    let chronology_enabled = s
+        .app
+        .chronology_preferences()
+        .map(|preferences| preferences.enabled)
+        .unwrap_or(false);
+    let mut rows = analytics_report_rows(&data, target, total, draft, chronology_enabled);
+    let mut status_rows = analytics_scene_status_rows(&s.app);
+    status_rows.extend(analytics_publication_inclusion_rows(&s.app, &data));
+    status_rows.extend(analytics_prose_inclusion_rows(
+        &s.app,
+        &units
+            .iter()
+            .map(|unit| {
+                (
+                    unit.id,
+                    unit.title.clone(),
+                    s.displayed_content_unit_words(unit),
+                )
+            })
+            .collect::<Vec<_>>(),
+    ));
+    status_rows.extend(analytics_pov_distribution_rows(&data));
+    if let Some(index) = rows
+        .iter()
+        .position(|row| row.starts_with("Character appearance heatmap"))
+    {
+        rows.splice(index..index, status_rows);
+    }
+    let plotlines = match s.app.list_plotlines() {
+        Ok(plotlines) => plotlines
+            .into_iter()
+            .map(|plotline| (plotline.id.to_string(), plotline.name))
+            .collect::<Vec<_>>(),
+        Err(error) => return vec![format!("Analysis unavailable: {error}")],
+    };
+    rows.extend(analytics_plotline_coverage_rows(&data, &plotlines));
+    let placements = match s.app.list_scene_placement_summaries(false) {
+        Ok(placements) => placements
+            .into_iter()
+            .map(|placement| {
+                let parent_id = placement
+                    .parent_id
+                    .map(|id| id.to_string())
+                    .or_else(|| placement.parent_scene_id.map(|id| id.to_string()));
+                (placement.scene_id.to_string(), parent_id)
+            })
+            .collect::<BTreeMap<_, _>>(),
+        Err(error) => return vec![format!("Analysis unavailable: {error}")],
+    };
+    rows.extend(analytics_plotline_container_progress_rows(
+        &data,
+        &plotlines,
+        &containers,
+        &placements,
+    ));
+    let characters = match s.app.list_characters() {
+        Ok(characters) => characters
+            .into_iter()
+            .map(|character| (character.id.to_string(), character.name))
+            .collect::<Vec<_>>(),
+        Err(error) => return vec![format!("Analysis unavailable: {error}")],
+    };
+    let character_coverage = analytics_character_coverage_rows(&data, &characters);
+    // Put the complete character summary near the top of the report so
+    // it remains immediately visible in the ordinary split layout.
+    if let Some(index) = rows
+        .iter()
+        .position(|row| row.starts_with("Character appearance heatmap"))
+    {
+        rows.splice(index..index, character_coverage);
+    }
+    let character_timeline = analytics_character_timeline_rows(&data, &characters);
+    if let Some(index) = rows
+        .iter()
+        .position(|row| row.starts_with("Subplot gaps ·"))
+    {
+        rows.splice(index..index, character_timeline);
+    }
+    rows.extend(analytics_parallel_character_event_rows(&s.app, &characters));
+    rows.extend(analytics_character_conflict_rows(&s.app, &data));
+    let locations = match s.app.list_locations() {
+        Ok(locations) => locations
+            .into_iter()
+            .map(|location| (location.id.to_string(), location.name))
+            .collect::<Vec<_>>(),
+        Err(error) => return vec![format!("Analysis unavailable: {error}")],
+    };
+    rows.extend(analytics_location_coverage_rows(&data, &locations));
+    rows.extend(analytics_location_transition_rows(&s.app));
+    let chapter_prose = units
+        .iter()
+        .filter(|unit| unit.kind == story_core::ContentUnitKind::ChapterBody)
+        .filter_map(|unit| {
+            unit.parent_id.map(|parent| {
+                (
+                    parent.to_string(),
+                    s.displayed_content_unit_words(unit),
+                    unit.target_words,
+                )
+            })
+        })
+        .collect::<Vec<_>>();
+    rows.extend(analytics_chapter_progress_rows(
+        &data,
+        &chapter_prose,
+        &names,
+    ));
+    rows.extend(analytics_scene_length_rows(&data));
+    rows.extend(analytics_scene_purpose_rows(&s.app, &data));
+    let project = match s.app.get_project() {
+        Ok(project) => project,
+        Err(error) => return vec![format!("Linguistic analysis unavailable: {error}")],
+    };
+    let mut manuscript_by_language = BTreeMap::<String, Vec<String>>::new();
+    let mut document_readability = Vec::new();
+    let mut readability_documents = Vec::new();
+    for scene in &data {
+        let Ok(uuid) = uuid::Uuid::parse_str(&scene.scene_id) else {
+            return vec![format!(
+                "Linguistic analysis unavailable: invalid scene identity {}",
+                scene.scene_id
+            )];
+        };
+        let scene_id = SceneId(uuid);
+        let language = match s.app.get_scene(scene_id) {
+            Ok(scene) => scene.scene.effective_language_code(&project).to_owned(),
+            Err(error) => {
+                return vec![format!(
+                    "Linguistic analysis unavailable: could not read language for scene {}: {error}",
+                    scene.title
+                )];
+            }
+        };
+        let buffer_key = format!("scene:{scene_id}");
+        let text = if let Some(buffer) = s.editor.get_buffer(&buffer_key) {
+            buffer.lines().join("\n")
+        } else {
+            match s.app.load_scene_text(scene_id) {
+                Ok((text, _)) => text,
+                Err(error) => {
+                    return vec![format!(
+                        "Linguistic analysis unavailable: could not read scene {}: {error}",
+                        scene.title
+                    )];
+                }
+            }
+        };
+        document_readability.extend(analytics_document_readability_rows(
+            &format!("Scene · {}", scene.title),
+            &language,
+            &text,
+        ));
+        let parent = match scene.chapter_id.as_deref() {
+            Some(parent) => match uuid::Uuid::parse_str(parent) {
+                Ok(parent) => Some(story_core::NodeId(parent)),
+                Err(error) => {
+                    return vec![format!(
+                        "Linguistic analysis unavailable: invalid parent identity for scene {}: {error}",
+                        scene.title
+                    )];
+                }
+            },
+            None => None,
+        };
+        readability_documents.push(AnalyticsReadabilityDocument {
+            title: scene.title.clone(),
+            kind: "Scene",
+            parent,
+            language: language.clone(),
+            text: text.clone(),
+        });
+        manuscript_by_language
+            .entry(language)
+            .or_default()
+            .push(text);
+    }
+    for unit in &units {
+        let language = unit.effective_language_code(&project).to_owned();
+        let buffer_key = format!("content-unit:{}", unit.id);
+        let text = if let Some(buffer) = s.editor.get_buffer(&buffer_key) {
+            buffer.lines().join("\n")
+        } else {
+            match s.app.load_content_unit_text(unit.id) {
+                Ok((text, _)) => text,
+                Err(error) => {
+                    return vec![format!(
+                        "Linguistic analysis unavailable: could not read prose document {}: {error}",
+                        unit.title
+                    )];
+                }
+            }
+        };
+        document_readability.extend(analytics_document_readability_rows(
+            &format!("Prose document · {}", unit.title),
+            &language,
+            &text,
+        ));
+        readability_documents.push(AnalyticsReadabilityDocument {
+            title: unit.title.clone(),
+            kind: "Prose document",
+            parent: unit.parent_id,
+            language: language.clone(),
+            text: text.clone(),
+        });
+        manuscript_by_language
+            .entry(language)
+            .or_default()
+            .push(text);
+    }
+    for (language, documents) in manuscript_by_language {
+        rows.extend(analytics_readability_rows(
+            &language,
+            &documents.join("\n\n"),
+        ));
+    }
+    let structural_nodes = match s.app.list_structural_nodes() {
+        Ok(nodes) => nodes,
+        Err(error) => return vec![format!("Linguistic analysis unavailable: {error}")],
+    };
+    rows.extend(analytics_chapter_readability_rows(
+        &structural_nodes,
+        &readability_documents,
+    ));
+    if let Some(snapshot) = pane.and_then(|pane| pane.analytics_selection_snapshot.as_ref()) {
+        rows.extend(analytics_selection_readability_rows(snapshot));
+    }
+    rows.extend(document_readability);
+    let budget_units = units
+        .iter()
+        .cloned()
+        .map(|mut unit| {
+            unit.actual_words = s.displayed_content_unit_words(&unit);
+            unit
+        })
+        .collect::<Vec<_>>();
+    rows.extend(analytics_hierarchical_word_budget_rows(
+        &s.app,
+        &data,
+        &budget_units,
+    ));
+    rows.extend(analytics_structural_custom_metadata_rows(s));
+    rows.extend(analytics_required_metadata_completeness_rows(s));
+    rows.extend(analytics_content_composition_rows(s, &data));
+    rows.extend(analytics_issue_rows(&s.app));
+    rows.extend(analytics_research_coverage_rows(&s.app));
+    let prose_documents = match analytics_prose_documents(s) {
+        Ok(documents) => documents,
+        Err(error) => {
+            return vec![format!("Manuscript document analysis unavailable: {error}")];
+        }
+    };
+    rows.extend(analytics_figures_and_tables_rows(&prose_documents));
+    rows.extend(analytics_heading_hierarchy_rows(&prose_documents));
+    rows.extend(writing_goal_graph_rows(&s.app));
+    rows.extend(challenge_progress_rows(
+        &s.app.list_writing_challenges().unwrap_or_default(),
+    ));
+    rows.extend(challenge_hall_rows(
+        &s.app.list_writing_challenges().unwrap_or_default(),
+    ));
+    rows.extend(daily_writing_rows(
+        &s.app.list_writing_challenges().unwrap_or_default(),
+    ));
+    rows.extend(challenge_streak_rows(
+        &s.app.list_writing_challenges().unwrap_or_default(),
+        time::OffsetDateTime::now_utc()
+            .unix_timestamp()
+            .div_euclid(86_400),
+    ));
+    let sessions = s.app.list_writing_sessions().unwrap_or_default();
+    rows.extend(daily_session_rows(&sessions));
+    rows.extend(writing_streak_rows(
+        &sessions,
+        time::OffsetDateTime::now_utc()
+            .unix_timestamp()
+            .div_euclid(86_400),
+    ));
+    rows.extend(scene_writing_rows(&sessions, &data));
+    rows.extend(coverage_report_rows(s.app.project_root(), &data));
+    rows
+}
+
 fn workspace_items(s: &AppState) -> Vec<String> {
     if s.workspace == Workspace::Series {
         if let Some(wizard) = s.scrivener_import.as_ref() {
@@ -65927,359 +66294,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
                     .collect()
             }
         }
-        Workspace::Analytics => {
-            let mut data = match s.app.analytics_dataset() {
-                Ok(data) => data,
-                Err(error) => return vec![format!("Analysis unavailable: {error}")],
-            };
-            for scene in &mut data {
-                let id = match uuid::Uuid::parse_str(&scene.scene_id) {
-                    Ok(id) => SceneId(id),
-                    Err(error) => return vec![format!("Analysis unavailable: {error}")],
-                };
-                scene.actual_words = s.displayed_scene_words(id, scene.actual_words);
-            }
-            let units = match s.app.list_content_units(false) {
-                Ok(units) => units,
-                Err(error) => return vec![format!("Analysis unavailable: {error}")],
-            };
-            let structural_nodes = match s.app.list_structural_nodes() {
-                Ok(nodes) => nodes,
-                Err(error) => return vec![format!("Analysis unavailable: {error}")],
-            };
-            let names = structural_nodes
-                .iter()
-                .filter(|node| node.kind == "chapter")
-                .map(|node| (node.id.to_string(), node.title.clone()))
-                .collect::<BTreeMap<_, _>>();
-            let containers = structural_nodes
-                .iter()
-                .filter(|node| matches!(node.kind.as_str(), "section" | "group" | "chapter"))
-                .map(|node| {
-                    let kind = if matches!(node.kind.as_str(), "section" | "group") {
-                        "Section"
-                    } else {
-                        "Chapter"
-                    };
-                    (node.id.to_string(), (kind.to_owned(), node.title.clone()))
-                })
-                .collect::<BTreeMap<_, _>>();
-            let scene_containers = match s.app.list_scenes(false) {
-                Ok(scenes) => scenes
-                    .into_iter()
-                    .map(|scene| {
-                        (
-                            scene.scene.id.to_string(),
-                            ("Scene".to_owned(), scene.scene.title),
-                        )
-                    })
-                    .collect::<Vec<_>>(),
-                Err(error) => return vec![format!("Analysis unavailable: {error}")],
-            };
-            let containers = containers
-                .into_iter()
-                .chain(scene_containers)
-                .collect::<BTreeMap<_, _>>();
-            let total = data
-                .iter()
-                .map(|scene| u64::from(scene.actual_words))
-                .chain(
-                    units
-                        .iter()
-                        .map(|unit| u64::from(s.displayed_content_unit_words(unit))),
-                )
-                .sum::<u64>()
-                .min(u64::from(u32::MAX)) as u32;
-            let draft = s
-                .scenes
-                .iter()
-                .filter(|x| matches!(x.2, SceneStatus::DraftComplete | SceneStatus::Complete))
-                .count();
-            let target = s.app.get_project().ok().and_then(|p| p.target_words);
-            let chronology_enabled = s
-                .app
-                .chronology_preferences()
-                .map(|preferences| preferences.enabled)
-                .unwrap_or(false);
-            let mut rows = analytics_report_rows(&data, target, total, draft, chronology_enabled);
-            let mut status_rows = analytics_scene_status_rows(&s.app);
-            status_rows.extend(analytics_publication_inclusion_rows(&s.app, &data));
-            status_rows.extend(analytics_prose_inclusion_rows(
-                &s.app,
-                &units
-                    .iter()
-                    .map(|unit| {
-                        (
-                            unit.id,
-                            unit.title.clone(),
-                            s.displayed_content_unit_words(unit),
-                        )
-                    })
-                    .collect::<Vec<_>>(),
-            ));
-            status_rows.extend(analytics_pov_distribution_rows(&data));
-            if let Some(index) = rows
-                .iter()
-                .position(|row| row.starts_with("Character appearance heatmap"))
-            {
-                rows.splice(index..index, status_rows);
-            }
-            let plotlines = match s.app.list_plotlines() {
-                Ok(plotlines) => plotlines
-                    .into_iter()
-                    .map(|plotline| (plotline.id.to_string(), plotline.name))
-                    .collect::<Vec<_>>(),
-                Err(error) => return vec![format!("Analysis unavailable: {error}")],
-            };
-            rows.extend(analytics_plotline_coverage_rows(&data, &plotlines));
-            let placements = match s.app.list_scene_placement_summaries(false) {
-                Ok(placements) => placements
-                    .into_iter()
-                    .map(|placement| {
-                        let parent_id = placement
-                            .parent_id
-                            .map(|id| id.to_string())
-                            .or_else(|| placement.parent_scene_id.map(|id| id.to_string()));
-                        (placement.scene_id.to_string(), parent_id)
-                    })
-                    .collect::<BTreeMap<_, _>>(),
-                Err(error) => return vec![format!("Analysis unavailable: {error}")],
-            };
-            rows.extend(analytics_plotline_container_progress_rows(
-                &data,
-                &plotlines,
-                &containers,
-                &placements,
-            ));
-            let characters = match s.app.list_characters() {
-                Ok(characters) => characters
-                    .into_iter()
-                    .map(|character| (character.id.to_string(), character.name))
-                    .collect::<Vec<_>>(),
-                Err(error) => return vec![format!("Analysis unavailable: {error}")],
-            };
-            let character_coverage = analytics_character_coverage_rows(&data, &characters);
-            // Put the complete character summary near the top of the report so
-            // it remains immediately visible in the ordinary split layout.
-            if let Some(index) = rows
-                .iter()
-                .position(|row| row.starts_with("Character appearance heatmap"))
-            {
-                rows.splice(index..index, character_coverage);
-            }
-            let character_timeline = analytics_character_timeline_rows(&data, &characters);
-            if let Some(index) = rows
-                .iter()
-                .position(|row| row.starts_with("Subplot gaps ·"))
-            {
-                rows.splice(index..index, character_timeline);
-            }
-            rows.extend(analytics_parallel_character_event_rows(&s.app, &characters));
-            rows.extend(analytics_character_conflict_rows(&s.app, &data));
-            let locations = match s.app.list_locations() {
-                Ok(locations) => locations
-                    .into_iter()
-                    .map(|location| (location.id.to_string(), location.name))
-                    .collect::<Vec<_>>(),
-                Err(error) => return vec![format!("Analysis unavailable: {error}")],
-            };
-            rows.extend(analytics_location_coverage_rows(&data, &locations));
-            rows.extend(analytics_location_transition_rows(&s.app));
-            let chapter_prose = units
-                .iter()
-                .filter(|unit| unit.kind == story_core::ContentUnitKind::ChapterBody)
-                .filter_map(|unit| {
-                    unit.parent_id.map(|parent| {
-                        (
-                            parent.to_string(),
-                            s.displayed_content_unit_words(unit),
-                            unit.target_words,
-                        )
-                    })
-                })
-                .collect::<Vec<_>>();
-            rows.extend(analytics_chapter_progress_rows(
-                &data,
-                &chapter_prose,
-                &names,
-            ));
-            rows.extend(analytics_scene_length_rows(&data));
-            rows.extend(analytics_scene_purpose_rows(&s.app, &data));
-            let project = match s.app.get_project() {
-                Ok(project) => project,
-                Err(error) => return vec![format!("Linguistic analysis unavailable: {error}")],
-            };
-            let mut manuscript_by_language = BTreeMap::<String, Vec<String>>::new();
-            let mut document_readability = Vec::new();
-            let mut readability_documents = Vec::new();
-            for scene in &data {
-                let Ok(uuid) = uuid::Uuid::parse_str(&scene.scene_id) else {
-                    return vec![format!(
-                        "Linguistic analysis unavailable: invalid scene identity {}",
-                        scene.scene_id
-                    )];
-                };
-                let scene_id = SceneId(uuid);
-                let language = match s.app.get_scene(scene_id) {
-                    Ok(scene) => scene.scene.effective_language_code(&project).to_owned(),
-                    Err(error) => {
-                        return vec![format!(
-                            "Linguistic analysis unavailable: could not read language for scene {}: {error}",
-                            scene.title
-                        )];
-                    }
-                };
-                let buffer_key = format!("scene:{scene_id}");
-                let text = if let Some(buffer) = s.editor.get_buffer(&buffer_key) {
-                    buffer.lines().join("\n")
-                } else {
-                    match s.app.load_scene_text(scene_id) {
-                        Ok((text, _)) => text,
-                        Err(error) => {
-                            return vec![format!(
-                                "Linguistic analysis unavailable: could not read scene {}: {error}",
-                                scene.title
-                            )];
-                        }
-                    }
-                };
-                document_readability.extend(analytics_document_readability_rows(
-                    &format!("Scene · {}", scene.title),
-                    &language,
-                    &text,
-                ));
-                let parent = match scene.chapter_id.as_deref() {
-                    Some(parent) => match uuid::Uuid::parse_str(parent) {
-                        Ok(parent) => Some(story_core::NodeId(parent)),
-                        Err(error) => {
-                            return vec![format!(
-                                "Linguistic analysis unavailable: invalid parent identity for scene {}: {error}",
-                                scene.title
-                            )];
-                        }
-                    },
-                    None => None,
-                };
-                readability_documents.push(AnalyticsReadabilityDocument {
-                    title: scene.title.clone(),
-                    kind: "Scene",
-                    parent,
-                    language: language.clone(),
-                    text: text.clone(),
-                });
-                manuscript_by_language
-                    .entry(language)
-                    .or_default()
-                    .push(text);
-            }
-            for unit in &units {
-                let language = unit.effective_language_code(&project).to_owned();
-                let buffer_key = format!("content-unit:{}", unit.id);
-                let text = if let Some(buffer) = s.editor.get_buffer(&buffer_key) {
-                    buffer.lines().join("\n")
-                } else {
-                    match s.app.load_content_unit_text(unit.id) {
-                        Ok((text, _)) => text,
-                        Err(error) => {
-                            return vec![format!(
-                                "Linguistic analysis unavailable: could not read prose document {}: {error}",
-                                unit.title
-                            )];
-                        }
-                    }
-                };
-                document_readability.extend(analytics_document_readability_rows(
-                    &format!("Prose document · {}", unit.title),
-                    &language,
-                    &text,
-                ));
-                readability_documents.push(AnalyticsReadabilityDocument {
-                    title: unit.title.clone(),
-                    kind: "Prose document",
-                    parent: unit.parent_id,
-                    language: language.clone(),
-                    text: text.clone(),
-                });
-                manuscript_by_language
-                    .entry(language)
-                    .or_default()
-                    .push(text);
-            }
-            for (language, documents) in manuscript_by_language {
-                rows.extend(analytics_readability_rows(
-                    &language,
-                    &documents.join("\n\n"),
-                ));
-            }
-            let structural_nodes = match s.app.list_structural_nodes() {
-                Ok(nodes) => nodes,
-                Err(error) => return vec![format!("Linguistic analysis unavailable: {error}")],
-            };
-            rows.extend(analytics_chapter_readability_rows(
-                &structural_nodes,
-                &readability_documents,
-            ));
-            if let Some(snapshot) = s
-                .focused_registered_pane()
-                .and_then(|pane| pane.analytics_selection_snapshot.as_ref())
-            {
-                rows.extend(analytics_selection_readability_rows(snapshot));
-            }
-            rows.extend(document_readability);
-            let budget_units = units
-                .iter()
-                .cloned()
-                .map(|mut unit| {
-                    unit.actual_words = s.displayed_content_unit_words(&unit);
-                    unit
-                })
-                .collect::<Vec<_>>();
-            rows.extend(analytics_hierarchical_word_budget_rows(
-                &s.app,
-                &data,
-                &budget_units,
-            ));
-            rows.extend(analytics_structural_custom_metadata_rows(s));
-            rows.extend(analytics_required_metadata_completeness_rows(s));
-            rows.extend(analytics_content_composition_rows(s, &data));
-            rows.extend(analytics_issue_rows(&s.app));
-            rows.extend(analytics_research_coverage_rows(&s.app));
-            let prose_documents = match analytics_prose_documents(s) {
-                Ok(documents) => documents,
-                Err(error) => {
-                    return vec![format!("Manuscript document analysis unavailable: {error}")];
-                }
-            };
-            rows.extend(analytics_figures_and_tables_rows(&prose_documents));
-            rows.extend(analytics_heading_hierarchy_rows(&prose_documents));
-            rows.extend(writing_goal_graph_rows(&s.app));
-            rows.extend(challenge_progress_rows(
-                &s.app.list_writing_challenges().unwrap_or_default(),
-            ));
-            rows.extend(challenge_hall_rows(
-                &s.app.list_writing_challenges().unwrap_or_default(),
-            ));
-            rows.extend(daily_writing_rows(
-                &s.app.list_writing_challenges().unwrap_or_default(),
-            ));
-            rows.extend(challenge_streak_rows(
-                &s.app.list_writing_challenges().unwrap_or_default(),
-                time::OffsetDateTime::now_utc()
-                    .unix_timestamp()
-                    .div_euclid(86_400),
-            ));
-            let sessions = s.app.list_writing_sessions().unwrap_or_default();
-            rows.extend(daily_session_rows(&sessions));
-            rows.extend(writing_streak_rows(
-                &sessions,
-                time::OffsetDateTime::now_utc()
-                    .unix_timestamp()
-                    .div_euclid(86_400),
-            ));
-            rows.extend(scene_writing_rows(&sessions, &data));
-            rows.extend(coverage_report_rows(s.app.project_root(), &data));
-            rows
-        }
+        Workspace::Analytics => analytics_workspace_items(s, s.focused_registered_pane()),
         Workspace::Research if s.proposal_review_active => s.proposal_review_rows.clone(),
         Workspace::Research => s
             .app
@@ -96813,6 +96828,91 @@ mod tests {
             .collect::<String>();
         assert!(rendered.contains("Story Bible"), "{rendered}");
         assert!(rendered.contains("Character · Ilyra Sen"), "{rendered}");
+    }
+
+    #[test]
+    fn inactive_analytics_pane_uses_its_own_selection_snapshot_and_expansion() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        app.create_scene(chapter, "Analysis scene", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let layout = state.pane_layout.clone().unwrap();
+        let analytics_pane = layout.panes()[0];
+        let editor_pane = layout.panes()[1];
+        {
+            let pane = state.pane_states.get_mut(analytics_pane).unwrap();
+            pane.workspace = Workspace::Analytics;
+            pane.source_key = workspace_source_key(Workspace::Analytics);
+            pane.analytics_expanded_categories
+                .insert("Linguistic Analysis".into());
+            pane.analytics_selection_snapshot = Some(AnalyticsSelectionSnapshot {
+                source_label: "INACTIVE-PANE-SNAPSHOT".into(),
+                language: "en-GB".into(),
+                text: "A unique passage belongs only to this Analytics pane.".into(),
+            });
+        }
+        let analytics_pane_state = state.pane_states.get(analytics_pane).unwrap();
+        let rows = analytics_workspace_items(&state, Some(analytics_pane_state));
+        let sections = analytics_sections(&rows);
+        let navigation = analytics_navigation_entries(
+            &sections,
+            &analytics_pane_state.analytics_expanded_categories,
+        );
+        let selected_category = navigation
+            .iter()
+            .position(|entry| {
+                let (title, _) = analytics_selected_rows(&sections, Some(entry));
+                title.ends_with("Selected passage")
+            })
+            .expect("the pane snapshot creates a Selected passage subsection");
+        let (_, selected_rows) =
+            analytics_selected_rows(&sections, navigation.get(selected_category));
+        let selected_result = selected_rows
+            .iter()
+            .find(|row| row.contains("INACTIVE-PANE-SNAPSHOT"))
+            .expect("the selected subsection contains its pane-local snapshot")
+            .clone();
+        {
+            let pane = state.pane_states.get_mut(analytics_pane).unwrap();
+            pane.selected = selected_category;
+            pane.analytics_selected_result = Some(selected_result);
+        }
+        assert!(state.focus_manual_pane(editor_pane));
+        assert_eq!(state.workspace, Workspace::Editor);
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
+        terminal
+            .draw(|frame| {
+                draw_registered_inactive_pane(
+                    frame,
+                    &mut state,
+                    analytics_pane,
+                    Rect::new(0, 0, 110, 40),
+                    &layout,
+                );
+            })
+            .unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Analytics"), "{rendered}");
+        assert!(rendered.contains("Selected passage"), "{rendered}");
+        assert!(rendered.contains("INACTIVE-PANE-SNAPSHOT"), "{rendered}");
     }
 
     #[test]
