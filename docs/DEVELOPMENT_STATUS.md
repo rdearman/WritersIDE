@@ -12811,6 +12811,11 @@ content, and the external Unicode review test chooses the explicit exit-anyway
 path when external conflict makes a consistent backup impossible. Both PTYs
 pass individually, preserving recovery and conflict checks. Strict terminal
 Clippy, formatting, Python syntax and diff checks pass. Human acceptance remains
-open; no full T4 rerun has been started. Current next task: commit the harness
-corrections, then isolate another reproducible Beta 1 authoring failure from
-the retained T4 log.
+open; no full T4 rerun has been started. Current next task: isolate another
+reproducible Beta 1 authoring failure from the retained T4 log.
+
+The literal-tab projection regression is corrected: leading-tab documents now
+use the source-preserving inline projection so the tab remains visible at the
+configured width. Story-document 48/48 and focused indentation PTYs 2/2 pass;
+strict Clippy, formatting and diff checks pass. Human acceptance and full T4
+remain open.

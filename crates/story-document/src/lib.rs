@@ -256,20 +256,22 @@ impl SemanticDocument {
                     | SemanticKind::TaskListMarker { .. }
                     | SemanticKind::List { ordered: Some(_) }
             )
-        }) || Parser::new_ext(&self.source, markdown_options())
-            .into_offset_iter()
-            .any(|(event, range)| match event {
-                Event::Text(value) => self.source.get(range) != Some(value.as_ref()),
-                Event::Code(value) => {
-                    let raw = self.source.get(range.clone()).unwrap_or("");
-                    let delimiters = raw.bytes().take_while(|byte| *byte == b'`').count();
-                    delimiters == 0
-                        || raw.bytes().rev().take_while(|byte| *byte == b'`').count() != delimiters
-                        || raw.get(delimiters..raw.len().saturating_sub(delimiters))
-                            != Some(value.as_ref())
-                }
-                _ => false,
-            });
+        }) || self.source.lines().any(|line| line.starts_with('\t'))
+            || Parser::new_ext(&self.source, markdown_options())
+                .into_offset_iter()
+                .any(|(event, range)| match event {
+                    Event::Text(value) => self.source.get(range) != Some(value.as_ref()),
+                    Event::Code(value) => {
+                        let raw = self.source.get(range.clone()).unwrap_or("");
+                        let delimiters = raw.bytes().take_while(|byte| *byte == b'`').count();
+                        delimiters == 0
+                            || raw.bytes().rev().take_while(|byte| *byte == b'`').count()
+                                != delimiters
+                            || raw.get(delimiters..raw.len().saturating_sub(delimiters))
+                                != Some(value.as_ref())
+                    }
+                    _ => false,
+                });
 
         let projected_source = ProjectionMarkdown::from_source(&self.source);
 
@@ -4184,6 +4186,32 @@ output = "exports/old.md"
                     == projection.text[item.display.start..item.display.end]
             );
         }
+    }
+
+    #[test]
+    fn rendered_projection_preserves_leading_tab_indentation() {
+        let source = "\tINDENTED-PROSE remains indented.\n\nA **bold** line.";
+        let projection = SemanticDocument::parse(source).editable_projection();
+
+        assert_eq!(projection.mode, ProjectionMode::Rendered);
+        assert_eq!(
+            projection.text,
+            "\tINDENTED-PROSE remains indented.\n\nA bold line."
+        );
+        assert!(projection.graphemes.iter().all(|item| {
+            source[item.source.start..item.source.end]
+                == projection.text[item.display.start..item.display.end]
+        }));
+        let bold = projection.text.find("bold").unwrap();
+        assert!(
+            projection
+                .graphemes
+                .iter()
+                .find(|item| item.display.start == bold)
+                .unwrap()
+                .style
+                .bold
+        );
     }
 
     #[test]

@@ -7903,3 +7903,19 @@ production backup-before-close PTY passes 1/1. The next release checkpoint is
 to commit/push this correction and restart full serial T4 from that exact
 commit. Do not claim T4 until the complete workspace and production PTY phases
 finish. Human acceptance remains separate and open.
+
+## 18 December 2026 — Literal-tab rendering correction
+
+The production PTY regression `literal_tab_indentation_is_visible_in_rendered_terminal_with_formatting_marks_off_and_on`
+showed that semantic Markdown projection interpreted an authored leading tab as
+an indented code block and dropped the tab from the display projection. The
+projection now uses its existing source-preserving inline-formatting fallback
+for documents containing leading-tab lines. This preserves visible tab width
+and formatting-mark behavior without rewriting the manuscript; inline styles
+elsewhere in the document remain rendered.
+
+Verification: story-document tests 48/48; focused production terminal PTYs for
+literal-tab rendering and paragraph indentation 2/2; strict Clippy for
+story-document and writers-ide-terminal, formatting, and diff checks pass.
+The full T4 remains failed/incomplete on the previously recorded revision;
+this is targeted Linux evidence and human acceptance remains open.
