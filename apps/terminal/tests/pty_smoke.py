@@ -435,6 +435,7 @@ def main():
     nested_scene_outline = modes == ["nested-scene-outline"]
     keybinding_menu_route = modes == ["keybinding-menu-route"]
     grammar_unfocused_outline = modes == ["grammar-unfocused-outline"]
+    grammar_shared_origin = modes == ["grammar-shared-origin"]
     character_role_label = modes == ["character-role-label"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
@@ -1475,7 +1476,7 @@ def main():
             print("PTY character role label passed: the participation chooser displays and saves POV explicitly.")
             return
 
-        if grammar_unfocused_outline:
+        if grammar_unfocused_outline or grammar_shared_origin:
             set_size(master, 50, 180)
             screen_rows, screen_columns = 50, 180
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
@@ -1495,13 +1496,22 @@ def main():
             if not wait_for_focused_pane(2, ("Scratch buffer",), timeout=3.0):
                 raise AssertionError("new side-by-side pane did not receive explicit focus")
             choose_pane_view(2, "Outline")
-            if not move_outline_selection_until_in_pane(
+            if grammar_shared_origin:
+                if not move_outline_selection_until_in_pane(
+                    2, lambda row: "Arrival" in row, "down"
+                ):
+                    raise AssertionError("pane 2 could not select the shared Arrival scene")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(2, ("Editor", "They is ready."), timeout=4.0):
+                    raise AssertionError("pane 2 did not open the same Arrival buffer")
+            elif not move_outline_selection_until_in_pane(
                 2, lambda row: "Later" in row, "down"
             ):
                 raise AssertionError("pane 2 could not select Later before Grammar opened")
-            os.write(master, b"\x1c1")
-            if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
-                raise AssertionError("focus did not return to the Arrival editor")
+            if not grammar_shared_origin:
+                os.write(master, b"\x1c1")
+                if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                    raise AssertionError("focus did not return to the Arrival editor")
 
             menu_start = open_global_menu_category("Review")
             select_visible_menu_item("Grammar Check")
@@ -1515,6 +1525,39 @@ def main():
                 )
             if not wait_for_focused_pane(3, ("Grammar · Arrival",), timeout=3.0):
                 raise AssertionError("Grammar activity did not occupy a registered third pane")
+            if grammar_shared_origin:
+                os.write(master, b"\x1b")
+                if not wait_for_focused_pane(2, ("Editor", "They is ready."), timeout=3.0):
+                    raise AssertionError("Grammar Escape did not restore its exact originating pane")
+                menu_start = open_global_menu_category("Review")
+                select_visible_menu_item("Grammar Check")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Grammar review", b"Suggestion: are"), menu_start, timeout=20.0
+                ):
+                    raise AssertionError("Grammar could not be reopened from pane 2")
+                if not wait_for_focused_pane(3, ("Grammar · Arrival",), timeout=3.0):
+                    raise AssertionError("reopened Grammar did not receive focus")
+                os.write(master, b"a")
+                if not wait_for_pane_fragments(2, ("They are ready.",), timeout=5.0):
+                    raise AssertionError("Grammar correction did not follow pane 2's source buffer")
+                if not wait_for_pane_fragments(1, ("They are ready.",), timeout=3.0):
+                    raise AssertionError("shared-buffer correction was not visible in pane 1")
+                os.write(master, b"\x13")
+                if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
+                    raise AssertionError("shared-buffer Grammar correction did not save")
+                if not request_saved_quit():
+                    raise AssertionError("shared-origin Grammar workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after shared-origin Grammar")
+                print("PTY shared-origin Grammar passed: activity return and correction use the originating pane and synchronise the shared buffer.")
+                return
             if not wait_for_pane_fragments(
                 2, ("Later", "Scene: Later"), timeout=3.0
             ):

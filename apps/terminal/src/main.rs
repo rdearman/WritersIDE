@@ -20522,16 +20522,25 @@ impl AppState {
                     PaneOwnership::ApplicationTemporary { origin_pane_id, .. } => *origin_pane_id,
                     PaneOwnership::Author => None,
                 });
-        let source_pane_id = self
-            .pane_states
-            .panes
-            .iter()
-            .find(|pane| {
-                pane.source_key == source_key
-                    && matches!(pane.ownership, PaneOwnership::Author)
-                    && pane.workspace == Workspace::Editor
+        let source_pane_id = origin_pane_id
+            .filter(|pane_id| {
+                self.pane_states.get(*pane_id).is_some_and(|pane| {
+                    pane.source_key == source_key
+                        && matches!(pane.ownership, PaneOwnership::Author)
+                        && pane.workspace == Workspace::Editor
+                })
             })
-            .map(|pane| pane.pane_id)
+            .or_else(|| {
+                self.pane_states
+                    .panes
+                    .iter()
+                    .find(|pane| {
+                        pane.source_key == source_key
+                            && matches!(pane.ownership, PaneOwnership::Author)
+                            && pane.workspace == Workspace::Editor
+                    })
+                    .map(|pane| pane.pane_id)
+            })
             .or_else(|| {
                 origin_pane_id.filter(|pane_id| {
                     self.pane_states
@@ -112722,19 +112731,42 @@ mod tests {
         app.save_scene_text(scene, Some(&hash), original).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
+        let first_author_pane = state.focused_pane_id();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let origin_pane_id = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id != first_author_pane)
+            .expect("split creates a second registered author pane")
+            .pane_id;
+        assert!(state.focus_manual_pane(origin_pane_id));
+        state.open_scene(scene).unwrap();
+        assert_eq!(
+            state.pane_states.get(origin_pane_id).unwrap().source_key,
+            format!("scene:{scene}")
+        );
         state
             .dispatch_registered_command_id("proofread.grammar-check")
             .unwrap();
+        let review_pane_id = state.focused_pane_id();
         let unrelated_buffer_id = "scratch-buffer:99";
         state.editor.seed_loaded_buffer(
             unrelated_buffer_id,
             vec!["unrelated scratch text".to_owned()],
         );
         state.editor.activate(unrelated_buffer_id);
-        // Capture non-default view state after the Grammar pane is created;
-        // focus transfer during activity startup is outside this assertion.
-        state.pane_states.get_mut(1).unwrap().cursor = (0, 2);
-        state.pane_states.get_mut(1).unwrap().editor_selection = Some((0, 1));
+        // The review must follow its exact originating pane when two panes
+        // share the same document buffer; it must not choose the first pane
+        // merely because that pane has the same buffer identity.
+        state.pane_states.get_mut(origin_pane_id).unwrap().cursor = (0, 2);
+        state
+            .pane_states
+            .get_mut(origin_pane_id)
+            .unwrap()
+            .editor_selection = Some((0, 1));
 
         state.accept_selected_proofreading_finding().unwrap();
 
@@ -112757,7 +112789,6 @@ mod tests {
                 .0
                 .contains("They are ready.")
         );
-        let review_pane_id = state.focused_pane_id();
         assert_ne!(review_pane_id, 1, "the Grammar review must retain focus");
         assert_eq!(state.selected_scene(), "Novel > Chapter > Scene");
         assert!(
@@ -112768,10 +112799,8 @@ mod tests {
         );
         let source_pane = state
             .pane_states
-            .panes
-            .iter()
-            .find(|pane| pane.source_key == format!("scene:{scene}"))
-            .expect("the source manuscript remains visible in its author pane");
+            .get(origin_pane_id)
+            .expect("the Grammar source remains in the originating author pane");
         assert_eq!(source_pane.cursor, (0, 2));
         assert_eq!(source_pane.editor_selection, Some((0, 1)));
         let highlight = source_pane
@@ -112779,6 +112808,15 @@ mod tests {
             .expect("the source pane follows the selected grammar finding");
         assert_eq!((highlight.start_byte, highlight.end_byte), (17, 20));
         assert_eq!(highlight.buffer_revision, scene_buffer.revision);
+        assert!(
+            state
+                .pane_states
+                .get(first_author_pane)
+                .unwrap()
+                .proofreading_highlight
+                .is_none(),
+            "a peer view must not receive the review's pane-local highlight"
+        );
         let source_lines =
             inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, source_pane)
                 .expect("the source pane renders its loaded manuscript buffer");

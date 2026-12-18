@@ -4940,6 +4940,47 @@ fn production_pty_grammar_activity_preserves_unfocused_outline_selection() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_grammar_uses_originating_pane_when_author_panes_share_a_buffer() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Shared Grammar Origin Project");
+    let mut app = WriterApp::create_project(&project, "Shared Grammar Origin Project").unwrap();
+    app.set_project_language("en-GB").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "They is ready.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("grammar-shared-origin")
+        .output()
+        .expect("exercise Grammar source routing with two panes sharing a manuscript buffer");
+    assert!(
+        result.status.success(),
+        "shared-origin Grammar PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "They are ready."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_legacy_scenes_sidebar_is_a_numbered_focusable_outline_pane() {
     let _guard = lock_pty_test();
     use std::process::Command;
