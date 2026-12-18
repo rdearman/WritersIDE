@@ -51141,11 +51141,22 @@ fn draw_registered_list_pane(
     title: &str,
     rows: Vec<String>,
 ) {
+    draw_registered_list_pane_selected(frame, area, number, title, rows, pane.selected);
+}
+
+fn draw_registered_list_pane_selected(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    number: u8,
+    title: &str,
+    rows: Vec<String>,
+    selected: usize,
+) {
     let outer = pane_frame(number, title, false);
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
     let items = rows.into_iter().map(ListItem::new).collect::<Vec<_>>();
-    let selected = (!items.is_empty()).then_some(pane.selected.min(items.len() - 1));
+    let selected = (!items.is_empty()).then_some(selected.min(items.len() - 1));
     let mut list_state = ListState::default().with_selected(selected);
     frame.render_stateful_widget(
         List::new(items)
@@ -51796,6 +51807,219 @@ fn draw_registered_inactive_pane(
             pane.analytics_selected_result.as_deref(),
             &pane.analytics_expanded_categories,
             (pane.scroll, pane.analytics_results_focused),
+        );
+        return;
+    }
+    if pane.workspace == Workspace::Dashboard {
+        let project = state.app.get_project().ok();
+        let mut rows = vec![format!(
+            "{} book · {}",
+            project
+                .as_ref()
+                .map_or("Fiction", |project| book_type_label(project.book_type)),
+            project
+                .as_ref()
+                .map_or("Project unavailable", |project| project.title.as_str())
+        )];
+        rows.push(format!("{} scenes", state.scenes.len()));
+        rows.push(format!(
+            "{} drafted",
+            state
+                .scenes
+                .iter()
+                .filter(|scene| matches!(
+                    scene.2,
+                    SceneStatus::DraftComplete | SceneStatus::Complete
+                ))
+                .count()
+        ));
+        rows.push(format!(
+            "{} words",
+            state.scenes.iter().map(|scene| scene.3).sum::<u32>()
+        ));
+        draw_registered_list_pane(
+            f,
+            pane,
+            pane_area,
+            number,
+            Workspace::Dashboard.pane_title(),
+            rows,
+        );
+        return;
+    }
+    if pane.workspace == Workspace::PlotGrid {
+        draw_registered_list_pane(
+            f,
+            pane,
+            pane_area,
+            number,
+            Workspace::PlotGrid.pane_title(),
+            plot_grid_rows(state),
+        );
+        return;
+    }
+    if pane.workspace == Workspace::Timeline {
+        let rows = if !state
+            .app
+            .chronology_preferences()
+            .map(|preferences| preferences.enabled)
+            .unwrap_or(false)
+        {
+            vec!["Chronology is disabled for this book · use `chronology on` to enable".into()]
+        } else {
+            timeline_items(&state.app)
+                .into_iter()
+                .map(|item| match item {
+                    TimelineItem::Scene(scene) => format!(
+                        "Scene · {} → {} · {}",
+                        format_story_interval(scene.scene.start_time),
+                        format_story_interval(scene.scene.end_time),
+                        scene.scene.title
+                    ),
+                    TimelineItem::Event(event) => format!(
+                        "Event · {} → {} · {} · {}",
+                        format_story_interval(event.start),
+                        format_story_interval(event.end),
+                        event.title,
+                        event.source_time
+                    ),
+                })
+                .collect()
+        };
+        draw_registered_list_pane(
+            f,
+            pane,
+            pane_area,
+            number,
+            Workspace::Timeline.pane_title(),
+            rows,
+        );
+        return;
+    }
+    if pane.workspace == Workspace::Revisions {
+        let rows = revision_items(state)
+            .into_iter()
+            .map(|(scene, snapshot)| {
+                let title = state
+                    .scenes
+                    .iter()
+                    .find(|row| row.0 == scene)
+                    .map(|row| row.1.as_str())
+                    .unwrap_or("Unknown scene");
+                format!("{title} · {}", snapshot.label)
+            })
+            .collect::<Vec<_>>();
+        draw_registered_list_pane_selected(
+            f,
+            pane_area,
+            number,
+            Workspace::Revisions.pane_title(),
+            rows,
+            pane.revision_index,
+        );
+        return;
+    }
+    if pane.workspace == Workspace::Assemblies {
+        let rows = state
+            .app
+            .list_assemblies()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|assembly| {
+                let count = state
+                    .app
+                    .list_assembly_items(assembly.id)
+                    .map_or(0, |items| items.len());
+                format!("{} · {} content items", assembly.title, count)
+            })
+            .collect();
+        draw_registered_list_pane(
+            f,
+            pane,
+            pane_area,
+            number,
+            Workspace::Assemblies.pane_title(),
+            rows,
+        );
+        return;
+    }
+    if pane.workspace == Workspace::PlanningBoards {
+        let rows = if let Some(board) = pane.planning_board_id {
+            state
+                .app
+                .list_planning_board_items(board)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|item| {
+                    format!(
+                        "{} · {} · ({:.1}, {:.1}) · {}",
+                        item.entity_kind, item.entity_id, item.x, item.y, item.note
+                    )
+                })
+                .collect()
+        } else {
+            state
+                .app
+                .list_planning_boards()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|board| board.title)
+                .collect()
+        };
+        draw_registered_list_pane(
+            f,
+            pane,
+            pane_area,
+            number,
+            Workspace::PlanningBoards.pane_title(),
+            rows,
+        );
+        return;
+    }
+    if pane.workspace == Workspace::Series {
+        let rows = if pane.series_reference_view {
+            pane.series_references
+                .iter()
+                .map(|reference| {
+                    format!(
+                        "{} · {} · {} characters · read-only",
+                        reference.book_title,
+                        reference.document_title,
+                        reference.content.chars().count()
+                    )
+                })
+                .collect()
+        } else if pane.series_removed_books_view {
+            pane.selected_series_root
+                .as_ref()
+                .and_then(|root| story_series::SeriesStore::open(root).ok())
+                .and_then(|series| series.list_removed_books().ok())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|book| {
+                    format!(
+                        "{} · removed from series · project retained · original position {}",
+                        book.title,
+                        book.position + 1
+                    )
+                })
+                .collect()
+        } else if let Some(root) = pane.selected_series_root.as_ref() {
+            series_books_at(root)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(book, path)| format!("{} · {}", book.title, path.display()))
+                .collect()
+        } else {
+            vec!["No series selected · use the Series menu to select or create one".into()]
+        };
+        draw_registered_list_pane(
+            f,
+            pane,
+            pane_area,
+            number,
+            Workspace::Series.pane_title(),
+            rows,
         );
         return;
     }
@@ -96828,6 +97052,91 @@ mod tests {
             .collect::<String>();
         assert!(rendered.contains("Story Bible"), "{rendered}");
         assert!(rendered.contains("Character · Ilyra Sen"), "{rendered}");
+    }
+
+    #[test]
+    fn inactive_registered_workspaces_render_pane_owned_project_views() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening scene", 0).unwrap();
+        app.create_snapshot(scene, "Before revisions").unwrap();
+        let assembly = app.create_assembly("Editorial reading order").unwrap();
+        app.add_assembly_scene(assembly, scene, 0).unwrap();
+        let board = app.create_planning_board("Act One board").unwrap();
+        app.add_planning_board_item(board, "scene", &scene.to_string(), 1.0, 2.0, "Opening beat")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let layout = state.pane_layout.clone().unwrap();
+        let view_pane = layout.panes()[0];
+        let editor_pane = layout.panes()[1];
+        {
+            let pane = state.pane_states.get_mut(view_pane).unwrap();
+            pane.planning_board_id = Some(board);
+            pane.revision_index = 0;
+        }
+        state.refresh().unwrap();
+        assert!(state.focus_manual_pane(editor_pane));
+
+        let cases = [
+            (Workspace::Dashboard, "Novel", "Dashboard view"),
+            (Workspace::PlotGrid, "Opening scene", "Plot Grid view"),
+            (
+                Workspace::Timeline,
+                "Chronology is disabled",
+                "Timeline view",
+            ),
+            (
+                Workspace::Revisions,
+                "Before revisions",
+                "Revision History view",
+            ),
+            (
+                Workspace::Assemblies,
+                "Editorial reading order",
+                "Manuscript Assembly view",
+            ),
+            (
+                Workspace::PlanningBoards,
+                "Opening beat",
+                "Planning Boards view",
+            ),
+        ];
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
+        for (workspace, expected_content, placeholder) in cases {
+            let pane = state.pane_states.get_mut(view_pane).unwrap();
+            pane.workspace = workspace;
+            pane.source_key = workspace_source_key(workspace);
+            terminal
+                .draw(|frame| {
+                    draw_registered_inactive_pane(
+                        frame,
+                        &mut state,
+                        view_pane,
+                        Rect::new(0, 0, 110, 40),
+                        &layout,
+                    );
+                })
+                .unwrap();
+            let rendered = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            assert!(
+                rendered.contains(expected_content),
+                "{workspace:?}: {rendered}"
+            );
+            assert!(!rendered.contains(placeholder), "{workspace:?}: {rendered}");
+        }
+        assert_eq!(state.workspace, Workspace::Editor);
     }
 
     #[test]
