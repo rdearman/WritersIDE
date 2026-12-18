@@ -389,6 +389,7 @@ def main():
     review_spellcheck_no_suggestions = modes == ["spellcheck-no-suggestions"]
     review_spellcheck_scope = modes == ["spellcheck-scope"]
     review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
+    review_spellcheck_escape = modes == ["spellcheck-escape"]
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
     analytics_recursive_hierarchy = modes == ["analysis-recursive-hierarchy"]
     analytics_media_inventory = modes == ["analysis-media-inventory"]
@@ -422,6 +423,7 @@ def main():
         ["spellcheck-no-suggestions"],
         ["spellcheck-scope"],
         ["spellcheck-origin-close"],
+        ["spellcheck-escape"],
     )
     review_proofread = modes == ["review-proofread"]
     removed_scenes = modes == ["removed-scenes"]
@@ -9227,6 +9229,29 @@ def main():
                     "actual terminal bytes 0x1C 0x32 did not restore Spell Check focus; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if review_spellcheck_escape:
+                os.write(master, b"\x1b")
+                if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                    raise AssertionError(
+                        "Escape did not close Spell Check and return focus to its author pane; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                if not wait_for_screen_absence(b"Pane 2", timeout=3.0):
+                    raise AssertionError(
+                        "Escape retained the temporary Spell Check pane; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                request_saved_quit()
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after Spell Check Escape")
+                print("PTY Spell Check lifecycle passed: Escape retires the temporary pane and returns to its author pane.")
+                return
             if review_spellcheck_origin_close:
                 os.write(master, b"\x1c\t")
                 if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
