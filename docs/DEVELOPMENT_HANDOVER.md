@@ -43,8 +43,11 @@ passes on `68496fbe`: opens the View command, inspects both
 asymmetric perspectives exactly once, proves typing remains in the manuscript,
 opens a second Scene and verifies the linked cast updates without stale people,
 then saves/quits and checks both prose and relationship records after reopen.
-Strict terminal Clippy, format, PTY Python syntax and diff checks pass. This
-fix is not in Alpha 167; author acceptance remains pending.
+The pre-existing empty-cast character workflow also passes on `e237a331`
+(1/1, 43.76s), including character creation, dossier edits, plotline, asymmetric
+relationships, matrix, save/quit/reopen. Strict terminal Clippy, format, PTY
+Python syntax and diff checks pass. This fix is not in Alpha 167; author
+acceptance remains pending.
 These are focused rechecks, not a T4 rerun. Recursive Scene tests remain
 deferred under #120. The current sandbox cannot create nested tmux sockets; its
 skip is not tmux evidence. Host-side tmux and Screen checks previously passed

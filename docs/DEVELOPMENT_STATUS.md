@@ -9,8 +9,10 @@ The production PTY opens the View command, verifies both directions, proves
 typing stays in the manuscript pane, changes to another Scene and verifies the
 linked cast follows, then saves/reopens and checks both scene prose and
 relationship records. It passes 1/1 (14.00s); strict terminal Clippy, format,
-Python syntax and diff checks pass. This change is not in Alpha 167; human
-acceptance remains open. The prior Alpha 167 package and T4 status follow.
+Python syntax and diff checks pass. The existing empty-cast character
+authoring/matrix/save-reopen journey also passes on current source `e237a331`
+(1/1, 43.76s). This change is not in Alpha 167; human acceptance remains open.
+The prior Alpha 167 package and T4 status follow.
 
 # 18 December 2026 — Alpha 167 / current Beta 1 checkpoint
 
