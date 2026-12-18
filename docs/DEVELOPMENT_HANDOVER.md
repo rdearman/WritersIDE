@@ -24,6 +24,20 @@ and save/reopen between conversion directions. These are focused T2 checks,
 not T4 and not human acceptance. Logs: `/tmp/wide-b31-merge-current.log` and
 `/tmp/wide-b33-current.log`.
 
+## Cross-activity pane Escape regression — source `6231e69c`
+
+The focused Escape regression group passes all 3 production PTY tests: Unicode
+inspection, Spell Check and Grammar (18.76s total). Each activity closes its
+temporary pane, returns visible focus to the registered author Editor and exits
+without changing source text. The Thesaurus workflow group also passes all 5
+modes (43.70s), including the new test that focuses the temporary Thesaurus
+pane, presses Escape, confirms it is removed and verifies the source manuscript
+remains unchanged after reopen. Strict affected-terminal Clippy, Rust formatting,
+Python syntax and diff checks pass. These Linux PTY tests are newer than Alpha
+164; human Windows Terminal/SSH/tmux retest remains open. Logs:
+`/tmp/wide-activity-escape-group.log`, `/tmp/wide-thesaurus-escape-group.log`,
+and `/tmp/wide-activity-clippy.log`.
+
 ## Spell Check Escape lifecycle regression — source `c2dd7de1`
 
 Added `escape_dismisses_spellcheck_activity_and_returns_to_its_author_pane_through_production_pty`
