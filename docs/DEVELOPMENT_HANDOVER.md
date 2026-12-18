@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `c8ce75dd`; latest package: Alpha 164)
 
-Latest pushed revision: `43d316f1` (current-limitations documentation; implementation/test source is `c8ce75dd`). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover/register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion, proofreading, import and plot analytics evidence. The latest sustained typing trace splits end-to-end 58 ms p95 latency into 5 ms handler p95 and 50 ms draw p95; autosave and session-save maxima are 16 ms and 6 ms, respectively. Alpha 164 packages revision `43d316f1` and includes the signal checkpoint, sustained-typing instrumentation and synchronized Write or Die PTY changes, alongside the refreshed limitations note. No T4 or human acceptance is claimed. Protected untracked `.serena/`, `UAT/` and Python cache paths remain untouched.
+Latest pushed revision: `e5583653` (status documentation and T3 evidence; implementation source remains `c8ce75dd`). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover/register with current-source pane, character, snapshot, bulk-authoring, publication, subtree conversion, proofreading, import and plot analytics evidence. The latest sustained typing trace splits end-to-end 58 ms p95 latency into 5 ms handler p95 and 50 ms draw p95; autosave and session-save maxima are 16 ms and 6 ms, respectively. Alpha 164 packages revision `43d316f1` and includes the signal checkpoint, sustained-typing instrumentation and synchronized Write or Die PTY changes, alongside the refreshed limitations note. No T4 or human acceptance is claimed. Protected untracked `.serena/`, `UAT/` and Python cache paths remain untouched.
 
 ## Current-source keybinding and backup regression checkpoint — 18 December 2026
 
@@ -23,6 +23,16 @@ including nested Sections, preserved identities/content/metadata/associations,
 and save/reopen between conversion directions. These are focused T2 checks,
 not T4 and not human acceptance. Logs: `/tmp/wide-b31-merge-current.log` and
 `/tmp/wide-b33-current.log`.
+
+## Affected-crate T3 regression checkpoint — 18 December 2026
+
+At current revision `e5583653`, the complete `story-storage` crate suite passes
+197/197 with four test threads (168.61s), and `story-app` passes 99/99 with
+four test threads (69.07s). This covers structural operations, backup/recovery,
+project locks, metadata, compilation and application services. There were no
+failing or ignored tests in these two affected crates. This is a T3 checkpoint,
+not the complete workspace/production-PTY T4 gate. Logs: `/tmp/wide-storage-t3-164.log`
+and `/tmp/wide-app-t3-164.log`.
 
 ## Alpha UAT 164 package checkpoint — 18 December 2026
 
