@@ -23,6 +23,8 @@ rows of `BETA1_COMPLETION_REGISTER.md` and GitHub #120.
 Four additional historical T4 PTY failures were rerun on `0b41dbf4` and pass:
 live word counts (33.09s), Keybinding Manager direct/menu routes (10.51s),
 SIGHUP staged-project recovery (5.35s), and external Unicode review (8.21s).
+The Analysis drill-down to the exact source document also passes on the current
+workspace (1/1, 7.20s).
 These are focused rechecks, not a T4 rerun. Recursive Scene tests remain
 deferred under #120. The current sandbox cannot create nested tmux sockets; its
 skip is not tmux evidence. Host-side tmux and Screen checks previously passed

@@ -121,7 +121,8 @@ Focused current-source checks on `0b41dbf4` subsequently re-ran four PTYs that
 failed in historical run `17aeea1c`: live manuscript counts (33.09s),
 Keybinding Manager direct/menu routes (10.51s), staged SIGHUP recovery (5.35s),
 and external Unicode review (8.21s); all pass. Additional older failures and
-their dispositions are recorded in the handover. Recursive Scene hierarchy
+the Analysis exact-document drill-down also passes 1/1 (7.20s). Their
+dispositions are recorded in the handover. Recursive Scene hierarchy
 cases are explicitly excluded from Beta 1 acceptance by #120. These targeted
 rechecks do not replace a fresh T4 run, which remains reserved for Beta release
 preparation.
