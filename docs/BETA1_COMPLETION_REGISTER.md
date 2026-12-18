@@ -10,6 +10,8 @@ The current-source focused Analysis production PTY group also passes 12/12 (157.
 
 Issue #43 follow-up: the Replace All production PTY now asserts visible behavior after applying the bulk preview: both Find/Replace fields are absent, the updated manuscript is back on screen, Undo restores the original, and save/reopen preserves it. Focused PTY passes 1/1 (11.52s). This strengthens observable regression coverage; human Find/Replace acceptance remains open.
 
+Pane input compatibility: the production `window_prefix_survives_installed_screen_and_tmux_pty_layers` case passes 1/1 (66.33s) through installed Screen and tmux. This confirms only the Linux multiplexer path; Windows Terminal-over-SSH and author acceptance remain open under #79.
+
 
 ## Release-blocking and recent UAT work
 

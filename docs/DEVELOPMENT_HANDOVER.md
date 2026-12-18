@@ -49,6 +49,15 @@ save/reopen preserves it. Exact test
 for already implemented behavior, not a product-code change or human
 acceptance. #43 remains open pending author retest.
 
+## Focused terminal compatibility follow-up
+
+On the committed Alpha 165 source, the production
+`window_prefix_survives_installed_screen_and_tmux_pty_layers` test passes
+1/1 (66.33s) with the installed Screen and tmux wrappers. This confirms the
+approved Ctrl+Backslash pane command sequence through these Linux multiplexer
+layers. It does not verify the author's Windows Terminal-over-SSH path; human
+acceptance remains open.
+
 ## Reopen/view-menu PTY failure classification — 18 December 2026
 
 The failing `full_screen_terminal_creates_a_fiction_project_and_saves_a_scene_in_a_pty`

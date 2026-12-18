@@ -24,6 +24,10 @@ original and save/reopen preserves it. Exact test passes 1/1 (11.52s). No
 product behavior changed; the author-facing closure requirement remains open
 for human retest.
 
+The real production pane-prefix test also passes through the installed Screen
+and tmux wrappers (1/1, 66.33s). This verifies Linux multiplexer handling only;
+Windows Terminal-over-SSH and human acceptance remain open.
+
 The latest #105 comment check found no new author UAT findings after the
 current package evidence. Next development continues from the retained Beta 1
 register; use targeted verification and keep author acceptance gates open.
