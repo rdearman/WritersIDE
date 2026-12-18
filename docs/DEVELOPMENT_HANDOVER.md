@@ -12,8 +12,9 @@ diagnostic sidebar PTY passed. Full T4 was not run; human acceptance is
 pending. The package is immutable and exploratory; see its manifest,
 verification, limitations and checklist.
 
-**Latest pushed source:** `2132b55f` on `origin/master`. Since Alpha 168,
-five commits address UAT 167-01/04/05/06:
+**Latest pushed source:** `a33c2714` on `origin/master`. Since Alpha 168,
+source fixes address UAT 167-01/04/05/06 and the 167-07 regression has been
+strengthened:
 F4 from linked Scene Metadata now clears its follow lifecycle when the pane
 becomes a manuscript editor, and linked metadata refreshes when focus transfers
 between manuscript panes. The four-pane production PTY verifies F4, View-menu
@@ -66,6 +67,16 @@ Scene One; the inverse check ensures no stale Scene One synopsis is mixed into
 Scene Two. It passes 1/1 (51.83s). This strengthens evidence against the
 reported rendering bleed; the exact Alpha 167 binary remains unavailable for
 reproduction and human acceptance is still required.
+
+Pane input was rechecked on current source using the host tmux server outside
+the sandbox: `WIDE_PTY_MULTIPLEXER_ONLY=tmux cargo test --offline -p
+writers-ide-terminal --test pty_smoke
+window_prefix_survives_installed_screen_and_tmux_pty_layers -- --exact
+--nocapture` passes 1/1 (16.44s). This verifies the approved Ctrl+Backslash
+sequence through Linux tmux, not Windows Terminal over SSH or human acceptance.
+Alpha 168 was packaged at 16:10:31 UTC from `f716d405`; under the two-hour
+policy the next package check is due at the next coherent pushed checkpoint
+after 18:10 UTC. Do not package the same revision again if already verified.
 
 Changed source: `crates/story-storage/src/project_save.rs`,
 `apps/terminal/src/main.rs`, `apps/terminal/tests/pty_smoke.rs`, and

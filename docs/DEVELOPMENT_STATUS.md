@@ -8,6 +8,13 @@ The production Linux PTY passes 1/1 (51.83s); PTY Python syntax and
 `git diff --check` pass. This is current-source regression evidence, not proof
 of the exact Alpha 167 binary and not human acceptance. T4 remains outstanding.
 
+Rechecked the approved Ctrl+Backslash pane-prefix route through the real host
+tmux PTY on current source: `WIDE_PTY_MULTIPLEXER_ONLY=tmux cargo test
+--offline -p writers-ide-terminal --test pty_smoke
+window_prefix_survives_installed_screen_and_tmux_pty_layers -- --exact
+--nocapture` passes 1/1 (16.44s). This verifies Linux tmux, not Windows
+Terminal-over-SSH or human acceptance.
+
 # 18 December 2026 — UAT-18 populated Save As and first-save instructions
 
 Reran the production Save As journey against the #38 concern that author-owned
