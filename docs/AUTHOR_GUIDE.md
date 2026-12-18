@@ -40,12 +40,48 @@ author-facing operations; shortcuts provide additional routes.
 ## Use independent panes
 
 Choose **View → Split side-by-side** or **View → Split top-to-bottom** to add a
-pane. Focus changes do not move or replace other panes. Use **Ctrl+\\**, then
-**Tab** to cycle focus, or **Ctrl+\\** followed by a pane number to focus that
-pane directly. The prefix is two key presses: Ctrl+Backslash, release, then
-Tab or the number. **View → Maximise/Restore Pane** or Ctrl+Backslash followed
-by **M** enlarges the focused pane and restores the prior layout. Ctrl+Backslash
-followed by **X** closes the focused pane.
+pane. Splitting retains focus in the existing pane and opens the new pane with
+an empty Scratch buffer. Focus changes do not move or replace other panes. Use
+**Ctrl+\\**, then **Tab** to cycle focus, or **Ctrl+\\** followed by a pane
+number to focus that pane directly. These are two key presses: hold
+Ctrl+Backslash, release, then press Tab or the number. Mouse-clicking a pane
+also focuses it. The status line shows the focused pane number. **View → Split
+side-by-side** and **View → Split top-to-bottom** are the author-facing split
+commands. **Ctrl+\\**, then **M** maximises/restores the focused pane;
+**Ctrl+\\**, then **X** closes it. Maximising retains the other panes and
+restores the previous split layout when toggled again.
+
+### Build an editor, Characters, and Scene Metadata workspace
+
+1. Open a manuscript Scene in an Editor pane. This will be Pane 1 in a new
+   project.
+2. Choose **View → Split side-by-side**. Focus remains in Pane 1 and Pane 2 is
+   added. Press **Ctrl+\\**, release, then **2**. Choose **Navigate →
+   Characters** to make Pane 2 an interactive cast workspace. The **Characters**
+   menu appears while that workspace is active. Choose **New Character…** to
+   create a character; select the name and press **Tab** to focus dossier
+   fields, **Up/Down** to select a field, and **Enter** to edit it.
+3. Focus Pane 1 with **Ctrl+\\**, release, **1**. Choose **View → Split
+   side-by-side** to add Pane 3. Use **Ctrl+\\**, release, **3** to focus it,
+   then choose **View → Open Scene Metadata Pane**. This turns Pane 3 into an
+   editable inspector linked to a manuscript Scene. It follows the Scene in the
+   focused Editor pane; its **Tab** key visits fields and **Enter** edits the
+   selected field or opens its selection dialogue.
+4. Return to the manuscript with **Ctrl+\\**, release, **1**. Write or edit
+   prose; focus changes leave the other pane buffers and view positions in
+   place. When another Editor pane becomes focused, linked Scene Metadata
+   follows that pane's current Scene. To keep the inspector on one Scene while
+   navigating, focus the reference pane and use **View → Pin Reference Pane**
+   when the command is available. Reopen the linked inspector from an Editor
+   pane to resume following.
+5. Save with **Ctrl+S** or **File → Save Project**. On reopening, check the
+   pane numbers, workspace contents and manuscript text. A saved workspace
+   layout is restored as part of the project session.
+
+These commands change the view in the focused pane. Before opening a file or
+changing a pane's view, focus the intended pane using the approved prefix or a
+mouse click. A split creates an empty Scratch buffer; it does not silently
+duplicate the source document.
 
 To open an external UTF-8 text, Markdown, or Org file as a read-only reference,
 focus the pane that should hold it and choose **File → Open Text File**. You
@@ -56,7 +92,9 @@ To inspect planning information beside a manuscript, open a scene in an
 Editor pane, then choose **View → Open Scene Metadata Pane**. The linked
 inspector follows the scene shown by the focused manuscript pane. Its fields
 are editable. Use the available pin-reference command only when you want the
-inspector to stay with a particular scene while navigating elsewhere.
+inspector to stay with a particular scene while navigating elsewhere. To
+inspect a different manuscript without replacing the visible workspaces, focus
+the desired Editor pane and use **Navigate → Open Scene in Focused Pane…**.
 
 ## Develop the cast
 
