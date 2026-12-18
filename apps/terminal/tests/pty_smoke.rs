@@ -12380,7 +12380,10 @@ fn window_prefix_survives_installed_screen_and_tmux_pty_layers() {
         if !result.status.success() {
             let stderr = String::from_utf8_lossy(&result.stderr);
             let restricted_mux = match mux {
-                "screen" => stderr.contains("Operation not permi"),
+                // Screen truncates its socket-bind diagnostic to the current
+                // PTY width before Python captures it, so match the stable
+                // prefix rather than requiring the full word `permission`.
+                "screen" => stderr.contains("Operation not per"),
                 "tmux" => {
                     stderr.contains("error connecting to /tmp/")
                         || stderr.contains("error connecting to ")

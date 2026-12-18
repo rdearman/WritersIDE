@@ -1,5 +1,22 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `c8ce75dd`; latest package: Alpha 164)
 
+## Screen/tmux PTY cleanup correction — 18 December 2026
+
+At current source `87ae04a2`, inspection of the retained failed T4 log found
+that the multiplexer cleanup probe could leave the uniquely scoped WIDE test
+process alive after Screen/tmux detached it. The PTY harness now terminates
+only the exact WIDE executable whose argv contains that probe's unique
+temporary project path. Its Screen socket-denial detection also accepts the
+stable truncated `Operation not per` diagnostic emitted in a narrow PTY.
+`python3 -m py_compile apps/terminal/tests/pty_smoke.py`, `cargo fmt --check`,
+and the exact production regression
+`cargo test -p writers-ide-terminal --test pty_smoke window_prefix_survives_installed_screen_and_tmux_pty_layers -- --nocapture`
+pass outside the sandbox (Screen and tmux wrappers plus cleanup probes).
+Inside the sandbox, both wrappers are correctly skipped because socket/PTY
+creation is denied; that run does not verify multiplexer behavior. The focused
+editor viewport restore PTY still fails (expected cursor row 19, observed 17);
+no correction has been retained for that issue. Full T4 remains outstanding.
+
 ## Latest regression checkpoint — 18 December 2026
 
 The latest complete-workspace attempt used exact pushed revision

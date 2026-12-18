@@ -691,6 +691,54 @@ def main():
                 )
             except (OSError, subprocess.TimeoutExpired):
                 pass
+        # GNU Screen/tmux can leave the application in a separate session
+        # after the client exits. Terminate only WIDE processes whose argv
+        # contains this test's unique temporary project path; never match by
+        # title, executable name alone, or a broad pkill pattern.
+        if project != "-":
+            project_path = os.path.abspath(project)
+            application_path = os.path.realpath(binary)
+            matching_pids = []
+            try:
+                for entry in os.scandir("/proc"):
+                    if not entry.name.isdigit():
+                        continue
+                    try:
+                        arguments = open(
+                            os.path.join(entry.path, "cmdline"), "rb"
+                        ).read().split(b"\0")
+                        arguments = [os.fsdecode(argument) for argument in arguments if argument]
+                    except (OSError, ProcessLookupError):
+                        continue
+                    if (
+                        len(arguments) > 1
+                        and os.path.realpath(arguments[0]) == application_path
+                        and project_path in arguments[1:]
+                    ):
+                        process_id = int(entry.name)
+                        if process_id != os.getpid():
+                            matching_pids.append(process_id)
+            except OSError:
+                matching_pids = []
+            for process_id in matching_pids:
+                try:
+                    os.kill(process_id, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+            process_deadline = time.monotonic() + 1.0
+            while matching_pids and time.monotonic() < process_deadline:
+                matching_pids = [
+                    process_id
+                    for process_id in matching_pids
+                    if os.path.exists(f"/proc/{process_id}")
+                ]
+                if matching_pids:
+                    time.sleep(0.025)
+            for process_id in matching_pids:
+                try:
+                    os.kill(process_id, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
         try:
             os.killpg(child_pid, signal.SIGTERM)
         except ProcessLookupError:
