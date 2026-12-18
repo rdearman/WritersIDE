@@ -1,15 +1,15 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 166)
+# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 167)
 
-## Resume checkpoint — 18 December 2026, 13:56 UTC
+## Resume checkpoint — 18 December 2026, 14:11 UTC
 
-**Current pushed source:** `0b41dbf4` (`origin/master`). The worktree has no
-tracked edits; preserve untracked `.serena/`, `UAT/`, and Python cache paths.
-**Latest package:** Alpha UAT 166, source `c45153925fd8c7bd7b8fd8554ad1cc02e44545a4`,
-at `test-builds/alpha-uat-166-c451539`; `current-test` points there. It is
-exploratory, with full T4 and human acceptance still open. The next package is
-due at the next coherent pushed checkpoint around 14:07 UTC under the two-hour
-cadence; Alpha 167 should include all of `0b41dbf4` and any later pushed
-correction, unless that exact revision is already packaged.
+**Packaged source:** `d3af1f166fdd42d74a13ce00fd282eec19faa412`, Alpha UAT 167
+at `test-builds/alpha-uat-167-d3af1f1`; `test-builds/current-test` resolves to
+it. Package release build, generated sample database integrity, launch/sample
+open/clean-exit, diagnostic sidebar, pane smoke, relocation and SHA-256 checks
+passed. Full T4 was not run; human acceptance is pending. The package is
+immutable and exploratory. The source handover commit is being updated after
+packaging; no application source changed in this documentation update.
+Preserve untracked `.serena/`, `UAT/`, and Python cache paths.
 
 The latest implementation completes direct Scene↔Section/Chapter conversion
 alongside Section↔Chapter subtree conversion (B33). Focused storage and

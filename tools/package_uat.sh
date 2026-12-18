@@ -341,7 +341,7 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 - Known limitations and outstanding regression evidence: see KNOWN-LIMITATIONS.md
 - Human acceptance: pending; see UAT-CHECKLIST.md
 - Launcher: ./run.sh (then choose Resume Last Project)
-- Keyboard navigation acceptance:
+- Keyboard navigation acceptance: packaged pane regression passed; Windows Terminal/SSH/tmux human acceptance remains pending.
 EOF
 if [[ -n "$REGRESSION_SUMMARY" ]]; then
   echo "- Full T4 regression results for this exact revision: see REGRESSION-RESULTS.md" >> "$BUNDLE_STAGE/BUILD-MANIFEST.md"

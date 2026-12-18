@@ -1,3 +1,21 @@
+# 18 December 2026 — Alpha 167 / current Beta 1 checkpoint
+
+Alpha UAT 167 is the latest immutable exploratory package, built from exact
+pushed revision `d3af1f166fdd42d74a13ce00fd282eec19faa412` at
+`test-builds/alpha-uat-167-d3af1f1`; `current-test` launches it. Release build,
+sample integrity, launcher/sample-open/clean-exit, diagnostic sidebar, pane
+smoke, relocation and SHA-256 checks passed. Full T4 was not run and human
+acceptance is pending. The package contains B33 direct Scene↔Section/Chapter
+conversion and the Alpha 166 hierarchy corrections.
+
+Focused tests since the earlier T4 failure include direct B33 conversion,
+three-pane editable Character/Scene Metadata persistence, four historical T4
+failure rechecks (live counts, Keybinding Manager, SIGHUP recovery and Unicode
+review), and two Analysis PTYs (exact-source drill-down and heading hierarchy);
+all passed individually. This does not constitute T4. See
+`docs/DEVELOPMENT_HANDOVER.md` and `docs/BETA1_COMPLETION_REGISTER.md` for exact
+commands, package evidence, outstanding work and human acceptance gates.
+
 # 18 December 2026 — Alpha 165 targeted current-source follow-up
 
 Latest pushed revision: `6e5fc82b0a08e016506908f74f9c0a1b410f51f4`.
