@@ -50,3 +50,16 @@
 3. Keep the full T4 gate for Beta release preparation; correct material failures and preserve every human acceptance gate until explicitly accepted.
 
 This is a living register. Update a row only with source/test/package evidence; do not infer human acceptance from automation.
+
+
+## T4 release-gate status — 18 December 2026
+
+The first serial T4 at `4f5ce01d4782a16111da8b6df3c2d9c77bd2433c` was
+incomplete and failed in terminal unit tests: 778 passed, 23 failed, 4
+ignored; story-app 99/99 and story-storage 197/197 had passed. The PTY phase
+was not reached. Every original failure has now been classified; the 23 cases
+pass individually after fixture/assertion/reference corrections. The targeted
+production backup-before-close PTY passes 1/1; strict terminal Clippy, format,
+harness syntax and diff checks pass. This does not close T4. Restart the serial
+full workspace + PTY gate against the next exact pushed revision and record
+all ignored tests. Human acceptance remains open.

@@ -15,7 +15,7 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **455 IDs**, **452 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **459 IDs**, **456 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
@@ -27,7 +27,7 @@ Registry: **455 IDs**, **452 distinct dispatch actions**. Aliases sharing an act
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 104/452 (23.0%)** distinct registry actions have a proposed route, of which **46/452 (10.2%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/456 (22.8%)** distinct registry actions have a proposed route, of which **46/456 (10.1%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -381,6 +381,8 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
 | Add Current Book to Series | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `series.add-current` — Register this project in the selected series with a guided title form |
+| Automatic Backup Preferences… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.backup-preferences` — Set periodic whole-project backup interval, destination, and retention |
+| Backup Status… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.backup-status` — Show the latest recorded verified whole-project backup |
 | Book Type… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.book-type` — View or change whether this project is Fiction, Non-fiction, or Custom |
 | Close External Reference | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.close-reference` — Close the focused read-only reference buffer while keeping its pane and other documents |
 | Create Series | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `series.create` — Create a portable series with a guided directory and title form |
@@ -394,6 +396,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Open Series Books | **UNBOUND — no explicit proposal; author allocation needed** |  | `series.open` — Show books in the selected or current series; Enter opens a book |
 | Read Series References | **UNBOUND — no explicit proposal; author allocation needed** |  | `series.references` — Browse imported research and notes from all member books as read-only references |
 | Remove Selected Book from Series… | **UNBOUND — no explicit proposal; author allocation needed** |  | `series.remove-selected-book` — Remove only the selected book's series membership; keep its project and manuscript |
+| Restore Project Backup… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.restore-backup` — Restore a verified backup archive into a new project folder without replacing the open project |
 | Restore Selected Book to Series | **UNBOUND — no explicit proposal; author allocation needed** |  | `series.restore-selected-book` — Restore the selected book's original series membership and position |
 | Select Series | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `series.select` — Open an existing series with a guided directory form |
 | Show Removed Books | **UNBOUND — no explicit proposal; author allocation needed** |  | `series.removed-books` — List books removed from the series without deleting their projects |
@@ -933,6 +936,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Restore Snapshot as New Project | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `git.restore-new` — Reconstruct a validated historical project in a new directory |
 | Retrieve Remote Branch | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `git.retrieve` — Fetch and apply a fast-forward only after taking a local safety snapshot |
 | Review Candidate Proposals | **UNBOUND — no explicit proposal; author allocation needed** |  | `extract.review` — List provisional, approved, and dismissed candidate claims |
+| Review Challenge Drafts… | **UNBOUND — no explicit proposal; author allocation needed** |  | `challenge.recoveries` — Recover, save or discard isolated writing challenge drafts |
 | Save Project as Template | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `project.template-save` — Save the current document structure and custom-field definitions without prose |
 | Scene Mentions | **UNBOUND — no explicit proposal; author allocation needed** |  | `mention.list` — Inspect candidate story-bible mentions in the current scene |
 | Scratchpad Notes | **UNBOUND — no explicit proposal; author allocation needed** |  | `scratchpad.list` — List active and promoted scratchpad notes |

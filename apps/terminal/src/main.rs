@@ -74146,6 +74146,14 @@ fn handle_wordstar_editor_key(
 mod tests {
     use super::*;
 
+    // Direct state-machine tests do not run the production backup worker.
+    // Project close/open paths that these tests exercise independently must
+    // opt out of the default close-backup prerequisite; dedicated PTY tests
+    // cover that prerequisite and its failure handling end to end.
+    fn disable_close_backup_for_unit_test(state: &mut AppState) {
+        state.editor_preferences.backup_on_close = false;
+    }
+
     #[test]
     fn multiline_editor_wrap_maps_cursor_to_visible_display_cells() {
         let (lines, row, column) = wrap_multiline_editor_text("abcdefghij", 9, 4);
@@ -76103,6 +76111,7 @@ mod tests {
         remember_recent_project(&store_path, &older_path).unwrap();
         remember_recent_project(&store_path, &newer_path).unwrap();
         let mut state = AppState::new(current, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         state.recent_projects_path = Some(store_path.clone());
 
         let file_menu = MENU_CATEGORIES
@@ -76308,6 +76317,7 @@ mod tests {
                 let history = root.path().join("recent-projects.json");
                 remember_recent_project(&history, &target_path).unwrap();
                 let mut state = AppState::new(current, default_bindings());
+                disable_close_backup_for_unit_test(&mut state);
                 state.recent_projects_path = Some(history);
                 state.temporary_project = temporary;
                 state.open_scene(scene).unwrap();
@@ -76374,6 +76384,7 @@ mod tests {
                 .unwrap();
             drop(WriterApp::create_project(&target_path, "Target").unwrap());
             let mut state = AppState::new(current, default_bindings());
+            disable_close_backup_for_unit_test(&mut state);
             state.open_scene(scene).unwrap();
             state.save_project().unwrap();
             if temporary {
@@ -76401,7 +76412,7 @@ mod tests {
                 }
             );
             assert!(
-                state.message.contains("failed to open"),
+                state.message.contains("could not be opened"),
                 "{}",
                 state.message
             );
@@ -76447,6 +76458,7 @@ mod tests {
         let current =
             WriterApp::create_project(current_root.path().join("Current"), "Current").unwrap();
         let mut state = AppState::new(current, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
 
         let file_menu = MENU_CATEGORIES
             .iter()
@@ -76576,6 +76588,7 @@ mod tests {
         app.save_scene_text(scene, Some(&hash), "The manuscript remains here.")
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         let file = MENU_CATEGORIES
             .iter()
             .position(|category| *category == "File")
@@ -76617,6 +76630,7 @@ mod tests {
         app.save_scene_text(scene, Some(&hash), "Saved prose.")
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         state.open_scene(scene).unwrap();
         handle(
             &mut state,
@@ -76658,6 +76672,7 @@ mod tests {
         app.save_scene_text(scene, Some(&hash), "Before editing.")
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         state.open_scene(scene).unwrap();
         state.cursor = (0, state.editor[0].graphemes(true).count());
         handle(
@@ -76693,6 +76708,7 @@ mod tests {
         app.save_scene_text(scene, Some(&hash), "Keep this temporary draft.")
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         state.temporary_project = true;
 
         state
@@ -76718,6 +76734,15 @@ mod tests {
             .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
 
+        // Saving the temporary draft as a permanent copy changes the active
+        // project to that copy. Its normal close-backup gate then starts before
+        // returning to the temporary start project. Model the successful
+        // backup-worker completion here; the production PTY separately covers
+        // creation and verification of that backup.
+        assert_eq!(state.app.project_root(), destination.as_path());
+        assert_eq!(state.mode, Some('z'));
+        assert!(state.prompt.contains("Verifying project backup"));
+        state.complete_project_close_transition().unwrap();
         assert!(state.temporary_project);
         assert!(state.file_browser.is_none(), "{}", state.message);
         let reopened = WriterApp::open_project(destination).unwrap();
@@ -78172,6 +78197,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let initial = WriterApp::create_project(root.path().join("Initial"), "Initial").unwrap();
         let mut state = AppState::new(initial, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         let series_path = root.path().join("Series");
         state
             .execute_legacy_palette_command(&format!(
@@ -78196,6 +78222,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let initial = WriterApp::create_project(root.path().join("Initial"), "Initial").unwrap();
         let mut state = AppState::new(initial, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         let series_root = root.path().join("Series");
         state
             .execute_legacy_palette_command(&format!(
@@ -78438,6 +78465,7 @@ mod tests {
         let series_root = root.path().join("Series");
         let initial = WriterApp::create_project(root.path().join("Initial"), "Initial").unwrap();
         let mut state = AppState::new(initial, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         select_series_menu_action(&mut state, "series.create").unwrap();
         enter_series_form_values(&mut state, &[series_root.to_str().unwrap(), "Series"]).unwrap();
         assert_eq!(
@@ -78538,7 +78566,10 @@ mod tests {
         assert_eq!(series.list_books().unwrap().len(), 1);
 
         // Book 3 is created through the same menu form and immediately accepts
-        // chapter-level prose without requiring a scene or plot metadata.
+        // chapter-level prose without requiring a scene or plot metadata. The
+        // import switched AppState and reloaded default close-backup settings;
+        // this unit test does not run the production backup worker.
+        disable_close_backup_for_unit_test(&mut state);
         select_series_menu_action(&mut state, "series.new-book").unwrap();
         enter_series_form_values(&mut state, &["Book-03", "Book Three"]).unwrap();
         assert_eq!(state.app.get_project().unwrap().title, "Book Three");
@@ -78993,6 +79024,7 @@ mod tests {
 
         let first = WriterApp::open_project(&first_path).unwrap();
         let mut state = AppState::new(first, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         state.set_focused_scene_identity(scene);
         let scene_buffer = format!("scene:{scene}");
         state.editor.seed_loaded_buffer(
@@ -79055,6 +79087,7 @@ mod tests {
         let saved_hash = app.load_scene_text(scene).unwrap().1;
         let project_id = app.get_project().unwrap().id;
         let mut state = AppState::new(app, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         state.selected_series_root = Some(series.root().to_owned());
         state.set_focused_scene_identity(scene);
 
@@ -84811,12 +84844,15 @@ mod tests {
                 .contains("Context: This is a spellling mistace.")
         );
         assert!(review_pane.content.contains("Line 1, column 11"));
-        assert!(review_pane.content.contains("C Replace"));
-        assert!(review_pane.content.contains("I Ignore once"));
-        assert!(review_pane.content.contains("D Add to dictionary"));
-        assert!(review_pane.content.contains("Next/Prev"));
-        assert!(review_pane.content.contains("B Change Scope"));
-        assert!(!review_pane.content.contains("B change"));
+        assert!(review_pane.content.contains("Tab/Shift+Tab choose"));
+        assert!(review_pane.content.contains("Enter: › Follow text"));
+        assert!(review_pane.content.contains("Replace"));
+        assert!(review_pane.content.contains("Ignore once"));
+        assert!(review_pane.content.contains("Add to dictionary"));
+        assert!(review_pane.content.contains("Change scope"));
+        assert!(review_pane.content.contains("↑↓ Next/Prev"));
+        assert!(!review_pane.content.contains("C Replace"));
+        assert!(!review_pane.content.contains("B Change Scope"));
         assert!(!review_pane.content.contains("mistace · line"));
         let review = state
             .focused_registered_pane_mut()
@@ -85052,7 +85088,9 @@ mod tests {
                 .skip(180 * 28)
                 .map(|cell| cell.symbol())
                 .collect::<String>();
-            assert!(footer.contains("Unicode 3 finding(s)"), "{footer}");
+            assert!(footer.contains("3 finding(s)"), "{footer}");
+            assert!(footer.contains("Current document"), "{footer}");
+            assert!(footer.contains("manuscript unchanged"), "{footer}");
             state.window_prefix_active = true;
             terminal.draw(|frame| draw(frame, &mut state)).unwrap();
             let footer = terminal
@@ -87719,6 +87757,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let mut state = AppState::new(app, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         assert_eq!(
             effective_command_shortcuts(&state, command_by_id("file.close-project").unwrap()),
             ["Ctrl+W"]
@@ -101783,18 +101822,19 @@ mod tests {
         state.mode = Some(':');
         state.prompt = "character Mara".into();
         state.command().unwrap();
-        assert_eq!(state.workspace, Workspace::StoryBible);
+        assert_eq!(state.workspace, Workspace::Characters);
         assert_eq!(state.app.list_characters().unwrap()[0].name, "Mara");
         let character_id = state.app.list_characters().unwrap()[0].id;
         state.mode = Some(':');
         state.prompt = format!("character-link {first} {character_id} pov");
         state.command().unwrap();
         let character_matrix = character_matrix_rows(&state);
-        assert!(character_matrix[0].contains("Mara"));
+        assert!(character_matrix.iter().any(|row| row == "Mara"));
+        let associations = state.app.scene_character_analytics(first).unwrap();
         assert!(
-            character_matrix
+            associations
                 .iter()
-                .any(|row| row.contains("First") && row.contains('P'))
+                .any(|(_, name, role)| { name == "Mara" && role.eq_ignore_ascii_case("pov") })
         );
         state.mode = Some(':');
         state.prompt = "location Observatory".into();
@@ -103073,6 +103113,9 @@ mod tests {
                 "file.save",
                 "file.save-as",
                 "file.backup-archive",
+                "file.backup-preferences",
+                "file.backup-status",
+                "file.restore-backup",
                 "file.quit",
             ]
         );
@@ -112883,6 +112926,7 @@ mod tests {
         let target = directory.path().join("Target");
         drop(WriterApp::create_project(&target, "Target").unwrap());
         let mut state = AppState::new(current, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         state
             .dispatch_registered_command_id("file.open-project")
             .unwrap();
@@ -112912,6 +112956,7 @@ mod tests {
         let target = directory.path().join("Target");
         drop(WriterApp::create_project(&target, "Target").unwrap());
         let mut state = AppState::new(current, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         state
             .dispatch_registered_command_id("file.open-project")
             .unwrap();
@@ -112944,6 +112989,7 @@ mod tests {
         let target = directory.path().join("Target");
         drop(WriterApp::create_project(&target, "Target").unwrap());
         let mut state = AppState::new(current, default_bindings());
+        disable_close_backup_for_unit_test(&mut state);
         state
             .dispatch_registered_command_id("file.open-project")
             .unwrap();
@@ -115062,12 +115108,20 @@ mod tests {
             .map(|command| command.id)
             .collect::<BTreeSet<_>>();
         for workspace in Workspace::ALL {
-            let command = command_for_workspace(workspace).unwrap();
-            assert!(
-                view_candidates.contains(command.id),
-                "Switch View omitted the registered {} workspace",
-                workspace.title()
-            );
+            if let Some(command) = command_for_workspace(workspace) {
+                assert!(
+                    view_candidates.contains(command.id),
+                    "Switch View omitted the registered {} workspace",
+                    workspace.title()
+                );
+            } else {
+                // Character Reference is context-specific rather than a
+                // generic workspace destination: it requires a selected
+                // character and is opened from that character's workspace.
+                assert_eq!(workspace, Workspace::CharacterReference);
+                let reference = command_by_id("view.character-reference").unwrap();
+                assert_eq!(reference.action, CommandAction::OpenCharacterReference);
+            }
         }
         state.command_palette.as_mut().unwrap().query = "Outline".into();
         let palette = state.command_palette.as_ref().unwrap();

@@ -7746,3 +7746,42 @@ record, and its file lookup excludes protected project-backup copies. Retain
 `/tmp/wide-challenge-conflict-private-state-attempt.log` and
 `/tmp/wide-challenge-conflict-backup-copy-ambiguity.log` as diagnostics. This
 is targeted Linux PTY evidence only; human acceptance and T4 remain open.
+
+
+## 18 December 2026 — T4 terminal-unit failure correction
+
+A serial full-workspace T4 was started from exact pushed revision
+`4f5ce01d4782a16111da8b6df3c2d9c77bd2433c` in isolated worktree
+`/tmp/wide-beta1-t4-4f5ce01`. Supporting suites passed (story-app 99/99;
+story-storage 197/197); the terminal unit binary stopped after 778 passed,
+23 failed and 4 ignored in 690.76 seconds. Cargo stopped at that failing
+binary, so production PTYs and later workspace binaries did not run. Full log:
+`/tmp/wide-beta1-t4-4f5ce01.log`. This was a failed, incomplete T4.
+
+The failures were classified and corrected in the test/reference layer; no
+product runtime regression was confirmed. Seventeen project-open/close/series
+unit cases invoked state handlers directly, which do not run the production
+backup worker. They now disable the close-backup prerequisite only in those
+isolated fixtures; the production PTY
+`production_pty_verifies_a_whole_project_backup_before_project_close` passes
+1/1 (6.45s) with backup enabled; the failed-backup Cancel/explicit-override
+PTY passes 1/1 (7.81s). The temporary-project Save As test now asserts
+the new permanent project reaches the required backup gate before modelling
+the worker's successful transition. Other stale assertions were corrected for
+current registered backup menu entries, Characters workspace routing,
+relationship association storage, named spelling actions, Unicode status
+text, Switch View's context-specific Character Reference action, and the
+current open-failure diagnostic. Generated keybinding reference and registry
+inventory were refreshed only through their documented ignored generator
+tests.
+
+All 23 original failing test names were rerun individually and pass (log
+`/tmp/wide-t4-unit-fixes3.log` plus the final isolated
+`tests::editor_keeps_dirty_document_buffers_when_opening_another_scene`
+pass). Strict terminal Clippy (`cargo clippy --offline -p
+writers-ide-terminal --all-targets -- -D warnings`), `cargo fmt --all --
+--check`, PTY harness Python compilation and `git diff --check` pass. The
+production backup-before-close PTY passes 1/1. The next release checkpoint is
+to commit/push this correction and restart full serial T4 from that exact
+commit. Do not claim T4 until the complete workspace and production PTY phases
+finish. Human acceptance remains separate and open.
