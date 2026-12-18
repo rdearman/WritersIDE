@@ -41,6 +41,8 @@ received human acceptance. `cargo fmt --all -- --check`, terminal `cargo check`,
 strict terminal Clippy, PTY Python syntax and diff checks pass; full T4 was not
 run. The exact focused tests are `author_move_to_destinations_follow_the_beta_leaf_hierarchy`, `outline_move_to_reparents_a_chapter_branch_and_preserves_its_scene_content`, `outline_reordering_never_uses_a_chapter_as_a_parent_for_a_section`, `structural_move_to_reparents_a_chapter_branch_through_the_production_pty`, `outline_section_move_earlier_later_crosses_section_parents_and_persists_through_the_pty`, and `outline_move_earlier_later_crosses_sections_and_persists_through_the_pty`.
 
+At pushed source `4036a7f1`, focused production rechecks for `inline_plotline_creation_preserves_pending_membership_through_the_production_pty` and `inline_character_creation_preserves_pending_roles_and_cancel_semantics` pass 1/1 each (17.15s and 28.19s). The historical T4 plotline failure at `17aeea1c` stopped in the PTY harness while the terminal screen was still empty, before a menu rendered. Current rechecks are positive evidence against a persistent runtime defect, not proof of Windows Terminal acceptance; the inline association author workflow remains open for human retest.
+
 The current implementation increment corrects mixed-type insertion ordering
 for Chapters and Sections. It removes a duplicate legacy chapter-insertion
 path that could nest Chapters beneath Chapters or create structural children
