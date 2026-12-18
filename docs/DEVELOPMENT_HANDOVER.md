@@ -34,7 +34,9 @@ invalid resulting parents. Existing lower-level recursive compatibility APIs
 and their regression coverage remain intact. Focused unit tests pass for the
 destination matrix and branch relocation. Production PTYs pass for Move To
 relocation, cross-parent Chapter reordering and cross-parent Section movement,
-including save/reopen and preservation of descendants and prose. A reverse
+including save/reopen and preservation of descendants and prose. The Section
+movement PTY checks the rendered selection marker after both directions as
+well as destination visibility. A reverse
 Section move places it at the preceding valid Book-level position, rather
 than under a Chapter or Scene. These changes are not in Alpha 165 and have not
 received human acceptance. `cargo fmt --all -- --check`, terminal `cargo check`,

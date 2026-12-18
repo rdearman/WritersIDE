@@ -13158,6 +13158,9 @@ def main():
                 order["Part Two"] < order["Part One B"] < order["Nested Chapter"]
             ):
                 raise AssertionError(f"moved Section subtree was not visible in destination order: {rows!r}")
+            selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
+            if "Part One B" not in selected:
+                raise AssertionError(f"Shift+Down did not keep the moved Section selected: {rows!r}")
 
             up_start = len(output)
             os.write(master, b"\x1b[1;2A")
@@ -13171,6 +13174,9 @@ def main():
                 raise AssertionError(
                     f"reverse Section move did not leave the moved item visible in its destination: {rows!r}"
                 )
+            selected = next((row for row in rows if row.strip("│║ ").startswith("▸")), "")
+            if "Part One B" not in selected:
+                raise AssertionError(f"Shift+Up did not keep the moved Section selected: {rows!r}")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
