@@ -64,6 +64,25 @@ The independent-pane tests for Alpha 167 did not protect the generic `Switch Vie
 
 The renderer still has focused and inactive-workspace paths. Continue auditing those paths for consistent pane identity, actual content rendering, shared geometry, scene-follow state, diagnostics, and buffer selection. Temporary activities carry `origin_pane_id`; existing Escape code removes only app-owned activity panes and restores the origin when it still exists. Alpha 167 proves these automated cases did not cover the author's real route. Add a single production journey matrix across pane positions/orientations and activity entry/exit, checking visible content, identity, unsaved prose, focus and restoration. Do not add pane-number branches.
 
+**18 December follow-up (167-39; shared-proofreading rendering):** The production
+Spell Check route now follows and yellow-highlights the first finding in the
+originating manuscript pane while keeping review focus in the activity pane.
+The target is the origin pane ID if it still displays the finding's stable
+buffer identity; the shared buffer remains visible and editable in its peer
+pane. The actual PTY workflow starts from Pane 2, opens Spell Check in Pane 3,
+checks the yellow terminal style, follows a finding without leaving Pane 3,
+verifies shared text and Escape return to Pane 2, then checks unchanged text
+after reopening. The matching source ranges are rendered in both inactive
+editor and continuous-manuscript projections, and stale buffer revisions are
+not highlighted. Targeted unit, production PTY and existing Grammar/Spell
+Check PTY regressions pass. The first run's apparent missing color was traced
+to the PTY inheriting `NO_COLOR=1` and its assertion recognizing only legacy
+SGR 43; the PTY now removes that inherited setting for this color assertion and
+accepts xterm's indexed yellow background sequence. This corrects test
+environment assumptions, not the terminal's color policy. Human retesting of
+Alpha 167-39 and source-pane positions beyond the tested shared Pane 2 remains
+open; no broad activity-lifecycle or all-layout matrix is claimed.
+
 ### B. Shared field editing and character dossier — 167-08–19; #121, #68
 
 Group canonical/preferred names, inline typed metadata, standard Gender, custom grouping, list expansion/search and key routing. Existing relationship editing, Insert creation, role grouping, paste-into-field, large cast navigation and matrix navigation are explicit human passes and must remain intact. Use shared multiline editor coverage for selection/caret/undo before adapting dossier controls. Acceptance checks canonical identity separately from preferred display, direct multiline field operations, grouping over large lists, and persisted associations.

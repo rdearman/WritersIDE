@@ -8492,6 +8492,13 @@ fn continuous_editor_view(
         .iter()
         .map(|source| buffers.get_buffer(&source.key))
         .collect::<Option<Vec<_>>>()?;
+    let source_byte_lengths = source_buffers
+        .iter()
+        .map(|buffer| {
+            buffer.lines().iter().map(String::len).sum::<usize>()
+                + buffer.lines().len().saturating_sub(1)
+        })
+        .collect::<Vec<_>>();
     let line_counts = source_buffers
         .iter()
         .map(|buffer| buffer.lines().len().max(1))
@@ -8696,6 +8703,46 @@ fn continuous_editor_view(
             };
             (start_column < end_column).then_some(((0, start_column), (0, end_column)))
         });
+        let diagnostic_highlight = pane
+            .proofreading_highlight
+            .filter(|highlight| {
+                context.sources[source_index].key == pane.source_key
+                    && source_buffers[source_index].revision == highlight.buffer_revision
+                    && highlight.start_byte <= highlight.end_byte
+                    && highlight.end_byte <= source_byte_lengths[source_index]
+            })
+            .and_then(|highlight| {
+                let map = |offset, bias| {
+                    projections[source_index]
+                        .as_ref()
+                        .map_or(Some(offset), |projection| {
+                            projection.source_to_display(offset, bias)
+                        })
+                };
+                let range_start =
+                    map(highlight.start_byte, story_document::ProjectionBias::Before)?;
+                let range_end = map(highlight.end_byte, story_document::ProjectionBias::After)?;
+                let absolute_line_start = if projections[source_index].is_some() {
+                    line_start
+                } else {
+                    source_lines[source_index]
+                        .iter()
+                        .take(source_row)
+                        .map(|previous| previous.len().saturating_add(1))
+                        .sum()
+                };
+                let line_end = absolute_line_start.saturating_add(text.len());
+                let visible_start = range_start.max(absolute_line_start);
+                let visible_end = range_end.min(line_end);
+                (visible_start < visible_end).then(|| {
+                    (
+                        editor_position_from_byte(text, visible_start - absolute_line_start)
+                            .unwrap_or((0, 0)),
+                        editor_position_from_byte(text, visible_end - absolute_line_start)
+                            .unwrap_or((0, grapheme_count(text))),
+                    )
+                })
+            });
         lines.extend(render_editor_lines(EditorRenderOptions {
             text,
             start: line_start,
@@ -8706,7 +8753,7 @@ fn continuous_editor_view(
                 (0, 0)
             },
             selection: line_selection,
-            diagnostic_highlight: None,
+            diagnostic_highlight,
             spelling: None,
             mentions: &[],
             preferences,
@@ -20805,6 +20852,9 @@ impl AppState {
         self.set_spelling_review_notice(&format!("{} · N/P documents", unicode_scope_label(scope)));
         self.message =
             "Spell Check · Tab actions · Enter selected action · ↑/↓ errors · Esc closes".into();
+        // Keep the review pane as the input target while the originating
+        // manuscript pane immediately follows the first selected finding.
+        self.jump_to_selected_spelling_occurrence()?;
         Ok(())
     }
 
@@ -22116,6 +22166,22 @@ impl AppState {
         self.switch(Workspace::Editor);
         self.editor_selection = Some(end);
         self.cursor = start;
+        let source_pane_id = self.focused_pane_id();
+        if let (Some(buffer_revision), Some(source_pane)) = (
+            self.editor
+                .get_buffer(&buffer_id)
+                .map(|buffer| buffer.revision),
+            self.pane_states.get_mut(source_pane_id),
+        ) {
+            source_pane.proofreading_highlight = Some(ProofreadingHighlight {
+                start_byte: occurrence.byte_range.start,
+                end_byte: occurrence.byte_range.end,
+                buffer_revision,
+            });
+            source_pane.scroll = start
+                .0
+                .saturating_sub(source_pane.editor_viewport_height.saturating_div(2));
+        }
         if let Some(review) = self
             .pane_states
             .get_mut(review_pane_id)
@@ -51010,11 +51076,13 @@ fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
             });
             let selected = options.selection.is_some_and(|((sr, sc), (er, ec))| {
                 (row > sr || (row == sr && col >= sc)) && (row < er || (row == er && col < ec))
-            }) || options.diagnostic_highlight.is_some_and(
-                |((sr, sc), (er, ec))| {
+            });
+            let diagnostic = options
+                .diagnostic_highlight
+                .is_some_and(|((sr, sc), (er, ec))| {
                     (row > sr || (row == sr && col >= sc)) && (row < er || (row == er && col < ec))
-                },
-            ) || options
+                });
+            let spelling = options
                 .spelling
                 .is_some_and(|(r, start, end)| row == r && col >= start && col < end);
             let decorated = projected.is_some_and(|item| {
@@ -51024,7 +51092,12 @@ fn render_editor_lines(options: EditorRenderOptions<'_>) -> Vec<Line<'static>> {
                     options.mentions,
                 )
             });
-            let mut style = if selected {
+            let mut style = if diagnostic || spelling {
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD)
+            } else if selected {
                 Style::default()
                     .fg(Color::White)
                     .bg(Color::Blue)
@@ -85350,6 +85423,61 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn spelling_review_highlight_is_owned_by_its_second_source_pane() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let executable = root.path().join("mock-aspell");
+        fs::write(
+            &executable,
+            "#!/bin/sh\ntext=$(cat)\ncase \"$*\" in *pipe*) case \"$text\" in *Baad*) echo '& Baad 4 1: bad, bead';; esac;; *) case \"$text\" in *Baad*) echo Baad;; esac;; esac\n",
+        )
+        .unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Baad weather.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let pane_one = state.focused_pane_id();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let pane_two = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id != pane_one)
+            .unwrap()
+            .pane_id;
+        assert!(state.focus_manual_pane(pane_two));
+        state.open_scene(scene).unwrap();
+        state
+            .start_spelling_review_with_engine(UnicodeInspectionScope::CurrentDocument, &executable)
+            .unwrap();
+        let review_id = state.focused_pane_id();
+        assert_eq!(state.focused_pane_id(), review_id);
+        let source_pane = state.pane_states.get(pane_two).unwrap();
+        let highlight = source_pane
+            .proofreading_highlight
+            .expect("Spell Check stores the source highlight in its originating pane");
+        assert_eq!((highlight.start_byte, highlight.end_byte), (0, 4));
+        let lines =
+            inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, source_pane)
+                .unwrap();
+        let span = lines[0]
+            .spans
+            .iter()
+            .find(|span| span.content.as_ref() == "Baad")
+            .unwrap();
+        assert_eq!(span.style.bg, Some(Color::Yellow));
+    }
+
     #[test]
     fn spelling_suggestion_dialogue_applies_the_selected_candidate_and_saves() {
         let root = tempfile::tempdir().unwrap();
@@ -116758,6 +116886,82 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn proofreading_and_spelling_ranges_render_with_a_yellow_background() {
+        let prefs = EditorPreferences::default();
+        let display = EditorDisplay::from(&prefs);
+        let diagnostic = render_editor_lines(EditorRenderOptions {
+            text: "They is ready.",
+            start: 0,
+            projection: None,
+            cursor: (0, 0),
+            selection: None,
+            diagnostic_highlight: Some(((0, 5), (0, 7))),
+            spelling: None,
+            mentions: &[],
+            preferences: &prefs,
+            display,
+            focused: false,
+            line_marker: true,
+            scroll: 0,
+        });
+        let diagnostic_span = diagnostic[0]
+            .spans
+            .iter()
+            .find(|span| span.content.as_ref() == "is")
+            .expect("Grammar finding remains visible as a rendered span");
+        assert_eq!(diagnostic_span.style.bg, Some(Color::Yellow));
+
+        let spelling = render_editor_lines(EditorRenderOptions {
+            text: "Baad word.",
+            start: 0,
+            projection: None,
+            cursor: (0, 0),
+            selection: None,
+            diagnostic_highlight: None,
+            spelling: Some((0, 0, 4)),
+            mentions: &[],
+            preferences: &prefs,
+            display,
+            focused: false,
+            line_marker: true,
+            scroll: 0,
+        });
+        let spelling_span = spelling[0]
+            .spans
+            .iter()
+            .find(|span| span.content.as_ref() == "Baad")
+            .expect("spelling finding remains visible as rendered text");
+        assert_eq!(spelling_span.style.bg, Some(Color::Yellow));
+        assert_eq!(spelling_span.style.fg, Some(Color::Black));
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Baad word.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let mut pane = state.focused_registered_pane().unwrap().clone();
+        let revision = state.editor.get_buffer(&pane.source_key).unwrap().revision;
+        pane.proofreading_highlight = Some(ProofreadingHighlight {
+            start_byte: 0,
+            end_byte: 4,
+            buffer_revision: revision,
+        });
+        let inactive =
+            inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, &pane)
+                .expect("unfocused manuscript pane uses the shared inactive editor renderer");
+        let inactive_span = inactive[0]
+            .spans
+            .iter()
+            .find(|span| span.content.as_ref() == "Baad")
+            .expect("inactive manuscript view retains the highlighted error span");
+        assert_eq!(inactive_span.style.bg, Some(Color::Yellow));
     }
 
     #[test]

@@ -177,6 +177,39 @@ def assert_sgr_style_before(data, text, style_code, context):
         )
 
 
+def assert_sgr_style_before_any_occurrence(data, text, style_code, context):
+    """Require at least one rendered occurrence to carry the requested SGR."""
+    encoded = text.encode("utf-8")
+    sgr_codes = []
+    for match in re.finditer(rb"\x1b\[([0-9;]*)m", bytes(data)):
+        sgr_codes.append((match.start(), [int(value) for value in match.group(1).split(b";") if value]))
+    for occurrence in re.finditer(re.escape(encoded), bytes(data)):
+        active = False
+        for offset, codes in sgr_codes:
+            if offset >= occurrence.start():
+                break
+            if not codes or 0 in codes:
+                active = False
+            yellow_background = style_code == 43 and (
+                43 in codes
+                or any(
+                    codes[index : index + 3] in ([48, 5, 3], [48, 5, 11])
+                    for index in range(max(0, len(codes) - 2))
+                )
+            )
+            other_background = style_code == 43 and 48 in codes and not yellow_background
+            if style_code in codes or yellow_background:
+                active = True
+            elif style_code == 43 and (49 in codes or other_background):
+                active = False
+        if active:
+            return
+    raise AssertionError(
+        f"{context}: no rendered {text!r} occurrence carried SGR {style_code}; "
+        f"matching output: {[bytes(data)[max(0, m.start() - 180):m.start() + len(encoded)] for m in re.finditer(re.escape(encoded), bytes(data))]!r}"
+    )
+
+
 def assert_sample_prose_visible(data, rows, columns, context):
     for sentence in (
         "The opening paragraph remains readable.",
@@ -437,8 +470,10 @@ def main():
     grammar_unfocused_outline = modes == ["grammar-unfocused-outline"]
     grammar_shared_origin = modes == ["grammar-shared-origin"]
     character_role_label = modes == ["character-role-label"]
+    review_spellcheck_shared_origin = modes == ["spellcheck-shared-origin"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
+        ["spellcheck-shared-origin"],
         ["spellcheck-suggestions"],
         ["spellcheck-dictionary-add"],
         ["spellcheck-dictionary-recheck"],
@@ -9474,6 +9509,21 @@ def main():
                 raise AssertionError("project did not open in an authoring workspace; screen: " + repr(terminal_snapshot(output, 24, 80)))
             if not wait_for_workspace_title("Editor", timeout=3.0):
                 raise AssertionError("the Arrival document did not open")
+            if review_spellcheck_shared_origin:
+                os.write(master, b"\x1cV")
+                if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
+                    raise AssertionError("side-by-side split did not create pane 2")
+                os.write(master, b"\x1c2")
+                if not wait_for_focused_pane(2, ("Scratch buffer",), timeout=3.0):
+                    raise AssertionError("could not focus the new pane 2")
+                choose_pane_view(2, "Outline")
+                if not move_outline_selection_until_in_pane(
+                    2, lambda row: "Arrival" in row, "down"
+                ):
+                    raise AssertionError("pane 2 Outline could not select Arrival")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(2, ("Editor", "Baad"), timeout=4.0):
+                    raise AssertionError("pane 2 did not open the shared Arrival manuscript")
             menu_start = open_global_menu_category("Review")
             select_visible_menu_item("Spell Check")
             read_for(0.25)
@@ -9506,6 +9556,56 @@ def main():
                     "Spell Check did not show results for the open document; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if review_spellcheck_shared_origin:
+                if not wait_for_pane_title(3, "Spell Check", timeout=3.0):
+                    raise AssertionError("Spell Check did not open as pane 3 from manuscript pane 2")
+                if not wait_for_pane_fragments(2, ("> Baad",), timeout=3.0):
+                    raise AssertionError("the source pane did not follow the first spelling finding")
+                assert_sgr_style_before_any_occurrence(
+                    output, "Baad", 43, "Spell Check source highlight must have a yellow background"
+                )
+                spell_opened_at = len(output)
+                os.write(master, b"\x1b[B")
+                if not wait_for_screen_fragments(
+                    (b"Down [(0x0)] -> Down",), spell_opened_at, timeout=3.0
+                ):
+                    raise AssertionError("Spell Check did not receive its first error-navigation key")
+                follow_started_at = len(output)
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Enter [(0x0)] -> Enter",), follow_started_at, timeout=3.0
+                ):
+                    raise AssertionError("Spell Check did not receive the Follow text command")
+                if not wait_for_focused_pane(3, ("Spell Check",), timeout=3.0):
+                    raise AssertionError("following the spelling finding did not retain pane 3 focus")
+                read_for(0.3)
+                if not wait_for_pane_fragments(2, ("> Baad",), timeout=3.0):
+                    raise AssertionError("the pane 2 manuscript did not follow its spelling finding")
+                if not wait_for_pane_fragments(1, ("Baad word.",), timeout=3.0):
+                    raise AssertionError("the shared manuscript buffer was not visible in pane 1")
+                os.write(master, b"\x1c2")
+                if not wait_for_focused_pane(2, ("Editor", "Baad"), timeout=3.0):
+                    raise AssertionError("direct pane focus did not return to the source manuscript")
+                os.write(master, b"\x1c3")
+                if not wait_for_focused_pane(3, ("Spell Check",), timeout=3.0):
+                    raise AssertionError("direct pane focus did not restore the Spell Check activity")
+                os.write(master, b"\x1b")
+                if not wait_for_focused_pane(2, ("Editor", "Baad"), timeout=3.0):
+                    raise AssertionError("Escape did not restore the activity's Pane 2 origin")
+                if not wait_for_screen_absence(b"Pane 3", timeout=3.0):
+                    raise AssertionError("Escape left the temporary Spell Check pane registered")
+                if not request_saved_quit():
+                    raise AssertionError("shared-origin Spell Check did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after shared-origin Spell Check")
+                print("PTY shared-origin Spell Check passed: Pane 2 source, independent review focus, Escape return and shared buffer visibility.")
+                return
             if review_spellcheck_suggestions and not wait_for_screen_fragments(
                 (
                     b"Suggested corrections",

@@ -2,6 +2,21 @@
 
 ## Alpha 167 UAT reconciliation and pane-render correction — current work
 
+The follow-up Spell Check correction is verified in production PTY: opening
+review from a second author pane highlights the first finding in yellow in that
+origin pane, leaves the Spell Check pane as the input target, displays the
+shared buffer in its peer editor, and Escape closes only the temporary activity
+and restores the origin. The exact two-editor/shared-buffer journey passes
+1/1; focused source-owner and yellow-render tests pass 2/2. Existing Grammar
+shared-origin and Spell Check correction/reopen PTYs also pass. The PTY
+explicitly clears inherited `NO_COLOR` because it asserts emitted yellow SGR;
+the initial failed assertion was a harness issue (the child had `NO_COLOR=1`
+and the parser only accepted SGR 43, while xterm emitted indexed yellow
+`48;5;3`). This changes test setup/assertion only; the application continues
+to respect `NO_COLOR`. It does not establish human acceptance or coverage for
+every pane orientation, stale findings after arbitrary edits, or the complete
+activity lifecycle matrix.
+
 Follow-up shared-buffer Grammar routing is committed and pushed as `3ff23ee4`:
 proofreading source selection now prefers the
 activity's author-owned origin pane when multiple panes display the same

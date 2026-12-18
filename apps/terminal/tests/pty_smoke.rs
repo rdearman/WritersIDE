@@ -13483,6 +13483,57 @@ fn spell_check_from_review_can_correct_and_reopen_the_open_document() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn spell_check_from_a_shared_second_pane_keeps_source_and_activity_identity() {
+    let _guard = lock_pty_test();
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Shared Pane Spell Check Project");
+    let mut app = WriterApp::create_project(&project, "Shared Pane Spell Check Project").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Baad word.")
+        .unwrap();
+    drop(app);
+
+    let mock_aspell = root.path().join("aspell-mock");
+    std::fs::write(
+        &mock_aspell,
+        "#!/bin/sh\ntext=$(cat)\ncase \"$*\" in *pipe*) case \"$text\" in *Baad*) echo '& Baad 4 1: bad, bead, band, bat';; esac;; *) case \"$text\" in *Baad*) echo Baad;; esac;; esac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&mock_aspell, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("spellcheck-shared-origin")
+        .env("WIDE_ASPELL", &mock_aspell)
+        .env("WIDE_PTY_DEBUG", "1")
+        // Cargo may set NO_COLOR for its own output; this production journey
+        // specifically verifies the editor's yellow diagnostic highlighting.
+        .env_remove("NO_COLOR")
+        .output()
+        .expect("exercise Spell Check from a second pane sharing a manuscript buffer");
+    assert!(
+        result.status.success(),
+        "shared-origin Spell Check PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.load_scene_text(scene).unwrap().0, "Baad word.");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn closing_spellcheck_origin_retires_activity_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::os::unix::fs::PermissionsExt;
