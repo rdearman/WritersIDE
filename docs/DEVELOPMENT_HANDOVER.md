@@ -1,12 +1,18 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 168; latest source: `55da6940`)
+# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 169; latest source: `400703ab`)
 
-## Resume checkpoint — 18 December 2026, latest pushed correction
+## Resume checkpoint — 18 December 2026, Alpha 169
 
-Alpha 168 remains the latest immutable UAT package at
-`test-builds/alpha-uat-168-f716d40`; `current-test` still launches it. The
-latest pushed source is `55da6940` on `origin/master`. The focused #38/#70
-correction and regression are in `5ba67a8c` and `6532a78b`; the guide update
-is `e055e03f`; `55da6940` corrects a reference-pane menu context defect:
+Alpha 169 is the latest immutable UAT package at
+`test-builds/alpha-uat-169-400703a`; `test-builds/current-test` points to it.
+Launch it with `./test-builds/current-test/run.sh`. Its exact pushed source is
+`400703abe52df855dd3fdd0ef50be323daede812` on `origin/master`. Alpha 168 and
+167 remain as the two prior managed packages. Alpha 166 was removed only after
+verified data preservation; unrelated `archive/` and `preserved-uat-data/`
+were not affected.
+
+The focused #38/#70 correction and regression are in `5ba67a8c` and
+`6532a78b`; the guide update is `e055e03f`; `55da6940` corrects a
+reference-pane menu context defect:
 
 - `5ba67a8c` separates external project-file divergence from WIDE's ordinary
   unsaved project state and exposes a cached `[FILES CHANGED]` footer status.
@@ -24,6 +30,8 @@ is `e055e03f`; `55da6940` corrects a reference-pane menu context defect:
   in Characters. A production PTY verifies pinning through the View menu and
   confirms the inspector retains Scene One while the manuscript pane opens
   Scene Two.
+- `400703ab` updates this handover and the Beta completion register for the
+  packaged checkpoint; it does not change application behavior.
 
 Focused verification passes: storage external-asset Discard test 1/1;
 terminal rendered status workflow 1/1; the existing production Save/Discard/
@@ -38,13 +46,20 @@ strict terminal Clippy, formatting, PTY Python compilation and diff checks
 pass. This is targeted automated Linux evidence; human acceptance remains
 open. T4 remains open. Alpha 168 predates these source corrections.
 
+Alpha 169 was built from the exact pushed revision above. The isolated
+`cargo build --offline --locked --workspace --release`, generated sample DB
+integrity, checksums, launch/sample-open/clean-exit, diagnostic sidebar, and
+packaged pane-prefix create/restore smokes all passed. Full T4 was not run;
+this is an exploratory Alpha package and human acceptance remains pending.
+
 The latest human-authored #105 UAT finding remains the Alpha 167 report at
 15:39 UTC on 18 December; subsequent comments through this checkpoint are
 implementation/test updates, with no later author finding in the fetched
 comments. Latest reviewed controlling scope is #120; no new amendment was
 present. #121 and #3 remain retained work with author acceptance open.
-The two-hour package check is due at the next coherent pushed checkpoint;
-Alpha 168 itself must not be republished.
+Alpha 169 is the package for the 18:20 UTC checkpoint. Do not republish that
+revision; the next two-hour package check is due after 20:20 UTC at a coherent
+pushed checkpoint.
 
 ## Resume checkpoint — 18 December 2026, current working tree
 
