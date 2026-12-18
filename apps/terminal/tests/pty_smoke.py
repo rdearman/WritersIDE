@@ -15656,7 +15656,7 @@ def main():
             if not wait_for_screen_fragments((b"Choose Custom Metadata Type",), menu_start, timeout=3.0):
                 raise AssertionError("custom field type chooser did not open")
             os.write(master, b"\r")  # Text.
-            if not wait_for_screen_fragments((b"Name the optional custom metadata field",), menu_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Name the new optional custom field",), menu_start, timeout=3.0):
                 raise AssertionError("custom field name prompt did not open")
             os.write(master, b"Author Mood\r")
             if not wait_for_screen_fragments((b"Added optional text field", b"Author Mood"), menu_start, timeout=3.0):

@@ -7927,3 +7927,11 @@ incorrectly required a DOCX dialog. The PTY now asserts the EPUB default and
 still checks the route and clean cancellation. Exact test passes 1/1; PTY
 Python syntax, formatting and diff checks pass. This was a test expectation
 correction, not a product shortcut change.
+
+The Scene Custom Metadata production PTY's historical failure was another stale
+rendered-instruction assertion: after choosing Text, the current editor prompts
+`Name the new optional custom field`, not the superseded phrase. Updating the
+expected visible prompt allowed the complete metadata workflow to finish,
+including custom field creation, rename, association editing, save/reopen and
+query checks. Exact PTY passes 1/1 in 291.20s. This is a test-reference
+correction; it does not establish human acceptance.

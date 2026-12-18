@@ -790,6 +790,11 @@ DOCX although the fixture's stored default is EPUB. The PTY now verifies EPUB
 and still checks menu routing and clean cancellation; exact test passes 1/1.
 This is a harness correction, not a product shortcut change.
 
+The Scene Custom Metadata production PTY also had a stale prompt assertion.
+After Text is selected, the visible prompt is `Name the new optional custom
+field`; updating that expected text lets the full create/rename/associate/
+save/reopen/query workflow pass 1/1 in 291.20s. No human acceptance is inferred.
+
 ## 13 December 2026 — #102 POV distribution SVG
 
 Analysis export now includes a POV distribution chart with a distinct
@@ -12825,3 +12830,7 @@ use the source-preserving inline projection so the tab remains visible at the
 configured width. Story-document 48/48 and focused indentation PTYs 2/2 pass;
 strict Clippy, formatting and diff checks pass. Human acceptance and full T4
 remain open.
+
+The Scene Custom Metadata production PTY's prompt expectation is corrected as
+well; the complete create/rename/associate/save/reopen/query workflow passes
+1/1 in 291.20s. This is a harness correction, not human acceptance.
