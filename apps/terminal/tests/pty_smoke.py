@@ -6157,6 +6157,16 @@ def main():
             os.write(master, b"\x1c1")
             if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
                 raise AssertionError("pane focus did not return to the manuscript editor")
+            if not wait_for_pane_fragments(2, ("Neris Vale", "Keep the archive safe"), timeout=3.0):
+                raise AssertionError(
+                    "unfocused Characters pane stopped rendering its selected dossier; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_fragments(3, ("Synopsis", "Purpose", "Characters"), timeout=3.0):
+                raise AssertionError(
+                    "unfocused Scene Metadata pane stopped rendering its linked inspector; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             if not wait_for_pane_fragments(1, ("PRE-SWITCH-DRAFT",), timeout=3.0):
                 raise AssertionError("switching workspaces lost unsaved manuscript prose")
             os.write(master, b"CHECKPOINT-")

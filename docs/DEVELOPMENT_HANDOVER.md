@@ -3,8 +3,9 @@
 ## Resume checkpoint — 18 December 2026, current working tree
 
 The latest packaged UAT remains Alpha 167 at
-`test-builds/alpha-uat-167-d3af1f1`; it is not modified. The current working
-tree has an uncommitted, focused #38/#70 safety correction: project Discard no
+`test-builds/alpha-uat-167-d3af1f1`; it is not modified. Commit
+`2ba6bb103732419ad5ada3af8269449a70fde9f2` is pushed and contains a focused
+#38/#70 safety correction: project Discard no
 longer restores or removes external attachment/template paths that have no
 storage-level working revision. A new storage test reproduced the prior
 overwrite and now verifies external attachment/template edits, additions and
@@ -23,9 +24,19 @@ mark #88/B30 as explicitly deferred for Beta 1 by #120 while preserving its
 existing implementation and tests. `.serena/`, `UAT/`, and generated Python
 cache paths are untracked user/local data and must not be staged.
 
-Next actions: inspect the final diff, post evidence to #38/#70, commit/push
-only the five intended source/doc files, then continue the next independently
-actionable retained Beta 1 item. Do not run T4 during routine Alpha work.
+The latest #105 comments (15:39 UTC) add Alpha 167 findings 01–07. The
+current-source three-pane Characters/Scene Metadata PTY was strengthened to
+inspect the actual inactive pane rectangles after focus returns to the
+manuscript. It passes 1/1 (24.32s), with the character dossier and metadata
+fields still visible. Thus 167-03 was not reproduced in this current-source
+journey, though Alpha 167 binary inclusion and human retest are unknown. The
+test does not prove resolution of 167-07's reported text bleed; no four-pane
+reproduction has been run. The focused PTY assertion and this handover update
+remain uncommitted.
+
+Next actions: commit/push the regression assertion and evidence update, then continue an
+independently actionable retained Beta 1 item. Do not run T4 during routine
+Alpha work.
 
 ## Previous resume checkpoint — 18 December 2026, 15:23 UTC
 

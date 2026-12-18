@@ -1,3 +1,16 @@
+# 18 December 2026 — Alpha 167 inactive-pane rendering regression
+
+Strengthened the production three-pane author journey for UAT 167-03. After
+creating and editing a character and linked Scene Metadata, the PTY returns
+focus to the manuscript and reads each numbered pane's actual terminal
+rectangle. The unfocused Characters pane must still show `Neris Vale` and her
+Goals text; the unfocused metadata pane must still show its inspector fields.
+The test passes on the current source (1/1, 24.32s). Existing pane renderers
+already provide this inactive content path; this focused run did not reproduce
+167-03 in the current source. It does not establish that Alpha 167's packaged
+binary contains the path, nor resolve the separately reported pane-content
+bleed (167-07). Human retest remains required. No T4 was run.
+
 # 18 December 2026 — Project Discard preserves external attachments/templates
 
 `ProjectStore::discard_project_changes` previously restored every file in the

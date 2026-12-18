@@ -45,6 +45,15 @@ Pane input compatibility: the production `window_prefix_survives_installed_scree
 
 ## Release-blocking and recent UAT work
 
+**Alpha 167 rendering follow-up (#105 167-03/167-07):** Current-source
+production PTY now verifies the actual pane rectangles after returning focus
+to the manuscript. The unfocused Characters pane still shows the selected
+dossier and the unfocused Scene Metadata pane still shows inspector fields
+(1/1, 24.32s); 167-03 was not reproduced in this journey. This does not prove
+that Alpha 167 contains the rendering path or satisfy human acceptance.
+167-07's reported pane-content bleed remains unverified: the test did not
+reproduce the exact four-pane layout with a separate Outliner in Pane 4.
+
 | Ref | Priority | Implementation | Automated verification | Human acceptance | Remaining work / dependency |
 |---|---:|---|---|---|---|
 | #38, #70 — Discard and external asset safety | P0 data safety | Current uncommitted correction makes project Discard leave `attachments/` and `templates/` unchanged because these author-owned files have no storage-level working revision. Discard still restores managed manuscript state; explicit-save divergence can remain and must be surfaced. | Storage project-save tests pass 16/16, including reproduced external edit/add/delete/template changes; production Save/Discard/reopen PTY passes 1/1 with external attachment modification during the real workflow. Strict Clippy, format, Python syntax, diff and Linux tmux prefix checks pass. | Open; no author retest. | Commit/push this increment. Retest explicit Save/Discard, external modifications and visible saved-state reporting. Full T4 remains reserved for release preparation. |
