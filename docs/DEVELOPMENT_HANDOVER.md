@@ -14,9 +14,7 @@ separate highlight and retained author panes. Three spelling state tests pass.
 Production PTYs pass for shared-origin Spell Check (13.12s), Grammar Escape
 (17.43s), Thesaurus replacement/reopen (43.57s), and Spell Check Escape
 (8.61s). Strict warnings-denied terminal Clippy, formatting and diff checks
-pass. Human retest, other pane layouts and a complete temporary-activity matrix remain open. This
-corrective source is not yet committed or packaged; latest pushed source is
-`2140740f`, and latest package remains exploratory Alpha 169.
+pass. Human retest, other pane layouts and a complete temporary-activity matrix remain open. This corrective source is committed and pushed as `b49a0dc2`, but not yet packaged; latest package remains exploratory Alpha 169.
 
 ## Current corrective increment — Grammar finding re-anchoring
 
