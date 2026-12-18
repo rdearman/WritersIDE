@@ -7919,3 +7919,11 @@ literal-tab rendering and paragraph indentation 2/2; strict Clippy for
 story-document and writers-ide-terminal, formatting, and diff checks pass.
 The full T4 remains failed/incomplete on the previously recorded revision;
 this is targeted Linux evidence and human acceptance remains open.
+
+The next previously failing T4 case, the Keybinding Manager production PTY, also
+passes after correcting a stale test expectation. The `Publish` mnemonic did
+open Compile / Export; the fixture's persisted default is EPUB, while the test
+incorrectly required a DOCX dialog. The PTY now asserts the EPUB default and
+still checks the route and clean cancellation. Exact test passes 1/1; PTY
+Python syntax, formatting and diff checks pass. This was a test expectation
+correction, not a product shortcut change.

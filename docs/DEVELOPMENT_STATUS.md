@@ -784,6 +784,12 @@ overruns. Export uses loaded unsaved scene/prose buffers without persisting
 them. Focused unit and production-menu PTY checks pass. T4 and human acceptance
 remain open.
 
+The historical Keybinding Manager PTY failure was a stale expected-format
+assertion: Publish → Compile / Export opened successfully, but the test expected
+DOCX although the fixture's stored default is EPUB. The PTY now verifies EPUB
+and still checks menu routing and clean cancellation; exact test passes 1/1.
+This is a harness correction, not a product shortcut change.
+
 ## 13 December 2026 — #102 POV distribution SVG
 
 Analysis export now includes a POV distribution chart with a distinct

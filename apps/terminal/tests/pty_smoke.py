@@ -1596,9 +1596,9 @@ def main():
             if not wait_for_screen_fragments((b"Compile / Export",), route_start, timeout=3.0):
                 raise AssertionError("Alt+P did not open the Publish menu")
             os.write(master, b"e")
-            if not wait_for_screen_fragments(("Compile · DOCX".encode("utf-8"),), route_start, timeout=3.0):
+            if not wait_for_screen_fragments(("Compile · EPUB".encode("utf-8"),), route_start, timeout=3.0):
                 raise AssertionError(
-                    "the documented Publish menu mnemonic did not open Compile / Export; screen: "
+                    "the documented Publish menu mnemonic did not open Compile / Export using the book's EPUB default; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x1b")  # cancel output selection without changing project data
