@@ -34,6 +34,26 @@ both document identities. This complements the three-pane Save All/undo journey
 recorded above; neither test establishes atomic multi-buffer writes. Focused T2
 only; human acceptance remains open. Log: `/tmp/wide-multipane-saveall-164.log`.
 
+## Current-source Save All conflict and hierarchical budget verification — 18 December 2026
+
+The production PTY workflow
+`save_all_preserves_an_external_conflict_and_saves_other_dirty_panes_in_the_production_pty`
+passes 1/1 (26.29s). It edits two separate Scene buffers in registered panes,
+externally changes one manuscript file, invokes Save All, verifies that the
+external version remains untouched while the other dirty pane is persisted,
+then explicitly adopts the saved version and reopens both documents to verify
+their exact contents. The paired ordinary two-pane copy/paste/Save All journey
+also passes, as does the hierarchical Book→Section→Chapter→Scene budget PTY
+(52,000-word target, manual 8,000-word Chapter and Scene override, deterministic
+calculated residuals, save/reopen). Strict terminal Clippy, formatting, Python
+syntax and diff checks pass. The first two conflict-test attempts exposed only
+PTY assertion issues (an all-markers requirement on truncated prompt text and a
+wrapped row split by pane borders); after correcting those assertions, the
+actual application workflow passed. This is targeted current-source T2/T0
+evidence, not an atomic multi-buffer guarantee, T4 or human acceptance. Logs:
+`/tmp/wide-saveall-conflict4.log`, `/tmp/wide-saveall-verification.log`,
+`/tmp/wide-budget-t3.log`.
+
 ## Cross-activity pane Escape regression — source `6231e69c`
 
 The focused Escape regression group passes all 3 production PTY tests: Unicode

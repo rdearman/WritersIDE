@@ -288,7 +288,10 @@ def main():
         ["split-navigation-tmux"],
         ["split-navigation-screen"],
     )
-    split_independent_scenes = modes == ["split-independent-scenes"]
+    split_independent_scenes = modes in (
+        ["split-independent-scenes"], ["split-independent-scenes-conflict"]
+    )
+    split_independent_scenes_conflict = modes == ["split-independent-scenes-conflict"]
     shared_buffer_peer_edit = modes in (["shared-buffer-peer-edit"], ["shared-buffer-peer-formatted"])
     three_pane_author_journey = modes == ["three-pane-author-journey"]
     three_pane_reopen = modes == ["three-pane-reopen"]
@@ -10663,9 +10666,52 @@ def main():
                 raise AssertionError("clipboard copied in pane 2 could not be pasted into pane 1")
             # Both scene buffers have now been edited in separate panes. Ctrl+S
             # must Save All against document identities, not only the focused
-            # pane's buffer.
+            # pane's buffer. The conflict variant changes pane 1's file outside
+            # WIDE immediately before Save All and verifies that pane 2 is
+            # still durably saved while pane 1's external version is protected.
+            if split_independent_scenes_conflict:
+                external_path = os.environ["WIDE_PTY_EXTERNAL_MANUSCRIPT"]
+                replacement = external_path + ".external-tmp"
+                with open(replacement, "w", encoding="utf-8") as manuscript:
+                    manuscript.write("External pane one version remains on disk.")
+                os.replace(replacement, external_path)
             os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
+            if split_independent_scenes_conflict:
+                if not wait_for_screen_fragments((b"[SAVE FAILED]",), timeout=4.0):
+                    raise AssertionError(
+                        "Save All did not report pane 1's external conflict; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                second_path = os.environ["WIDE_PTY_SECOND_MANUSCRIPT"]
+                if open(external_path, encoding="utf-8").read() != "External pane one version remains on disk.":
+                    raise AssertionError("Save All overwrote pane 1's external version")
+                if open(second_path, encoding="utf-8").read() != (
+                    "SECOND-PROSE-ANCHOR The second scene stays here. EDITED-IN-PANE-TWO"
+                ):
+                    raise AssertionError(
+                        "Save All did not persist the independent non-conflicted pane 2 buffer"
+                    )
+                if not wait_for_screen_fragments((b"EDITED-IN-PANE-TWO",), timeout=2.0):
+                    raise AssertionError("the pane 1 local conflict buffer was discarded after Save All")
+                open_global_menu_category("Review")
+                select_visible_menu_item("Resolve Save Conflict")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"Use Saved Version",), timeout=3.0
+                ):
+                    raise AssertionError(
+                        "pane 1 conflict resolution did not display its explicit choices; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                os.write(master, b"u")
+                if not wait_for_screen_fragments(
+                    (b"External pane one version remains on", b"disk."), timeout=3.0
+                ):
+                    raise AssertionError(
+                        "explicitly adopting pane 1's saved version failed; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+            elif not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("cross-pane paste did not save from pane 1")
 
             os.write(master, b"\x1c")
@@ -10686,7 +10732,11 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after independent pane editing")
-            print("PTY independent-pane workflow passed: choose, edit, save, switch and reopen two different scenes.")
+            print(
+                "PTY independent-pane workflow passed: choose, edit, save, switch and reopen two different scenes."
+                if not split_independent_scenes_conflict
+                else "PTY multi-buffer conflict workflow passed: Save All preserved pane 1's external version and saved pane 2."
+            )
             return
 
         if shared_buffer_peer_edit:

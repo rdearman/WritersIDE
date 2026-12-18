@@ -12125,6 +12125,62 @@ fn split_editor_panes_switch_and_save_independent_scenes_in_the_production_pty()
 
 #[cfg(target_os = "linux")]
 #[test]
+fn save_all_preserves_an_external_conflict_and_saves_other_dirty_panes_in_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Independent Pane Conflict");
+    let mut app = WriterApp::create_project(&project, "Independent Pane Conflict").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let second = app.create_scene(chapter, "Scene Two", 1).unwrap();
+    for (scene, text) in [
+        (first, "FIRST-PROSE-ANCHOR The first scene stays here."),
+        (second, "SECOND-PROSE-ANCHOR The second scene stays here."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+    drop(app);
+
+    let manuscript_dir = project.join("manuscript");
+    let first_path = manuscript_dir.join(format!("{first}.md"));
+    let second_path = manuscript_dir.join(format!("{second}.md"));
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("split-independent-scenes-conflict")
+        .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &first_path)
+        .env("WIDE_PTY_SECOND_MANUSCRIPT", &second_path)
+        .output()
+        .expect("run the multi-buffer conflict workflow through the production PTY");
+    assert!(
+        result.status.success(),
+        "multi-buffer conflict PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(first).unwrap().0,
+        "External pane one version remains on disk.",
+        "the conflicted buffer must not overwrite the external version"
+    );
+    assert_eq!(
+        reopened.load_scene_text(second).unwrap().0,
+        "SECOND-PROSE-ANCHOR The second scene stays here. EDITED-IN-PANE-TWO",
+        "Save All must persist independent dirty buffers that have no conflict"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn shared_buffer_peer_can_reposition_caret_and_delete_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
