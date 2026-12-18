@@ -51168,6 +51168,116 @@ fn draw_registered_list_pane_selected(
     );
 }
 
+fn draw_inactive_revision_pane(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+    rows: &[String],
+) {
+    let outer = pane_frame(number, Workspace::Revisions.pane_title(), false);
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    let Some(snapshot_id) = pane.revision_diff else {
+        let items = rows.iter().cloned().map(ListItem::new).collect::<Vec<_>>();
+        let selected = (!items.is_empty()).then_some(pane.revision_index.min(items.len() - 1));
+        frame.render_stateful_widget(
+            List::new(items)
+                .highlight_symbol("▸ ")
+                .highlight_style(Style::default().add_modifier(Modifier::BOLD)),
+            inner,
+            &mut ListState::default().with_selected(selected),
+        );
+        return;
+    };
+    let sections = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
+        .split(inner);
+    let items = rows.iter().cloned().map(ListItem::new).collect::<Vec<_>>();
+    let selected = (!items.is_empty()).then_some(pane.revision_index.min(items.len() - 1));
+    frame.render_stateful_widget(
+        List::new(items)
+            .highlight_symbol("▸ ")
+            .highlight_style(Style::default().add_modifier(Modifier::BOLD))
+            .block(Block::default().title("Snapshots")),
+        sections[0],
+        &mut ListState::default().with_selected(selected),
+    );
+    let Some(scene_id) = pane.revision_scene else {
+        frame.render_widget(
+            Paragraph::new("Choose a revision to inspect its difference.")
+                .block(Block::default().title("Revision difference")),
+            sections[1],
+        );
+        return;
+    };
+    let diff = state.app.diff_snapshot(scene_id, snapshot_id).ok();
+    let Some(diff) = diff else {
+        frame.render_widget(
+            Paragraph::new("Unable to load snapshot diff")
+                .block(Block::default().title("Revision difference")),
+            sections[1],
+        );
+        return;
+    };
+    let hunks = revision_hunks(&diff);
+    let selected_hunk = pane.revision_hunk.min(hunks.len().saturating_sub(1));
+    let lines = diff
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let marker = match line.kind {
+                story_storage::SnapshotLineKind::Equal => ' ',
+                story_storage::SnapshotLineKind::Added => '+',
+                story_storage::SnapshotLineKind::Removed => '-',
+            };
+            let in_hunk = hunks
+                .get(selected_hunk)
+                .is_some_and(|hunk| hunk.diff_lines.contains(&index));
+            let style = if in_hunk {
+                Style::default().fg(Color::Black).bg(Color::Yellow)
+            } else {
+                match line.kind {
+                    story_storage::SnapshotLineKind::Equal => Style::default(),
+                    story_storage::SnapshotLineKind::Added => Style::default().fg(Color::Green),
+                    story_storage::SnapshotLineKind::Removed => Style::default().fg(Color::Red),
+                }
+            };
+            Line::from(Span::styled(
+                format!("{marker}{}", line.text.trim_end()),
+                style,
+            ))
+        })
+        .collect::<Vec<_>>();
+    let label = state
+        .app
+        .list_snapshots(scene_id)
+        .ok()
+        .and_then(|snapshots| {
+            snapshots
+                .into_iter()
+                .find(|snapshot| snapshot.id == snapshot_id)
+                .map(|snapshot| snapshot.label)
+        })
+        .unwrap_or_else(|| snapshot_id.to_string());
+    let title = if state.scene_buffer_is_dirty(scene_id) {
+        format!("Saved version only · save draft to restore · {label}")
+    } else if hunks.is_empty() {
+        format!("{label} · no changes")
+    } else {
+        format!("{label} · hunk {}/{}", selected_hunk + 1, hunks.len())
+    };
+    frame.render_widget(
+        Paragraph::new(lines)
+            .scroll((pane.scroll.min(u16::MAX as usize) as u16, 0))
+            .wrap(Wrap { trim: false })
+            .block(Block::default().title(title).borders(Borders::ALL)),
+        sections[1],
+    );
+}
+
 fn draw_selected_outline_item_panel(
     frame: &mut ratatui::Frame<'_>,
     state: &AppState,
@@ -51909,14 +52019,7 @@ fn draw_registered_inactive_pane(
                 format!("{title} · {}", snapshot.label)
             })
             .collect::<Vec<_>>();
-        draw_registered_list_pane_selected(
-            f,
-            pane_area,
-            number,
-            Workspace::Revisions.pane_title(),
-            rows,
-            pane.revision_index,
-        );
+        draw_inactive_revision_pane(f, state, pane, pane_area, number, &rows);
         return;
     }
     if pane.workspace == Workspace::Assemblies {
@@ -97136,6 +97239,75 @@ mod tests {
             );
             assert!(!rendered.contains(placeholder), "{workspace:?}: {rendered}");
         }
+        assert_eq!(state.workspace, Workspace::Editor);
+    }
+
+    #[test]
+    fn inactive_revision_pane_keeps_its_selected_snapshot_and_difference_visible() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Original passage stays visible.")
+            .unwrap();
+        let snapshot = app.create_snapshot(scene, "Original draft").unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Revised passage stays visible.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let layout = state.pane_layout.clone().unwrap();
+        let revision_pane = layout.panes()[0];
+        let editor_pane = layout.panes()[1];
+        {
+            let pane = state.pane_states.get_mut(revision_pane).unwrap();
+            pane.workspace = Workspace::Revisions;
+            pane.source_key = workspace_source_key(Workspace::Revisions);
+            pane.revision_diff = Some(snapshot);
+            pane.revision_scene = Some(scene);
+            pane.revision_index = 0;
+        }
+        state.refresh().unwrap();
+        assert!(state.focus_manual_pane(editor_pane));
+
+        let rows = revision_items(&state)
+            .into_iter()
+            .map(|(_, snapshot)| snapshot.label)
+            .collect::<Vec<_>>();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
+        terminal
+            .draw(|frame| {
+                draw_inactive_revision_pane(
+                    frame,
+                    &state,
+                    state.pane_states.get(revision_pane).unwrap(),
+                    Rect::new(0, 0, 70, 30),
+                    1,
+                    &rows,
+                );
+            })
+            .unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Original draft"), "{rendered}");
+        assert!(
+            rendered.contains("Original passage stays visible."),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains("Revised passage stays visible."),
+            "{rendered}"
+        );
         assert_eq!(state.workspace, Workspace::Editor);
     }
 

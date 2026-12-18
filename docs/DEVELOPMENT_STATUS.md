@@ -18,11 +18,18 @@ checks remain in scope for human retest. Continue auditing other activity
 projections and lifecycle transitions; these render tests do not establish
 interactive equivalence or overall pane architecture completion.
 
-Current package: Alpha 174 from `891cceb8eb8b9a8628ebfd354cf2688aa76222c3`
-(`test-builds/alpha-uat-174-891cceb`); `current-test` points to it. Clean
-isolated release build, synthetic database integrity, diagnostic/start/clean-exit,
-pane-prefix, relocation and checksum smokes passed. T4 was not run; human
-acceptance is pending. Alpha 172 and 173 remain retained fallbacks.
+## Un-packaged Revision diff correction
+
+Revision diff state is stored per pane, but the common inactive renderer only
+showed the snapshot list. It now displays the registered pane's selected
+snapshot and diff. The TestBackend regression passes (1/1), as does the
+production named-snapshot compare/selective-restore PTY (1/1, 12.91 s). Strict
+Clippy, formatting and diff checks pass. Alpha 176 predates this change; human
+acceptance and T4 remain open. Checklist: `tools/ALPHA_177_UAT_CHECKLIST.md`.
+
+Alpha 174 package verification (historical): isolated release build, synthetic
+database integrity, diagnostic/start/clean-exit, pane-prefix, relocation and
+checksum smokes passed. T4 was not run; human acceptance remained pending.
 
 The shared inactive-pane dispatcher now renders pane-owned Reference Library
 content and visible project records for Research, Issues and Story Bible instead

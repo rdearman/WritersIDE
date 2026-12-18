@@ -73,6 +73,18 @@ packages the change. It is focused render verification, not production PTY,
 T4 or human acceptance. Continue checking remaining activity and workspace
 projections for pane identity and stale focused-state access.
 
+## Current un-packaged pane correction — Revision diff
+
+Source after Alpha 176 had shown the Revisions list in an inactive pane, but
+not its open diff. Revision diff identity, selected hunk, and pane scroll are
+already stored in `PaneState`; inactive drawing now uses that pane's snapshot,
+scene and hunk, and displays both the snapshot list and its colored diff. A
+TestBackend regression confirms the named snapshot plus old/new text remains
+visible while Editor has focus (1/1). The existing production named-snapshot
+compare/selective-restore PTY passes (1/1, 12.91 s); strict terminal Clippy,
+formatting and diff checks pass. Alpha 176 predates this change. Human
+acceptance remains pending; package it at the next coherent pushed checkpoint.
+
 ## Previous coherent checkpoint — Alpha 172 (`dcae64e4`)
 
 ## Latest pane-render follow-up — `71497073`
