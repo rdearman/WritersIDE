@@ -1819,6 +1819,9 @@ impl WriterApp {
     pub fn project_has_unsaved_changes_including_files(&self) -> Result<bool> {
         Ok(self.store.project_has_unsaved_changes_including_files()?)
     }
+    pub fn project_has_external_file_divergence(&self) -> Result<bool> {
+        Ok(self.store.project_has_external_file_divergence()?)
+    }
     pub fn discard_project_changes(&mut self) -> Result<()> {
         Ok(self.store.discard_project_changes()?)
     }

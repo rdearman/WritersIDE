@@ -520,6 +520,7 @@ pub struct ProjectStore {
     pre_upgrade_backup: Option<PathBuf>,
     instance_id: Uuid,
     explicit_revision: std::cell::Cell<Option<(u64, u64, bool)>>,
+    explicit_file_divergence: std::cell::Cell<Option<bool>>,
     observed_database_version: i64,
     observed_database_identity: ProjectDatabaseIdentity,
 }
@@ -2430,6 +2431,7 @@ impl ProjectStore {
             pre_upgrade_backup: None,
             instance_id: Uuid::new_v4(),
             explicit_revision: std::cell::Cell::new(None),
+            explicit_file_divergence: std::cell::Cell::new(None),
             observed_database_version,
             observed_database_identity,
         })
@@ -2823,6 +2825,7 @@ impl ProjectStore {
             pre_upgrade_backup: None,
             instance_id: Uuid::new_v4(),
             explicit_revision: std::cell::Cell::new(None),
+            explicit_file_divergence: std::cell::Cell::new(None),
             observed_database_version,
             observed_database_identity,
         };

@@ -139,6 +139,7 @@ impl ProjectStore {
             && !self.project_has_unsaved_changes()?
             && self.owned_files_match_explicit_save(prior)?
         {
+            self.explicit_file_divergence.set(Some(false));
             return Ok(());
         }
         let generations = self.safe_path(Path::new(".writers-ide/explicit"))?;
@@ -273,6 +274,7 @@ impl ProjectStore {
             self.explicit_config_revision()?,
             false,
         )));
+        self.explicit_file_divergence.set(Some(false));
         Ok(())
     }
 
@@ -347,7 +349,25 @@ impl ProjectStore {
         let manifest = self.explicit_manifest()?.ok_or_else(|| {
             StorageError::Invalid("explicit project baseline is unavailable".into())
         })?;
-        Ok(!self.owned_files_match_explicit_save(&manifest)?)
+        let diverged = !self.owned_files_match_explicit_save(&manifest)?;
+        self.explicit_file_divergence.set(Some(diverged));
+        Ok(diverged)
+    }
+
+    /// Whether project-owned files outside the database/config working state
+    /// differ from the last explicit Save. The result is cached so it is safe
+    /// to consult from the terminal status renderer; callers that need a fresh
+    /// filesystem check should use `project_has_unsaved_changes_including_files`.
+    pub fn project_has_external_file_divergence(&self) -> Result<bool> {
+        if let Some(diverged) = self.explicit_file_divergence.get() {
+            return Ok(diverged);
+        }
+        let manifest = self.explicit_manifest()?.ok_or_else(|| {
+            StorageError::Invalid("explicit project baseline is unavailable".into())
+        })?;
+        let diverged = !self.owned_files_match_explicit_save(&manifest)?;
+        self.explicit_file_divergence.set(Some(diverged));
+        Ok(diverged)
     }
 
     fn owned_files_match_explicit_save(&self, manifest: &ExplicitSave) -> Result<bool> {
@@ -419,6 +439,8 @@ impl ProjectStore {
         });
         self.restore_git_files(&changes)?;
         self.instance_id = Uuid::new_v4();
+        self.explicit_file_divergence
+            .set(Some(!self.owned_files_match_explicit_save(&manifest)?));
         self.explicit_revision.set(Some((
             self.conn.total_changes(),
             self.explicit_config_revision()?,
@@ -972,7 +994,12 @@ mod tests {
             fs::read(root.join("templates/letter.md")).unwrap(),
             b"external template edit"
         );
+        assert!(!store.project_has_unsaved_changes().unwrap());
+        assert!(store.project_has_external_file_divergence().unwrap());
         assert!(store.project_has_unsaved_changes_including_files().unwrap());
+        assert!(store.project_has_external_file_divergence().unwrap());
+        store.save_project_state().unwrap();
+        assert!(!store.project_has_external_file_divergence().unwrap());
     }
 
     #[test]

@@ -51576,6 +51576,12 @@ fn project_save_indicator(s: &AppState) -> (&'static str, Color) {
         ("[SAVE FAILED]", Color::Red)
     } else if s.project_has_unsaved_changes() {
         ("[UNSAVED]", Color::Yellow)
+    } else if s
+        .app
+        .project_has_external_file_divergence()
+        .unwrap_or(false)
+    {
+        ("[FILES CHANGED]", Color::Yellow)
     } else if s.temporary_project {
         ("[TEMPORARY]", Color::Yellow)
     } else {
@@ -76588,6 +76594,27 @@ mod tests {
         let screen = render(&mut state);
         assert!(screen.contains("[SAVED]"), "{screen}");
         assert!(!screen.contains("[UNSAVED]"), "{screen}");
+
+        let attachment_directory = project_path.join("attachments");
+        fs::create_dir_all(&attachment_directory).unwrap();
+        fs::write(
+            attachment_directory.join("cover.bin"),
+            b"externally changed",
+        )
+        .unwrap();
+        assert!(
+            state
+                .app
+                .project_has_unsaved_changes_including_files()
+                .unwrap()
+        );
+        let screen = render(&mut state);
+        assert!(screen.contains("[FILES CHANGED]"), "{screen}");
+        assert!(!screen.contains("[SAVED]"), "{screen}");
+        state.save_project().unwrap();
+        let screen = render(&mut state);
+        assert!(screen.contains("[SAVED]"), "{screen}");
+        assert!(!screen.contains("[FILES CHANGED]"), "{screen}");
 
         state
             .start_file_browser(FileBrowserPurpose::SaveProjectAs)
