@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `ce586729`; latest package: Alpha 163)
 
-Latest pushed revision: `fc8290ca050c3d8c4595b69ccf55c908d41e104e`. `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane/authoring evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
+Latest pushed revision: `74996db7c1f979dc144940daf8020d414c2f200b`. `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane, character, snapshot and bulk-authoring evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
 ## Alpha UAT 163 package checkpoint
 
@@ -72,6 +72,10 @@ Inspection of `/tmp/wide-wod-focused-group.log` showed the isolated failure occu
 ## Current-source bulk outline acceptance journey
 
 `bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy_five_scenes` passed 1/1 in 18.03s. Starting from a new project whose only prior Section is archived, the actual Outline menu/dialogue creates 25 ordered Chapters and 75 ordered Scenes (three per Chapter); after quit/reopen the test verifies exact titles, hierarchy, counts and order for all records. This addresses the reproducible SQLite root-position regression fixture and author-facing discoverability, but remains automated evidence, not human acceptance. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy_five_scenes -- --exact --nocapture`.
+
+## Current-source publication metadata and compilation
+
+`publish_menu_creates_and_runs_compile_configuration_in_a_real_pty` passed 1/1 in 43.93s. The production terminal creates and runs a profile, edits standard and custom Book metadata, compiles built-in and `<$cover-artist>` substitutions, configures heading visibility separately from TOC inclusion, saves/reopens and verifies persisted values without changing manuscript source. The expanded heading/TOC workflow separately validates Markdown and EPUB output. Human checks of the author publication files, formatting fidelity, Preview and help remain open. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke publish_menu_creates_and_runs_compile_configuration_in_a_real_pty -- --exact --nocapture`; focused only, not T4.
 
 ## Book metadata, compiler variables and publication UI regression
 
