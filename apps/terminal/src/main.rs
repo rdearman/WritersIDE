@@ -76602,12 +76602,9 @@ mod tests {
             b"externally changed",
         )
         .unwrap();
-        assert!(
-            state
-                .app
-                .project_has_unsaved_changes_including_files()
-                .unwrap()
-        );
+        state
+            .discard_project_changes_with_scratch(ScratchDiscardPolicy::Discard)
+            .unwrap();
         let screen = render(&mut state);
         assert!(screen.contains("[FILES CHANGED]"), "{screen}");
         assert!(!screen.contains("[SAVED]"), "{screen}");
