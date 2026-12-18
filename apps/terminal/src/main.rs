@@ -1157,6 +1157,8 @@ struct ProofreadingAction {
     source_hash: String,
     byte_range: std::ops::Range<usize>,
     expected_text: String,
+    context_before: String,
+    context_after: String,
     suggestion: Option<String>,
     accepted_text: Option<String>,
     category: String,
@@ -11343,7 +11345,7 @@ impl AppState {
             {
                 continue;
             }
-            let Ok((_, current_hash)) = self.app.load_scene_text(result.scene_id) else {
+            let Ok((current_text, current_hash)) = self.app.load_scene_text(result.scene_id) else {
                 continue;
             };
             if current_hash != result.source_hash {
@@ -11355,14 +11357,17 @@ impl AppState {
                 Ok(report) => {
                     for localized in report.findings {
                         let finding = localized.finding;
-                        let expected_text = self
-                            .app
-                            .load_scene_text(result.scene_id)
-                            .ok()
-                            .and_then(|(text, _)| {
-                                text.get(finding.byte_range.clone()).map(str::to_owned)
-                            })
-                            .unwrap_or_default();
+                        let Some(expected_text) = current_text
+                            .get(finding.byte_range.clone())
+                            .map(str::to_owned)
+                        else {
+                            continue;
+                        };
+                        let Some((context_before, context_after)) =
+                            Self::proofreading_context(&current_text, finding.byte_range.clone())
+                        else {
+                            continue;
+                        };
                         actions.push(ProofreadingAction {
                             scene_id: result.scene_id,
                             scene_title: result.scene_title.clone(),
@@ -11370,6 +11375,8 @@ impl AppState {
                             source_hash: result.source_hash.clone(),
                             byte_range: finding.byte_range,
                             expected_text,
+                            context_before,
+                            context_after,
                             suggestion: finding.suggestions.into_iter().next(),
                             accepted_text: None,
                             category: finding.category,
@@ -20551,6 +20558,80 @@ impl AppState {
         true
     }
 
+    /// Resolve a proofreading target against the current source text. A stale
+    /// offset may be moved only when the original finding text occurs exactly
+    /// once; repeated text is ambiguous and must be reviewed again.
+    fn resolve_proofreading_range(
+        source: &str,
+        original: std::ops::Range<usize>,
+        expected_text: &str,
+        context_before: &str,
+        context_after: &str,
+    ) -> Option<std::ops::Range<usize>> {
+        let context_matches = |range: &std::ops::Range<usize>| {
+            range.start >= context_before.len()
+                && range.end.saturating_add(context_after.len()) <= source.len()
+                && source.get(range.start - context_before.len()..range.start)
+                    == Some(context_before)
+                && source.get(range.end..range.end + context_after.len()) == Some(context_after)
+        };
+        let range_is_current = original.start <= original.end
+            && original.end <= source.len()
+            && source.is_char_boundary(original.start)
+            && source.is_char_boundary(original.end)
+            && source.get(original.clone()) == Some(expected_text)
+            && context_matches(&original);
+        if range_is_current {
+            return Some(original);
+        }
+        if expected_text.is_empty() {
+            return None;
+        }
+        let matches = source
+            .match_indices(expected_text)
+            .filter_map(|(start, matched)| {
+                let range = start..start + matched.len();
+                context_matches(&range).then_some(range)
+            })
+            .take(2)
+            .collect::<Vec<_>>();
+        if matches.len() != 1 {
+            return None;
+        }
+        matches.into_iter().next()
+    }
+
+    fn proofreading_context(
+        source: &str,
+        range: std::ops::Range<usize>,
+    ) -> Option<(String, String)> {
+        if range.start > range.end
+            || range.end > source.len()
+            || !source.is_char_boundary(range.start)
+            || !source.is_char_boundary(range.end)
+        {
+            return None;
+        }
+        let line_start = source[..range.start]
+            .rfind('\n')
+            .map_or(0, |newline| newline + 1);
+        let mut before_start = range.start.saturating_sub(32).max(line_start);
+        while !source.is_char_boundary(before_start) {
+            before_start += 1;
+        }
+        let line_end = source[range.end..]
+            .find('\n')
+            .map_or(source.len(), |newline| range.end + newline);
+        let mut after_end = range.end.saturating_add(32).min(line_end);
+        while !source.is_char_boundary(after_end) {
+            after_end -= 1;
+        }
+        Some((
+            source[before_start..range.start].to_owned(),
+            source[range.end..after_end].to_owned(),
+        ))
+    }
+
     /// Follow a grammar finding in its originating manuscript pane while
     /// restoring focus to the review pane. The source range is shown with a
     /// transient diagnostic highlight, preserving the author's selection.
@@ -20626,33 +20707,55 @@ impl AppState {
             .editor
             .get_buffer(&source_key)
             .map(|buffer| buffer.join("\n"));
-        let range_is_current = source_text.as_deref().is_some_and(|text| {
-            highlight_range.start <= highlight_range.end
-                && highlight_range.end <= text.len()
-                && text.is_char_boundary(highlight_range.start)
-                && text.is_char_boundary(highlight_range.end)
-                && text.get(highlight_range.clone()) == Some(expected_text)
+        let resolved_range = source_text.as_deref().and_then(|text| {
+            Self::resolve_proofreading_range(
+                text,
+                highlight_range.clone(),
+                expected_text,
+                &action.context_before,
+                &action.context_after,
+            )
         });
-        if range_is_current {
+        if let Some(resolved_range) = resolved_range.as_ref() {
             let text = source_text.as_deref().unwrap_or_default();
-            let start = editor_position_from_byte(text, highlight_range.start);
-            let source_revision = self
+            let start = editor_position_from_byte(text, resolved_range.start);
+            let buffer_state = self
                 .editor
                 .get_buffer(&source_key)
-                .map(|buffer| buffer.revision);
+                .map(|buffer| (buffer.revision, buffer.saved_hash.clone(), buffer.dirty));
+            let source_revision = buffer_state.as_ref().map(|(revision, _, _)| *revision);
             if let (Some(start), Some(revision), Some(pane)) = (
                 start,
                 source_revision,
                 self.pane_states.get_mut(source_pane_id),
             ) {
                 pane.proofreading_highlight = Some(ProofreadingHighlight {
-                    start_byte: highlight_range.start,
-                    end_byte: highlight_range.end,
+                    start_byte: resolved_range.start,
+                    end_byte: resolved_range.end,
                     buffer_revision: revision,
                 });
                 pane.scroll = start
                     .0
                     .saturating_sub(pane.editor_viewport_height.saturating_div(2));
+            }
+            // Once the source is saved, retain the newly validated position
+            // and revision fingerprint in the selected review action. Dirty
+            // text can be followed visually, but cannot authorize a rewrite.
+            if expected_text == action.expected_text
+                && let Some((_, saved_hash, false)) = buffer_state
+                && let Some(review) = self
+                    .pane_states
+                    .get_mut(review_pane_id)
+                    .and_then(|pane| pane.proofreading.as_mut())
+                && let Some(finding) = review.findings.get_mut(review.selected)
+                && finding.scene_id == action.scene_id
+                && finding.source_hash == action.source_hash
+                && finding.byte_range == action.byte_range
+                && finding.expected_text == action.expected_text
+                && finding.status == ProofreadingActionStatus::Pending
+            {
+                finding.byte_range = resolved_range.clone();
+                finding.source_hash = saved_hash;
             }
         } else {
             if let Some(pane) = self.pane_states.get_mut(source_pane_id) {
@@ -20666,7 +20769,7 @@ impl AppState {
             self.message = "Grammar source followed, but review focus could not be restored".into();
             return Ok(false);
         }
-        Ok(range_is_current)
+        Ok(resolved_range.is_some())
     }
 
     /// Keep the selected Grammar result truthful when its source document is
@@ -20689,29 +20792,39 @@ impl AppState {
         else {
             return;
         };
-        let expected_range = action.byte_range.clone();
-        let accepted_range = action.accepted_text.as_ref().map(|replacement| {
-            action.byte_range.start..action.byte_range.start + replacement.len()
+        let expected_range = Self::resolve_proofreading_range(
+            &text,
+            action.byte_range.clone(),
+            &action.expected_text,
+            &action.context_before,
+            &action.context_after,
+        );
+        let accepted_range = action.accepted_text.as_ref().and_then(|replacement| {
+            Self::resolve_proofreading_range(
+                &text,
+                action.byte_range.start..action.byte_range.start + replacement.len(),
+                replacement,
+                &action.context_before,
+                &action.context_after,
+            )
         });
-        let (status, range, visible_text) =
-            if text.get(expected_range.clone()) == Some(action.expected_text.as_str()) {
-                (
-                    ProofreadingActionStatus::Pending,
-                    expected_range,
-                    action.expected_text.clone(),
-                )
-            } else if let (Some(range), Some(replacement)) =
-                (accepted_range, action.accepted_text.as_ref())
-                && text.get(range.clone()) == Some(replacement.as_str())
-            {
-                (
-                    ProofreadingActionStatus::Accepted,
-                    range,
-                    replacement.clone(),
-                )
-            } else {
-                return;
-            };
+        let (status, range, visible_text) = if let Some(range) = expected_range {
+            (
+                ProofreadingActionStatus::Pending,
+                range,
+                action.expected_text.clone(),
+            )
+        } else if let (Some(range), Some(replacement)) =
+            (accepted_range, action.accepted_text.as_ref())
+        {
+            (
+                ProofreadingActionStatus::Accepted,
+                range,
+                replacement.clone(),
+            )
+        } else {
+            return;
+        };
         action.status = status;
         if let Some(review) = self
             .pane_states
@@ -20720,6 +20833,7 @@ impl AppState {
             && let Some(finding) = review.findings.get_mut(review.selected)
         {
             finding.status = status;
+            finding.byte_range = range.clone();
         }
         self.refresh_proofreading_pane();
         if let Err(error) =
@@ -22490,7 +22604,7 @@ impl AppState {
             self.message = "No proofreading suggestion is selected".into();
             return Ok(());
         };
-        let Some(replacement) = action.suggestion.as_deref() else {
+        let Some(replacement) = action.suggestion.clone() else {
             self.message = "This finding has no automatic replacement suggestion".into();
             return Ok(());
         };
@@ -22503,6 +22617,15 @@ impl AppState {
         )? {
             return Ok(());
         }
+        // Following may safely re-anchor this pending finding after a saved
+        // edit elsewhere in the same document. Use the refreshed action.
+        let action = self
+            .pane_states
+            .get(review_pane_id)
+            .and_then(|pane| pane.proofreading.as_ref())
+            .and_then(|review| review.findings.get(review.selected))
+            .cloned()
+            .unwrap_or(action);
         if self
             .editor
             .get_buffer(&buffer_id)
@@ -22527,7 +22650,7 @@ impl AppState {
             &action.source_hash,
             action.byte_range.clone(),
             &action.expected_text,
-            replacement,
+            &replacement,
         ) {
             Ok(hash) => hash,
             Err(error) => {
@@ -22554,12 +22677,12 @@ impl AppState {
             && let Some(finding) = review.findings.get_mut(review.selected)
         {
             finding.status = ProofreadingActionStatus::Accepted;
-            finding.accepted_text = Some(replacement.to_owned());
+            finding.accepted_text = Some(replacement.clone());
         }
         self.refresh_proofreading_pane();
         let replacement_range =
             action.byte_range.start..action.byte_range.start + replacement.len();
-        self.follow_proofreading_source(review_pane_id, &action, replacement_range, replacement)?;
+        self.follow_proofreading_source(review_pane_id, &action, replacement_range, &replacement)?;
         self.message = "Suggestion applied · review stays focused · Ctrl+Z undoes it".into();
         Ok(())
     }
@@ -42162,6 +42285,9 @@ impl AppState {
                         for localized in grammar_report.findings {
                             let finding = localized.finding;
                             let expected_text = text[finding.byte_range.clone()].to_owned();
+                            let (context_before, context_after) =
+                                Self::proofreading_context(&text, finding.byte_range.clone())
+                                    .ok_or("Grammar finding has an invalid source range")?;
                             findings.push(ProofreadingAction {
                                 scene_id: record.scene.id,
                                 scene_title: record.scene.title.clone(),
@@ -42169,6 +42295,8 @@ impl AppState {
                                 source_hash: source_hash.clone(),
                                 byte_range: finding.byte_range,
                                 expected_text,
+                                context_before,
+                                context_after,
                                 suggestion: finding.suggestions.into_iter().next(),
                                 accepted_text: None,
                                 category: finding.category,
@@ -112957,6 +113085,145 @@ mod tests {
     }
 
     #[test]
+    fn proofreading_anchor_rebases_only_unique_exact_text() {
+        let source = "A deleted line.\nThey is ready.";
+        let context_before = "They ";
+        let context_after = " ready.";
+        assert_eq!(
+            AppState::resolve_proofreading_range(
+                source,
+                21..23,
+                "is",
+                context_before,
+                context_after,
+            ),
+            Some(21..23),
+            "a still-valid byte range remains authoritative"
+        );
+        assert_eq!(
+            AppState::resolve_proofreading_range(source, 0..2, "is", context_before, context_after,),
+            Some(21..23),
+            "a stale range follows the unique exact target"
+        );
+        assert_eq!(
+            AppState::resolve_proofreading_range("is here; is there", 3..5, "is", "", "",),
+            None,
+            "repeated source text is ambiguous and must not be guessed"
+        );
+        assert_eq!(
+            AppState::resolve_proofreading_range(source, 0..2, "are", "", ""),
+            None,
+            "a target that no longer exists cannot be followed"
+        );
+        assert_eq!(
+            AppState::resolve_proofreading_range("They is ready.", 0..2, "is", "They ", " ready.",),
+            Some(5..7),
+            "surrounding context resolves the intended duplicate after a line shift"
+        );
+        assert_eq!(
+            AppState::resolve_proofreading_range(
+                "They is ready. They is ready.",
+                0..2,
+                "is",
+                "They ",
+                " ready.",
+            ),
+            None,
+            "a duplicate with matching context remains ambiguous"
+        );
+    }
+
+    #[test]
+    fn grammar_finding_reanchors_after_saved_edit_above_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let original = "Preamble.\nThey is ready.";
+        let (_, original_hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&original_hash), original)
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let source_pane_id = state.focused_pane_id();
+        let source_range = original.find("is").unwrap();
+        let (context_before, context_after) =
+            AppState::proofreading_context(original, source_range..source_range + 2).unwrap();
+        let action = ProofreadingAction {
+            scene_id: scene,
+            scene_title: "Scene".into(),
+            language: "en-GB".into(),
+            source_hash: state.app.load_scene_text(scene).unwrap().1,
+            byte_range: source_range..source_range + 2,
+            expected_text: "is".into(),
+            context_before,
+            context_after,
+            suggestion: Some("are".into()),
+            accepted_text: None,
+            category: "grammar".into(),
+            severity: "suggestion".into(),
+            message: "Agreement".into(),
+            status: ProofreadingActionStatus::Pending,
+        };
+        state
+            .pane_states
+            .get_mut(source_pane_id)
+            .unwrap()
+            .proofreading = Some(ProofreadingReview {
+            findings: vec![action.clone()],
+            selected: 0,
+            notes: Vec::new(),
+        });
+
+        let current = "They is ready.";
+        let current_hash = state
+            .app
+            .save_scene_text(scene, Some(&action.source_hash), current)
+            .unwrap();
+        let buffer = state
+            .editor
+            .get_buffer_mut(&format!("scene:{scene}"))
+            .unwrap();
+        buffer.replace_lines(vec![current.into()]);
+        buffer.saved_hash = current_hash.clone();
+        buffer.dirty = false;
+
+        assert!(
+            state
+                .follow_proofreading_source(
+                    source_pane_id,
+                    &action,
+                    action.byte_range.clone(),
+                    &action.expected_text,
+                )
+                .unwrap()
+        );
+        let review_action = &state
+            .pane_states
+            .get(source_pane_id)
+            .unwrap()
+            .proofreading
+            .as_ref()
+            .unwrap()
+            .findings[0];
+        assert_eq!(review_action.byte_range, 5..7);
+        assert_eq!(review_action.source_hash, current_hash);
+        let highlight = state
+            .pane_states
+            .get(source_pane_id)
+            .unwrap()
+            .proofreading_highlight
+            .unwrap();
+        assert_eq!((highlight.start_byte, highlight.end_byte), (5, 7));
+
+        state.accept_selected_proofreading_finding().unwrap();
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "They are ready."
+        );
+    }
+
+    #[test]
     fn grammar_report_ignore_once_keeps_prose_unchanged() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -113001,6 +113268,8 @@ mod tests {
             source_hash: "source-hash".into(),
             byte_range: 0..4,
             expected_text: "teh".into(),
+            context_before: String::new(),
+            context_after: String::new(),
             suggestion: Some("the".into()),
             accepted_text: None,
             category: "spelling".into(),

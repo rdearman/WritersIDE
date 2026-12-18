@@ -1,5 +1,22 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 169; latest source: `400703ab`)
 
+## Current corrective increment — Grammar finding re-anchoring
+
+Uncommitted work against `origin/master` `54617ab9` addresses Alpha 167-44.
+Each finding now retains up to 32 bytes of same-line context on both sides.
+When text shifts, the original range is kept only if text and context both
+match; otherwise re-anchoring requires one unique text/context match. Saved
+content hash and exact range/text remain required before storage accepts a
+correction. Undo/Redo refresh uses the same resolver. Focused unit tests pass:
+anchor resolution 1/1, saved edit above finding and correction 1/1, and related
+grammar review tests 3/3. Existing production Grammar correction/reopen and
+Escape PTYs pass 2/2. Format, Python syntax, diff checks and warnings-denied
+terminal Clippy pass. The actual PTY edit/delete-above journey, multi-finding
+Undo/Redo and human acceptance remain open; this is not T4. Next, verify the
+line-deletion case through a production terminal workflow, then continue the
+common temporary-activity lifecycle audit across Grammar, Thesaurus and Spell
+Check. No unrelated changes are in this increment.
+
 ## Alpha 167 UAT reconciliation and pane-render correction — current work
 
 The follow-up Spell Check correction is verified in production PTY: opening

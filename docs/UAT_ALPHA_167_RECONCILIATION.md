@@ -51,7 +51,7 @@
 | 167-41 | P1 | Could not exit Spell Check to workspace without dismantling panes; error was truncated. | **UAT failure.** Escape/close only temporary review activity, restore originating editor/focus/layout and unsaved state; preserve author panes. |
 | 167-42 | P2 | Spell Check action shortcuts were not visibly identified. | **Discoverability failure.** Display only verified mappings with established mnemonic colour; retain Tab/Shift+Tab/Enter action selection. |
 | 167-43 | P1 | Thesaurus Escape returned to Outline instead of originating editor. | **UAT failure; lookup itself passed.** Close only temporary activity and restore origin/workspace/selection without altering unrelated panes. |
-| 167-44 | P1 | Grammar findings became unsynchronised after a correction and deletion above later findings. | **Partial:** first correction/highlight passed; continued review failed. Exact root cause unverified. Validate document identity/revision/text, rebase or rerun findings after edits, and never apply stale offsets. Include line insert/delete and Undo/Redo. |
+| 167-44 | P1 | Grammar findings became unsynchronised after a correction and deletion above later findings. | **Partial automated correction in current source:** findings retain same-line source context. After a saved edit, a target is re-anchored only when expected text plus context uniquely resolve; ambiguous/missing targets stay blocked. Undo/Redo uses the same resolver. Unit rebase/ambiguity and correction tests pass; existing production Grammar correction and Escape PTYs pass. The exact production edit-above journey and multi-finding Undo/Redo remain unverified; human retest required. |
 | 167-45 | P1 | Grammar Escape returned to Outline rather than originating manuscript. | **UAT failure; unresolved.** Same activity-origin lifecycle as 167-41/43; preserve accepted edits and author panes. |
 
 ## Cross-finding cause assessment and corrective work packages
@@ -82,6 +82,18 @@ accepts xterm's indexed yellow background sequence. This corrects test
 environment assumptions, not the terminal's color policy. Human retesting of
 Alpha 167-39 and source-pane positions beyond the tested shared Pane 2 remains
 open; no broad activity-lifecycle or all-layout matrix is claimed.
+
+**18 December follow-up (167-44; current source):** Grammar findings retain a
+same-line context around the exact source text. A valid original range is
+retained only when both text and context still match; if the range shifts, the
+text/context pair must resolve uniquely. On saved source, the selected pending
+action records the new range and content hash. Missing or ambiguous anchors are
+refused. Undo/Redo uses the same resolver. Unit tests cover original and shifted
+ranges, duplicate contexts, missing text, saved-edit correction, and existing
+stale-hash rejection. Existing production Grammar correction/reopen and Escape
+PTYs pass. The precise production line-delete-above workflow and multi-finding
+Undo/Redo remain unverified; human acceptance remains open. This is partial
+automation, not closure of 167-44.
 
 ### B. Shared field editing and character dossier — 167-08–19; #121, #68
 
