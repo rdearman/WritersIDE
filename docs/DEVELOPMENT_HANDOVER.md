@@ -41,6 +41,14 @@ from registered panes, saves, quits/reopens and checks both identities and
 persisted values. This is targeted Linux PTY evidence; the author's Windows
 Terminal-over-SSH/tmux acceptance remains open.
 
+The exact-source Book-root hierarchy production workflow also passes
+`book_root_outline_workflow_inserts_moves_and_collapses_containers_through_the_pty`
+1/1 (19.43s), covering insertion and movement at the Book root and collapse /
+expand interaction for structural containers. The earlier selectable-Book
+root/mixed hierarchy and bulk 25×3 scenarios remain separately covered. Human
+acceptance of Book/Section collapse and direct-root author navigation remains
+open.
+
 Alpha UAT 165 remains the latest package, built from
 `6e5fc82b0a08e016506908f74f9c0a1b410f51f4` at
 `test-builds/alpha-uat-165-6e5fc82`; `test-builds/current-test/run.sh` launches
