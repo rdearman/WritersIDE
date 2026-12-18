@@ -1,6 +1,6 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest implementation checkpoint: `ce586729`; latest package: Alpha 163)
 
-Latest pushed revision: `46fee3378bda47a2a650dbfa295cf6c2e76262b3` (before this checkpoint’s status update). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane, character, snapshot, bulk-authoring and publication evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
+Latest pushed revision: `96491ca3a50c3790db8f264c75cfae82be6aa21e` (before this checkpoint’s status update). `06d798d3` adds best-effort SIGHUP/SIGTERM persistence; `7889fa3a` adds a paced production typing/autosave measurement; `ce586729` corrects unrealistic PTY bursts in the timed Write or Die test; later commits update the handover and completion register with current-source pane, character, snapshot, bulk-authoring, publication and subtree conversion evidence. Focused results and their limits follow. Alpha 163 packages `6d19c8c7`, not the later signal/typing/WOD changes. No T4 or human acceptance is claimed. The working tree has only protected untracked `.serena/`, `UAT/`, and Python cache paths; leave them untouched.
 
 ## Alpha UAT 163 package checkpoint
 
@@ -80,6 +80,10 @@ Inspection of `/tmp/wide-wod-focused-group.log` showed the isolated failure occu
 ## Current-source publication metadata and compilation
 
 `publish_menu_creates_and_runs_compile_configuration_in_a_real_pty` passed 1/1 in 43.93s. The production terminal creates and runs a profile, edits standard and custom Book metadata, compiles built-in and `<$cover-artist>` substitutions, configures heading visibility separately from TOC inclusion, saves/reopens and verifies persisted values without changing manuscript source. The expanded heading/TOC workflow separately validates Markdown and EPUB output. Human checks of the author publication files, formatting fidelity, Preview and help remain open. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke publish_menu_creates_and_runs_compile_configuration_in_a_real_pty -- --exact --nocapture`; focused only, not T4.
+
+## Current-source spell-check correction workflow
+
+`spell_check_from_review_can_correct_and_reopen_the_open_document` passed 1/1 in 10.06s. It uses the production Review → Spell Check workflow, applies a correction to the active manuscript error, then quits/reopens and verifies persisted text. This complements detailed current-source coverage for suggestion selection, broader document scope, interactive Grammar follow-up and selected-text Thesaurus. Human verification of the approved Word-style workflow and Windows Terminal/SSH behavior remains open. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke spell_check_from_review_can_correct_and_reopen_the_open_document -- --exact --nocapture`.
 
 ## Book metadata, compiler variables and publication UI regression
 
