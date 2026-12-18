@@ -54,6 +54,14 @@ Known unresolved items include:
 The historical checkpoint entries below are dated records. Their package
 limitations and test totals must not be read as current Alpha 163 status.
 
+## Post-Alpha 163 source correction — 18 December 2026
+
+The next source checkpoint adds best-effort persistence on Unix SIGHUP and
+SIGTERM. A focused production PTY passes for both signals and verifies exact
+manuscript text after reopening. This correction is **not** present in the
+immutable Alpha 163 bundle. It does not promise recovery from SIGKILL or power
+loss, and no exit-time backup is guaranteed for a disconnected session.
+
 ## Alpha 124 checkpoint — verification limitations and new #105 findings
 
 - Alpha 124 is an exploratory UAT package, not a T4-verified release

@@ -6664,6 +6664,7 @@ dependencies = [
  "ratatui",
  "serde",
  "serde_json",
+ "signal-hook",
  "story-analysis",
  "story-app",
  "story-core",

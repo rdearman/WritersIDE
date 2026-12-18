@@ -310,6 +310,8 @@ def main():
     challenge_quit_discard = modes == ["challenge-quit-discard"]
     challenge_recovery = modes == ["challenge-recovery"]
     challenge_append_conflict = modes == ["challenge-append-conflict"]
+    signal_hangup = modes == ["signal-hangup"]
+    signal_terminate = modes == ["signal-terminate"]
     external_in_pane_one = modes == ["external-in-pane-one"]
     editor_scenes_pane_focus = modes == ["editor-scenes-pane-focus"]
     startup_project_open = modes == ["startup-project-open"]
@@ -10193,6 +10195,32 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after recovered-draft save")
             print("PTY challenge recovery passed: Tools picker saved the isolated draft as a new Scene.")
+            return
+
+        if signal_hangup or signal_terminate:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=5.0):
+                raise AssertionError("View menu could not open the manuscript Outline")
+            if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                raise AssertionError("Scene One was not selectable in the unified Outline")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"FIRST-PROSE-ANCHOR",), timeout=4.0):
+                raise AssertionError("Scene One did not open before the hangup test")
+            os.write(master, b" AFTER-HANGUP-CHECKPOINT")
+            if not wait_for_screen_fragments((b"AFTER-HANGUP-CHECKPOINT",), timeout=3.0):
+                raise AssertionError("the manuscript edit was not visible before shutdown signal")
+            os.kill(child_pid, signal.SIGHUP if signal_hangup else signal.SIGTERM)
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.05)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status):
+                raise AssertionError("WIDE did not exit after the caught shutdown signal")
+            print("PTY signal checkpoint passed: dirty manuscript text was flushed before shutdown.")
             return
 
         if challenge_buffer or challenge_setup or challenge_kamikaze or challenge_success or challenge_timeout or challenge_quit_save or challenge_quit_discard:

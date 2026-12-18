@@ -11836,6 +11836,60 @@ fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_produ
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn production_pty_flushes_dirty_manuscript_on_sighup_and_sigterm() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    for (signal_name, mode) in [("SIGHUP", "signal-hangup"), ("SIGTERM", "signal-terminate")] {
+        let project = root.path().join(format!("{signal_name} Recovery Project"));
+        let trace = root.path().join(format!("{signal_name}-trace.json"));
+        let title = format!("{signal_name} Recovery");
+        let mut app = WriterApp::create_project(&project, &title).unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "FIRST-PROSE-ANCHOR")
+            .unwrap();
+        drop(app);
+
+        let result = Command::new("python3")
+            .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py"))
+            .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+            .arg(&project)
+            .arg(root.path().join(format!("isolated-home-{signal_name}")))
+            .arg(mode)
+            .env("WIDE_RENDER_TRACE", &trace)
+            .output()
+            .expect("run the production terminal and send it a shutdown signal");
+        assert!(
+            result.status.success(),
+            "{signal_name} PTY failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(
+            reopened.load_scene_text(scene).unwrap().0,
+            " AFTER-HANGUP-CHECKPOINTFIRST-PROSE-ANCHOR",
+            "dirty prose must be durable when the process receives {signal_name}"
+        );
+        let trace: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&trace).unwrap()).unwrap();
+        let signal_checkpoint = trace["persistence"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|sample| sample["operation"] == "signal_shutdown_checkpoint")
+            .expect("the shutdown signal path must record its persistence checkpoint");
+        assert_eq!(signal_checkpoint["failures"], serde_json::json!([]));
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn recovered_write_or_die_draft_can_be_saved_from_the_visible_tools_dialogue() {

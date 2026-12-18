@@ -13,6 +13,9 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(unix)]
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+
 use crossterm::{
     event::{
         self, Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -47804,6 +47807,19 @@ fn run(
     t: &mut Terminal<CrosstermBackend<io::Stdout>>,
     s: &mut AppState,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(unix)]
+    let (shutdown_signal, _hangup_registration, _terminate_registration) = {
+        let shutdown_signal = Arc::new(AtomicBool::new(false));
+        let hangup = signal_hook::flag::register(
+            signal_hook::consts::signal::SIGHUP,
+            Arc::clone(&shutdown_signal),
+        )?;
+        let terminate = signal_hook::flag::register(
+            signal_hook::consts::signal::SIGTERM,
+            Arc::clone(&shutdown_signal),
+        )?;
+        (shutdown_signal, hangup, terminate)
+    };
     s.repair_focused_pane_identity();
     let mut autosave_deadline: Option<Instant> = None;
     let mut autosave_max_deadline: Option<Instant> = None;
@@ -47824,6 +47840,7 @@ fn run(
     let mut automatic_backups_enabled = s.editor_preferences.automatic_backups;
     let mut automatic_backup_job: Option<Receiver<backup_policy::BackupWorkerCompletion>> = None;
     let mut automatic_backup_retry_at: Option<Instant> = None;
+    let mut signal_shutdown_error: Option<String> = None;
     let mut last_author_activity = Instant::now();
     let mut pending_backup_transition: Option<PendingBackupTransition> = None;
     let mut backup_transition_ready = false;
@@ -47835,6 +47852,44 @@ fn run(
         if let Some(previous) = diagnostic_iteration.as_mut() {
             diagnostics::loop_delay(previous.elapsed());
             *previous = Instant::now();
+        }
+        #[cfg(unix)]
+        if shutdown_signal.load(AtomicOrdering::Relaxed) && automatic_backup_job.is_none() {
+            let started = Instant::now();
+            let mut failures = Vec::new();
+            if s.active_challenge.is_some()
+                && let Err(error) = s.finish_active_challenge("quit")
+            {
+                failures.push(format!("writing challenge recovery: {error}"));
+            }
+            if let Err(error) = s.save_all_dirty_buffers() {
+                failures.push(format!("manuscript buffers: {error}"));
+            }
+            // Save the session even if a manuscript save conflicted. It holds
+            // the still-dirty buffer text as a recovery copy for the next run.
+            if let Err(error) = s.save_session() {
+                failures.push(format!("session recovery: {error}"));
+            }
+            persistence_samples.push(serde_json::json!({
+                "operation": "signal_shutdown_checkpoint",
+                "duration_us": started.elapsed().as_micros(),
+                "failures": failures,
+            }));
+            if !failures.is_empty() {
+                signal_shutdown_error = Some(format!(
+                    "WIDE received SIGHUP/SIGTERM and attempted a recovery checkpoint, but: {}",
+                    failures.join("; ")
+                ));
+            }
+            diagnostics::lifecycle(
+                "signal_shutdown_checkpoint",
+                if signal_shutdown_error.is_some() {
+                    "error"
+                } else {
+                    "ok"
+                },
+            );
+            break;
         }
         // Keep the terminal mouse protocol active in every workspace so pane
         // focus and supported view interactions receive their events. Views
@@ -48128,7 +48183,11 @@ fn run(
             }));
         }
         let (terminal_event, coalesced, queue_ready) =
-            event_queue::next(&mut pending_terminal_event)?;
+            match event_queue::next(&mut pending_terminal_event) {
+                Ok(event) => event,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            };
         diagnostics::queue_pressure(coalesced, queue_ready);
         needs_redraw = terminal_event.is_some() || coalesced == 0;
         if terminal_event
@@ -48556,6 +48615,9 @@ fn run(
         )?;
     }
     diagnostics::lifecycle("shutdown_authoring_completed", "ok");
+    if let Some(error) = signal_shutdown_error {
+        return Err(io::Error::other(error).into());
+    }
     Ok(())
 }
 fn write_board_svg_export(

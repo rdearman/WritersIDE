@@ -16,6 +16,26 @@ human acceptance is pending. `current-test` points to Alpha 163. Safe
 retention kept Alpha 161–163; it verified writable data before removing Alpha
 160. Existing unmanaged author data was not deleted.
 
+## Unix disconnect/termination persistence checkpoint — current source
+
+The terminal now catches SIGHUP and SIGTERM through signal-safe flags and
+handles them in the event loop. Before leaving, it tries to save dirty
+manuscript buffers and session recovery; an active Write or Die draft is
+checkpointed as a quit. It still writes session recovery if a manuscript save
+conflicts, then reports that failure instead of silently claiming a clean
+save. Interrupted terminal polling returns to the event loop so the signal
+checkpoint can run. This is best-effort signal handling; it does not guarantee
+an exit-time backup or protection from SIGKILL/power loss, which still depend
+on autosave and periodic verified backups.
+
+Production PTY `production_pty_flushes_dirty_manuscript_on_sighup_and_sigterm`
+passes 1/1 (15.25s): it writes unsaved Scene text, sends SIGHUP and SIGTERM in
+separate projects, reopens each and checks the exact persisted text and an
+empty signal-checkpoint failure list. Strict affected-terminal Clippy with
+`-D warnings`, `cargo fmt --all -- --check`, PTY Python syntax and
+`git diff --check` pass. This source change is after Alpha 163 and is not in
+that immutable package. No T4 or human acceptance is claimed.
+
 Latest GitHub check: #105 has no newer author UAT report; recent comments are
 verification updates from this development session. #120 remains the controlling
 reduced Beta 1 scope; the reviewed #121 amendments are reflected in the
