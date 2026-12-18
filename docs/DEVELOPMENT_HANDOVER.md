@@ -8579,7 +8579,7 @@ checksums, and published atomically. This is package verification, not a full
 T4 run or human acceptance. The test-build registry reports prior numbered
 paths missing; cleanup deferred without touching unrelated data.
 
-The current local source correction removes the duplicate per-pane rendering
+The renderer consolidation removes the duplicate per-pane rendering
 dispatch between `draw_manual_pane_layout` and
 `draw_inactive_workspace_panes`. Both now render every registered inactive
 pane through the same pane-ID and source-key dispatcher, including editor
@@ -8589,18 +8589,18 @@ targets the confirmed common cause behind inactive Character subviews being
 rendered as generic fallback text. Focused TestBackend matrix rendering passes
 1/1; the full production Character workflow PTY passes 1/1 (45.72s) and checks
 the inactive matrix after transferring focus, then completes its existing
-save/reopen assertions. Strict terminal Clippy, formatting and diff checks
-pass. Broader pane/activity layouts, human acceptance and T4 remain open. This
-source change is after Alpha 171 and is not yet committed or packaged.
+save/reopen assertions. A second shared-buffer Grammar production PTY passes
+1/1 (22.56s), and the editable three-pane manuscript/Characters/Scene Metadata
+production PTY passes 1/1 (42.50s). Strict terminal Clippy, formatting and diff
+checks pass. Broader pane/activity layouts, human acceptance and T4 remain
+open. Alpha 172 contains the renderer consolidation.
 
-Next: review this focused diff, commit and push it, update current-source issue
-evidence, then continue the pane/activity acceptance matrix against the shared
+Next: continue the pane/activity acceptance matrix against the shared
 dispatcher. Do not claim the full renderer/lifecycle architecture or all Alpha
-167 findings resolved. After a coherent pushed checkpoint, package the next
-UAT as allocation allows; retain Alpha 171 as a fallback.
+167 findings resolved. Alpha 170 and 171 remain as package fallbacks.
 
 ### Packaging follow-through
 
 The renderer consolidation above is now pushed as `dcae64e42bcc818a19276f06d3d507ab8caf1231` and packaged as Alpha 172 at `test-builds/alpha-uat-172-dcae64e`. The manifest records the exact revision and says full T4 was not run. `test-builds/current-test` points to Alpha 172. The package script passed clean locked release build, two generated sample-database integrity checks, diagnostic and chooser/sample-open/clean-exit PTYs, pane-prefix create/restore checks, pre/post-relocation verification and SHA-256 checks. The focused source TestBackend regression and production Character authoring/save/reopen PTY passed before packaging. The package checklist and known-limitations file carry the human retest steps and pending-acceptance status. Alpha 170 and 171 remain the previous managed packages; retention removed Alpha 169 only after data-preservation checks, while missing historical registered paths were left untouched. No source changes were included after `dcae64e4` during this package run.
 
-Current issue #105 comments were checked through 21:34 UTC; no newer author finding was present at that check. Alpha 167 inactive activity/renderer breadth and the wider author workflows remain open. Next implementation work: test the common inactive-pane renderer across a focused proofreading activity and a non-editor pane, then proceed to other high-impact shared pane/activity defects from the reconciled UAT list. No T4 or human acceptance is claimed.
+Current issue #105 comments were checked through 21:57 UTC; no newer author finding was present at that check. Alpha 167 inactive activity/renderer breadth and the wider author workflows remain open. The production Grammar and three-pane authoring PTYs also pass on the shared renderer. Next implementation work: continue the pane/activity matrix for remaining source views and layout orientations, then proceed to other high-impact shared pane/activity defects from the reconciled UAT list. No T4 or human acceptance is claimed.

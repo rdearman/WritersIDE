@@ -10,7 +10,7 @@
 |---|---:|---|---|
 | 167-01 | P2 | Shared file chooser must show active region using double-line border, inactive region single-line, without colour dependence. | **Automated only:** current source has TestBackend and picture-import PTY coverage; human retest open. Shared dialogue focus and persistence workstream. |
 | 167-02 | P1 | Scene Metadata was not discoverable; View → Open Scene Metadata Pane was eventually found. | **Discoverability failed; command exists.** Do not report as missing functionality. Improve flat View/menu/help discoverability with linked inspector workstream. |
-| 167-03 | P1 | Unfocused Characters/Reference panes showed placeholders instead of their contents. | **Confirmed source defect, corrected in current uncommitted change:** generic workspace switching stores `workspace:Characters`, while both inactive render paths matched only lowercase `workspace:characters`; they fell through to generic “Characters view”. Case-insensitive semantic view recognition and immediate-focus-transfer PTY regression added. Focused test passes; human retest open. Other pane types still require audit. |
+| 167-03 | P1 | Unfocused Characters/Reference panes showed placeholders instead of their contents. | **Confirmed source defect, corrected and packaged in Alpha 172:** generic workspace switching stored `workspace:Characters`, while inactive dispatch matched only lowercase `workspace:characters`; it fell through to generic “Characters view”. Canonical semantic view recognition, a shared inactive renderer keyed by registered pane identity, and immediate-focus-transfer PTY regressions now cover the route. Matrix TestBackend and Character authoring PTY pass; human retest remains open. Other workspace/activity types and layouts still require verification. |
 | 167-04 | P1 | No practical author workflow manual was found by the tester. | **Partial:** `docs/AUTHOR_GUIDE.md` exists and documents core workflows; not a command-by-command manual or demonstrated discoverable from every activity. Accuracy and usability acceptance open. |
 | 167-05 | P1 | F4 from linked Scene Metadata did not return to manuscript; metadata could remain instead of editor. | **Automated only:** current source clears linked follow mode when opening prose; state and four-pane PTY coverage recorded in handover. Author retest open. |
 | 167-06 | P1 | Linked metadata navigated independently and could describe another scene than the designated manuscript pane. | **Automated only:** focus changes refresh the linked inspector from the focused Editor pane; current PTY checks unique synopsis per scene and focus return. Human retest open. Explicit pinning remains supported. |
@@ -62,7 +62,7 @@ The independent-pane tests for Alpha 167 did not protect the generic `Switch Vie
 
 **Follow-up shared-buffer origin defect (167-38/41/45):** `follow_proofreading_source` previously searched for the first author Editor displaying the scene buffer before considering the temporary activity's `origin_pane_id`. With two author panes showing the same scene, an activity opened from the second pane could route source-follow/highlight state to the first pane. Candidate selection now prefers the registered author origin pane when it still displays the target buffer, then falls back by stable buffer identity. A production PTY creates two editor panes for the same scene, opens Grammar from Pane 2, verifies Escape returns focus to Pane 2, reopens Grammar, applies the correction, verifies both panes show the shared-buffer edit, and verifies persisted text after reopening (1/1, 23.85s). This establishes the exact shared-buffer origin case only. Pane-index/orientation matrix coverage, exact yellow-highlight rendering, stale-finding rebasing after edits, and author UAT remain open; it does not close 167-38/39/41/44/45.
 
-The renderer still has focused and inactive-workspace paths. Continue auditing those paths for consistent pane identity, actual content rendering, shared geometry, scene-follow state, diagnostics, and buffer selection. Temporary activities carry `origin_pane_id`; existing Escape code removes only app-owned activity panes and restores the origin when it still exists. Alpha 167 proves these automated cases did not cover the author's real route. Add a single production journey matrix across pane positions/orientations and activity entry/exit, checking visible content, identity, unsaved prose, focus and restoration. Do not add pane-number branches.
+The focused workspace renderer remains separate because it owns interaction and input state, but both pane-layout paths now use one shared renderer for registered inactive panes. Alpha 172 packages that correction. Continue auditing the active/inactive projections for consistent content, geometry, scene-follow state, diagnostics, and buffer identity. Temporary activities carry `origin_pane_id`; Escape retires only app-owned activity panes and restores the origin when it still exists. Current Character matrix, three-pane Character/Scene Metadata, shared-buffer Grammar and Spell Check routes have focused production PTY coverage, but other orientations, activity transitions, and human acceptance remain open. Do not add pane-number branches.
 
 **18 December follow-up (167-39; shared-proofreading rendering):** The production
 Spell Check route now follows and yellow-highlights the first finding in the
@@ -88,10 +88,13 @@ renderers recognized the Cast list but not the distinct
 `workspace:character-matrix` and `workspace:character-scenes:<id>` pane
 identities. Those panes fell through to generic Character workspace text, and
 the matrix renderer read global selection rather than its pane's selection.
-Pushed source `2324bb69` routes both through pane-aware renderers. TestBackend checks
-both inactive rendering paths, matrix cell identity/style, and the associated
-scenes view while Outline owns focus. Human UAT and production PTY verification
-remain open; this does not close 167-03/38 or related pane acceptance.
+Source `2324bb69` added pane-aware rendering; `dcae64e4` then consolidated both
+inactive layout routes through one renderer. TestBackend verifies matrix
+identity/style and associated scenes while Outline owns focus. The production
+Character authoring PTY verifies the inactive matrix following focus transfer
+and relationship persistence (1/1, 45.72s). Human UAT, wider layouts and the
+remaining activity cases are open; this does not close 167-03/38 or related
+pane acceptance.
 
 **18 December follow-up (167-44; current source):** Grammar findings retain a
 same-line context around the exact source text. A valid original range is

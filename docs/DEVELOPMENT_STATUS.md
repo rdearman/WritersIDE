@@ -4,20 +4,12 @@ Alpha 172 is pushed-source `dcae64e42bcc818a19276f06d3d507ab8caf1231` at
 `test-builds/alpha-uat-172-dcae64e`; `current-test` points to it. Locked
 isolated build, two synthetic sample integrity checks, launch/sample-open/clean-
 exit, diagnostics, prefix create/restore and checksum smokes passed. T4 was not
-run; human acceptance is pending. Earlier this checkpoint, the consolidated
-inactive renderer passed its focused TestBackend case and production
-Character authoring/save/reopen PTY. Alpha 172 includes the renderer correction.
-
-Alpha 171 is packaged from pushed `ffea511fc33094178f437131b79ed81e96f26b75`;
-the build, generated-sample integrity, diagnostic and chooser/sample-open/clean-
-exit PTYs, pane-prefix smoke tests, and checksums passed. T4 was not run and
-human acceptance is pending. The current source increment consolidates the
-two inactive pane layout paths into one registered-pane/source-key renderer.
-Its focused relationship-matrix rendering test passes 1/1, and the production
-Character authoring/save/reopen PTY passes 1/1 (45.72s). Strict terminal
-Clippy, formatting and diff checks pass. This change postdates Alpha 171 and
-requires a new package after it is committed and pushed. See the handover and
-Beta 1 completion register; broader activity/layout acceptance remains open.
+run; human acceptance is pending. The renderer consolidation passed its
+focused TestBackend test, production Character authoring/save/reopen PTY
+(45.72s), two-editor shared-buffer Grammar PTY (22.56s), and editable
+three-pane manuscript/Characters/Scene Metadata PTY (42.50s). Strict terminal
+Clippy, formatting and diff checks pass. Broader activity/layout acceptance
+remains open; see the handover and Beta 1 completion register.
 
 # 18 December 2026 — Alpha 167 proofreading source-pane identity correction
 
