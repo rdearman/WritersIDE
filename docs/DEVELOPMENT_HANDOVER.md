@@ -1,11 +1,12 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 168; latest source: `6532a78b`)
+# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 168; latest source: `55da6940`)
 
 ## Resume checkpoint — 18 December 2026, latest pushed correction
 
 Alpha 168 remains the latest immutable UAT package at
 `test-builds/alpha-uat-168-f716d40`; `current-test` still launches it. The
-latest pushed source is `6532a78b` on `origin/master`, with two focused #38/#70
-commits after the prior `ba8b0812` checkpoint:
+latest pushed source is `55da6940` on `origin/master`. The focused #38/#70
+correction and regression are in `5ba67a8c` and `6532a78b`; the guide update
+is `e055e03f`; `55da6940` corrects a reference-pane menu context defect:
 
 - `5ba67a8c` separates external project-file divergence from WIDE's ordinary
   unsaved project state and exposes a cached `[FILES CHANGED]` footer status.
@@ -14,6 +15,15 @@ commits after the prior `ba8b0812` checkpoint:
 - `6532a78b` extends the real AppState status regression through explicit
   Discard: preserved external files render `[FILES CHANGED]`, and explicit
   Save clears it back to `[SAVED]`.
+- `e055e03f` expands the author guide with exact steps to build the Editor +
+  Characters + linked Scene Metadata workspace, including split commands,
+  focus sequence, character field navigation, pinning and save/reopen checks.
+- `55da6940` makes View commands for manuscript panes depend on registered
+  authoring panes, not only the stale app-wide workspace. Pin Reference Pane
+  now remains available when Scene Metadata is focused while another pane is
+  in Characters. A production PTY verifies pinning through the View menu and
+  confirms the inspector retains Scene One while the manuscript pane opens
+  Scene Two.
 
 Focused verification passes: storage external-asset Discard test 1/1;
 terminal rendered status workflow 1/1; the existing production Save/Discard/
@@ -22,15 +32,19 @@ syntax; and `git diff --check`. The production PTY also confirms the external
 attachment survives Discard and close/reopen. This is automated evidence only;
 human retest remains required. The file divergence check is refreshed when
 project file state is explicitly checked or discarded, while the cached result
-is safe for the per-frame renderer. T4 remains open. This correction does not
-change the latest UAT bundle; Alpha 168 predates it.
+is safe for the per-frame renderer. For `55da6940`, the focused View-menu unit
+test passes 1/1; the Scene Metadata pin production PTY passes 1/1 (20.39s);
+strict terminal Clippy, formatting, PTY Python compilation and diff checks
+pass. This is targeted automated Linux evidence; human acceptance remains
+open. T4 remains open. Alpha 168 predates these source corrections.
 
-The latest #105 comments through 17:14 UTC on 18 December are Codex evidence
-for Alpha 167 corrections; there are no later author UAT findings in the
-fetched comments. Latest reviewed controlling scope is #120; no new amendment
-was present. #121 and #3 remain retained work with author acceptance open.
-Next package eligibility check is after 18:10 UTC at a coherent pushed
-checkpoint; do not republish an already packaged revision.
+The latest human-authored #105 UAT finding remains the Alpha 167 report at
+15:39 UTC on 18 December; subsequent comments through this checkpoint are
+implementation/test updates, with no later author finding in the fetched
+comments. Latest reviewed controlling scope is #120; no new amendment was
+present. #121 and #3 remain retained work with author acceptance open.
+The two-hour package check is due at the next coherent pushed checkpoint;
+Alpha 168 itself must not be republished.
 
 ## Resume checkpoint — 18 December 2026, current working tree
 

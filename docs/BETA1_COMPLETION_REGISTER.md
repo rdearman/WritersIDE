@@ -6,6 +6,17 @@
 
 The packaging script now stamps each future `KNOWN-LIMITATIONS.md` with the exact candidate revision, build time, T4 disposition and human-acceptance status before the source-maintained notes. Alpha 166 remains immutable and retains its older source note; this correction will first appear in a later numbered bundle.
 
+**Current-source pane-menu follow-up (`55da6940`):** the View menu previously
+filtered Pin Reference Pane and Open Scene Metadata using only the app-wide
+workspace value. In a multi-pane workspace, Characters could leave that value
+active while the author focused a linked Scene Metadata pane, hiding its
+reference actions. The menu now considers registered authoring panes; pinning
+also keys directly off the focused reference pane. The focused menu unit test
+passes 1/1 and the production PTY opens Characters + linked Scene Metadata,
+pins through the View menu, changes the manuscript pane to another Scene, and
+verifies that the metadata pane retains its original synopsis (1/1, 20.39s).
+Human acceptance remains open; this change is not in Alpha 168 and is not T4.
+
 **Latest implementation checkpoint:** packaged source `d3af1f16` is pushed to `origin/master` and includes the B33 corrections; Alpha 167 is exploratory. The old `nested_scene_outline_is_visible_and_collapsible_through_the_production_pty` exercises recursive Scene descendants, explicitly deferred by #120; no code or tests were changed to expand that scope.
 
 Exact tests rerun against the Alpha 166 source after packaging: the empty-cast Character authoring journey passes 1/1 (39.15s); the full three-pane author journey passes 1/1 (138.03s), covering cross-parent outline movement, independent/shared manuscript buffers, cross-pane clipboard, undo, session restoration and persisted results. The selected Section remains visibly marked after cross-parent move up/down in its focused PTY (1/1, 6.12s). These are targeted Linux PTY checks, not T4 or human acceptance.
