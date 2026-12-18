@@ -12874,3 +12874,14 @@ the fixed Scratch singleton identity needed by the assertion but continue to
 hash external paths, and recovery checks the shared Scratch contents across
 successive split/close cycles. This confirmed the singleton behavior rather
 than a new buffer per pane. Human acceptance remains open.
+
+## 18 December 2026 — Section-under-Chapter movement correction
+
+Pushed `510dfd2d`: corrected an over-restrictive author-facing hierarchy filter
+that had rejected Sections as children of Chapters, despite the approved
+matrix. Move To and Shift+Up/Down now offer the valid Chapter destination for
+Sections while Scenes remain leaves in Beta 1. The hierarchy destination and
+reordering unit tests pass 2/2. A production PTY moves a populated Section
+under a Chapter, saves/reopens, then returns it under a Section and verifies
+identity and prose persistence (1/1). Formatting, Python PTY syntax, strict
+terminal Clippy and diff checks pass. Full T4 and human acceptance remain open.
