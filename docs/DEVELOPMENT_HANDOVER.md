@@ -35,6 +35,12 @@ selected dossier. This exact PTY passes 1/1 (44.25s). No application code
 changed; this test update is not yet included in Alpha 166. Human acceptance
 remains open.
 
+The exact-source editable three-pane Characters + Scene Metadata workflow
+also passes 1/1 (24.56s). It edits the character profile and scene inspector
+from registered panes, saves, quits/reopens and checks both identities and
+persisted values. This is targeted Linux PTY evidence; the author's Windows
+Terminal-over-SSH/tmux acceptance remains open.
+
 Alpha UAT 165 remains the latest package, built from
 `6e5fc82b0a08e016506908f74f9c0a1b410f51f4` at
 `test-builds/alpha-uat-165-6e5fc82`; `test-builds/current-test/run.sh` launches
