@@ -1,4 +1,20 @@
-# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 170; latest source: `2324bb69`)
+# Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 170; latest source: `71497073`)
+
+## Latest pane-render follow-up — `71497073`
+
+The Character subview renderer correction in `2324bb69` exposed one remaining
+selection-routing inconsistency in the active Relationship Matrix path: its
+wrapper still supplied selection through the focused `AppState.selected`
+alias, while inactive panes used their registered pane selection. The active
+matrix now resolves selection from the pane whose stable source identity is
+`workspace:character-matrix`. This follows the same pane-local model for
+focused and unfocused rendering. The TestBackend workflow verifies the
+relationship cell remains selected across focus transfer, both character
+subviews render in the inactive pane, and the 1,000-character sparse viewport
+still renders. Focused tests, formatting, warnings-denied terminal Clippy and
+diff checks pass. Commit `71497073` is pushed. No production PTY, full T4,
+package, or human UAT was run for this follow-up; Alpha 170 remains the latest
+package and does not include `71497073`.
 
 ## Current corrective increment — render every registered Character subview
 
