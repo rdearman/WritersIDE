@@ -21,14 +21,19 @@ reopen, linked synopsis changes across pane focus, save/reopen and distinct
 rendered panes (1/1, 43.27s); the focused state test passes 1/1. Human retest
 and T4 remain open.
 
-Current bounded correction: UAT 167-01 shared file-selection focus was shown
-only by the word “focused”, while both browser regions had identical borders.
-The shared browser now uses a double-line border for whichever region owns
-keyboard focus, and a single-line border for the other; the visual distinction
-does not depend on colour. The targeted TestBackend render regression checks
-both focus destinations (1/1). Formatting and focused terminal tests pass so
-far; strict Clippy and commit/push remain. Alpha 168 does not contain the
-subsequent fixes. Windows Terminal/tmux human acceptance remains open.
+UAT 167-01 focus visibility is corrected and pushed in `947b6472`: the active
+file-browser region uses a double-line border and the inactive region a
+single-line border, with a TestBackend assertion for focus in each region
+(1/1). Formatting, strict terminal Clippy and diff checks pass; human
+acceptance remains open.
+
+Current documentation increment addresses 167-04. Repository review found a
+short Getting Started page but no practical author workflow guide. Added
+`docs/AUTHOR_GUIDE.md` and links from README and Getting Started, covering
+project creation, outlining, panes, references, linked metadata, characters,
+Find/Replace, spell checking and compilation. This is not yet a comprehensive
+command-by-command manual. Validate links and commit this increment; human
+usability/accuracy review remains open.
 
 Alpha 167 remains preserved as the previous immutable fallback at
 `test-builds/alpha-uat-167-d3af1f1`. Commit
@@ -66,9 +71,9 @@ Pane 2 correctly received the command. The test now explicitly focuses Pane
 and human acceptance remain unverified. The test/doc update is committed in
 `f716d40554a9ea542229c0d13db6f990ba0cda2d`, the packaged source.
 
-Next actions: verify and commit the bounded file-browser focus correction, then
-select the next actionable retained Beta 1/UAT defect from #105. Do not run T4
-during routine Alpha work.
+Next actions: validate and commit the author-guide increment, then take the
+next actionable retained Beta 1/UAT defect from #105. Do not run T4 during
+routine Alpha work.
 
 ## Previous resume checkpoint — 18 December 2026, 15:23 UTC
 

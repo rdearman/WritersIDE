@@ -3,6 +3,10 @@
 WIDE is currently an alpha development build. Keep a separate backup of any
 work you create and retain the original when trying an import.
 
+For task-based instructions covering outlining, pane navigation, character
+planning, references, spelling review, and publishing, see the [author
+guide](AUTHOR_GUIDE.md).
+
 ## Start the application
 
 From the repository root, run:

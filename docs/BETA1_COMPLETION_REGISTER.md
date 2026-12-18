@@ -80,6 +80,14 @@ border and the inactive region uses a single-line border, so focus remains
 distinguishable without colour. A focused TestBackend rendering regression
 checks both focus destinations (1/1). T4 and human acceptance remain open.
 
+**Alpha 167-04 — author-facing workflow instructions:** Repository inspection
+found a short Getting Started page but no practical workflow guide. Added
+`docs/AUTHOR_GUIDE.md` and linked it from README/Getting Started. It documents
+current project, outlining, pane, reference, linked metadata, character,
+find/replace, spelling and compile workflows, with explicit Beta limitations.
+The guide is a concise core workflow reference, not yet a complete command-by-
+command manual; author usability/accuracy review remains open.
+
 | Ref | Priority | Implementation | Automated verification | Human acceptance | Remaining work / dependency |
 |---|---:|---|---|---|---|
 | #38, #70 — Discard and external asset safety | P0 data safety | Corrected and pushed in `2ba6bb10`: project Discard leaves `attachments/` and `templates/` unchanged because these author-owned files have no storage-level working revision. Discard still restores managed manuscript state; explicit-save divergence can remain and must be surfaced. | Storage project-save tests pass 16/16, including reproduced external edit/add/delete/template changes; production Save/Discard/reopen PTY passes 1/1 with external attachment modification during the real workflow. Strict Clippy, format, Python syntax, diff and Linux tmux prefix checks pass. | Open; no author retest. | Retest explicit Save/Discard, external modifications and visible saved-state reporting. Full T4 remains reserved for release preparation. |

@@ -1,3 +1,14 @@
+# 18 December 2026 — Alpha 167-04 author workflow guide
+
+Repository review found a brief Getting Started page but no practical manual
+for common author workflows. Added `docs/AUTHOR_GUIDE.md` with current project,
+outline, pane, reference, linked Scene Metadata, character, Find/Replace,
+proofreading and compilation instructions. Linked it from README and Getting
+Started. The guide intentionally directs users to menus/command search for
+contextual actions and records limitations; it is not a complete
+command-by-command manual. Link and diff checks are pending. Human usability
+review remains open.
+
 # 18 December 2026 — Alpha 167-01 file-browser focus visibility
 
 The shared terminal file browser previously identified the active region only

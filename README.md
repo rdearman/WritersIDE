@@ -69,9 +69,9 @@ cargo run -p writers-ide-terminal -- /path/to/your/project
 ```
 
 This is a source-tree development route, not a packaged installer. See the
-[getting-started guide](docs/GETTING_STARTED.md) for the current first-project
-workflow and the [developer guide](docs/DEVELOPMENT.md) for build and test
-details.
+[getting-started guide](docs/GETTING_STARTED.md) for the first-project
+workflow, the [author guide](docs/AUTHOR_GUIDE.md) for common writing tasks,
+and the [developer guide](docs/DEVELOPMENT.md) for build and test details.
 
 ## Your work stays local
 
@@ -83,6 +83,7 @@ and is not required to use the application.
 ## Documentation and feedback
 
 - [Getting started with WIDE](docs/GETTING_STARTED.md)
+- [WIDE author guide](docs/AUTHOR_GUIDE.md)
 - [Developer documentation](docs/DEVELOPMENT.md)
 - [Current development status](docs/DEVELOPMENT_STATUS.md)
 - [Report a problem or usability issue](https://github.com/rdearman/WritersIDE/issues)

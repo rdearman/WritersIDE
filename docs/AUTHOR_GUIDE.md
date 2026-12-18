@@ -1,0 +1,101 @@
+# WIDE author guide
+
+This guide describes the current terminal workflows for starting a book,
+planning scenes, writing, and working with multiple panes. WIDE is still in
+Beta development: keep an independent copy of important projects and inspect
+imports and compiled output before relying on them.
+
+## Start or open a project
+
+Choose **File → New Project**, select Fiction or Non-fiction, enter a project
+title, and choose where to create it. To reopen a project, choose **File → Open
+Project**. You can also launch WIDE with a project path:
+
+```sh
+cargo run -p writers-ide-terminal -- /path/to/project
+```
+
+Use **File → Save Project** or **Ctrl+S** to save. Check the status line for
+save or conflict messages. Use **File → Save Project As** to make a separate
+project copy. Do not treat a successful command response as proof that a
+conflicted save was applied; follow the visible recovery instructions.
+
+## Plan and write
+
+The Outline shows the Book root and its Sections, Chapters, and Scenes. Select
+an item, then use **Insert** or the contextual **Outline** menu for available
+structural actions. Use **Left/Right** to collapse or expand a selected
+container. Press **Enter** on a manuscript item to open its prose. The selected
+outline item panel lets you edit applicable planning fields; **Tab** moves
+through fields and **Enter** opens the selected editor or choice dialogue.
+
+Use **Ctrl+S** to save while editing. Use **Esc** to return to the originating
+view where that editor workflow supports it. To locate a command without
+memorising a shortcut, open **Search All Commands** with **Ctrl+P**, type part
+of its name, and choose the matching command. The menus remain the source of
+author-facing operations; shortcuts provide additional routes.
+
+## Use independent panes
+
+Choose **View → Split side-by-side** or **View → Split top-to-bottom** to add a
+pane. Focus changes do not move or replace other panes. Use **Ctrl+\\**, then
+**Tab** to cycle focus, or **Ctrl+\\** followed by a pane number to focus that
+pane directly. The prefix is two key presses: Ctrl+Backslash, release, then
+Tab or the number. **View → Maximise/Restore Pane** or Ctrl+Backslash followed
+by **M** enlarges the focused pane and restores the prior layout. Ctrl+Backslash
+followed by **X** closes the focused pane.
+
+To open an external UTF-8 text, Markdown, or Org file as a read-only reference,
+focus the pane that should hold it and choose **File → Open Text File**. You
+can select and copy reference text; editing commands do not change the
+external file.
+
+To inspect planning information beside a manuscript, open a scene in an
+Editor pane, then choose **View → Open Scene Metadata Pane**. The linked
+inspector follows the scene shown by the focused manuscript pane. Its fields
+are editable. Use the available pin-reference command only when you want the
+inspector to stay with a particular scene while navigating elsewhere.
+
+## Develop the cast
+
+Open **Search All Commands** with **Ctrl+P**, search for **Characters**, and
+run the Characters workspace command. The **Characters** menu is contextual
+to that workspace. Use **New Character** to add a cast member, select a name,
+and press **Tab** to edit the dossier fields. Use the menu's relationship
+matrix command to inspect and edit directional relationships. Select a
+source character and target character deliberately: the relationship from A
+to B can differ from B to A. Return to **Character Profiles** from the same
+menu.
+
+When the Scene Metadata pane is linked, associate characters and other
+planning entities with the current scene through its fields. Save the project
+and verify the selected character, relationships, and scene associations after
+reopening.
+
+## Find, review, and publish
+
+Use **Edit → Find and Replace** to enter a search and replacement, move between
+matches, choose case and whole-word options, and apply individual or bulk
+changes. Use Undo immediately if the visible result is not what you intended.
+
+Use **Review → Spell Check** to inspect spelling findings. The checker can
+remain focused while the manuscript follows the current finding. Verify each
+suggestion before replacing text.
+
+Use the **Publish** menu to configure or run a supported compile. Select an
+output destination in the file browser and inspect the generated file. Check
+for missing assets or other diagnostics before sharing the result; format
+validation does not guarantee that every layout detail matches your intent.
+
+## Learn commands and report problems
+
+The **Help** menu provides in-app help and the guided tutorial. For a complete
+current command listing, see the [menu reference](../menu.md); for approved
+interaction and pane behaviour, see the [interaction design](interaction-design-v1.0.md).
+Some commands are contextual and appear only when their workspace or selected
+item makes them applicable.
+
+When reporting a problem, include the Alpha/commit, terminal and multiplexer
+(for example tmux), terminal size, exact key sequence, visible result, and
+whether the change persisted after reopening. Do not attach private manuscript
+text or screenshots without permission.
