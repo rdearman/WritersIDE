@@ -69,6 +69,10 @@ Inspection of `/tmp/wide-wod-focused-group.log` showed the isolated failure occu
 
 `named_snapshot_compare_and_selective_restore_work_through_the_production_pty` passed 1/1 in 12.95s. Using the visible production interface, it creates named manuscript checkpoints, compares revisions, selectively restores content, reopens the project, and verifies that the restored manuscript is exact and a pre-restore snapshot remains. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke named_snapshot_compare_and_selective_restore_work_through_the_production_pty -- --exact --nocapture`. This is a targeted Linux synthetic workflow; human recovery acceptance and T4 remain open.
 
+## Current-source bulk outline acceptance journey
+
+`bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy_five_scenes` passed 1/1 in 18.03s. Starting from a new project whose only prior Section is archived, the actual Outline menu/dialogue creates 25 ordered Chapters and 75 ordered Scenes (three per Chapter); after quit/reopen the test verifies exact titles, hierarchy, counts and order for all records. This addresses the reproducible SQLite root-position regression fixture and author-facing discoverability, but remains automated evidence, not human acceptance. Exact command: `cargo test --offline -p writers-ide-terminal --test pty_smoke bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy_five_scenes -- --exact --nocapture`.
+
 ## Book metadata, compiler variables and publication UI regression
 
 On the current development source, the production PTY
