@@ -12916,5 +12916,6 @@ moves to/from the content-unit exclusion record. Unplaced Scenes convert to a
 visible Book-root item. Structural items with children cannot become leaf
 Scenes; invalid parent/type combinations fail transactionally. Terminal focused
 tests pass 4/4, storage conversion tests pass 2/2, the production Scene↔Chapter
-PTY round trip passes 1/1 (17.80s), and populated Section↔Chapter subtree PTY
+and Scene↔Section PTY round trips pass 1/1 (27.24s), and populated
+Section↔Chapter subtree PTY
 passes 1/1 (24.66s). Human acceptance and T4 remain open.

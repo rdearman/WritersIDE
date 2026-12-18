@@ -8167,8 +8167,9 @@ Targeted terminal unit tests cover Scene↔Chapter round-trip, leaf Section→Sc
 prose/inclusion retention, invalid child conversion rejection, and unplaced
 Scene conversion; all four pass. Production PTY
 `scene_chapter_conversion_round_trip_is_discoverable_and_persists_in_production_pty`
-passes 1/1 (17.80s), including visible Outline dialogue, conversion both ways,
-quit/reopen, stable identity and unchanged prose. Existing populated subtree
+passes 1/1 (27.24s), including visible Outline dialogue, Scene↔Chapter and
+Scene↔Section conversion both ways, quit/reopen, stable identity, exclusion
+state and unchanged prose. Existing populated subtree
 conversion PTY passes 1/1 (24.66s). `story-storage` structural conversion tests
 pass 2/2. Human acceptance and full T4 remain open. Next: run strict Clippy,
 format/diff checks, inspect the final patch, update issue #120, then commit and
