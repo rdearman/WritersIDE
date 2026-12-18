@@ -50949,7 +50949,7 @@ fn draw_character_workspace_pane(
         .iter()
         .map(|row| ListItem::new(row.text.as_str()))
         .collect::<Vec<_>>();
-    let mut selection = ListState::default();
+    let mut selection = ListState::default().with_offset(pane.scroll);
     if !items.is_empty() {
         selection.select(Some(pane.selected.min(items.len() - 1)));
     }
@@ -50980,6 +50980,41 @@ fn draw_character_workspace_pane(
                 .borders(Borders::ALL),
         ),
         columns[1],
+    );
+}
+
+fn draw_character_scenes_pane(
+    frame: &mut ratatui::Frame<'_>,
+    state: &AppState,
+    pane: &PaneState,
+    area: Rect,
+    number: u8,
+) {
+    let rows = character_scene_rows_for_pane(state, pane);
+    let items = rows.iter().map(|row| ListItem::new(row.as_str()));
+    let mut selection = ListState::default().with_offset(pane.scroll);
+    if !rows.is_empty() {
+        selection.select(Some(pane.selected.min(rows.len() - 1)));
+    }
+    let outer = pane_frame(number, &pane.title, false);
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+    frame.render_stateful_widget(
+        List::new(items)
+            .highlight_symbol("› ")
+            .highlight_style(
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .block(
+                Block::default()
+                    .title("Associated Scenes")
+                    .borders(Borders::ALL),
+            ),
+        inner,
+        &mut selection,
     );
 }
 
@@ -51438,6 +51473,25 @@ fn draw_manual_pane_layout(
             draw_search_pane(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
             continue;
         }
+        if pane.workspace == Workspace::Characters
+            && pane.source_key == "workspace:character-matrix"
+        {
+            draw_character_relationship_matrix_for_pane(
+                f,
+                area,
+                state,
+                pane.selected,
+                layout.number(pane_id).unwrap_or(0),
+                false,
+            );
+            continue;
+        }
+        if pane.workspace == Workspace::Characters
+            && pane.source_key.starts_with("workspace:character-scenes:")
+        {
+            draw_character_scenes_pane(f, state, pane, area, layout.number(pane_id).unwrap_or(0));
+            continue;
+        }
         if is_character_workspace_pane(pane) {
             draw_character_workspace_pane(
                 f,
@@ -51615,6 +51669,33 @@ fn draw_inactive_workspace_panes(
         }
         if let Some(pane) = pane_state.filter(|pane| pane.workspace == Workspace::Search) {
             draw_search_pane(
+                f,
+                state,
+                pane,
+                pane_area,
+                layout.number(pane_id).unwrap_or(0),
+            );
+            continue;
+        }
+        if let Some(pane) = pane_state.filter(|pane| {
+            pane.workspace == Workspace::Characters
+                && pane.source_key == "workspace:character-matrix"
+        }) {
+            draw_character_relationship_matrix_for_pane(
+                f,
+                pane_area,
+                state,
+                pane.selected,
+                layout.number(pane_id).unwrap_or(0),
+                false,
+            );
+            continue;
+        }
+        if let Some(pane) = pane_state.filter(|pane| {
+            pane.workspace == Workspace::Characters
+                && pane.source_key.starts_with("workspace:character-scenes:")
+        }) {
+            draw_character_scenes_pane(
                 f,
                 state,
                 pane,
@@ -67215,10 +67296,29 @@ fn truncate_cell(value: &str, max: usize) -> String {
 }
 
 fn draw_character_relationship_matrix(f: &mut ratatui::Frame<'_>, area: Rect, s: &AppState) {
+    let focused_id = s.pane_states.focused_id();
+    let number = s
+        .pane_layout
+        .as_ref()
+        .and_then(|layout| layout.number(focused_id))
+        .unwrap_or(1);
+    draw_character_relationship_matrix_for_pane(f, area, s, s.selected, number, true);
+}
+
+fn draw_character_relationship_matrix_for_pane(
+    f: &mut ratatui::Frame<'_>,
+    area: Rect,
+    s: &AppState,
+    selected: usize,
+    pane_number: u8,
+    focused: bool,
+) {
     let characters = s.app.list_characters().unwrap_or_default();
-    let block = Block::default()
-        .title("Relationship Matrix · ↑/↓ source · ←/→ target · Enter details · Esc profiles")
-        .borders(Borders::ALL);
+    let block = pane_frame(
+        pane_number,
+        "Relationship Matrix · ↑/↓ source · ←/→ target · Enter details · Esc profiles",
+        focused,
+    );
     let inner = block.inner(area);
     f.render_widget(block, area);
     if characters.is_empty() {
@@ -67229,7 +67329,7 @@ fn draw_character_relationship_matrix(f: &mut ratatui::Frame<'_>, area: Rect, s:
         return;
     }
     let n = characters.len();
-    let selected = s.selected.min(n.saturating_mul(n).saturating_sub(1));
+    let selected = selected.min(n.saturating_mul(n).saturating_sub(1));
     let selected_source = selected / n;
     let selected_target = selected % n;
     let label_width = 15usize;
@@ -67544,9 +67644,15 @@ fn character_workspace_row_for_id(
 }
 
 fn character_scene_rows(s: &AppState) -> Vec<String> {
-    let id = s
-        .focused_registered_pane()
-        .and_then(|pane| pane.source_key.strip_prefix("workspace:character-scenes:"))
+    s.focused_registered_pane()
+        .map(|pane| character_scene_rows_for_pane(s, pane))
+        .unwrap_or_else(|| vec!["Character identity is unavailable".into()])
+}
+
+fn character_scene_rows_for_pane(s: &AppState, pane: &PaneState) -> Vec<String> {
+    let id = pane
+        .source_key
+        .strip_prefix("workspace:character-scenes:")
         .and_then(|value| value.parse::<uuid::Uuid>().ok())
         .map(story_core::CharacterId);
     let Some(character) = id else {
@@ -74851,6 +74957,128 @@ mod tests {
         assert!(rendered.contains("C0998"), "{rendered}");
         assert!(rendered.contains("●"), "{rendered}");
         assert!(rendered.contains("Relationship Matrix"), "{rendered}");
+    }
+
+    #[test]
+    fn unfocused_relationship_matrix_renders_its_pane_owned_selection_and_content() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let source = app.create_character("Mara").unwrap();
+        let target = app.create_character("Ivo").unwrap();
+        app.set_character_relationship(&story_core::CharacterRelationship {
+            source_character_id: source,
+            target_character_id: target,
+            public_relationship: "Colleagues".into(),
+            private_attitude: String::new(),
+            hidden_agenda: String::new(),
+            leverage: String::new(),
+            trust: None,
+            notes: String::new(),
+        })
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+        let pane_ids = state
+            .pane_layout
+            .as_ref()
+            .unwrap()
+            .panes()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let matrix_id = pane_ids[0];
+        let focused_id = pane_ids[1];
+        let characters = state.app.list_characters().unwrap();
+        let source_index = characters
+            .iter()
+            .position(|character| character.id == source)
+            .unwrap();
+        let target_index = characters
+            .iter()
+            .position(|character| character.id == target)
+            .unwrap();
+        let matrix_selection = source_index * characters.len() + target_index;
+        let matrix = state.pane_states.get_mut(matrix_id).unwrap();
+        matrix.workspace = Workspace::Characters;
+        matrix.source_key = "workspace:character-matrix".into();
+        matrix.selected = matrix_selection;
+        let focused = state.pane_states.get_mut(focused_id).unwrap();
+        focused.workspace = Workspace::Outline;
+        focused.source_key = format!("author-manuscript-outline:{focused_id}");
+        assert!(state.focus_manual_pane(focused_id));
+        assert_ne!(state.selected, matrix_selection);
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 50)).unwrap();
+        let layout = state.pane_layout.clone().unwrap();
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                draw_manual_pane_layout(
+                    frame,
+                    &mut state,
+                    area,
+                    layout.clone(),
+                    Paragraph::new("Focused outline pane"),
+                );
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let rendered = buffer
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Relationship Matrix"), "{rendered}");
+        assert!(rendered.contains("Mara"), "{rendered}");
+        assert!(rendered.contains("Ivo"), "{rendered}");
+        assert!(rendered.contains("●"), "{rendered}");
+        assert!(
+            buffer.content().iter().any(|cell| {
+                cell.symbol() == "●" && cell.fg == Color::Black && cell.bg == Color::Yellow
+            }),
+            "the inactive matrix must use its own selected source/target cell"
+        );
+        terminal
+            .draw(|frame| {
+                draw(frame, &mut state);
+            })
+            .unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Relationship Matrix"), "{rendered}");
+        assert!(rendered.contains("Mara"), "{rendered}");
+        assert!(rendered.contains("Ivo"), "{rendered}");
+
+        let scene_list = state.pane_states.get_mut(matrix_id).unwrap();
+        scene_list.source_key = format!("workspace:character-scenes:{source}");
+        scene_list.title = "Mara".into();
+        terminal
+            .draw(|frame| {
+                draw(frame, &mut state);
+            })
+            .unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Associated Scenes"), "{rendered}");
+        assert!(rendered.contains("No associated scenes"), "{rendered}");
     }
 
     #[test]

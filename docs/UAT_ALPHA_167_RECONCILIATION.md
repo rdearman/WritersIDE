@@ -83,6 +83,16 @@ environment assumptions, not the terminal's color policy. Human retesting of
 Alpha 167-39 and source-pane positions beyond the tested shared Pane 2 remains
 open; no broad activity-lifecycle or all-layout matrix is claimed.
 
+**Follow-up inactive Character subviews:** Source review found the inactive
+renderers recognized the Cast list but not the distinct
+`workspace:character-matrix` and `workspace:character-scenes:<id>` pane
+identities. Those panes fell through to generic Character workspace text, and
+the matrix renderer read global selection rather than its pane's selection.
+Current source now routes both through pane-aware renderers. TestBackend checks
+both inactive rendering paths, matrix cell identity/style, and the associated
+scenes view while Outline owns focus. Human UAT and production PTY verification
+remain open; this does not close 167-03/38 or related pane acceptance.
+
 **18 December follow-up (167-44; current source):** Grammar findings retain a
 same-line context around the exact source text. A valid original range is
 retained only when both text and context still match; if the range shifts, the

@@ -1,5 +1,22 @@
 # Beta 1 development checkpoint — 18 December 2026 (latest package: Alpha 170; latest source: `999b70a6`)
 
+## Current corrective increment — render every registered Character subview
+
+The renderer audit found that inactive panes special-cased only the Cast list.
+Character Relationship Matrix and character-associated-scene views carry
+distinct registered `source_key` identities, but both inactive render paths
+fell through to generic `workspace_reference_text(Characters)`. The matrix
+also read global `AppState.selected` instead of its pane's selection. Both
+paths now render the actual pane subview; matrix rendering accepts the
+pane-local selected source/target cell, and the associated-scene view renders
+its pane-local selection and scroll. A TestBackend regression exercises both
+multi-pane render paths and the top-level production `draw()` routing while an
+Outline pane remains focused; it checks the matrix cell, character names and
+the associated-scenes view. The unfocused matrix test and 1,000-character
+sparse matrix test pass; terminal format, strict Clippy and diff checks pass.
+This current source is uncommitted and untested by human UAT or a production
+PTY. Alpha 170 remains the latest package and does not include this change.
+
 ## Current corrective increment — preserve pane view state during Spell Check follow
 
 The pane lifecycle review reproduced a common view-state violation in Spell
