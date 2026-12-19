@@ -1,28 +1,26 @@
 # Beta 1 development handover — 19 December 2026
 
-Alpha 182 is verified from source `63e8d151a1b38cc6415fbf9998fac8c37257b0e2`
-at `test-builds/alpha-uat-182-63e8d15`;
+Alpha 183 is verified from source `613b673a35371595d496a49506c746f664a551a9`
+at `test-builds/alpha-uat-183-613b673`;
 `test-builds/current-test` points there. Launch with
 `./test-builds/current-test/run.sh` in a terminal. Its isolated locked release
 build, sample integrity, startup/sample-open/clean-exit, diagnostic sidebar,
-pane-prefix, forced-termination log flush, relocation and checksum checks
-passed. Full T4 was not run; human acceptance is pending. Alpha 180–182 are
-the retained packages.
+pane-prefix, relocation and checksum checks passed. Full T4 was not run; human
+acceptance is pending. Alpha 181–183 are the retained packages.
 
-**Current corrective increment — Alpha 167-34 shared file-dialog location:**
-all file-browser workflows use one remembered in-memory directory. Navigation
-updates it even when the chooser is subsequently cancelled; a missing directory
-falls back to the workflow's valid default. Focused state/handler and production
-Insert Picture PTY regressions pass. Restart persistence is not implemented.
-The source checklist is `tools/ALPHA_183_UAT_CHECKLIST.md`; once packaged, this
-increment still requires human acceptance. No T4 is claimed.
-
-Alpha 182 combines the Alpha 181 semantic image Delete/Backspace correction
-with Alpha 167-37 repeated-Enter Find navigation. Targeted units and production
-PTYs pass; the package's locked release build, sample integrity, startup,
-clean-exit, diagnostic, pane-prefix, relocation and checksum checks pass. See
-the immutable package checklist for author retests. Full T4 and human
-acceptance remain open.
+**Alpha 167-34 shared file-dialog location:** all file-browser purposes now
+share the last used directory, including after navigation followed by Cancel.
+If it no longer exists, the chooser falls back to that workflow's normal valid
+default. A focused terminal state/handler test verifies Open Text File → Insert
+Picture → Save Buffer As reuse and fallback. The production Insert Picture PTY
+navigates to a nested Pictures folder, cancels and reopens at that location,
+inserts an image, verifies semantic deletion/Undo, saves/reopens and checks
+EPUB/DOCX assets. Formatting, warnings-denied terminal Clippy, Python syntax
+and diff checks pass. Standard isolated package build, synthetic sample
+integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix, relocation
+and checksum checks pass. The shared directory is in-memory only; persistence
+across application restart is not implemented. Human acceptance and T4 remain
+open. Retest checklist: `test-builds/alpha-uat-183-613b673/UAT-CHECKLIST.md`.
 
 Alpha 180 adds a production test/checklist for Grammar re-anchoring after a
 saved line deletion above a finding. The exact stored text, a second scene's
