@@ -1,13 +1,20 @@
 # Beta 1 development handover — 19 December 2026
 
-Alpha 181 is verified from source `0bab3a28a5bab63189bd547161892e2a6b72a5a6`
-at `test-builds/alpha-uat-181-0bab3a2`;
+Alpha 182 is verified from source `63e8d151a1b38cc6415fbf9998fac8c37257b0e2`
+at `test-builds/alpha-uat-182-63e8d15`;
 `test-builds/current-test` points there. Launch with
 `./test-builds/current-test/run.sh` in a terminal. Its isolated locked release
 build, sample integrity, startup/sample-open/clean-exit, diagnostic sidebar,
 pane-prefix, forced-termination log flush, relocation and checksum checks
-passed. Full T4 was not run; human acceptance is pending. Alpha 179–181 are
+passed. Full T4 was not run; human acceptance is pending. Alpha 180–182 are
 the retained packages.
+
+Alpha 182 combines the Alpha 181 semantic image Delete/Backspace correction
+with Alpha 167-37 repeated-Enter Find navigation. Targeted units and production
+PTYs pass; the package's locked release build, sample integrity, startup,
+clean-exit, diagnostic, pane-prefix, relocation and checksum checks pass. See
+the immutable package checklist for author retests. Full T4 and human
+acceptance remain open.
 
 Alpha 180 adds a production test/checklist for Grammar re-anchoring after a
 saved line deletion above a finding. The exact stored text, a second scene's
