@@ -4981,6 +4981,47 @@ fn production_pty_grammar_uses_originating_pane_when_author_panes_share_a_buffer
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_grammar_uses_nested_top_to_bottom_origin_pane() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Nested Grammar Origin Project");
+    let mut app = WriterApp::create_project(&project, "Nested Grammar Origin Project").unwrap();
+    app.set_project_language("en-GB").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "They is ready.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("grammar-nested-origin")
+        .output()
+        .expect("exercise Grammar source routing from a nested top-to-bottom manuscript pane");
+    assert!(
+        result.status.success(),
+        "nested-origin Grammar PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "They are ready."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_legacy_scenes_sidebar_is_a_numbered_focusable_outline_pane() {
     let _guard = lock_pty_test();
     use std::process::Command;
@@ -10361,6 +10402,65 @@ fn production_pty_three_pane_author_journey_preserves_outline_editors_and_clipbo
     let second_text = reopened.load_scene_text(second).unwrap().0;
     assert!(second_text.contains("PANE-THREE-EDIT"));
     assert!(second_text.contains("PANE-TWO-EDIT"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn scene_metadata_uses_the_focused_outline_scene_instead_of_the_first_editor_pane() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scene Metadata Outline Target");
+    let mut app = WriterApp::create_project(&project, "Scene Metadata Outline Target").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    for (index, title, synopsis) in [
+        (0, "Scene One", "Scene One synopsis"),
+        (1, "Scene Two", "Scene Two synopsis"),
+    ] {
+        let scene = app.create_scene(chapter, title, index).unwrap();
+        let mut metadata = app.get_scene(scene).unwrap().scene;
+        metadata.synopsis = synopsis.into();
+        app.update_scene_metadata(&metadata).unwrap();
+        if title == "Scene One" {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), "SCENE_ONE_PROSE remains here.")
+                .unwrap();
+        }
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("scene-metadata-outline-target")
+        .output()
+        .expect("exercise Scene Metadata target selection through the production terminal UI");
+    assert!(
+        result.status.success(),
+        "Scene Metadata target PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let scenes = reopened.list_scenes(false).unwrap();
+    let first = scenes
+        .iter()
+        .find(|row| row.scene.title == "Scene One")
+        .unwrap();
+    let second = scenes
+        .iter()
+        .find(|row| row.scene.title == "Scene Two")
+        .unwrap();
+    assert_eq!(
+        reopened.load_scene_text(first.scene.id).unwrap().0,
+        "SCENE_ONE_PROSE remains here."
+    );
+    assert_eq!(second.scene.synopsis, "Scene Two synopsis");
 }
 
 #[cfg(target_os = "linux")]

@@ -19573,10 +19573,60 @@ impl AppState {
     }
 
     fn focused_scene_id(&self) -> Option<SceneId> {
-        self.pane_buffer_identity(self.focused_pane_id())
+        self.scene_id_for_pane(self.focused_pane_id())
+    }
+
+    fn scene_id_for_pane(&self, pane_id: u64) -> Option<SceneId> {
+        self.pane_buffer_identity(pane_id)
             .and_then(|identity| identity.strip_prefix("scene:"))
             .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
             .map(SceneId)
+            .or_else(|| self.pane_states.get(pane_id).and_then(|pane| pane.scene_id))
+    }
+
+    fn contextual_editor_pane_id(&self, scene: Option<SceneId>) -> Option<u64> {
+        let focused_id = self.pane_states.focused_id();
+        if self
+            .pane_states
+            .get(focused_id)
+            .is_some_and(|pane| pane.workspace == Workspace::Editor)
+            && self.scene_id_for_pane(focused_id).is_some()
+        {
+            return Some(focused_id);
+        }
+
+        if let Some(PaneOwnership::ApplicationTemporary {
+            origin_pane_id: Some(origin),
+            ..
+        }) = self.pane_states.get(focused_id).map(|pane| &pane.ownership)
+            && self
+                .pane_states
+                .get(*origin)
+                .is_some_and(|pane| pane.workspace == Workspace::Editor)
+            && self.scene_id_for_pane(*origin).is_some()
+        {
+            return Some(*origin);
+        }
+
+        if let Some(scene) = scene {
+            let source_key = format!("scene:{scene}");
+            if let Some(pane) = self.pane_states.panes.iter().find(|pane| {
+                pane.workspace == Workspace::Editor
+                    && (self.scene_id_for_pane(pane.pane_id) == Some(scene)
+                        || pane.source_key == source_key)
+            }) {
+                return Some(pane.pane_id);
+            }
+        }
+
+        self.pane_states
+            .panes
+            .iter()
+            .find(|pane| {
+                pane.workspace == Workspace::Editor
+                    && self.scene_id_for_pane(pane.pane_id).is_some()
+            })
+            .map(|pane| pane.pane_id)
     }
 
     fn focused_assembly_draft_id(&self) -> Option<story_core::AssemblyDraftId> {
@@ -23035,18 +23085,14 @@ impl AppState {
     }
     fn open_character_reference(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let author_pane = self.pane_states.focused_id();
-        let manuscript_pane = self
-            .pane_states
-            .panes
-            .iter()
-            .find(|pane| pane.workspace == Workspace::Editor)
-            .map(|pane| pane.pane_id)
-            .ok_or("Open a manuscript in a pane before opening Character Reference")?;
         let scene = self
-            .pane_states
-            .get(manuscript_pane)
-            .and_then(|pane| pane.scene_id)
-            .or_else(|| self.active_scene());
+            .focused_scene_id()
+            .or_else(|| self.active_scene())
+            .or_else(|| self.scene_id_for_pane(author_pane));
+        let manuscript_pane = self
+            .contextual_editor_pane_id(scene)
+            .ok_or("Open a manuscript in a pane before opening Character Reference")?;
+        let scene = scene.or_else(|| self.scene_id_for_pane(manuscript_pane));
         self.focus_manual_pane(manuscript_pane);
         let key = "character-reference:linked".to_owned();
         self.open_reference_buffer(
@@ -23077,18 +23123,17 @@ impl AppState {
         Ok(())
     }
     fn open_scene_metadata_pane(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let author_pane = self.pane_states.focused_id();
         let manuscript_scene = self
             .focused_scene_id()
-            .or_else(|| {
-                self.pane_states
-                    .panes
-                    .iter()
-                    .find(|pane| pane.workspace == Workspace::Editor)
-                    .and_then(|pane| pane.scene_id)
-            })
             .or_else(|| self.active_scene())
+            .or_else(|| self.scene_id_for_pane(author_pane))
+            .or_else(|| {
+                self.contextual_editor_pane_id(None)
+                    .and_then(|pane_id| self.scene_id_for_pane(pane_id))
+            })
             .ok_or("Open a manuscript scene before opening Scene Metadata")?;
-        let pane_id = self.pane_states.focused_id();
+        let pane_id = author_pane;
         if let Some(pane) = self.pane_states.get_mut(pane_id) {
             pane.scene_id = Some(manuscript_scene);
         }
@@ -98731,6 +98776,58 @@ mod tests {
         assert!(state.focus_manual_pane(1));
         assert_eq!(state.focused_scene_id(), Some(first));
         assert_eq!(state.editor.active_id(), format!("scene:{first}"));
+    }
+
+    #[test]
+    fn contextual_editor_resolution_prefers_origin_or_requested_document_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let second_pane = state.pane_layout.as_ref().unwrap().panes()[1];
+        assert!(state.focus_manual_pane(second_pane));
+        state.open_scene(second).unwrap();
+        assert_eq!(
+            state.contextual_editor_pane_id(Some(second)),
+            Some(second_pane)
+        );
+
+        state.focus_manual_pane(1);
+        let existing_panes = state.pane_layout.as_ref().unwrap().panes().to_vec();
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+        let context_pane = *state
+            .pane_layout
+            .as_ref()
+            .unwrap()
+            .panes()
+            .iter()
+            .find(|pane_id| !existing_panes.contains(pane_id))
+            .unwrap();
+        let context = state.pane_states.get_mut(context_pane).unwrap();
+        context.workspace = Workspace::Outline;
+        context.scene_id = Some(second);
+        assert!(state.focus_manual_pane(context_pane));
+
+        assert_eq!(
+            state.contextual_editor_pane_id(Some(second)),
+            Some(second_pane)
+        );
+        assert_eq!(state.contextual_editor_pane_id(Some(first)), Some(1));
+
+        let empty_editor = state.pane_states.get_mut(context_pane).unwrap();
+        empty_editor.workspace = Workspace::Editor;
+        empty_editor.scene_id = None;
+        empty_editor.source_key = "editor:empty".into();
+        assert!(state.focus_manual_pane(context_pane));
+        assert_eq!(state.contextual_editor_pane_id(None), Some(1));
     }
 
     #[test]
