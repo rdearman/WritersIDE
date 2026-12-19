@@ -9550,6 +9550,16 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 if modes == ["review-thesaurus-escape"]:
+                    # Activity content must remain rendered when it does not
+                    # own input focus; focus changes route keys only.
+                    os.write(master, b"\x1c\t")
+                    if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                        raise AssertionError("could not return input focus to the Thesaurus source")
+                    if not wait_for_pane_fragments(2, ("hue", "pigment"), timeout=3.0):
+                        raise AssertionError(
+                            "unfocused Thesaurus pane lost its visible results; screen: "
+                            + repr(terminal_snapshot(output, 24, 80))
+                        )
                     os.write(master, b"\x1c2")
                     if not wait_for_focused_pane(2, ("Thesaurus",), timeout=3.0):
                         raise AssertionError("Thesaurus results were not independently focusable")

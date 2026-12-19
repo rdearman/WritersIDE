@@ -8773,6 +8773,12 @@ acceptance remain open. Continue the pane/activity acceptance matrix after
 packaging; do not infer broader image editing acceptance from this focused
 case.
 
+The Thesaurus production PTY now also transfers focus to the source editor
+before Escape and checks that the unfocused activity pane still displays its
+own lookup results. The five-mode Thesaurus PTY test passes (1/1, 43.70 s).
+This adds a production assertion for focus-routing versus rendering; it does
+not change application code or establish the complete activity/layout matrix.
+
 Packaging completed: Alpha 181 is `test-builds/alpha-uat-181-0bab3a2`, exact
 source `0bab3a28a5bab63189bd547161892e2a6b72a5a6`; `test-builds/current-test`
 points to it. The package's locked isolated release build, generated sample
