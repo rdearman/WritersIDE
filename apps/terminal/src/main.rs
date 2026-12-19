@@ -46832,7 +46832,8 @@ impl AppState {
             return;
         }
         let source = buffer.lines().join("\n");
-        let projection = story_document::SemanticDocument::parse(source).editable_projection();
+        let document = story_document::SemanticDocument::parse(source);
+        let projection = document.editable_projection();
         if projection.mode != story_document::ProjectionMode::Rendered {
             return;
         }
@@ -46856,7 +46857,8 @@ impl AppState {
             return false;
         };
         let source = buffer.lines().join("\n");
-        let projection = story_document::SemanticDocument::parse(source).editable_projection();
+        let document = story_document::SemanticDocument::parse(source);
+        let projection = document.editable_projection();
         if projection.mode != story_document::ProjectionMode::Rendered {
             return false;
         }
@@ -46882,7 +46884,24 @@ impl AppState {
                 .find(|grapheme| grapheme.display.start >= display_offset)
         };
         if let Some(target) = target {
-            let range = target.source;
+            // Generated image-placeholder characters can map to zero-width
+            // source anchors. Resolve any selected rendered grapheme inside
+            // the placeholder to the complete semantic image node so Delete
+            // and Backspace remove the Markdown object, not an empty range or
+            // a single source delimiter.
+            let image_range = document.nodes.iter().find_map(|node| {
+                if !matches!(node.kind, story_document::SemanticKind::Image { .. }) {
+                    return None;
+                }
+                let image_display_start = projection
+                    .source_to_display(node.source.start, story_document::ProjectionBias::Before)?;
+                let image_display_end = projection
+                    .source_to_display(node.source.end, story_document::ProjectionBias::After)?;
+                (target.display.start < image_display_end
+                    && target.display.end > image_display_start)
+                    .then_some(node.source.start..node.source.end)
+            });
+            let range = image_range.unwrap_or(target.source.start..target.source.end);
             let label = if backward { "Backspace" } else { "Delete" };
             self.replace_editor_range(range.start, range.end, "", label);
         } else {
@@ -117111,6 +117130,33 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.editor.join("\n"), "Opening");
+    }
+
+    #[test]
+    fn rendered_image_deletes_as_one_semantic_object_in_both_directions() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let source = "![Alt](attachments/figure.png)Tail";
+        let hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        let image_end = source.find(')').unwrap() + 1;
+        state.cursor = editor_position_from_byte(source, image_end).unwrap();
+        assert!(state.delete_rendered_grapheme(true));
+        assert_eq!(state.editor.join("\n"), "Tail");
+
+        state
+            .editor
+            .get_buffer_mut(&format!("scene:{scene}"))
+            .unwrap()
+            .replace_lines(vec![source.into()]);
+        state.cursor = editor_position_from_byte(source, 0).unwrap();
+        assert!(state.delete_rendered_grapheme(false));
+        assert_eq!(state.editor.join("\n"), "Tail");
     }
 
     #[test]

@@ -72,6 +72,15 @@ def wait(fragment, timeout=8):
     raise AssertionError(f"missing {fragment!r}; screen={rows()!r}; tail={bytes(output[-1200:])!r}")
 
 
+def wait_absent(fragment, timeout=5):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not any(fragment in row for row in rows()):
+            return
+        read_for(0.1)
+    raise AssertionError(f"still showing {fragment!r}; screen={rows()!r}; tail={bytes(output[-1200:])!r}")
+
+
 def wait_region_border(title, expected, timeout=8):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -111,6 +120,23 @@ try:
     send(b"A red sail against the dawn")
     send(b"\r")
     wait("[Image: A red sail against the dawn]")
+    # Select the rendered image placeholder through ordinary keyboard
+    # navigation, remove the semantic object, then verify Undo restores it.
+    send(b"\x1b[1;5H")  # Ctrl+Home
+    send(b"\x1b[1;2C" * len("[Image: A red sail against the dawn]"), pause=0.4)
+    send(b"\x1b[3~")  # Delete the selected object.
+    wait_absent("[Image: A red sail against the dawn]")
+    send(b"\x13")  # Save the deletion through the normal manuscript command.
+    wait("[SAVED]")
+    send(b"\x1a")  # Undo removes the deletion and restores the image.
+    wait("[Image: A red sail against the dawn]")
+    send(b"\x1b[1;5H")  # Ctrl+Home
+    send(b"\x1b[3~")  # Delete immediately before the semantic object.
+    wait_absent("[Image: A red sail against the dawn]")
+    send(b"\x13")
+    wait("[SAVED]")
+    send(b"\x1a")
+    wait("[Image: A red sail against the dawn]")
     send(b"\x13")  # Ctrl+S
     read_for(0.4)
     send(b"\x11")  # Ctrl+Q
@@ -128,7 +154,7 @@ try:
         read_for(0.1)
     if status is None or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
         raise AssertionError(f"terminal did not exit cleanly: status={status}; screen={rows()!r}")
-    print("Production PTY Insert Picture journey passed: select PNG, edit alt text, see rendered placeholder, save and quit.")
+    print("Production PTY Insert Picture journey passed: import PNG, render/select/delete image, undo, save and quit.")
 finally:
     if not locals().get("finished", False):
         try:

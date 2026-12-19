@@ -8758,3 +8758,18 @@ was rendered. The assertion now checks title and content separately. This
 follow-up test is newer than Alpha 180; commit/push it and continue the
 remaining pane/activity matrix. No renderer defect was confirmed by this
 probe.
+
+## 19 December 2026 — semantic image deletion
+
+Alpha 167-35 reproduced in the production image workflow: generated image
+placeholder positions could map to zero-width source anchors, making Delete
+at the placeholder start a no-op. Delete and Backspace now map rendered image
+graphemes to the full semantic image source range. The focused unit verifies
+atomic deletion in both directions. The production Insert Picture PTY verifies
+placeholder selection and deletion, unselected Delete, Undo, save, retained
+attachment bytes and EPUB/DOCX compilation (1/1, 30.14 s). T0 formatting,
+Python syntax, diff checks and strict terminal Clippy pass. Alpha 180 does not
+contain this correction; package it for human retest. Full T4 and human
+acceptance remain open. Continue the pane/activity acceptance matrix after
+packaging; do not infer broader image editing acceptance from this focused
+case.

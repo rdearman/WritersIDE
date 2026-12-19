@@ -42,7 +42,7 @@
 | 167-32 | P1 | Split at caret worked, but selected passage as editable new title was not discoverable. | **Partial:** caret split with editable default title passed. Add/clarify selected-text title workflow, safe choice whether title text is removed from prose, cancel and one-step undo. |
 | 167-33 | P1 | Duplicate acted on one cursor item despite a multi-selection. | **UAT failure; unresolved.** Duplicate all explicitly selected nodes once, preserve order/subtrees and associations; cursor item fallback otherwise; atomic undo. |
 | 167-34 | P2 | Repeated Insert Picture did not reopen at the last chosen directory. | **UAT failure; unresolved.** Shared file-dialog state must remember directory across workflows, not picture-specific patch. Test fallback and restart persistence. |
-| 167-35 | P1 | Inserted image placeholder could not be removed with normal editing. | **UAT failure; unresolved.** Treat image as semantic object for Delete/Backspace/selection; undo restores; do not delete shared source asset. |
+| 167-35 | P1 | Inserted image placeholder could not be removed with normal editing. | **Current source corrected; human retest pending.** Rendered Delete/Backspace now expand zero-width placeholder-marker mappings to the full semantic image range. Production PTY selects/deletes and undoes the image; source attachment and EPUB/DOCX compilation remain intact. |
 | 167-36 | P1 | Heading visibility was not discoverable/usable separately from content inclusion. | **UAT failure; unresolved.** Defaults Section hidden, Chapter visible, Scene hidden; per-item override and TOC inclusion independent; hidden headings retain prose/descendants. Verify generated EPUB/DOCX. |
 | 167-37 | P2 | Enter found first search match but did not advance; Alt+N did. | **Partial:** search/highlight and Alt+N passed; repeated Enter failed. Preserve modes/options/scope, reset on query change, signal wrap. |
 | 167-38 | P1 | Spell Check behavior depended on pane allocation; focus/actions/source pane routing failed when manuscript was Pane 2. | **UAT failure; root cause not yet confirmed.** Stable origin pane + buffer/document identity; test every pane index/orientation, reuse and restored session. Do not privilege Pane 1. |
@@ -139,7 +139,7 @@ Unify explicit mixed selection with cursor-item fallback; route copy/cut/paste/d
 
 ### E. Publication, search, image and file chooser — 167-34–37; #43, #52, #93, #105
 
-The core image insertion/EPUB path and search matching/highlight have human passes and must be retained. Add shared-dialog directory persistence, semantic object deletion, repeated Enter search navigation and independent heading/content/TOC visibility with actual EPUB/DOCX inspection. Do not infer broad publication acceptance from the existing imported-project pass.
+The core image insertion/EPUB path and search matching/highlight have human passes and must be retained. Retest the corrected semantic image deletion in UAT; remaining work includes shared-dialog directory persistence, repeated Enter search navigation and independent heading/content/TOC visibility with actual EPUB/DOCX inspection. Do not infer broad publication acceptance from the existing imported-project pass.
 
 ## Acceptance evidence and limits
 
