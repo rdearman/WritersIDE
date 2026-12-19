@@ -8738,5 +8738,7 @@ passes 1/1 and the four production Grammar source/origin PTYs pass 4/4
 The implementation's saved-text exact-context reanchor was already present;
 this adds end-to-end regression evidence, not a new application correction.
 Ambiguous live edits, multi-finding Undo/Redo and human acceptance remain
-open. Full T4 was not run. Uncommitted regression/documentation changes must be
-committed before the next package; then continue the pane/activity matrix.
+open. Full T4 was not run. This change is test and status documentation only;
+the application code was already in Alpha 179. A focused Alpha 180 checklist
+is prepared; package it from this pushed revision, then continue the
+pane/activity matrix.
