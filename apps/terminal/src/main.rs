@@ -51121,6 +51121,7 @@ fn draw_character_workspace_pane(
         pane.selected,
         pane.outline_detail_focused,
         pane.outline_detail_field,
+        columns[1].width >= 45,
     );
     frame.render_widget(
         Paragraph::new(detail).wrap(Wrap { trim: false }).block(
@@ -68297,6 +68298,7 @@ fn character_workspace_detail(s: &AppState, selected: usize) -> String {
             selected,
             pane.outline_detail_focused,
             pane.outline_detail_field,
+            true,
         )
     })
     .unwrap_or_else(|| "Characters workspace is unavailable".into())
@@ -68308,6 +68310,7 @@ fn character_workspace_detail_for_pane(
     selected: usize,
     focused: bool,
     selected_field: usize,
+    show_custom_values: bool,
 ) -> String {
     let character_id = character_workspace_selected_id(s, pane, selected);
     let Some(character_id) = character_id else {
@@ -68357,10 +68360,33 @@ fn character_workspace_detail_for_pane(
             value
         )
     };
+    let custom_fields = s
+        .app
+        .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character.id))
+        .map(|fields| {
+            fields
+                .iter()
+                .map(|(definition, value)| {
+                    format!(
+                        "{}={}",
+                        definition.name,
+                        custom_field_display_value(s, definition, value.clone())
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ")
+        })
+        .unwrap_or_else(|_| "Unavailable".to_owned());
+    let custom_fields_line = if show_custom_values {
+        format!("\nCustom metadata: {custom_fields}")
+    } else {
+        String::new()
+    };
     format!(
-        "{} · {}\n\nProfile · Tab to focus fields · ↑/↓ select · Enter edit · Esc return\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n\n{} directional relationship(s)\nAssociated scenes: {}\n\nCharacters menu: New Character · Edit Selected Character · Character Relationship Matrix · Browse Scenes",
+        "{} · {}\n\nProfile · Tab to focus fields · ↑/↓ select · Enter edit · Esc return{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{} directional relationship(s)\nAssociated scenes: {}\n\nCharacters menu: New Character · Edit Selected Character · Character Relationship Matrix · Browse Scenes",
         character.preferred_name,
         character_role_label(&character.id, &s.app),
+        custom_fields_line,
         field(0, "Preferred name", &character.preferred_name),
         field(
             1,
@@ -96773,6 +96799,11 @@ mod tests {
         .unwrap();
         let detail = character_workspace_detail(&state, state.selected);
         assert!(detail.contains("Custom metadata: 2 field(s)"), "{detail}");
+        assert!(
+            detail.contains("Custom metadata: Gender=Unspecified"),
+            "{detail}"
+        );
+        assert!(detail.contains("company=House Orin"), "{detail}");
         let values = state
             .app
             .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character))

@@ -129,6 +129,7 @@ def create_character(name):
     send(name.encode() + b"\r")
     wait(name)
     wait("Custom metadata: 1 field(s)")  # optional Gender defaults to Unspecified
+    wait("Gender=Unspecified")  # typed dossier metadata is visible inline
 
 
 def save_and_quit():

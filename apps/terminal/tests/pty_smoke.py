@@ -6412,6 +6412,11 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x1b[B\r")
+            if not wait_for_pane_fragments(2, ("company=House Orin",), timeout=3.0):
+                raise AssertionError(
+                    "the saved character custom metadata value was not displayed inline; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             # Associate this new cast member through the linked inspector.
             os.write(master, b"\x1c3\t" + b"\x1b[B" * 4 + b"\r")
