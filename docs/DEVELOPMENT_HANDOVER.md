@@ -9,6 +9,14 @@ pane-prefix, forced-termination log flush, relocation and checksum checks
 passed. Full T4 was not run; human acceptance is pending. Alpha 180–182 are
 the retained packages.
 
+**Current corrective increment — Alpha 167-34 shared file-dialog location:**
+all file-browser workflows use one remembered in-memory directory. Navigation
+updates it even when the chooser is subsequently cancelled; a missing directory
+falls back to the workflow's valid default. Focused state/handler and production
+Insert Picture PTY regressions pass. Restart persistence is not implemented.
+The source checklist is `tools/ALPHA_183_UAT_CHECKLIST.md`; once packaged, this
+increment still requires human acceptance. No T4 is claimed.
+
 Alpha 182 combines the Alpha 181 semantic image Delete/Backspace correction
 with Alpha 167-37 repeated-Enter Find navigation. Targeted units and production
 PTYs pass; the package's locked release build, sample integrity, startup,

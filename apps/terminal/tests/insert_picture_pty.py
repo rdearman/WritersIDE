@@ -108,6 +108,20 @@ try:
     send(b"Insert Picture")
     send(b"\r")
     wait("Insert Picture")
+    # Navigate to a non-default folder and cancel. The shared chooser must
+    # keep this location for the next invocation, not reset to HOME.
+    send(b"\x1b[13~")  # F3: path entry
+    wait("Enter an absolute path")
+    send(b"\x15" + str(home / "pictures").encode("utf-8") + b"\r")
+    wait("pictures")
+    send(b"\x1b")
+    wait_absent("Insert Picture")
+    send(b"\x10")  # Ctrl+P
+    wait("Command Palette")
+    send(b"Insert Picture")
+    send(b"\r")
+    wait("Insert Picture")
+    wait("pictures")  # retained across cancel and command re-entry
     send(b"\t")  # folder contents
     wait_region_border("Folder contents", "╔")
     send(b"\x1b[Z")  # Shift+Tab returns focus to the directory tree.
@@ -154,7 +168,7 @@ try:
         read_for(0.1)
     if status is None or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
         raise AssertionError(f"terminal did not exit cleanly: status={status}; screen={rows()!r}")
-    print("Production PTY Insert Picture journey passed: import PNG, render/select/delete image, undo, save and quit.")
+    print("Production PTY Insert Picture journey passed: shared folder retained across cancel/re-entry, then import, render/delete/undo, save and quit.")
 finally:
     if not locals().get("finished", False):
         try:

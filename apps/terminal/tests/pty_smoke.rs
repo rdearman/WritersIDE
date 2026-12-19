@@ -180,7 +180,9 @@ fn production_pty_picture_insert_imports_and_compiles_managed_image() {
 
     let home = root.path().join("image-picker-home");
     std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("red-sail.png"), PNG).unwrap();
+    let pictures = home.join("pictures");
+    std::fs::create_dir_all(&pictures).unwrap();
+    std::fs::write(pictures.join("red-sail.png"), PNG).unwrap();
     let config = root.path().join("isolated-config");
     let harness =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/insert_picture_pty.py");

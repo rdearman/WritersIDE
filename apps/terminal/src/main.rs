@@ -815,7 +815,9 @@ struct AppState {
     book_type_dialog: Option<story_core::BookType>,
     recent_project_picker: Option<RecentProjectPicker>,
     recent_projects_path: Option<PathBuf>,
-    last_external_text_directory: Option<PathBuf>,
+    /// Shared last-used directory for every file-browser workflow. The
+    /// selected directory is retained across cancellation and command changes.
+    last_file_browser_directory: Option<PathBuf>,
     file_browser: Option<FileBrowserState>,
     grammar_worker: Option<GrammarBackgroundWorker>,
 }
@@ -11730,7 +11732,7 @@ impl AppState {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings,
@@ -15706,7 +15708,7 @@ impl AppState {
         purpose: FileBrowserPurpose,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let fallback = std::env::current_dir()?;
-        let current_dir = match purpose {
+        let default_dir = match purpose {
             FileBrowserPurpose::Compile(_) => self.app.project_root().to_owned(),
             FileBrowserPurpose::NewProject => staged_projects_root(),
             FileBrowserPurpose::SaveProjectAs | FileBrowserPurpose::SaveBufferAs => {
@@ -15724,16 +15726,9 @@ impl AppState {
                 .map(PathBuf::from)
                 .filter(|path| path.is_dir())
                 .unwrap_or(fallback),
-            FileBrowserPurpose::OpenTextFile => self
-                .last_external_text_directory
-                .as_ref()
+            FileBrowserPurpose::OpenTextFile => std::env::var_os("HOME")
+                .map(PathBuf::from)
                 .filter(|path| path.is_dir())
-                .cloned()
-                .or_else(|| {
-                    std::env::var_os("HOME")
-                        .map(PathBuf::from)
-                        .filter(|path| path.is_dir())
-                })
                 .unwrap_or(fallback),
             FileBrowserPurpose::OpenProject
             | FileBrowserPurpose::InsertFile
@@ -15750,6 +15745,12 @@ impl AppState {
                 .filter(|path| path.is_dir())
                 .unwrap_or(fallback),
         };
+        let current_dir = self
+            .last_file_browser_directory
+            .as_ref()
+            .filter(|path| path.is_dir())
+            .cloned()
+            .unwrap_or(default_dir);
         if purpose == FileBrowserPurpose::NewProject {
             fs::create_dir_all(&current_dir)?;
         }
@@ -15850,6 +15851,10 @@ impl AppState {
             path_selection_anchor: None,
             path_input,
         });
+        self.last_file_browser_directory = self
+            .file_browser
+            .as_ref()
+            .map(|browser| browser.current_dir.clone());
         self.message = if purpose == FileBrowserPurpose::NewProject {
             "Temporary workspace is stored privately by WIDE · enter a title and choose Fiction or Non-fiction · Save later to choose a permanent location".into()
         } else if purpose == FileBrowserPurpose::SaveProjectAs {
@@ -16020,6 +16025,13 @@ impl AppState {
         Ok(())
     }
 
+    fn retain_file_browser(&mut self, browser: FileBrowserState) {
+        if browser.current_dir.is_dir() {
+            self.last_file_browser_directory = Some(browser.current_dir.clone());
+        }
+        self.file_browser = Some(browser);
+    }
+
     fn handle_file_browser_key(&mut self, key: KeyEvent) -> Result<(), Box<dyn std::error::Error>> {
         diagnostics::handler("modal", "handle_file_browser_key");
         let Some(mut browser) = self.file_browser.take() else {
@@ -16096,7 +16108,7 @@ impl AppState {
                 }
                 _ => browser.new_folder_dialog = Some(dialog),
             }
-            self.file_browser = Some(browser);
+            self.retain_file_browser(browser);
             return Ok(());
         }
         if browser.path_editing {
@@ -16173,7 +16185,7 @@ impl AppState {
                 }
                 _ => {}
             }
-            self.file_browser = Some(browser);
+            self.retain_file_browser(browser);
             return Ok(());
         }
         // New Project exposes its book type and actions as focusable controls.
@@ -16195,7 +16207,7 @@ impl AppState {
                     browser.focus = 4;
                     self.message =
                         "Choose Fiction or Non-fiction · Enter selects the book type".into();
-                    self.file_browser = Some(browser);
+                    self.retain_file_browser(browser);
                     return Ok(());
                 }
                 4 if key.code == KeyCode::Enter => {
@@ -16207,7 +16219,7 @@ impl AppState {
                     self.message = format!(
                         "{selected_type} selected · Enter creates the project · Space changes book type"
                     );
-                    self.file_browser = Some(browser);
+                    self.retain_file_browser(browser);
                     return Ok(());
                 }
                 4 if key.code == KeyCode::Char(' ') => {
@@ -16348,7 +16360,7 @@ impl AppState {
                 }
                 _ => {}
             }
-            self.file_browser = Some(browser);
+            self.retain_file_browser(browser);
             return Ok(());
         }
         let mut close = false;
@@ -16557,7 +16569,7 @@ impl AppState {
                     }
                     Err(error) => {
                         self.message = error;
-                        self.file_browser = Some(browser);
+                        self.retain_file_browser(browser);
                         return Ok(());
                     }
                 }
@@ -16602,7 +16614,7 @@ impl AppState {
                                 self.message = format!(
                                     "That Writer's IDE project could not be opened: {error}. The current project is unchanged."
                                 );
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -16659,7 +16671,7 @@ impl AppState {
             KeyCode::F(5) if browser.purpose == FileBrowserPurpose::RestoreProjectBackupSource => {
                 self.message =
                     "Choose a .wide.zip backup in Folder Contents, then press Enter".into();
-                self.file_browser = Some(browser);
+                self.retain_file_browser(browser);
                 return Ok(());
             }
             KeyCode::Backspace | KeyCode::Left
@@ -16695,7 +16707,7 @@ impl AppState {
                                     self.message = format!(
                                         "Scrivener import could not start: {error}. The source project was not changed."
                                     );
-                                    self.file_browser = Some(browser);
+                                    self.retain_file_browser(browser);
                                     return Ok(());
                                 }
                             }
@@ -16708,7 +16720,7 @@ impl AppState {
                                     self.message = format!(
                                         "That Writer's IDE project could not be opened: {error}. The current project is unchanged."
                                     );
-                                    self.file_browser = Some(browser);
+                                    self.retain_file_browser(browser);
                                     return Ok(());
                                 }
                             }
@@ -16728,7 +16740,7 @@ impl AppState {
                     ) {
                         if !name.ends_with(".scrivx") {
                             self.message = "Select a Scrivener project or .scrivx manifest and press Enter to import into temporary workspace".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         } else {
                             match self.start_scrivener_import_from_browser(&browser) {
@@ -16736,7 +16748,7 @@ impl AppState {
                                 Err(error) => {
                                     self.message =
                                         format!("Scrivener import was not started: {error}");
-                                    self.file_browser = Some(browser);
+                                    self.retain_file_browser(browser);
                                     return Ok(());
                                 }
                             }
@@ -16748,13 +16760,13 @@ impl AppState {
                                 Ok(metadata) if metadata.file_type().is_file() => {}
                                 _ => {
                                     self.message = "Choose a regular backup archive; symbolic links are not accepted".into();
-                                    self.file_browser = Some(browser);
+                                    self.retain_file_browser(browser);
                                     return Ok(());
                                 }
                             }
                             if !name.ends_with(".wide.zip") {
                                 self.message = "Choose a WIDE .wide.zip backup archive".into();
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                             browser.restore_archive = Some(source.canonicalize()?);
@@ -16773,7 +16785,7 @@ impl AppState {
                                 .to_ascii_lowercase();
                             if !matches!(extension.as_str(), "png" | "jpg" | "jpeg") {
                                 self.message = "Choose a PNG or JPEG image file".into();
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                             browser.name = Path::new(&name)
@@ -16827,7 +16839,7 @@ impl AppState {
                     } else {
                         "Enter a valid name".into()
                     };
-                    self.file_browser = Some(browser);
+                    self.retain_file_browser(browser);
                     return Ok(());
                 }
                 let destination = browser.current_dir.join(name);
@@ -16849,7 +16861,7 @@ impl AppState {
                         };
                         let Some(project_path) = project_path else {
                             self.message = "Select a Writer's IDE project folder and press Enter. Ordinary folders open for browsing.".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         };
                         match self.request_open_project(project_path) {
@@ -16858,7 +16870,7 @@ impl AppState {
                                 self.message = format!(
                                     "That Writer's IDE project could not be opened: {error}. The current project is unchanged."
                                 );
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -16873,7 +16885,7 @@ impl AppState {
                                 })
                         else {
                             self.message = "Select a text file, then press Enter to open it".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         };
                         let target_pane_id = browser.target_pane_id.ok_or_else(|| {
@@ -16883,7 +16895,7 @@ impl AppState {
                             Ok(()) => close = true,
                             Err(error) => {
                                 self.message = format!("Could not open text file: {error}");
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -16899,7 +16911,7 @@ impl AppState {
                         else {
                             self.message =
                                 "Select a text file, then press Enter to insert it".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         };
                         match fs::read_to_string(&source) {
@@ -16911,14 +16923,14 @@ impl AppState {
                                 if self.insert_text_undoably(&text, &format!("Inserted {label}")) {
                                     close = true;
                                 } else {
-                                    self.file_browser = Some(browser);
+                                    self.retain_file_browser(browser);
                                     return Ok(());
                                 }
                             }
                             Err(error) => {
                                 self.message =
                                     format!("Could not insert {}: {error}", source.display());
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -16933,7 +16945,7 @@ impl AppState {
                                 })
                         else {
                             self.message = "Select a PNG or JPEG image, then press Enter".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         };
                         let alt_text = if browser.name.trim().is_empty() {
@@ -16947,7 +16959,7 @@ impl AppState {
                         if self.import_and_insert_picture(&source, alt_text) {
                             close = true;
                         } else {
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         }
                     }
@@ -16962,7 +16974,7 @@ impl AppState {
                         else {
                             self.message =
                                 "Select a text, Markdown, or Org file, then press Enter to preview import".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         };
                         match story_import::inspect_text_document(&source, browser.org_import_mode)
@@ -17001,7 +17013,7 @@ impl AppState {
                             self.message =
                                 "Select a .scriv project folder or .scrivx manifest, then press Enter"
                                     .into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         };
                         match self.start_scrivener_import_standalone(source) {
@@ -17009,7 +17021,7 @@ impl AppState {
                             Err(error) => {
                                 self.message =
                                     format!("Could not inspect Scrivener project: {error}");
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -17029,7 +17041,7 @@ impl AppState {
                             self.message =
                                 "Select a .scriv project folder or .scrivx manifest, then press Enter"
                                     .into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         };
                         match self.start_scrivener_import_current(source) {
@@ -17037,7 +17049,7 @@ impl AppState {
                             Err(error) => {
                                 self.message =
                                     format!("Could not inspect Scrivener project: {error}");
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -17057,7 +17069,7 @@ impl AppState {
                             self.message =
                                 "Select a .scriv project folder or .scrivx manifest, then press Enter"
                                     .into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         };
                         let inventory = match story_import::inspect_scrivener_project(&source) {
@@ -17065,7 +17077,7 @@ impl AppState {
                             Err(error) => {
                                 self.message =
                                     format!("Could not inspect Scrivener project: {error}");
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         };
@@ -17075,7 +17087,7 @@ impl AppState {
                             Err(error) => {
                                 self.message =
                                     format!("Could not prepare Scrivener import: {error}");
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -17103,7 +17115,7 @@ impl AppState {
                             }
                             Err(error) => {
                                 self.message = error;
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -17111,13 +17123,13 @@ impl AppState {
                     FileBrowserPurpose::NewProject => {
                         if self.project_has_unsaved_changes() || self.active_challenge.is_some() {
                             self.message = "Save all manuscript buffers or finish the active writing session before creating a project".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         }
                         let Some(book_type) = browser.new_project_book_type else {
                             self.message =
                                 "Choose Fiction or Non-fiction first · use Space or ←/→".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         };
                         let destination = create_staged_project_directory(name)?;
@@ -17144,7 +17156,7 @@ impl AppState {
                     FileBrowserPurpose::SaveProjectAs => {
                         if fs::symlink_metadata(&destination).is_ok() {
                             self.message = "That folder already exists; choose a new name. Projects are never overwritten".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         }
                         if !browser.overwrite_confirmed {
@@ -17153,7 +17165,7 @@ impl AppState {
                                 "Create an independent project copy at {}? Press Enter again to confirm",
                                 destination.display()
                             );
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         }
                         let quit_after_save = self.quit_after_project_save;
@@ -17192,7 +17204,7 @@ impl AppState {
                                 self.message = format!(
                                     "Project copy failed; the current project remains open: {error}"
                                 );
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -17217,7 +17229,7 @@ impl AppState {
                             Err(error) => {
                                 self.message =
                                     format!("Buffer was not saved; its text is unchanged: {error}");
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -17225,7 +17237,7 @@ impl AppState {
                     FileBrowserPurpose::BackupProjectArchive => {
                         if let Err(error) = self.save_all_before_transition("Project backup") {
                             self.message = format!("Backup not created: {error}");
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         }
                         match self.app.backup_project_archive(&destination) {
@@ -17240,7 +17252,7 @@ impl AppState {
                                 self.message = format!(
                                     "Project backup was not created: {error}. Choose another destination or cancel."
                                 );
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -17248,14 +17260,14 @@ impl AppState {
                     FileBrowserPurpose::RestoreProjectBackupSource => {
                         self.message =
                             "Choose a .wide.zip backup in Folder Contents, then press Enter".into();
-                        self.file_browser = Some(browser);
+                        self.retain_file_browser(browser);
                         return Ok(());
                     }
                     FileBrowserPurpose::RestoreProjectBackupDestination => {
                         let Some(archive) = browser.restore_archive.as_ref() else {
                             self.message =
                                 "Backup selection was lost; choose the archive again".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         };
                         if !archive
@@ -17267,7 +17279,7 @@ impl AppState {
                         {
                             self.message =
                                 "The selected backup is no longer a regular WIDE archive".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         }
                         let parent = match browser.current_dir.canonicalize() {
@@ -17275,7 +17287,7 @@ impl AppState {
                             Err(error) => {
                                 self.message =
                                     format!("Could not verify the restore folder: {error}");
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         };
@@ -17285,20 +17297,20 @@ impl AppState {
                             || destination.starts_with(&active_project)
                         {
                             self.message = "Choose a restore folder outside the currently open project; neither project will be changed".into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         }
                         match fs::symlink_metadata(&destination) {
                             Ok(_) => {
                                 self.message = "That destination already exists; choose a new folder name. Restore never overwrites a project".into();
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                             Err(error) => {
                                 self.message =
                                     format!("Could not verify the restore destination: {error}");
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -17333,7 +17345,7 @@ impl AppState {
                                 self.message = format!(
                                     "Backup restore failed; the current project and archive are unchanged: {error}"
                                 );
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -17344,13 +17356,13 @@ impl AppState {
                             self.message =
                                 "Output exists. Press Enter again to replace it, or edit the filename"
                                     .into();
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         }
                         if let Err(error) = self.save_all_before_transition("Compile") {
                             self.message =
                                 format!("Compile not started; resolve unsaved changes: {error}");
-                            self.file_browser = Some(browser);
+                            self.retain_file_browser(browser);
                             return Ok(());
                         }
                         let artifact = if let Some(profile) = browser.compile_profile.as_ref() {
@@ -17367,7 +17379,7 @@ impl AppState {
                             Ok(artifact) => artifact,
                             Err(error) => {
                                 self.message = format!("Compile failed: {error}");
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         };
@@ -17399,7 +17411,7 @@ impl AppState {
                             }
                             Err(error) => {
                                 self.message = format!("Compile failed: {error}");
-                                self.file_browser = Some(browser);
+                                self.retain_file_browser(browser);
                                 return Ok(());
                             }
                         }
@@ -17455,7 +17467,7 @@ impl AppState {
             _ => {}
         }
         if !close {
-            self.file_browser = Some(browser);
+            self.retain_file_browser(browser);
         }
         Ok(())
     }
@@ -17835,7 +17847,7 @@ impl AppState {
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let recent_projects_path = self.recent_projects_path.clone();
-        let last_external_text_directory = self.last_external_text_directory.clone();
+        let last_file_browser_directory = self.last_file_browser_directory.clone();
         let same_project = self.app.get_project()?.id == app.get_project()?.id;
         let manuscript_return_view = same_project
             .then(|| self.history.get(self.history_index).copied())
@@ -17847,7 +17859,7 @@ impl AppState {
         ));
         next.temporary_project = is_staged_project(&path);
         next.recent_projects_path = recent_projects_path.clone();
-        next.last_external_text_directory = last_external_text_directory;
+        next.last_file_browser_directory = last_file_browser_directory;
         next.command_bindings = command_bindings;
         next.context_command_bindings = context_command_bindings;
         next.message = binding_warning;
@@ -23770,7 +23782,7 @@ impl AppState {
             PaneOwnership::Author,
             true,
         );
-        self.last_external_text_directory = canonical_path
+        self.last_file_browser_directory = canonical_path
             .parent()
             .filter(|directory| directory.is_dir())
             .map(Path::to_path_buf);
@@ -35838,7 +35850,7 @@ impl AppState {
         let path = scratch.path().join("Temporary Start Project");
         let app = WriterApp::create_project(&path, "Temporary Start Project")?;
         let tutorial_preferences_path = self.tutorial_preferences_path.clone();
-        let last_external_text_directory = self.last_external_text_directory.clone();
+        let last_file_browser_directory = self.last_file_browser_directory.clone();
         let tutorial_active = onboarding::load(&tutorial_preferences_path)
             .ok()
             .is_some_and(|preferences| preferences.active_tutorial.is_some());
@@ -35846,7 +35858,7 @@ impl AppState {
         next.temporary_project = true;
         next.scratch_guard = Some(scratch);
         next.recent_projects_path = self.recent_projects_path.clone();
-        next.last_external_text_directory = last_external_text_directory;
+        next.last_file_browser_directory = last_file_browser_directory;
         next.tutorial_preferences_path = tutorial_preferences_path;
         next.command_bindings = self.command_bindings.clone();
         next.context_command_bindings = self.context_command_bindings.clone();
@@ -90257,7 +90269,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -103513,7 +103525,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -103672,7 +103684,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -103951,7 +103963,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -104114,7 +104126,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -104432,7 +104444,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -104595,7 +104607,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -106872,7 +106884,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -107252,7 +107264,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -111774,7 +111786,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -111947,7 +111959,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -112172,7 +112184,7 @@ mod tests {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_external_text_directory: None,
+            last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
             function_bindings: default_bindings(),
@@ -115819,9 +115831,9 @@ mod tests {
             external_text
         );
         assert_eq!(
-            state.last_external_text_directory.as_deref(),
+            state.last_file_browser_directory.as_deref(),
             Some(directory.path()),
-            "the successful open should remember the containing directory"
+            "the successful open should remember the shared file-browser directory"
         );
         state
             .start_file_browser(FileBrowserPurpose::OpenTextFile)
@@ -115831,8 +115843,30 @@ mod tests {
             directory.path(),
             "the next Open Text File browser should start in the last external directory"
         );
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .start_file_browser(FileBrowserPurpose::InsertPicture)
+            .unwrap();
+        assert_eq!(
+            state.file_browser.as_ref().unwrap().current_dir,
+            directory.path(),
+            "Insert Picture must share the last location selected in Open Text File"
+        );
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .start_file_browser(FileBrowserPurpose::SaveBufferAs)
+            .unwrap();
+        assert_eq!(
+            state.file_browser.as_ref().unwrap().current_dir,
+            directory.path(),
+            "save/export-style dialogs must share the last used file-browser directory"
+        );
         state.file_browser = None;
-        state.last_external_text_directory = Some(directory.path().join("removed-folder"));
+        state.last_file_browser_directory = Some(directory.path().join("removed-folder"));
         state
             .start_file_browser(FileBrowserPurpose::OpenTextFile)
             .unwrap();
