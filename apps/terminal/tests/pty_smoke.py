@@ -471,6 +471,7 @@ def main():
     grammar_unfocused_outline = modes == ["grammar-unfocused-outline"]
     grammar_shared_origin = modes == ["grammar-shared-origin"]
     grammar_nested_origin = modes == ["grammar-nested-origin"]
+    grammar_delete_line_above = modes == ["grammar-delete-line-above"]
     character_role_label = modes == ["character-role-label"]
     review_spellcheck_shared_origin = modes == ["spellcheck-shared-origin"]
     review_spellcheck_current = modes in (
@@ -1513,7 +1514,7 @@ def main():
             print("PTY character role label passed: the participation chooser displays and saves POV explicitly.")
             return
 
-        if grammar_unfocused_outline or grammar_shared_origin or grammar_nested_origin:
+        if grammar_unfocused_outline or grammar_shared_origin or grammar_nested_origin or grammar_delete_line_above:
             set_size(master, 50, 180)
             screen_rows, screen_columns = 50, 180
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
@@ -1579,6 +1580,46 @@ def main():
             grammar_activity_pane = grammar_source_pane + 1
             if not wait_for_focused_pane(grammar_activity_pane, ("Grammar · Arrival",), timeout=3.0):
                 raise AssertionError("Grammar activity did not occupy a registered pane after its source")
+            if grammar_delete_line_above:
+                os.write(master, b"\x1c1")
+                if not wait_for_focused_pane(1, ("Editor", "Preamble.", "They is ready."), timeout=3.0):
+                    raise AssertionError("could not refocus the source before deleting the preceding line")
+                # Delete the first line and its newline using standard editor
+                # navigation, then save before asking Grammar to act on the
+                # shifted pending finding.
+                os.write(master, b"\x1b[1;5H\x1b[1;2B\x7f")
+                if not wait_for_pane_fragments(1, ("They is ready.",), timeout=3.0):
+                    raise AssertionError("the preceding line was not deleted from the source pane")
+                if not wait_for_screen_absence(b"Preamble.", timeout=2.0):
+                    raise AssertionError("the preceding line remained after the selection deletion")
+                os.write(master, b"\x13")
+                if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
+                    raise AssertionError("the line deletion was not saved before reanchoring")
+                os.write(master, b"\x1c3a")
+                if not wait_for_pane_fragments(1, ("They are ready."), timeout=5.0):
+                    raise AssertionError(
+                        "Grammar applied its stale finding at the wrong location or failed to re-anchor"
+                    )
+                os.write(master, b"\x13")
+                if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
+                    raise AssertionError("the re-anchored Grammar correction was not saved")
+                os.write(master, b"\x1b")
+                if not wait_for_focused_pane(1, ("Editor", "They are ready."), timeout=3.0):
+                    raise AssertionError("Escape did not restore the original manuscript pane")
+                if not wait_for_screen_absence("Grammar · Arrival".encode(), timeout=3.0):
+                    raise AssertionError("Escape left the temporary Grammar activity registered")
+                if not request_saved_quit():
+                    raise AssertionError("line-delete/reanchor Grammar workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after Grammar reanchor")
+                print("PTY Grammar reanchor passed: a saved line deletion above a pending finding did not redirect the accepted correction.")
+                return
             if grammar_shared_origin or grammar_nested_origin:
                 os.write(master, b"\x1b")
                 if not wait_for_focused_pane(grammar_source_pane, ("Editor", "They is ready."), timeout=3.0):

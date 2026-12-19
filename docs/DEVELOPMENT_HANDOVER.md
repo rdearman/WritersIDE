@@ -8726,3 +8726,17 @@ dispatcher. Do not claim the full renderer/lifecycle architecture or all Alpha
 The renderer consolidation above is now pushed as `dcae64e42bcc818a19276f06d3d507ab8caf1231` and packaged as Alpha 172 at `test-builds/alpha-uat-172-dcae64e`. The manifest records the exact revision and says full T4 was not run. `test-builds/current-test` points to Alpha 172. The package script passed clean locked release build, two generated sample-database integrity checks, diagnostic and chooser/sample-open/clean-exit PTYs, pane-prefix create/restore checks, pre/post-relocation verification and SHA-256 checks. The focused source TestBackend regression and production Character authoring/save/reopen PTY passed before packaging. The package checklist and known-limitations file carry the human retest steps and pending-acceptance status. Alpha 170 and 171 remain the previous managed packages; retention removed Alpha 169 only after data-preservation checks, while missing historical registered paths were left untouched. No source changes were included after `dcae64e4` during this package run.
 
 Current issue #105 comments were checked through 21:57 UTC; no newer author finding was present at that check. Alpha 167 inactive activity/renderer breadth and the wider author workflows remain open. The production Grammar and three-pane authoring PTYs also pass on the shared renderer. Next implementation work: continue the pane/activity matrix for remaining source views and layout orientations, then proceed to other high-impact shared pane/activity defects from the reconciled UAT list. No T4 or human acceptance is claimed.
+
+## 19 December 2026 — production Grammar stale-finding workflow
+
+Added a production PTY for Alpha 167-44: the author opens Grammar on a scene,
+deletes and saves a preceding line, applies the pending suggestion, saves and
+reopens. The test verifies the exact corrected source (`They are ready.`) and
+an unchanged second scene. It passes 1/1 (19.63 s); the reanchor unit test
+passes 1/1 and the four production Grammar source/origin PTYs pass 4/4
+(29.40 s). `cargo fmt --check`, Python syntax and `git diff --check` pass.
+The implementation's saved-text exact-context reanchor was already present;
+this adds end-to-end regression evidence, not a new application correction.
+Ambiguous live edits, multi-finding Undo/Redo and human acceptance remain
+open. Full T4 was not run. Uncommitted regression/documentation changes must be
+committed before the next package; then continue the pane/activity matrix.

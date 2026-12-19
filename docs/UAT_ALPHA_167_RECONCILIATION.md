@@ -115,10 +115,12 @@ text/context pair must resolve uniquely. On saved source, the selected pending
 action records the new range and content hash. Missing or ambiguous anchors are
 refused. Undo/Redo uses the same resolver. Unit tests cover original and shifted
 ranges, duplicate contexts, missing text, saved-edit correction, and existing
-stale-hash rejection. Existing production Grammar correction/reopen and Escape
-PTYs pass. The precise production line-delete-above workflow and multi-finding
-Undo/Redo remain unverified; human acceptance remains open. This is partial
-automation, not closure of 167-44.
+stale-hash rejection. Production Grammar correction/reopen and Escape PTYs pass.
+A new production journey deletes and saves a line before a pending finding,
+applies the correction, then reopens the project and verifies exact target
+text and an unchanged second scene (1/1). Four Grammar source/origin production
+journeys pass 4/4. Ambiguous live edits, multi-finding Undo/Redo and human
+acceptance remain open; this does not close 167-44.
 
 ### B. Shared field editing and character dossier — 167-08–19; #121, #68
 

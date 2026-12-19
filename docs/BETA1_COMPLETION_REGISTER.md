@@ -36,6 +36,8 @@ The shared renderer also passes the production two-editor shared-buffer Grammar 
 
 **Alpha 167-44 Grammar re-anchor correction (`2140740f`, not packaged):** Findings now retain up to 32 bytes of same-line context around their exact text. A saved edit may re-anchor a finding only if the text/context pair is unique; ambiguous or missing source is refused. Undo/Redo refresh uses the same resolver. Focused anchor/rebase tests pass 2/2; related Grammar review unit tests pass 3/3; production Grammar correction/reopen and Escape PTYs pass 2/2. The exact production line-delete-above journey, multi-finding Undo/Redo and human acceptance remain unverified. 167-44 remains partially implemented, not closed.
 
+Follow-up production journey now covers 167-44's exact edit sequence: run Grammar on `Preamble.\nThey is ready.`, delete and save the preceding line through the Editor, apply the pending finding through the focused Grammar pane, save, exit and reopen. The reopened source contains exactly `They are ready.` and the second Scene is unchanged. The focused source unit and this PTY pass 1/1 each; the four current Grammar source/origin PTYs pass 4/4. This verifies one unambiguous saved line-shift case only. Ambiguous edits, multi-finding Undo/Redo and author acceptance remain open.
+
 **Current-source pane-menu follow-up (`55da6940`):** the View menu previously
 filtered Pin Reference Pane and Open Scene Metadata using only the app-wide
 workspace value. In a multi-pane workspace, Characters could leave that value
