@@ -13217,3 +13217,12 @@ generation. `cargo fmt --all -- --check`, PTY Python compilation,
 `git diff --check`, and terminal Clippy with warnings denied pass. Human
 acceptance and T4 remain open. The same audit found separate activity-source
 identity risks; do not claim all pane findings solved by this correction.
+# 19 December 2026 — Alpha 180 UAT checkpoint
+
+Alpha 180 (`707bcb0d27c138fc84a187496fdaa1b5bcb92039`) is packaged at
+`test-builds/alpha-uat-180-707bcb0`; `test-builds/current-test` points to it.
+Package checksums, isolated release build, synthetic samples, launch/sample-
+open/clean-exit, pane-prefix and diagnostic PTY smokes passed. T4 was not run;
+human acceptance is pending. The focused Grammar re-anchor unit and production
+workflow pass; ambiguity and multi-finding Undo/Redo remain open. Continue the
+pane/activity matrix from `docs/DEVELOPMENT_HANDOVER.md`.

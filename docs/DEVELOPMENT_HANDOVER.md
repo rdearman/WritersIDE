@@ -1,13 +1,19 @@
 # Beta 1 development handover — 19 December 2026
 
-Alpha 179 is verified from source `a9963762259d7f10b298526e42405ee6b15830d2`
-at `test-builds/alpha-uat-179-a996376`;
+Alpha 180 is verified from source `707bcb0d27c138fc84a187496fdaa1b5bcb92039`
+at `test-builds/alpha-uat-180-707bcb0`;
 `test-builds/current-test` points there. Launch with
 `./test-builds/current-test/run.sh` in a terminal. Its isolated locked release
 build, sample integrity, startup/sample-open/clean-exit, diagnostic sidebar,
 pane-prefix, forced-termination log flush, relocation and checksum checks
-passed. Full T4 was not run; human acceptance is pending. Alpha 177–179 are
+passed. Full T4 was not run; human acceptance is pending. Alpha 178–180 are
 the retained packages.
+
+Alpha 180 adds a production test/checklist for Grammar re-anchoring after a
+saved line deletion above a finding. The exact stored text, a second scene's
+unchanged contents, package launch/sample-open/clean exit, pane regression,
+diagnostic flows and bundle hashes were verified. The application-code
+behavior was already in Alpha 179; 180 adds production acceptance evidence.
 
 ## Pane context and document identity — current source `5c0a596e`
 
