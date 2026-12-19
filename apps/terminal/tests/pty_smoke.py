@@ -1580,6 +1580,26 @@ def main():
             grammar_activity_pane = grammar_source_pane + 1
             if not wait_for_focused_pane(grammar_activity_pane, ("Grammar · Arrival",), timeout=3.0):
                 raise AssertionError("Grammar activity did not occupy a registered pane after its source")
+            if grammar_shared_origin or grammar_nested_origin:
+                os.write(master, f"\x1c{grammar_source_pane}".encode())
+                if not wait_for_focused_pane(grammar_source_pane, ("Editor",), timeout=3.0):
+                    raise AssertionError("could not move focus away from the Grammar activity")
+                if not wait_for_pane_title(
+                    grammar_activity_pane, "Grammar · Arrival", timeout=3.0
+                ) or not wait_for_pane_fragments(
+                    grammar_activity_pane,
+                    ("Agreement", "Suggestion: are"),
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "unfocused Grammar pane did not retain its actual selected finding; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, f"\x1c{grammar_activity_pane}".encode())
+                if not wait_for_focused_pane(
+                    grammar_activity_pane, ("Grammar · Arrival",), timeout=3.0
+                ):
+                    raise AssertionError("could not restore input focus to Grammar")
             if grammar_delete_line_above:
                 os.write(master, b"\x1c1")
                 if not wait_for_focused_pane(1, ("Editor", "Preamble.", "They is ready."), timeout=3.0):

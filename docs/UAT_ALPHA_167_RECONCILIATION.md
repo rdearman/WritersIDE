@@ -118,9 +118,12 @@ ranges, duplicate contexts, missing text, saved-edit correction, and existing
 stale-hash rejection. Production Grammar correction/reopen and Escape PTYs pass.
 A new production journey deletes and saves a line before a pending finding,
 applies the correction, then reopens the project and verifies exact target
-text and an unchanged second scene (1/1). Four Grammar source/origin production
-journeys pass 4/4. Ambiguous live edits, multi-finding Undo/Redo and human
-acceptance remain open; this does not close 167-44.
+text and an unchanged second scene (1/1). Shared-buffer and nested
+top-to-bottom Grammar journeys additionally verify the unfocused review pane
+retains its actual finding while input focus moves to the source (2/2). Four
+Grammar source/origin production journeys pass 4/4. Ambiguous live edits,
+multi-finding Undo/Redo and human acceptance remain open; this does not close
+167-44.
 
 ### B. Shared field editing and character dossier — 167-08–19; #121, #68
 

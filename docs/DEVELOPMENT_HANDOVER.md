@@ -8745,6 +8745,16 @@ The implementation's saved-text exact-context reanchor was already present;
 this adds end-to-end regression evidence, not a new application correction.
 Ambiguous live edits, multi-finding Undo/Redo and human acceptance remain
 open. Full T4 was not run. This change is test and status documentation only;
-the application code was already in Alpha 179. A focused Alpha 180 checklist
-is prepared; package it from this pushed revision, then continue the
-pane/activity matrix.
+the application code was already in Alpha 179. Alpha 180 is now packaged as
+`test-builds/alpha-uat-180-707bcb0` from `707bcb0d27c138fc84a187496fdaa1b5bcb92039`.
+
+Post-package, the shared-buffer and nested-layout Grammar production journeys
+were strengthened to move focus away and verify the unfocused activity still
+shows its selected finding, then return to Grammar and complete the existing
+correction/reopen workflow. Both pass (2/2, 28.34 s total). The first run's
+failure was a test helper incorrectly requiring the pane title inside the
+content-only region; the captured terminal screen showed the Grammar finding
+was rendered. The assertion now checks title and content separately. This
+follow-up test is newer than Alpha 180; commit/push it and continue the
+remaining pane/activity matrix. No renderer defect was confirmed by this
+probe.

@@ -38,6 +38,8 @@ The shared renderer also passes the production two-editor shared-buffer Grammar 
 
 Follow-up production journey now covers 167-44's exact edit sequence: run Grammar on `Preamble.\nThey is ready.`, delete and save the preceding line through the Editor, apply the pending finding through the focused Grammar pane, save, exit and reopen. The reopened source contains exactly `They are ready.` and the second Scene is unchanged. The focused source unit and this PTY pass 1/1 each; the four current Grammar source/origin PTYs pass 4/4. This verifies one unambiguous saved line-shift case only. Ambiguous edits, multi-finding Undo/Redo and author acceptance remain open.
 
+Pane visibility follow-up: the shared-buffer and nested top-to-bottom Grammar PTYs now transfer keyboard focus to the originating Editor and assert the unfocused Grammar pane still displays its selected finding and suggestion, then restore Grammar focus and complete the existing correction/reopen workflow. Both production PTYs pass (2/2). This covers two layouts and source identities; it does not establish all workspace combinations or human acceptance.
+
 **Current-source pane-menu follow-up (`55da6940`):** the View menu previously
 filtered Pin Reference Pane and Open Scene Metadata using only the app-wide
 workspace value. In a multi-pane workspace, Characters could leave that value
