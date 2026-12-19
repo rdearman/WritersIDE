@@ -1,16 +1,33 @@
 # Beta 1 development handover — 19 December 2026
 
-Latest verified package is Alpha 177 from
-`7841f37ed97166d4b8bfbd2bb4d07fea5ce3bb12` at
-`test-builds/alpha-uat-177-7841f37`; `current-test` points there. Run
-`./test-builds/current-test/run.sh`. Alpha 178 is being prepared from pushed
-revision `c8602d36`; focused active/inactive Revision rendering and Spell Check
-origin checks pass. No Alpha 178 package verification is claimed yet. Alpha
-177's isolated locked release build, synthetic sample integrity, diagnostic
-and sample-open/clean-exit, pane-prefix, relocation and checksum smokes passed.
-Full T4 was not run; human acceptance is pending. Alpha 175 and 176 remain
-fallbacks. The Alpha 178 source checklist is
-`tools/ALPHA_178_UAT_CHECKLIST.md`.
+Latest pushed source is `5c0a596e69de63e4872fe8bd5a6b793025eaeaf6`. Alpha 178
+is verified from source `13502602064b53e4624275993dc3825b1d79e391` at
+`test-builds/alpha-uat-178-1350260`; `test-builds/current-test` points there.
+Launch with `./test-builds/current-test/run.sh`. Its isolated locked release
+build, sample integrity, startup/sample-open/clean-exit, pane-prefix,
+relocation and checksum checks passed. Full T4 was not run; human acceptance
+is pending. Alpha 179 should package the latest pushed source after the current
+coherent pane-context correction and checklist are committed.
+
+## Pane context and document identity — current source `5c0a596e`
+
+Scene Metadata could select the first Editor pane before considering the
+focused Outline selection. The related empty-editor case could also be
+mistaken for a manuscript source and hide a valid scene buffer in another
+pane. Scene context now resolves from stable `scene:<id>` buffer identity,
+prefers the focused author pane or activity origin, honors the focused Outline
+scene, and skips Editor panes without a manuscript scene identity. Character
+Reference and Scene Metadata use the same context resolver.
+
+Focused production evidence: selected Outline Scene Two opens its own metadata
+beside an unchanged Scene One manuscript (1/1, 12.04 s); linked Scene Metadata
+pin workflow still passes (1/1, 20.68 s); nested top-to-bottom Grammar origin
+and the existing shared-buffer Grammar journey pass (2/2, 27.88 s); Character
+Reference follow workflow passes (1/1, 13.66 s). The resolver unit passes 1/1.
+Strict terminal Clippy, formatting, Python syntax and diff checks pass. These
+are targeted Linux automated results, not human acceptance or T4. The initial
+pin regression exposed the empty-editor case; the fix and affected workflow
+were rerun successfully.
 
 The first Alpha 174 package smoke hit the prefix-restore exit-backup timeout.
 The exact production prefix test passed on the optimized current-source build
