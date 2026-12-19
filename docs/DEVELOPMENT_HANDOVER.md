@@ -1,26 +1,32 @@
 # Beta 1 development handover — 19 December 2026
 
-Alpha 183 is verified from source `613b673a35371595d496a49506c746f664a551a9`
-at `test-builds/alpha-uat-183-613b673`;
+Alpha 184 is verified from source `7ac99a2fb57a9c77035ff9d70363cd1dfbe75c8b`
+at `test-builds/alpha-uat-184-7ac99a2`;
 `test-builds/current-test` points there. Launch with
 `./test-builds/current-test/run.sh` in a terminal. Its isolated locked release
-build, sample integrity, startup/sample-open/clean-exit, diagnostic sidebar,
-pane-prefix, relocation and checksum checks passed. Full T4 was not run; human
-acceptance is pending. Alpha 181–183 are the retained packages.
+build, synthetic sample integrity, startup/sample-open/clean-exit, diagnostic
+sidebar, pane-prefix, relocation and checksum checks passed. Full T4 was not
+run; human acceptance is pending. Alpha 182–184 are retained.
 
-**Alpha 167-34 shared file-dialog location:** all file-browser purposes now
-share the last used directory, including after navigation followed by Cancel.
-If it no longer exists, the chooser falls back to that workflow's normal valid
-default. A focused terminal state/handler test verifies Open Text File → Insert
-Picture → Save Buffer As reuse and fallback. The production Insert Picture PTY
-navigates to a nested Pictures folder, cancels and reopens at that location,
-inserts an image, verifies semantic deletion/Undo, saves/reopens and checks
-EPUB/DOCX assets. Formatting, warnings-denied terminal Clippy, Python syntax
-and diff checks pass. Standard isolated package build, synthetic sample
-integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix, relocation
-and checksum checks pass. The shared directory is in-memory only; persistence
-across application restart is not implemented. Human acceptance and T4 remain
-open. Retest checklist: `test-builds/alpha-uat-183-613b673/UAT-CHECKLIST.md`.
+**Alpha 167-11/12 shared multiline field correction:** the common `Y`-mode
+editor previously cleared the selection on vertical movement and had no
+field-local Undo/Redo, affecting character dossier, synopsis and long metadata
+editing together. It now extends Shift+Up/Down selections across logical lines,
+renders the selected graphemes highlighted, and keeps a bounded 100-step text
+history scoped to the active field; Ctrl+Z/Ctrl+Y do not touch manuscript
+history. Save and Cancel end that history scope. The production Character
+workspace PTY performs multiline dossier selection, copy/cut, Undo/Redo,
+replacement, save and reopen; the reopened value is asserted exactly. A unit
+asserts highlighted selected text and history isolation, and the adjacent
+multiline synopsis persistence test passes. Formatting, strict terminal
+Clippy, Python syntax and diff checks pass. Human acceptance and T4 remain
+open. Checklist: `test-builds/alpha-uat-184-7ac99a2/UAT-CHECKLIST.md`.
+
+Alpha 183 also addresses Alpha 167-34 by sharing the in-memory last-used
+location across all file-browser purposes, including Cancel and missing-folder
+fallback. Production Insert Picture PTY and focused state test pass. Directory
+preference is not restored across app restarts. Alpha 184 retains this
+correction and checklist; both 167-11/12 and 167-34 human retests remain open.
 
 Alpha 180 adds a production test/checklist for Grammar re-anchoring after a
 saved line deletion above a finding. The exact stored text, a second scene's
