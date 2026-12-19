@@ -82,6 +82,15 @@ def wait(*fragments, timeout=8):
     raise AssertionError(f"missing {fragments!r}; screen: {screen()!r}; tail: {bytes(output[-1600:])!r}")
 
 
+def wait_absent(fragment, timeout=5):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if all(fragment not in row for row in screen()):
+            return
+        read_for(0.1)
+    raise AssertionError(f"still showing {fragment!r}; screen: {screen()!r}; tail: {bytes(output[-1600:])!r}")
+
+
 def send(data, pause=0.2):
     os.write(master, data)
     read_for(pause)
@@ -187,15 +196,25 @@ try:
     send(b"\t")
     send(b"\x1b[B" * 8 + b"\r")  # Notes
     wait("Notes")
-    send(b"Keeps the harbour records")
+    send(b"Keeps the harbour")
+    send(b"\r")
+    send(b"records")
     send(b"\x13")
-    wait("Keeps the harbour records")
+    wait("Keeps the harbour", "records")
     # Reopen an already populated field on the second character, delete its
     # prior value and replace it. This catches selection being clamped against
     # manuscript-scene count after the first save in an empty manuscript.
     send(b"\r")  # Re-edit the same inspector field without leaving its context.
-    wait("Keeps the harbour records")
-    send(b"\x7f" * len("Keeps the harbour records"))
+    wait("Keeps the harbour", "records")
+    send(b"\x01")  # Select the entire multiline field.
+    send(b"\x03")  # Copy selection without changing it.
+    send(b"\x18")  # Cut; Ctrl+Z must restore both paragraphs.
+    wait_absent("Keeps the harbour", timeout=3)
+    wait_absent("records", timeout=3)
+    send(b"\x1a")  # Undo cut in this field, not manuscript history.
+    wait("Keeps the harbour", "records")
+    send(b"\x19")  # Redo the field-local cut.
+    wait_absent("Keeps the harbour", timeout=3)
     send(b"Rewritten harbour notes")
     send(b"\x13")
     wait("Rewritten harbour notes")

@@ -714,6 +714,7 @@ struct AppState {
     prompt: String,
     prompt_cursor: usize,
     prompt_selection_anchor: Option<usize>,
+    prompt_history: PromptEditHistory,
     hidden_command_prefix_len: Option<usize>,
     message: String,
     help_panel: Option<HelpPanel>,
@@ -820,6 +821,52 @@ struct AppState {
     last_file_browser_directory: Option<PathBuf>,
     file_browser: Option<FileBrowserState>,
     grammar_worker: Option<GrammarBackgroundWorker>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct PromptEditHistory {
+    scope: Option<String>,
+    undo: Vec<String>,
+    redo: Vec<String>,
+}
+
+impl PromptEditHistory {
+    fn begin_if_needed(&mut self, text: &str) {
+        if self.scope.is_none() {
+            self.scope = Some(text.to_owned());
+            self.undo.clear();
+            self.redo.clear();
+        }
+    }
+
+    fn record(&mut self, before: String, after: &str) {
+        if self.scope.is_none() || before == after {
+            return;
+        }
+        self.undo.push(before);
+        if self.undo.len() > 100 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    fn undo(&mut self, current: &str) -> Option<String> {
+        let previous = self.undo.pop()?;
+        self.redo.push(current.to_owned());
+        Some(previous)
+    }
+
+    fn redo(&mut self, current: &str) -> Option<String> {
+        let next = self.redo.pop()?;
+        self.undo.push(current.to_owned());
+        Some(next)
+    }
+
+    fn finish(&mut self) {
+        self.scope = None;
+        self.undo.clear();
+        self.redo.clear();
+    }
 }
 
 // Cursor, scroll and text-selection state belong to the focused pane. The
@@ -11683,6 +11730,7 @@ impl AppState {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message,
             help_panel: None,
@@ -36176,6 +36224,9 @@ impl AppState {
             .filter(|pane| pane.workspace == Workspace::Outline)
             .map(|pane| (pane.outline_detail_focused, pane.outline_detail_field));
         let mode = self.mode.take();
+        if mode == Some('Y') {
+            self.prompt_history.finish();
+        }
         let prompt = std::mem::take(&mut self.prompt);
         let cmd = if mode == Some('Y') {
             prompt
@@ -48976,12 +49027,15 @@ fn run(
                     // of key presses. Keep paragraph breaks in multiline
                     // synopsis and long-text metadata edits.
                     let pasted = text.replace("\r\n", "\n").replace('\r', "\n");
+                    s.prompt_history.begin_if_needed(&s.prompt);
+                    let before = s.prompt.clone();
                     single_line_replace_selection(
                         &mut s.prompt,
                         &mut s.prompt_cursor,
                         &mut s.prompt_selection_anchor,
                         &pasted,
                     );
+                    s.prompt_history.record(before, &s.prompt);
                     s.message = if s.pending_scene_custom_field.is_some() {
                         "Pasted metadata text · Enter new paragraph · Ctrl+S saves".into()
                     } else {
@@ -53917,11 +53971,11 @@ fn draw_synopsis_editor_overlay(frame: &mut ratatui::Frame<'_>, state: &AppState
     );
     frame.render_widget(Clear, popup);
     let title = if state.workspace == Workspace::Characters {
-        " Character details · Enter new paragraph · Ctrl+S save · Esc cancel "
+        " Character details · Shift select · Ctrl+Z/Y undo/redo · Ctrl+S save · Esc "
     } else if state.pending_scene_custom_field.is_some() {
-        " Custom metadata · Enter new paragraph · Ctrl+S save · Esc cancel "
+        " Custom metadata · Shift select · Ctrl+Z/Y undo/redo · Ctrl+S save · Esc "
     } else {
-        " Synopsis · Enter new paragraph · Ctrl+S save · Esc cancel "
+        " Synopsis · Shift select · Ctrl+Z/Y undo/redo · Ctrl+S save · Esc "
     };
     let block = Block::default()
         .title(title)
@@ -53929,17 +53983,24 @@ fn draw_synopsis_editor_overlay(frame: &mut ratatui::Frame<'_>, state: &AppState
         .border_style(Style::default().fg(Color::Cyan));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
-    let (visual_lines, cursor_row, cursor_column) =
-        wrap_multiline_editor_text(&state.prompt, state.prompt_cursor, inner.width as usize);
+    let width = inner.width as usize;
+    let (cursor_row, cursor_column) = {
+        let (_, row, column) =
+            wrap_multiline_editor_text(&state.prompt, state.prompt_cursor, width);
+        (row, column)
+    };
+    let mut visual_lines = wrap_multiline_editor_selection(
+        &state.prompt,
+        state.prompt_cursor,
+        state.prompt_selection_anchor,
+        width,
+    );
+    while visual_lines.len() <= cursor_row {
+        visual_lines.push(Line::from(""));
+    }
     let scroll = cursor_row.saturating_sub(inner.height.saturating_sub(1) as usize);
     frame.render_widget(
-        Paragraph::new(
-            visual_lines
-                .iter()
-                .map(|line| Line::from(line.as_str()))
-                .collect::<Vec<_>>(),
-        )
-        .scroll((scroll.min(u16::MAX as usize) as u16, 0)),
+        Paragraph::new(visual_lines).scroll((scroll.min(u16::MAX as usize) as u16, 0)),
         inner,
     );
     let x = inner
@@ -53951,6 +54012,47 @@ fn draw_synopsis_editor_overlay(frame: &mut ratatui::Frame<'_>, state: &AppState
             .min(inner.height.saturating_sub(1) as usize) as u16,
     );
     frame.set_cursor_position((x, y));
+}
+
+fn wrap_multiline_editor_selection(
+    text: &str,
+    cursor: usize,
+    anchor: Option<usize>,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let width = width.max(1);
+    let selection = single_line_selection(text, cursor, anchor);
+    let mut lines = vec![Vec::<Span<'static>>::new()];
+    let (mut row, mut column, mut offset) = (0usize, 0usize, 0usize);
+    let selected_style = Style::default().fg(Color::White).bg(Color::Blue);
+
+    let logical_lines = text.split('\n').collect::<Vec<_>>();
+    for (line_index, logical_line) in logical_lines.iter().enumerate() {
+        for grapheme in logical_line.graphemes(true) {
+            let cells = UnicodeWidthStr::width(grapheme).min(width);
+            if column > 0 && column.saturating_add(cells) > width {
+                lines.push(Vec::new());
+                row += 1;
+                column = 0;
+            }
+            let style = if selection.is_some_and(|(start, end)| offset >= start && offset < end) {
+                selected_style
+            } else {
+                Style::default()
+            };
+            lines[row].push(Span::styled(grapheme.to_owned(), style));
+            column = column.saturating_add(cells);
+            offset += 1;
+        }
+        if line_index + 1 < logical_lines.len() {
+            lines.push(Vec::new());
+            row += 1;
+            column = 0;
+            offset += 1;
+        }
+    }
+
+    lines.into_iter().map(Line::from).collect()
 }
 
 /// Wrap editable multiline text by terminal display cells and return the
@@ -72121,11 +72223,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.mode.is_some() {
         if s.mode == Some('Y') {
+            s.prompt_history.begin_if_needed(&s.prompt);
+            let prompt_before = s.prompt.clone();
+            let history_navigation = k.modifiers.contains(KeyModifiers::CONTROL)
+                && matches!(k.code, KeyCode::Char('z' | 'y'));
             match k.code {
                 KeyCode::Esc => {
                     s.mode = None;
                     s.prompt.clear();
                     s.prompt_selection_anchor = None;
+                    s.prompt_history.finish();
                     if s.pending_scene_custom_field.take().is_some() {
                         s.pending_scene_custom_field_targets.clear();
                         s.message = "Custom metadata edit cancelled · value unchanged".into();
@@ -72135,6 +72242,26 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Char('s' | 'S') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                     s.command()?
+                }
+                KeyCode::Char('z') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                    if let Some(previous) = s.prompt_history.undo(&s.prompt) {
+                        s.prompt = previous;
+                        s.prompt_cursor = s.prompt_cursor.min(grapheme_count(&s.prompt));
+                        s.prompt_selection_anchor = None;
+                        s.message = "Field edit undone · Ctrl+Y redoes".into();
+                    } else {
+                        s.message = "No field edits to undo".into();
+                    }
+                }
+                KeyCode::Char('y') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                    if let Some(next) = s.prompt_history.redo(&s.prompt) {
+                        s.prompt = next;
+                        s.prompt_cursor = s.prompt_cursor.min(grapheme_count(&s.prompt));
+                        s.prompt_selection_anchor = None;
+                        s.message = "Field edit redone · Ctrl+Z undoes".into();
+                    } else {
+                        s.message = "No field edits to redo".into();
+                    }
                 }
                 KeyCode::Enter if k.modifiers.contains(KeyModifiers::CONTROL) => s.command()?,
                 KeyCode::Enter => {
@@ -72146,13 +72273,23 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     );
                 }
                 KeyCode::Up => {
+                    let cursor = s.prompt_cursor;
                     s.prompt_cursor =
                         move_prompt_cursor_vertical(&s.prompt, s.prompt_cursor, false);
-                    s.prompt_selection_anchor = None;
+                    if k.modifiers.contains(KeyModifiers::SHIFT) {
+                        s.prompt_selection_anchor.get_or_insert(cursor);
+                    } else {
+                        s.prompt_selection_anchor = None;
+                    }
                 }
                 KeyCode::Down => {
+                    let cursor = s.prompt_cursor;
                     s.prompt_cursor = move_prompt_cursor_vertical(&s.prompt, s.prompt_cursor, true);
-                    s.prompt_selection_anchor = None;
+                    if k.modifiers.contains(KeyModifiers::SHIFT) {
+                        s.prompt_selection_anchor.get_or_insert(cursor);
+                    } else {
+                        s.prompt_selection_anchor = None;
+                    }
                 }
                 _ => {
                     match edit_single_line(
@@ -72171,6 +72308,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
                     }
                 }
+            }
+            if !history_navigation {
+                s.prompt_history.record(prompt_before, &s.prompt);
             }
             return Ok(false);
         }
@@ -75306,6 +75446,73 @@ mod tests {
 
         let (_, row, column) = wrap_multiline_editor_text("a界b", 2, 8);
         assert_eq!((row, column), (0, 3));
+    }
+
+    #[test]
+    fn shared_multiline_field_editor_selects_across_lines_and_undoes_edits() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.mode = Some('Y');
+        state.prompt = "alpha\nbeta".into();
+        state.prompt_cursor = 0;
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT),
+        )
+        .unwrap();
+        assert_eq!(state.prompt_selection_anchor, Some(0));
+        assert_eq!(state.clipboard, "");
+        let rendered = wrap_multiline_editor_selection(
+            &state.prompt,
+            state.prompt_cursor,
+            state.prompt_selection_anchor,
+            40,
+        );
+        let highlighted = rendered
+            .iter()
+            .flat_map(|line| line.spans.iter())
+            .filter(|span| span.style.bg == Some(Color::Blue))
+            .map(|span| span.content.as_ref())
+            .collect::<String>();
+        assert_eq!(highlighted, "alpha");
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.clipboard, "alpha\n");
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.prompt, "beta");
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.prompt, "alpha\nbeta");
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.prompt, "beta");
+
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        state.mode = Some('Y');
+        state.prompt = "a different field".into();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.prompt, "a different field");
+        assert!(state.message.contains("No field edits to undo"));
     }
 
     #[test]
@@ -90229,6 +90436,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -103485,6 +103693,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -103644,6 +103853,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -103923,6 +104133,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -104086,6 +104297,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -104404,6 +104616,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -104567,6 +104780,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -106844,6 +107058,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -107224,6 +107439,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -111746,6 +111962,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -111919,6 +112136,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,
@@ -112144,6 +112362,7 @@ mod tests {
             prompt: String::new(),
             prompt_cursor: 0,
             prompt_selection_anchor: None,
+            prompt_history: PromptEditHistory::default(),
             hidden_command_prefix_len: None,
             message: String::new(),
             help_panel: None,

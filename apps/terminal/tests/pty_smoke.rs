@@ -52,6 +52,15 @@ fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() 
         reopened.get_character(ilyra.id).unwrap().goals,
         expected_goal
     );
+    let orin = characters
+        .iter()
+        .find(|character| character.name == "Orin Hale")
+        .expect("the edited multiline dossier character is persisted");
+    assert_eq!(
+        reopened.get_character(orin.id).unwrap().notes,
+        "Rewritten harbour notes",
+        "field-local copy/cut/undo/redo must save the exact final dossier value"
+    );
 }
 
 #[cfg(target_os = "linux")]
