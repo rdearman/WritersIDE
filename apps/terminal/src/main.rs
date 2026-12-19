@@ -2872,6 +2872,19 @@ struct FindPanel {
     field: FindPanelField,
     history_position: Option<usize>,
     history_draft: Option<String>,
+    last_enter_search_signature: Option<String>,
+}
+
+fn find_panel_search_signature(panel: &FindPanel) -> String {
+    format!(
+        "{}\0{:?}\0{}\0{}\0{}\0{}",
+        panel.scope,
+        panel.mode,
+        panel.pattern,
+        panel.case_sensitive,
+        panel.whole_word,
+        panel.accent_sensitive
+    )
 }
 
 fn find_field_byte_offset(value: &str, grapheme_index: usize) -> usize {
@@ -18487,6 +18500,10 @@ impl AppState {
             self.message = "No matches".into();
             return Ok(());
         }
+        let search_signature = find_panel_search_signature(&panel);
+        if let Some(panel) = self.find_panel.as_mut() {
+            panel.last_enter_search_signature = Some(search_signature);
+        }
         self.record_tutorial_action("search");
         self.search_location_index = self.search_locations.len().saturating_sub(1);
         let (_scene, title) = &found[0];
@@ -18528,6 +18545,7 @@ impl AppState {
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            last_enter_search_signature: None,
         });
         self.run_find_panel_search()?;
         self.search_location_index = self.search_locations.len().saturating_sub(1);
@@ -43231,6 +43249,7 @@ impl AppState {
                 field: FindPanelField::Pattern,
                 history_position: None,
                 history_draft: None,
+                last_enter_search_signature: None,
             });
             self.run_find_panel_search()?;
             self.message = format!(
@@ -68582,6 +68601,7 @@ fn open_find_panel(s: &mut AppState, replacing: bool) {
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            last_enter_search_signature: None,
         });
     }
     s.mode = None;
@@ -68749,10 +68769,19 @@ fn handle_find_panel_key(
                 s.message = error.to_string();
             }
         } else {
+            let signature = find_panel_search_signature(&panel);
+            if panel.last_enter_search_signature.as_deref() == Some(signature.as_str())
+                && !s.search_locations.is_empty()
+            {
+                s.navigate_search_match(true)?;
+                return Ok(());
+            }
             if let Err(error) = s.remember_find_panel_query() {
                 s.message = error.to_string();
             } else if let Err(error) = s.run_find_panel_search() {
                 s.message = error.to_string();
+            } else if let Some(panel) = s.find_panel.as_mut() {
+                panel.last_enter_search_signature = Some(signature);
             }
         }
         return Ok(());
@@ -99921,6 +99950,47 @@ mod tests {
     }
 
     #[test]
+    fn find_panel_enter_advances_when_search_signature_is_unchanged() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "cat one cat two cat three")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        open_find_panel(&mut state, false);
+        let panel = state.find_panel.as_mut().unwrap();
+        panel.pattern = "cat".into();
+        panel.pattern_cursor = 3;
+        state.run_find_panel_search().unwrap();
+        assert_eq!(state.search_location_index, 0);
+
+        for expected in [1, 2, 0, 1] {
+            handle_find_panel_key(
+                &mut state,
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            )
+            .unwrap();
+            assert_eq!(state.search_location_index, expected);
+            assert_eq!(state.selected_text().as_deref(), Some("cat"));
+        }
+
+        state.find_panel.as_mut().unwrap().pattern = "two".into();
+        state.find_panel.as_mut().unwrap().pattern_cursor = 3;
+        state.run_find_panel_search().unwrap();
+        handle_find_panel_key(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.search_locations.len(), 1);
+        assert_eq!(state.search_location_index, 0);
+        assert_eq!(state.selected_text().as_deref(), Some("two"));
+    }
+
+    #[test]
     fn find_navigates_to_unopened_crlf_scene_at_the_correct_position() {
         for use_panel in [false, true] {
             let root = tempfile::tempdir().unwrap();
@@ -101707,6 +101777,7 @@ mod tests {
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            last_enter_search_signature: None,
         });
         state.run_find_panel_search().unwrap();
         assert_eq!(state.search_locations.len(), 1);
@@ -102529,6 +102600,7 @@ mod tests {
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            last_enter_search_signature: None,
         });
         state.run_find_panel_search().unwrap();
         assert_eq!(state.search_locations.len(), 1);
@@ -102764,6 +102836,7 @@ mod tests {
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            last_enter_search_signature: None,
         });
         state
             .stage_replace_preview(
@@ -103248,6 +103321,7 @@ mod tests {
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            last_enter_search_signature: None,
         });
         state.replace_next_in_current_scene().unwrap();
         assert_eq!(

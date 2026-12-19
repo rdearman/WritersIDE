@@ -9668,6 +9668,46 @@ fn find_replace_fields_show_focus_caret_and_remain_editable_before_search_in_a_r
 
 #[cfg(target_os = "linux")]
 #[test]
+fn find_enter_advances_through_matches_in_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Find Enter Navigation PTY");
+    let mut app = WriterApp::create_project(&project, "Find Enter Navigation PTY").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "cat one cat two cat three")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("find-enter-navigation")
+        .output()
+        .expect("exercise repeated Enter Find navigation through the production PTY");
+    assert!(
+        result.status.success(),
+        "Find Enter navigation PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "cat one cat two cat three",
+        "Find navigation must not alter manuscript content"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn find_replace_zero_matches_keeps_replacement_editable_and_preserves_prose() {
     let _guard = lock_pty_test();
     use std::process::Command;

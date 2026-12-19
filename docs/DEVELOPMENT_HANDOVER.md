@@ -8779,6 +8779,21 @@ own lookup results. The five-mode Thesaurus PTY test passes (1/1, 43.70 s).
 This adds a production assertion for focus-routing versus rendering; it does
 not change application code or establish the complete activity/layout matrix.
 
+## 19 December 2026 — repeated Enter in Find
+
+Corrected Alpha 167-37 in the shared non-replacing Find panel. The incremental
+search now records a signature of query, mode, scope, and matching options;
+Enter advances from its current match, wraps, and a changed signature causes a
+fresh search. This avoids resetting to the first result on every Enter while
+preserving explicit F3/Alt+N navigation and Replace preview behavior. Focused
+unit tests pass for sequential navigation, wrap and changed-query reset; the
+production PTY opens Find with Ctrl+F, types a three-match query, verifies
+Enter advances through results and wraps, closes without changing prose, then
+reopens the project to verify persistence (1/1, 4.53 s). Related search unit,
+formatting, Python syntax, diff checks and warnings-denied terminal Clippy
+pass. Human retest remains pending. This will be included in the next Alpha;
+Alpha 181 predates it. No T4 is claimed.
+
 Packaging completed: Alpha 181 is `test-builds/alpha-uat-181-0bab3a2`, exact
 source `0bab3a28a5bab63189bd547161892e2a6b72a5a6`; `test-builds/current-test`
 points to it. The package's locked isolated release build, generated sample
