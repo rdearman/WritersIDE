@@ -1,9 +1,11 @@
-# 19 December 2026 — Alpha 178 packaged; pane-context correction pushed
+# 19 December 2026 — Alpha 179 packaged; pane/document context correction
 
-Alpha 178 is verified from `13502602064b53e4624275993dc3825b1d79e391` at
-`test-builds/alpha-uat-178-1350260`; `current-test` launches it. Package build,
-sample integrity, launch/sample-open/clean-exit, pane-prefix, relocation and
-checksum checks passed. Full T4 and human acceptance remain open.
+Alpha 179 is verified from `a9963762259d7f10b298526e42405ee6b15830d2` at
+`test-builds/alpha-uat-179-a996376`; `current-test` launches it. Isolated
+release build, sample integrity, launch/sample-open/clean-exit, diagnostic
+sidebar, pane-prefix, forced-termination log flush, relocation and checksum
+checks passed. Full T4 and human acceptance remain open. See the package
+`UAT-CHECKLIST.md`, `VERIFICATION.md` and `KNOWN-LIMITATIONS.md`.
 
 The latest source correction is pushed as
 `5c0a596e69de63e4872fe8bd5a6b793025eaeaf6`. Scene Metadata previously chose the
@@ -14,8 +16,8 @@ editors without a scene. Character Reference and Scene Metadata both use it.
 Focused tests pass for the selected-Outline metadata workflow (1/1), linked
 metadata pin regression (1/1), nested/shared-origin Grammar workflows (2/2),
 Character Reference (1/1), and the resolver unit (1/1). Strict terminal
-Clippy, formatting, PTY Python syntax and diff checks pass. Alpha 179 packaging
-is the next checkpoint; human acceptance and T4 remain open.
+Clippy, formatting, PTY Python syntax and diff checks pass. This correction is
+included in Alpha 179; human acceptance and T4 remain open.
 
 # 18 December 2026 — Alpha 177 pane rendering checkpoint
 

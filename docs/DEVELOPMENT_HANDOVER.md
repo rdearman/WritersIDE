@@ -1,13 +1,13 @@
 # Beta 1 development handover — 19 December 2026
 
-Latest pushed source is `5c0a596e69de63e4872fe8bd5a6b793025eaeaf6`. Alpha 178
-is verified from source `13502602064b53e4624275993dc3825b1d79e391` at
-`test-builds/alpha-uat-178-1350260`; `test-builds/current-test` points there.
-Launch with `./test-builds/current-test/run.sh`. Its isolated locked release
-build, sample integrity, startup/sample-open/clean-exit, pane-prefix,
-relocation and checksum checks passed. Full T4 was not run; human acceptance
-is pending. Alpha 179 should package the latest pushed source after the current
-coherent pane-context correction and checklist are committed.
+Alpha 179 is verified from source `a9963762259d7f10b298526e42405ee6b15830d2`
+at `test-builds/alpha-uat-179-a996376`;
+`test-builds/current-test` points there. Launch with
+`./test-builds/current-test/run.sh` in a terminal. Its isolated locked release
+build, sample integrity, startup/sample-open/clean-exit, diagnostic sidebar,
+pane-prefix, forced-termination log flush, relocation and checksum checks
+passed. Full T4 was not run; human acceptance is pending. Alpha 177–179 are
+the retained packages.
 
 ## Pane context and document identity — current source `5c0a596e`
 
@@ -28,6 +28,10 @@ Strict terminal Clippy, formatting, Python syntax and diff checks pass. These
 are targeted Linux automated results, not human acceptance or T4. The initial
 pin regression exposed the empty-editor case; the fix and affected workflow
 were rerun successfully.
+
+Alpha 179 includes this correction and a focused author checklist at
+`test-builds/alpha-uat-179-a996376/UAT-CHECKLIST.md`. The source checklist is
+`tools/ALPHA_179_UAT_CHECKLIST.md`; package evidence is in `VERIFICATION.md`.
 
 The first Alpha 174 package smoke hit the prefix-restore exit-backup timeout.
 The exact production prefix test passed on the optimized current-source build
