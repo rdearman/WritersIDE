@@ -1,12 +1,23 @@
 # Beta 1 development handover — 19 December 2026
 
-Alpha 184 is verified from source `7ac99a2fb57a9c77035ff9d70363cd1dfbe75c8b`
-at `test-builds/alpha-uat-184-7ac99a2`;
+Alpha 185 is verified from source `fa004ce9d2992d349bebc0555e07ac888c2b78ef`
+at `test-builds/alpha-uat-185-fa004ce`;
 `test-builds/current-test` points there. Launch with
 `./test-builds/current-test/run.sh` in a terminal. Its isolated locked release
 build, synthetic sample integrity, startup/sample-open/clean-exit, diagnostic
 sidebar, pane-prefix, relocation and checksum checks passed. Full T4 was not
-run; human acceptance is pending. Alpha 182–184 are retained.
+run; human acceptance is pending. Alpha 183–185 are retained.
+
+**Alpha 167-09 custom character metadata (Alpha 185; human retest pending):**
+The Character inspector now shows applicable typed custom metadata names and
+values inline near its instructions, including unset values. The inline summary
+is omitted only when the pane is too narrow for it, preserving the compact
+four-pane layout; the existing Custom Metadata field remains the editor. The
+profile projection unit and production three-pane Character/Scene Metadata/
+manuscript PTY pass, including visibility of `Gender=Unspecified` and the saved
+`company=House Orin` value. The production journey completes its persistence
+checks. The compact four-pane path also passed. No full T4 or human acceptance
+is claimed. Source checklist: package `UAT-CHECKLIST.md`.
 
 **Alpha 167-11/12 shared multiline field correction:** the common `Y`-mode
 editor previously cleared the selection on vertical movement and had no
