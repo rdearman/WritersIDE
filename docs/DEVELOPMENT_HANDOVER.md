@@ -1,12 +1,12 @@
 # Beta 1 development handover — 19 December 2026
 
-Alpha 180 is verified from source `707bcb0d27c138fc84a187496fdaa1b5bcb92039`
-at `test-builds/alpha-uat-180-707bcb0`;
+Alpha 181 is verified from source `0bab3a28a5bab63189bd547161892e2a6b72a5a6`
+at `test-builds/alpha-uat-181-0bab3a2`;
 `test-builds/current-test` points there. Launch with
 `./test-builds/current-test/run.sh` in a terminal. Its isolated locked release
 build, sample integrity, startup/sample-open/clean-exit, diagnostic sidebar,
 pane-prefix, forced-termination log flush, relocation and checksum checks
-passed. Full T4 was not run; human acceptance is pending. Alpha 178–180 are
+passed. Full T4 was not run; human acceptance is pending. Alpha 179–181 are
 the retained packages.
 
 Alpha 180 adds a production test/checklist for Grammar re-anchoring after a
@@ -8755,9 +8755,8 @@ correction/reopen workflow. Both pass (2/2, 28.34 s total). The first run's
 failure was a test helper incorrectly requiring the pane title inside the
 content-only region; the captured terminal screen showed the Grammar finding
 was rendered. The assertion now checks title and content separately. This
-follow-up test is newer than Alpha 180; commit/push it and continue the
-remaining pane/activity matrix. No renderer defect was confirmed by this
-probe.
+follow-up is committed and pushed as `0acbf359`; no renderer defect was
+confirmed by this probe.
 
 ## 19 December 2026 — semantic image deletion
 
@@ -8769,7 +8768,18 @@ atomic deletion in both directions. The production Insert Picture PTY verifies
 placeholder selection and deletion, unselected Delete, Undo, save, retained
 attachment bytes and EPUB/DOCX compilation (1/1, 30.14 s). T0 formatting,
 Python syntax, diff checks and strict terminal Clippy pass. Alpha 180 does not
-contain this correction; package it for human retest. Full T4 and human
+contain this correction; it is included in Alpha 181 below. Full T4 and human
 acceptance remain open. Continue the pane/activity acceptance matrix after
 packaging; do not infer broader image editing acceptance from this focused
 case.
+
+Packaging completed: Alpha 181 is `test-builds/alpha-uat-181-0bab3a2`, exact
+source `0bab3a28a5bab63189bd547161892e2a6b72a5a6`; `test-builds/current-test`
+points to it. The package's locked isolated release build, generated sample
+database integrity, immutable checksums, startup/sample-open/clean-exit,
+diagnostic sidebar, pane-prefix create/restore, relocation and package smoke
+checks passed. T4 and human acceptance were not performed. Alpha 179–181 are
+retained. Focused human retest is image Delete/Backspace/selection/Undo/save
+and EPUB/DOCX output, plus the prior Grammar stale-finding and inactive-pane
+checks from the package checklist. Continue remaining Beta 1 corrections after
+UAT; packaging is not a stopping milestone.
