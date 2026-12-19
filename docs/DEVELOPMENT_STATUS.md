@@ -1,3 +1,15 @@
+# 19 December 2026 — Alpha 178 pane rendering candidate
+
+Active and inactive Revision panes now share a diff projection built from the
+explicit owner pane. The snapshot, scene, selected hunk, dirty warning and
+diff style remain aligned when focus moves. The inactive TestBackend test
+passes 1/1; the production named snapshot compare/selective-restore PTY passes
+1/1 (12.71 s). The production Spell Check origin PTY now covers side-by-side
+Pane 2 and nested top-to-bottom Pane 3 and passes 1/1 (20.42 s). Strict
+terminal Clippy, formatting, Python syntax and diff checks pass. Implementation
+`c8602d36` is pushed. Alpha 178 is awaiting package verification; T4 and human
+acceptance remain open.
+
 # 18 December 2026 — Alpha 177 pane rendering checkpoint
 
 Alpha 177 is verified at `test-builds/alpha-uat-177-7841f37` from source

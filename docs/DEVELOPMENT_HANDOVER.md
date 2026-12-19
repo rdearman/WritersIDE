@@ -1,16 +1,16 @@
-# Beta 1 development handover — 18 December 2026
+# Beta 1 development handover — 19 December 2026
 
 Latest verified package is Alpha 177 from
 `7841f37ed97166d4b8bfbd2bb4d07fea5ce3bb12` at
 `test-builds/alpha-uat-177-7841f37`; `current-test` points there. Run
-`./test-builds/current-test/run.sh`. Isolated locked release build, synthetic
-sample integrity, diagnostic and sample-open/clean-exit, pane-prefix,
-relocation and checksum smokes passed. Focused TestBackend inactive-workspace
-and revision-diff tests, the production revision compare/selective-restore PTY,
-strict terminal Clippy, formatting and diff checks passed. Full T4 was not run;
-human acceptance is pending. Alpha 175 and 176 remain immutable fallbacks.
-Retest using the packaged `UAT-CHECKLIST.md` (source checklist:
-`tools/ALPHA_177_UAT_CHECKLIST.md`).
+`./test-builds/current-test/run.sh`. Alpha 178 is being prepared from pushed
+revision `c8602d36`; focused active/inactive Revision rendering and Spell Check
+origin checks pass. No Alpha 178 package verification is claimed yet. Alpha
+177's isolated locked release build, synthetic sample integrity, diagnostic
+and sample-open/clean-exit, pane-prefix, relocation and checksum smokes passed.
+Full T4 was not run; human acceptance is pending. Alpha 175 and 176 remain
+fallbacks. The Alpha 178 source checklist is
+`tools/ALPHA_178_UAT_CHECKLIST.md`.
 
 The first Alpha 174 package smoke hit the prefix-restore exit-backup timeout.
 The exact production prefix test passed on the optimized current-source build
@@ -85,6 +85,19 @@ visible while Editor has focus (1/1). The existing production named-snapshot
 compare/selective-restore PTY passes (1/1, 12.91 s); strict terminal Clippy,
 formatting and diff checks pass. Alpha 176 predates this change. Human
 acceptance remains pending. Alpha 177 packages this correction.
+
+## Shared active/inactive Revision projection — Alpha 178 candidate
+
+Active and inactive Revision panes now use the same diff projection with the
+owning `PaneState` passed explicitly. The snapshot, source Scene, hunk,
+dirty-state warning and colors therefore follow pane identity instead of a
+separate focused-render path. The inactive TestBackend regression passes 1/1;
+the production named-snapshot compare/selective-restore PTY passes 1/1 (12.71
+s). The production Spell Check origin workflow now also repeats from nested
+top-to-bottom Pane 3 after the side-by-side Pane 2 case; it passes 1/1 (20.42
+s). Strict terminal Clippy, formatting, Python syntax and diff checks pass.
+Implementation `c8602d36` is pushed. Alpha 178 packaging remains pending; T4
+and human acceptance remain open.
 
 ## Previous coherent checkpoint — Alpha 172 (`dcae64e4`)
 
