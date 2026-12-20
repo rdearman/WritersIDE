@@ -30,9 +30,9 @@ remains open.
 
 **#124 hierarchy UAT follow-up:** production PTY `nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree` passes with real xterm Alt+Shift+Insert input after correcting a stale assertion that expected a Section under a Chapter (disallowed by the approved hierarchy); it verifies insertion at the Chapter's parent and following order. `outline_move_earlier_later_crosses_sections_and_persists_through_the_pty` passes with Shift+Arrow movement across Sections and reopen. This clarifies current automated behavior but does not pass the human Alpha 185 report; author retest remains open.
 
-**Current packaged UAT:** Alpha 186 source `99fa6883111bf54c31eb5a4500349a175a9c03f2` at `test-builds/alpha-uat-186-99fa688`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Locked isolated release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksum checks passed. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the immutable package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. Alpha 184–186 are retained.
+**Current packaged UAT:** Alpha 188 source `ee64f84d376bdf667b4997fa0e92c0a65db7b3c1` at `test-builds/alpha-uat-188-ee64f84`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Isolated locked release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksums passed. Focused #124 clipboard/import/P0 human retest steps are appended to the checklist. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the immutable package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. The three retained packages are Alpha 186–188.
 
-**Current source follow-up for Alpha 185 (#124; packaged in Alpha 186):** The
+**Current source follow-up for Alpha 185 (#124; packaged in Alpha 188):** The
 P0 exit trap is corrected for explicit no-save exit and close. When a safe
 restore fails on external-file divergence, the explicit no-save choice now
 leaves project files untouched, skips another backup, and clears discarded
@@ -44,7 +44,7 @@ external file preservation. Spell Check Up/Down
 now follows each finding in the source pane while retaining activity focus;
 central activity dismissal removes its transient highlight from every pane
 showing that source buffer. Unit and production PTY evidence verifies the
-second yellow finding and Escape cleanup. Alpha 186 packages this source;
+second yellow finding and Escape cleanup. Alpha 188 packages this source;
 human acceptance and full T4 remain pending. #124's Alt+Shift+Insert, cross-parent
 Shift+Arrow, Ctrl+Space multi-selection and hierarchy-ownership indentation
 findings remain open.

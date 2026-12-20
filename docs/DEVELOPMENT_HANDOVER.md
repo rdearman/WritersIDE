@@ -38,6 +38,16 @@ cleanup for explicit discard, including Scratch-resolved quit. Commit
 `d675efe7` clarifies that no-save means no further manuscript/asset writes;
 it does not assert that a previous failed partial Save was rolled back.
 
+**Latest verified UAT:** Alpha 188 at
+`test-builds/alpha-uat-188-ee64f84`, frozen from
+`ee64f84d376bdf667b4997fa0e92c0a65db7b3c1`; `test-builds/current-test` points
+to it. Launch with `./test-builds/current-test/run.sh`. The isolated locked
+release build, generated sample integrity, startup/sample-open/clean-exit,
+diagnostic sidebar, pane-prefix create/restore, relocation and checksums pass.
+Its appended focused checklist covers the 20 Dec clipboard/import report and
+P0 conflict/discard recovery. Full T4 was not run; human acceptance remains
+pending. Package evidence is in its immutable manifest and verification file.
+
 The shared browser filters Open Text File and Import Document entries by the
 formats their handlers accept. Import Document now routes through the common
 `inspect_manuscript` staging API, exposing its DOCX, RTF, ODT, and EPUB
@@ -77,9 +87,9 @@ selection semantics remain incomplete. The prior uncommitted partial field
 was incorporated into this change; it is now serialized in pane session
 state. The P0 conflict-safe explicit Save/Discard/Quit correction remains
 the highest-priority completed implementation checkpoint, with human
-acceptance pending. Alpha UAT 186 now
-packages exact pushed commit `99fa6883111bf54c31eb5a4500349a175a9c03f2` at
-`test-builds/alpha-uat-186-99fa688`; `current-test` points there. The
+acceptance pending. Alpha UAT 186 is a retained historical package at
+`test-builds/alpha-uat-186-99fa688`; Alpha 188 is the current package (above).
+The Alpha 186 package's
 isolated locked release build, generated sample integrity, startup/sample
 open/clean-exit, diagnostics, pane-prefix, relocation and checksums passed.
 This is package smoke, not T4; human acceptance is pending.
