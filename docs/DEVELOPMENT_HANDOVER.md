@@ -44,6 +44,15 @@ Package build, integrity/checksums, startup/sample-open/clean-exit, pane
 smoke and diagnostic PTY smoke passed. Full T4 was not run. Package smoke is
 not human acceptance.
 
+**Alpha 89 path recurrence:** The active bundle path
+`test-builds/alpha-uat-89-d627096` is absent and is not in the managed-package
+registry. The only same-named directory was the preserved LibreOffice
+preference copy. It has been moved to
+`test-builds/preserved-uat-data/retired-libreoffice-preferences`; its recorded
+preference SHA-256 still matches
+`daf1ab6cc954c8a50e09c7e22c264cddb0bde6361cfbf8c6bd3af6310405cc6f`. The
+packager does not copy preserved data back into numbered package paths.
+
 ## 20 December follow-up — clipboard PTY project location and exit assertion
 
 The production terminal regression for bracketed title paste and OSC 52 copy
