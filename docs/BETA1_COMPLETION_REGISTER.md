@@ -16,6 +16,12 @@ HTML/HTM), shared-dialog filter unit and rendered format-guidance unit pass.
 These are focused checks, not T4 or human acceptance. Binary `.doc` remains
 unsupported; host clipboard translation remains terminal-dependent.
 
+**Current-source B33 recheck (`6b6125c8`):** Production Linux PTY direct
+Scene/Chapter conversion round trip passes 1/1 (41.87s), and populated
+Section/Chapter subtree conversion round trip passes 1/1 (28.11s). Both
+exercise author-facing Outline commands and persisted reopen state. Human B33
+acceptance and full T4 remain open.
+
 **Current source after Alpha 190:** Commit
 `ef0b1fc4f5f033fe231c0563cecbc88cd0a80109` is the packaged source (implementation commit
 `a761a43e8e71728733695f20f613a5c6a4d31900`). Ctrl+Space-selected
