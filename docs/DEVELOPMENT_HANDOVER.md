@@ -11,6 +11,20 @@ Full T4 was not run; human acceptance is pending. Its general checklist is in
 the immutable bundle; the mixed Section/Chapter inclusion retest is recorded
 in #105 comment 7892431147.
 
+## 20 December current-source focused verification (`6b6125c8`)
+
+Rechecked the P0 project-discard unit and production terminal routes on the
+current source: explicit saved-baseline restoration, exit after failed backup,
+failed project-close backup with Cancel/override, normal verified-backup exit,
+external-conflict quit and close, and combined conflict plus Scratch discard
+all pass. The six-case `write_or_die_` PTY group passes 6/6, including repeated
+Kamikaze inactivity penalties and real timeout; the traced draft checkpoints
+measured a 7 ms maximum in that run. The focused clipboard/import checks also
+pass: bracketed desktop paste, multiline Synopsis internal copy/paste with
+reopened text, supported-format filtering, and DOCX/HTML dialog imports. These
+are targeted tests only. P0, Write or Die, clipboard-terminal compatibility
+and importer human acceptance remain open; full T4 was not run.
+
 ## 20 December follow-up — structural multi-selection publication inclusion
 
 The pane-local Ctrl+Space selection of Sections and Chapters previously had
