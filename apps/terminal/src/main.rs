@@ -72609,12 +72609,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         match s.save_session_without_project_buffer_recovery() {
                             Ok(()) => {
                                 s.message = format!(
-                                    "The saved version could not be restored safely, so project files were left untouched. The discarded manuscript draft will not be restored from this session; separate Scratch recovery is retained. Closing with existing disk versions preserved: {error}"
+                                    "The saved version could not be restored safely, so no further manuscript or asset writes were made. The discarded manuscript draft will not be restored from this session; separate Scratch recovery is retained. Closing with existing disk versions preserved: {error}"
                                 );
                             }
                             Err(session_error) => {
                                 s.message = format!(
-                                    "The saved version could not be restored safely, so project files were left untouched. The session recovery file could not be updated, so previously recorded recovery data was preserved. Closing with existing disk versions preserved: {error}; session update failed: {session_error}"
+                                    "The saved version could not be restored safely, so no further manuscript or asset writes were made. The session recovery file could not be updated, so previously recorded recovery data was preserved. Closing with existing disk versions preserved: {error}; session update failed: {session_error}"
                                 );
                             }
                         }
@@ -73384,10 +73384,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.mode = None;
                     s.message = match s.save_session_without_project_buffer_recovery() {
                         Ok(()) => {
-                            "Quit without saving · project files left unchanged; discarded manuscript recovery cleared".into()
+                            "Quit without saving · no further manuscript or asset writes; discarded manuscript recovery cleared".into()
                         }
                         Err(error) => format!(
-                            "Quit without saving · project files left unchanged; existing recovery was preserved because the session could not be updated: {error}"
+                            "Quit without saving · no further manuscript or asset writes; existing recovery was preserved because the session could not be updated: {error}"
                         ),
                     };
                     return Ok(true);
