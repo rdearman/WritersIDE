@@ -1,6 +1,6 @@
 # Beta 1 development handover — 20 December 2026
 
-**Latest application/test source:** `7c071e60067aff145fe998289d66201caca5558f`.
+**Latest application/test source:** `ef0b1fc4f5f033fe231c0563cecbc88cd0a80109`.
 **Latest verified UAT:** Alpha 191 at
 `test-builds/alpha-uat-191-ef0b1fc`, frozen from
 `ef0b1fc4f5f033fe231c0563cecbc88cd0a80109`; `test-builds/current-test`
@@ -30,6 +30,15 @@ production scene-only bulk status/inclusion PTY passes; the pane-local
 selection unit passes; the storage atomicity/persistence unit passes; and
 strict Clippy for story-storage, story-app and terminal passes. Alpha 191
 includes this change. T4 and human acceptance remain outstanding.
+
+**Post-package focused retest:** On the exact Alpha 191 source, production PTYs
+pass for Grammar after deleting/saving a line above a pending finding
+(`production_pty_grammar_reanchors_after_deleting_line_above_finding`, 1/1,
+20.13 s) and for repeated Enter Find navigation through 1→2→3→1
+(`find_enter_advances_through_matches_in_the_production_pty`, 1/1, 4.56 s).
+The Grammar journey verifies exact corrected prose after reopen and unchanged
+second-scene prose; the Find journey verifies Escape and unchanged persisted
+manuscript. Both still require human acceptance.
 
 ## 20 December corrective increment — discard restores baseline only when safe
 
