@@ -9189,7 +9189,11 @@ confirmed multiple old persistence assertions expect former blocked-discard
 behavior and need case-by-case reconciliation with the explicit-discard safety
 contract; not all 18 failures have been classified. Do not treat that suite as
 passing. The P0 production PTY workflows above are targeted evidence only. The
-Scratch close correction and PTY are pushed in `bc2f4f90`; it is not yet
-included in a UAT package. Alpha 191 remains the latest package. Untracked
-`.serena/`, `UAT/` and Python cache files are user/workspace data and must
-remain unstaged.
+Scratch close correction (`bc2f4f90`) and session-revision guard (`6dd0d541`)
+are included in Alpha 192 at `test-builds/alpha-uat-192-23b029a`, frozen from
+`23b029aeaeaa7308d72b50f327ca3eca450494dc`. The package build, synthetic
+sample integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix,
+relocation and checksum checks passed; full T4 and human acceptance remain
+open. Launch through `./test-builds/current-test/run.sh`. Untracked `.serena/`,
+`UAT/` and Python cache files are user/workspace data and must remain
+unstaged.
