@@ -6878,20 +6878,28 @@ fn selected_outline_containers_toggle_all_descendant_content_through_the_product
         let chapter = app
             .create_chapter(Some(section), &format!("Chapter {}", section_index + 1), 0)
             .unwrap();
-        scenes.push(
-            app.create_scene(chapter, &format!("Scene {}", section_index + 1), 0)
-                .unwrap(),
-        );
-        prose.push(
-            app.create_content_unit(
+        let scene = app
+            .create_scene(chapter, &format!("Scene {}", section_index + 1), 0)
+            .unwrap();
+        let scene_text = format!("Scene {} prose must remain unchanged.", section_index + 1);
+        let (_, scene_hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&scene_hash), &scene_text)
+            .unwrap();
+        scenes.push((scene, scene_text));
+        let unit = app
+            .create_content_unit(
                 ContentUnitKind::SectionBody,
                 &format!("{section_title} prose"),
                 Some(section),
                 0,
                 None,
             )
-            .unwrap(),
-        );
+            .unwrap();
+        let unit_text = format!("{section_title} prose must remain unchanged.");
+        let (_, unit_hash) = app.load_content_unit_text(unit).unwrap();
+        app.save_content_unit_text(unit, Some(&unit_hash), &unit_text)
+            .unwrap();
+        prose.push((unit, unit_text));
         sections.push(section);
     }
     drop(app);
@@ -6913,11 +6921,16 @@ fn selected_outline_containers_toggle_all_descendant_content_through_the_product
     );
 
     let reopened = WriterApp::open_project(&project).unwrap();
-    for scene in scenes {
+    for (scene, expected_text) in scenes {
         assert!(!reopened.scene_is_included(scene).unwrap());
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, expected_text);
     }
-    for unit in prose {
+    for (unit, expected_text) in prose {
         assert!(!reopened.content_unit_is_included(unit).unwrap());
+        assert_eq!(
+            reopened.load_content_unit_text(unit).unwrap().0,
+            expected_text
+        );
     }
     assert_eq!(reopened.list_structural_nodes().unwrap().len(), 4);
     for section in sections {
