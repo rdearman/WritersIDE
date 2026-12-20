@@ -73211,15 +73211,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Char('d' | 'D') => {
                     if s.mode == Some('j') {
-                        // Explicit Discard and Quit is an in-memory operation.
-                        // Storage restore and session persistence can fail on
-                        // the same conflict that made Save unavailable. Exit
-                        // without touching any on-disk project or external file.
-                        s.abandon_unsaved_project_changes = true;
-                        s.mode = None;
-                        s.prompt.clear();
-                        s.message = "Discarding unsaved in-memory changes and quitting; existing project and external files are unchanged".into();
-                        s.quit_requested = true;
+                        // The author has now explicitly discarded both the
+                        // project draft and Scratch changes. Do not restore
+                        // project files (which may conflict with external
+                        // edits), but do replace the session checkpoint so a
+                        // later launch cannot resurrect the discarded draft.
+                        s.clear_dirty_scratch_buffers()?;
+                        s.finish_quit_after_scratch_resolution()?;
                         return Ok(true);
                     }
                     s.clear_dirty_scratch_buffers()?;
@@ -90890,11 +90888,20 @@ mod tests {
         );
         assert!(state.quit_requested);
         assert!(state.abandon_unsaved_project_changes);
-        assert_eq!(state.editor.dirty_scratch_buffer_count(), 1);
-        assert_eq!(
-            state.editor.get_buffer(&scratch_key).unwrap().lines(),
-            ["UNSAVED-SCRATCH-COPY"]
-        );
+        assert_eq!(state.editor.dirty_scratch_buffer_count(), 0);
+        assert_eq!(state.editor.get_buffer(&scratch_key).unwrap().lines(), [""]);
+        let snapshot = read_session_snapshot(
+            &state.app.project_root().join(".writers-ide/session.json"),
+            state.app.get_project().unwrap().id,
+        )
+        .unwrap()
+        .unwrap()
+        .0;
+        assert!(snapshot.buffer_recovery.iter().all(|buffer| {
+            !buffer.id().starts_with("assembly-draft:")
+                && !buffer.id().starts_with("scratch-buffer:")
+                && !buffer.id().starts_with("scene:")
+        }));
         assert_eq!(
             fs::read_to_string(
                 state
@@ -103263,7 +103270,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_discard_checkpoint_keeps_scratch_recovery_but_drops_project_drafts() {
+    fn explicit_discard_quit_drops_project_and_scratch_drafts_from_session() {
         let directory = tempfile::tempdir().unwrap();
         let project_path = directory.path().join("Discard Recovery");
         let mut app = WriterApp::create_project(&project_path, "Discard Recovery").unwrap();

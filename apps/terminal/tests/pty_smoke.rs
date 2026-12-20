@@ -13425,6 +13425,16 @@ fn modified_scratch_can_be_saved_discarded_or_cancelled_from_the_quit_workflow()
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
+    let session = std::fs::read_to_string(project.join(".writers-ide/session.json")).unwrap();
+    assert!(
+        !session.contains("UNSAVED-SCRATCH-EXIT"),
+        "explicit Scratch discard must remove the stale session recovery copy"
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.join("manuscript").join(format!("{scene}.md"))).unwrap(),
+        "Saved manuscript baseline.",
+        "discarding Scratch must not change the saved manuscript"
+    );
 }
 
 #[cfg(target_os = "linux")]

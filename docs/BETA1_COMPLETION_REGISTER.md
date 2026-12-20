@@ -1,5 +1,14 @@
 # Beta 1 completion register
 
+**P0 Scratch discard follow-up (20 December):** the combined project-discard
+then Scratch-discard exit now removes both discarded drafts from session
+recovery. The prior path exited without replacing the session checkpoint,
+allowing explicitly discarded Scratch text to return on reopening. A focused
+unit and the production Scratch save/discard/cancel PTY pass; the PTY verifies
+the saved manuscript remains unchanged and discarded Scratch text is absent
+from `session.json`. Formatting, diff and strict terminal Clippy pass. Human
+acceptance and the release T4 gate remain open.
+
 **Controlling scope:** GitHub issue [#120](https://github.com/rdearman/WritersIDE/issues/120), supplemented by the author-approved amendments in [#105](https://github.com/rdearman/WritersIDE/issues/105), [#121](https://github.com/rdearman/WritersIDE/issues/121), and [#3](https://github.com/rdearman/WritersIDE/issues/3). This register does not change scope. Recursive Scene descendants, B22–25, B29–30, B32 (except B31/B33), B34, B37–39, B41–43, B45, B47–51 except the narrowly authorized basic image insertion, B53–55, B58, and B60–66 remain deferred per #120 unless a later explicit decision retains a subset.
 
 **Alpha 186 follow-up (20 December):** Import Document now reuses the shared

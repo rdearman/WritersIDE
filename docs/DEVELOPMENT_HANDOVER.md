@@ -1,5 +1,19 @@
 # Beta 1 development handover — 19 December 2026
 
+## 20 December follow-up — explicit discard from Scratch resolution
+
+The P0 no-save path had one remaining branch: after choosing project discard
+and then **Discard Scratch**, the terminal exited without replacing session
+recovery. That could revive the Scratch draft after the author had explicitly
+discarded it. The branch now clears the dirty Scratch buffer and checkpoints
+the session without discarded project buffers. The focused state test and the
+production PTY `modified_scratch_can_be_saved_discarded_or_cancelled_from_the_quit_workflow`
+pass; the PTY also verifies that the saved manuscript is unchanged and the
+discarded Scratch text is absent from `session.json`. Formatting, diff check,
+and strict terminal Clippy pass. This is targeted automated evidence only;
+human acceptance and T4 remain open. Next, continue the P0 backup/save/quit
+acceptance work; do not treat this branch correction as closing #124.
+
 ## 20 December follow-up — #124 clipboard, file picker, and Outliner
 
 The focused synopsis clipboard route is now corrected: when a multiline
@@ -24,14 +38,15 @@ not established.
 after explicit Discard could leave the pre-discard session checkpoint
 containing the local manuscript draft. Quit Without Saving and Close Without
 Saving now replace the session checkpoint without recovered project
-manuscript/assembly buffers, while preserving separate Scratch recovery. The
-two production conflict/backup-failure PTYs assert that the discarded draft
-is absent from persisted session JSON; a focused unit verifies Scratch
-recovery remains, including quit-after-scratch-resolution. Existing failed-
+manuscript/assembly buffers, while preserving separate Scratch recovery when
+the author chooses Keep Scratch. When the author chooses Discard Scratch, the
+dirty Scratch buffer is cleared and the session is checkpointed. Focused
+conflict/backup-failure and Scratch-resolution production PTYs assert that
+discarded drafts are absent from persisted session JSON. Existing failed-
 backup cancel/retry/explicit-override PTYs also pass. Human retest of the
 full conflict/backup/save/discard/quit workflow remains required.
 
-**Latest pushed source:** `d675efe7`.
+**Latest pushed source before this increment:** `878a098d` (Alpha 188 handover).
 It includes focused synopsis-field Ctrl+C/X/V dispatch and production
 copy/paste/save persistence verification, plus P0 stale session-recovery
 cleanup for explicit discard, including Scratch-resolved quit. Commit
