@@ -247,6 +247,7 @@ def main():
     project_save_recovery = modes in (["project-save-recovery"], ["project-save-recovery-reopen"])
     scratch_exit_discard = modes == ["quit-scratch-discard"]
     scratch_exit_save = modes == ["quit-scratch-save"]
+    scratch_close_discard = modes == ["close-scratch-discard"]
     manuscript_crash_recovery = modes in (["manuscript-crash"], ["manuscript-crash-reopen"])
     scratch_view_identity = modes == ["scratch-view-identity"]
     cached_pane_focus = modes in (
@@ -649,6 +650,7 @@ def main():
         or project_save_recovery
         or scratch_exit_discard
         or scratch_exit_save
+        or scratch_close_discard
         or manuscript_crash_recovery
         or scratch_view_identity
         or cached_pane_focus
@@ -4765,7 +4767,7 @@ def main():
             os.waitpid(child_pid, 0)
             return
 
-        if project_save_recovery or scratch_exit_discard or scratch_exit_save:
+        if project_save_recovery or scratch_exit_discard or scratch_exit_save or scratch_close_discard:
             set_size(master, 40, 140)
             screen_rows, screen_columns = 40, 140
             read_for(0.2)
@@ -4817,12 +4819,49 @@ def main():
                 os.write(master, b"\r")
                 read_for(0.5)
 
-            if scratch_exit_discard or scratch_exit_save:
+            if scratch_exit_discard or scratch_exit_save or scratch_close_discard:
                 palette("buffer.new-scratch")
                 os.write(master, b"UNSAVED-SCRATCH-EXIT")
                 if not wait_for_screen_fragments((b"UNSAVED-SCRATCH-EXIT",), timeout=3.0):
                     raise AssertionError("scratch text was not visible before Quit")
                 os.write(master, b"\x11")
+                if scratch_close_discard:
+                    if not wait_for_screen_fragments((b"Quit Without Saving",), timeout=3.0):
+                        raise AssertionError("Quit did not present project Save/Discard/Cancel choices")
+                    os.write(master, b"\x1b")
+                    palette("file.close-project")
+                    if not wait_for_screen_fragments((b"Close Without Saving",), timeout=3.0):
+                        raise AssertionError("Close Project did not present its Save/Discard/Cancel choices")
+                    os.write(master, b"d")
+                    if not wait_for_screen_fragments((b"Resolve 1 modified Scratch buffer",), timeout=3.0):
+                        raise AssertionError("discarding project edits bypassed the modified Scratch decision")
+                    if not wait_for_screen_fragments((b"UNSAVED-SCRATCH-EXIT",), timeout=2.0):
+                        raise AssertionError("Scratch content disappeared before its close decision")
+                    os.write(master, b"\x1b")
+                    if not wait_for_screen_fragments((b"UNSAVED-SCRATCH-EXIT",), timeout=3.0):
+                        raise AssertionError("cancelling project close did not preserve Scratch")
+                    palette("file.close-project")
+                    if not wait_for_screen_fragments((b"Close Without Saving",), timeout=3.0):
+                        raise AssertionError("retrying Close Project did not show its decision")
+                    os.write(master, b"d")
+                    if not wait_for_screen_fragments((b"Resolve 1 modified Scratch buffer",), timeout=3.0):
+                        raise AssertionError("retrying discard did not return to Scratch resolution")
+                    os.write(master, b"d")
+                    if not wait_for_screen_fragments((b"Project closed",), timeout=5.0):
+                        raise AssertionError("explicit Scratch discard did not complete project close")
+                    session_path = os.path.join(project, ".writers-ide", "session.json")
+                    if os.path.exists(session_path) and "UNSAVED-SCRATCH-EXIT" in open(session_path, encoding="utf-8").read():
+                        raise AssertionError("explicit Scratch discard remained in project session recovery")
+                    os.write(master, b"\x11d")
+                    deadline = time.monotonic() + 6.0
+                    while time.monotonic() < deadline:
+                        waited, result = os.waitpid(child_pid, os.WNOHANG)
+                        if waited == child_pid:
+                            if not os.WIFEXITED(result) or os.WEXITSTATUS(result) != 0:
+                                raise AssertionError(f"terminal did not exit cleanly after close/discard: {result}")
+                            return
+                        read_for(0.1)
+                    raise AssertionError("terminal did not exit after project close/discard")
                 if not wait_for_screen_fragments((b"Quit Without Saving",), timeout=3.0):
                     raise AssertionError("Quit did not present the project Save/Discard/Cancel choices")
                 os.write(master, b"d")

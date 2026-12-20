@@ -13682,6 +13682,45 @@ fn modified_scratch_can_be_saved_to_a_separate_file_before_project_discard_and_q
 
 #[cfg(target_os = "linux")]
 #[test]
+fn modified_scratch_must_be_resolved_before_discarding_and_closing_a_project() {
+    let _guard = lock_pty_test();
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scratch close choices");
+    let mut app = story_app::WriterApp::create_project(&project, "Scratch close choices").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Saved manuscript baseline.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = std::process::Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("close-scratch-discard")
+        .output()
+        .expect("exercise Scratch resolution during production project close");
+    assert!(
+        result.status.success(),
+        "Scratch close PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        story_app::WriterApp::open_project(&project)
+            .unwrap()
+            .load_scene_text(scene)
+            .unwrap()
+            .0,
+        "Saved manuscript baseline."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn restored_pane_focus_uses_loaded_buffers_without_reloading_changed_files_in_a_real_pty() {
     run_restored_pane_focus_journey(false);
 }

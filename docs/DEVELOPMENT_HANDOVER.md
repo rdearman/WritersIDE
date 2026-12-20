@@ -9136,3 +9136,50 @@ retained. Focused human retest is image Delete/Backspace/selection/Undo/save
 and EPUB/DOCX output, plus the prior Grammar stale-finding and inactive-pane
 checks from the package checklist. Continue remaining Beta 1 corrections after
 UAT; packaging is not a stopping milestone.
+
+## 20 December 2026 — P0 exit safety and #124 clipboard/import amendment
+
+The latest #124 report distinguishes host clipboard paste from WIDE's internal
+clipboard. In manuscript editing, Ctrl+V uses WIDE's internal clipboard;
+desktop paste arrives as a terminal paste event (commonly Shift+Insert). The
+shared multiline Synopsis field supports its own Ctrl+C/X/V editing path. The
+production PTYs for bracketed multiline terminal paste and Synopsis copy/paste
+both pass on the current source. On-screen guidance names the distinction and
+suggests Shift+Insert. Terminal-host/SSH delivery still requires author UAT.
+
+Open Text File is intentionally filtered to supported UTF-8 text, Markdown and
+Org. Import Document has handlers and filters for TXT/text, Markdown, Org,
+DOCX, RTF, ODT, HTML/HTM and EPUB. HTML/HTM import is plain-prose extraction
+with a warning. Legacy binary DOC has no parser; this is a missing import
+capability, not a file-filter defect, and remains unsupported. Focused
+extension-filter, rendered-guidance and HTML/DOCX importer tests passed before
+this change; the amendment does not justify adding an unapproved binary DOC
+parser.
+
+A further P0 path was reproduced in
+`temporary_project_discard_preserves_unsaved_scratch_on_close_and_quit`:
+choosing Close Without Saving on a project with dirty Scratch could bypass the
+Scratch decision, including for temporary projects whose session store is
+removed on close. Close now enters an explicit Scratch Save/Discard/Cancel
+resolution. Cancel returns to the still-open project; Save uses the existing
+Save Buffer flow; Discard clears Scratch and proceeds with conflict-checked
+project discard. If an external conflict prevents restoring the baseline,
+external files are left untouched and the author can still finish the explicit
+close. The focused state test passes, and the production PTY
+`modified_scratch_must_be_resolved_before_discarding_and_closing_a_project`
+verifies visible prompt, cancel/preserve, explicit discard, clean close, session
+cleanup and unchanged saved manuscript (1/1, 7.97 s). Existing production PTYs
+for quit Scratch resolution (1/1, 4.37 s), backup-failure close Cancel/override
+(1/1, 6.76 s), and conflict plus Scratch discard on quit (1/1, 8.25 s) also
+pass. Strict terminal Clippy and Python syntax checks pass. Human acceptance
+remains pending; no T4 was run.
+
+The terminal binary unit suite was previously run with four threads on
+application source `6b6125c8`: 816 passed, 18 failed, 4 ignored. Focused reruns
+confirmed multiple old persistence assertions expect former blocked-discard
+behavior and need case-by-case reconciliation with the explicit-discard safety
+contract; not all 18 failures have been classified. Do not treat that suite as
+passing. The P0 production PTY workflows above are targeted evidence only. The
+current worktree changes are not yet committed or included in a UAT package;
+Alpha 191 remains the latest package. Untracked `.serena/`, `UAT/` and Python
+cache files are user/workspace data and must remain unstaged.

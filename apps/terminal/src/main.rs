@@ -17281,10 +17281,14 @@ impl AppState {
                                     self.finish_close_buffer(close_pane, false)?;
                                 }
                                 close = true;
-                                if matches!(self.mode, Some('w' | 'j'))
+                                if matches!(self.mode, Some('w' | 'j' | 'k'))
                                     && self.editor.dirty_scratch_buffer_count() == 0
                                 {
-                                    self.finish_quit_after_scratch_resolution()?;
+                                    if self.mode == Some('k') {
+                                        self.finish_close_after_scratch_resolution()?;
+                                    } else {
+                                        self.finish_quit_after_scratch_resolution()?;
+                                    }
                                 }
                             }
                             Err(error) => {
@@ -35894,6 +35898,30 @@ impl AppState {
         self.prompt.clear();
         self.quit_requested = true;
         Ok(true)
+    }
+
+    fn finish_close_after_scratch_resolution(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        // Resolve independent Scratch before closing: a temporary project may
+        // be removed immediately, taking its only session recovery with it.
+        self.abandon_unsaved_project_changes = true;
+        if let Err(error) = self.discard_project_changes_with_scratch(ScratchDiscardPolicy::Discard)
+        {
+            let recovery = self.save_session_without_project_buffer_recovery();
+            self.message = match recovery {
+                Ok(()) => format!(
+                    "Project changes could not be restored safely; external files were preserved. Closing after the Scratch decision: {error}"
+                ),
+                Err(session_error) => format!(
+                    "Project changes could not be restored safely; external files were preserved. Session recovery was unavailable: {session_error}. Closing after the Scratch decision: {error}"
+                ),
+            };
+        }
+        self.mode = None;
+        self.prompt.clear();
+        if let Err(error) = self.request_project_close_after_confirmation() {
+            self.message = format!("Project remains open; close did not complete: {error}");
+        }
+        Ok(())
     }
 
     /// Honour an explicit project discard by restoring the last saved
@@ -72692,6 +72720,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             "Project browser opened · the current project remains unchanged".into();
                         return Ok(false);
                     }
+                    if s.editor.dirty_scratch_buffer_count() > 0 {
+                        s.mode = Some('k');
+                        s.prompt = QUIT_SCRATCH_RESOLUTION_PROMPT.into();
+                        let count = s.editor.dirty_scratch_buffer_count();
+                        s.message = format!(
+                            "Resolve {count} modified Scratch buffer{} before closing this project. Save each buffer, explicitly discard its text, or press Esc to cancel closing.",
+                            if count == 1 { "" } else { "s" }
+                        );
+                        return Ok(false);
+                    }
                     // The author explicitly chose Discard and Close. Bypass
                     // automatic close backup/session persistence so a backup
                     // conflict cannot trap the author after this choice.
@@ -73261,14 +73299,17 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             return Ok(false);
         }
-        if matches!(s.mode, Some('w' | 'j')) {
+        if matches!(s.mode, Some('w' | 'j' | 'k')) {
             match k.code {
                 KeyCode::Esc => {
+                    let closing_project = s.mode == Some('k');
                     s.mode = None;
                     s.prompt.clear();
-                    s.message =
-                        "Quit cancelled; return to authoring with the Scratch text unchanged"
-                            .into();
+                    s.message = if closing_project {
+                        "Project close cancelled; project and Scratch text remain open".into()
+                    } else {
+                        "Quit cancelled; return to authoring with the Scratch text unchanged".into()
+                    };
                 }
                 KeyCode::Char('s' | 'S') => {
                     let scratch_id = s
@@ -73277,6 +73318,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .into_iter()
                         .find(|id| id.starts_with("scratch-buffer:"));
                     let Some(scratch_id) = scratch_id else {
+                        if s.mode == Some('k') {
+                            s.finish_close_after_scratch_resolution()?;
+                            return Ok(false);
+                        }
                         s.finish_quit_after_scratch_resolution()?;
                         return Ok(true);
                     };
@@ -73302,14 +73347,27 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         return Ok(false);
                     }
                     if s.file_browser.is_none() && s.editor.dirty_scratch_buffer_count() == 0 {
+                        if s.mode == Some('k') {
+                            s.finish_close_after_scratch_resolution()?;
+                            return Ok(false);
+                        }
                         s.finish_quit_after_scratch_resolution()?;
                         return Ok(true);
                     }
                     if s.file_browser.is_none() {
-                        s.enter_quit_scratch_resolution(s.mode == Some('j'));
+                        if s.mode == Some('k') {
+                            s.prompt = QUIT_SCRATCH_RESOLUTION_PROMPT.into();
+                        } else {
+                            s.enter_quit_scratch_resolution(s.mode == Some('j'));
+                        }
                     }
                 }
                 KeyCode::Char('d' | 'D') => {
+                    if s.mode == Some('k') {
+                        s.clear_dirty_scratch_buffers()?;
+                        s.finish_close_after_scratch_resolution()?;
+                        return Ok(false);
+                    }
                     if s.mode == Some('j') {
                         s.clear_dirty_scratch_buffers()?;
                         s.finish_quit_after_scratch_resolution()?;
@@ -73320,6 +73378,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     return Ok(true);
                 }
                 KeyCode::Char('k' | 'K') => {
+                    if s.mode == Some('k') {
+                        s.mode = None;
+                        s.prompt.clear();
+                        s.message = "Project close cancelled; Scratch remains unchanged".into();
+                        return Ok(false);
+                    }
                     if s.mode == Some('j') {
                         s.finish_quit_after_scratch_resolution()?;
                         return Ok(true);
