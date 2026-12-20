@@ -1,7 +1,8 @@
 # Beta 1 development handover — 20 December 2026
 
 **Latest pushed application/test source:**
-`0afce62d854870c5da36ef999f1cafb5e581ec9e` (`origin/master`).
+`c83a9e4652d3bbb030222fca47c3c820c1d9abd5` (`origin/master`; import format
+mapping `0afce62d`).
 **Latest verified UAT:** Alpha 192 at `test-builds/alpha-uat-192-23b029a`,
 frozen from `23b029aeaeaa7308d72b50f327ca3eca450494dc`; `test-builds/current-test`
 points to it. Launch with `./test-builds/current-test/run.sh`. Its isolated
@@ -28,13 +29,14 @@ current-source PTYs pass for bracketed manuscript paste and multiline Synopsis
 copy/paste; filter and HTML/DOCX staging tests pass. These are targeted checks,
 not T4 or human acceptance. Do not claim desktop-host clipboard acceptance.
 
-## 20 December import filter/integration follow-up (`0afce62d`)
+## 20 December import filter/integration follow-up (`0afce62d`, `c83a9e46`)
 
 The shared Import Document chooser previously duplicated the import service's
 extension list. It now asks `story_import::manuscript_source_type_for_extension`
-for the same mapping used by `inspect_manuscript`, while Open Text File retains
-its intentionally smaller reference-text/Markdown/Org list. This makes the
-current capability distinction explicit: DOCX, RTF, ODT, HTML/HTM, TXT/text,
+for the same mapping used by `inspect_manuscript`. Open Text File uses the
+text parser's own extension mapping while retaining its intentionally smaller
+reference-text/Markdown/Org list. This makes the current capability
+distinction explicit: DOCX, RTF, ODT, HTML/HTM, TXT/text,
 Markdown, Org and EPUB route to import; legacy binary DOC remains unsupported
 because no parser exists. No parser or other import functionality was added.
 
