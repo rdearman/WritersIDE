@@ -6398,22 +6398,65 @@ impl ProjectStore {
         Ok(included)
     }
     pub fn set_content_unit_included(&mut self, id: ContentUnitId, included: bool) -> Result<()> {
-        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Deferred)?;
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM content_unit WHERE id=?1)",
-            [id.to_string()],
-            |row| row.get(0),
-        )?;
-        if !exists {
-            return Err(StorageError::NotFound(format!("content unit {id}")));
+        self.set_manuscript_inclusions(&[id], &[], included)
+    }
+    /// Set inclusion for document units and scenes in one transaction.
+    /// Every supplied identity is validated before commit, so mixed bulk
+    /// changes cannot leave only part of an outline branch updated.
+    pub fn set_manuscript_inclusions(
+        &mut self,
+        content_unit_ids: &[ContentUnitId],
+        scene_ids: &[SceneId],
+        included: bool,
+    ) -> Result<()> {
+        if content_unit_ids.is_empty() && scene_ids.is_empty() {
+            return Err(StorageError::Invalid(
+                "select manuscript content before changing publication inclusion".into(),
+            ));
         }
-        if included {
-            tx.execute(
-                "DELETE FROM content_unit_exclusion WHERE content_unit_id=?1",
-                [id.to_string()],
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let mut unique_units = BTreeSet::new();
+        for id in content_unit_ids {
+            if !unique_units.insert(*id) {
+                continue;
+            }
+            let identity = id.to_string();
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM content_unit WHERE id=?1)",
+                [&identity],
+                |row| row.get(0),
             )?;
-        } else {
-            tx.execute("INSERT INTO content_unit_exclusion(content_unit_id,excluded_at) VALUES(?1,?2) ON CONFLICT(content_unit_id) DO NOTHING", params![id.to_string(), now()])?;
+            if !exists {
+                return Err(StorageError::NotFound(format!("content unit {id}")));
+            }
+            if included {
+                tx.execute(
+                    "DELETE FROM content_unit_exclusion WHERE content_unit_id=?1",
+                    [&identity],
+                )?;
+            } else {
+                tx.execute("INSERT INTO content_unit_exclusion(content_unit_id,excluded_at) VALUES(?1,?2) ON CONFLICT(content_unit_id) DO NOTHING", params![identity, now()])?;
+            }
+        }
+        let mut unique_scenes = BTreeSet::new();
+        for id in scene_ids {
+            if !unique_scenes.insert(*id) {
+                continue;
+            }
+            let identity = id.to_string();
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
+                [&identity],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(StorageError::NotFound(identity));
+            }
+            if included {
+                tx.execute("DELETE FROM scene_exclusion WHERE scene_id=?1", [&identity])?;
+            } else {
+                tx.execute("INSERT INTO scene_exclusion(scene_id,excluded_at) VALUES(?1,?2) ON CONFLICT(scene_id) DO NOTHING", params![identity, now()])?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -6964,34 +7007,7 @@ impl ProjectStore {
                 "select at least one scene before changing publication inclusion".into(),
             ));
         }
-        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        let mut unique = BTreeSet::new();
-        for id in ids {
-            if !unique.insert(*id) {
-                continue;
-            }
-            let exists: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1)",
-                [id.to_string()],
-                |row| row.get(0),
-            )?;
-            if !exists {
-                return Err(StorageError::NotFound(id.to_string()));
-            }
-            if included {
-                tx.execute(
-                    "DELETE FROM scene_exclusion WHERE scene_id=?1",
-                    [id.to_string()],
-                )?;
-            } else {
-                tx.execute(
-                    "INSERT INTO scene_exclusion(scene_id,excluded_at) VALUES(?1,?2) ON CONFLICT(scene_id) DO NOTHING",
-                    params![id.to_string(), now()],
-                )?;
-            }
-        }
-        tx.commit()?;
-        Ok(())
+        self.set_manuscript_inclusions(&[], ids, included)
     }
     pub fn list_excluded_scene_ids(&self) -> Result<Vec<SceneId>> {
         let mut query = self
@@ -24812,6 +24828,59 @@ mod tests {
         assert!(!store.scene_is_included(first).unwrap());
         assert!(!store.scene_is_included(second).unwrap());
         assert!(store.set_scene_inclusions(&[], true).is_err());
+    }
+
+    #[test]
+    fn mixed_document_and_scene_inclusion_is_atomic_and_persistent() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Opening").unwrap();
+        let body = store
+            .create_content_unit(
+                ContentUnitKind::SectionBody,
+                "Part prose",
+                Some(section),
+                0,
+                None,
+            )
+            .unwrap();
+
+        assert!(
+            store
+                .set_manuscript_inclusions(&[body], &[scene], false)
+                .is_ok()
+        );
+        assert!(!store.content_unit_is_included(body).unwrap());
+        assert!(!store.scene_is_included(scene).unwrap());
+
+        let missing = SceneId::new();
+        assert!(
+            store
+                .set_manuscript_inclusions(&[body], &[missing], true)
+                .is_err()
+        );
+        assert!(
+            !store.content_unit_is_included(body).unwrap(),
+            "the valid document update must roll back when a mixed selected identity is invalid"
+        );
+        assert!(!store.scene_is_included(scene).unwrap());
+
+        drop(store);
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        assert!(!reopened.content_unit_is_included(body).unwrap());
+        assert!(!reopened.scene_is_included(scene).unwrap());
+        reopened
+            .set_manuscript_inclusions(&[body], &[scene], true)
+            .unwrap();
+        assert!(reopened.content_unit_is_included(body).unwrap());
+        assert!(reopened.scene_is_included(scene).unwrap());
     }
 
     #[test]

@@ -28779,21 +28779,100 @@ impl AppState {
         Ok(())
     }
     fn toggle_outline_inclusion(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if !self.selected_scenes.is_empty() {
-            let scenes = self.selected_scenes.iter().copied().collect::<Vec<_>>();
-            let states = scenes
-                .iter()
-                .map(|scene| self.app.scene_is_included(*scene))
-                .collect::<Result<Vec<_>, _>>()?;
+        let selected_structural_nodes = self
+            .focused_registered_pane()
+            .filter(|pane| {
+                !pane.removed_structural_nodes_list
+                    && !pane.removed_content_units_list
+                    && !pane.removed_scenes_list
+            })
+            .map(|pane| pane.selected_structural_nodes.clone())
+            .unwrap_or_default();
+        let has_structural_selection = !selected_structural_nodes.is_empty();
+        if !self.selected_scenes.is_empty() || !selected_structural_nodes.is_empty() {
+            let mut scene_ids = self.selected_scenes.clone();
+            let mut content_unit_ids = BTreeSet::new();
+            if !selected_structural_nodes.is_empty() {
+                let nodes = self.app.list_structural_nodes()?;
+                let active_node_ids = nodes.iter().map(|node| node.id).collect::<BTreeSet<_>>();
+                if let Some(missing) = selected_structural_nodes
+                    .iter()
+                    .find(|id| !active_node_ids.contains(id))
+                {
+                    self.message = format!(
+                        "Selected outline item {missing} is no longer active · no inclusion changes made"
+                    );
+                    return Ok(());
+                }
+                let mut descendants = selected_structural_nodes;
+                loop {
+                    let before = descendants.len();
+                    for node in &nodes {
+                        if node
+                            .parent_id
+                            .is_some_and(|parent| descendants.contains(&parent))
+                        {
+                            descendants.insert(node.id);
+                        }
+                    }
+                    if descendants.len() == before {
+                        break;
+                    }
+                }
+                content_unit_ids.extend(
+                    self.app
+                        .list_content_units(false)?
+                        .into_iter()
+                        .filter(|unit| {
+                            unit.parent_id
+                                .is_some_and(|parent| descendants.contains(&parent))
+                        })
+                        .map(|unit| unit.id),
+                );
+                scene_ids.extend(
+                    self.app
+                        .list_scenes(false)?
+                        .into_iter()
+                        .filter(|scene| {
+                            scene
+                                .chapter_id
+                                .is_some_and(|parent| descendants.contains(&parent))
+                        })
+                        .map(|scene| scene.scene.id),
+                );
+            }
+            let scenes = scene_ids.into_iter().collect::<Vec<_>>();
+            let units = content_unit_ids.into_iter().collect::<Vec<_>>();
+            if scenes.is_empty() && units.is_empty() {
+                self.message = "Selected outline items contain no manuscript content".into();
+                return Ok(());
+            }
+            let mut states = Vec::with_capacity(scenes.len() + units.len());
+            for scene in &scenes {
+                states.push(self.app.scene_is_included(*scene)?);
+            }
+            for unit in &units {
+                states.push(self.app.content_unit_is_included(*unit)?);
+            }
             let include = !states.iter().all(|included| *included);
-            self.app.set_scene_inclusions(&scenes, include)?;
+            self.app
+                .set_manuscript_inclusions(&units, &scenes, include)?;
             self.refresh()?;
-            self.message = format!(
-                "{} {} selected scene{} · text and planning metadata retained",
-                if include { "Included" } else { "Excluded" },
-                scenes.len(),
-                if scenes.len() == 1 { "" } else { "s" }
-            );
+            self.message = if !has_structural_selection && units.is_empty() {
+                format!(
+                    "{} {} selected scene{} · text and planning metadata retained",
+                    if include { "Included" } else { "Excluded" },
+                    scenes.len(),
+                    if scenes.len() == 1 { "" } else { "s" }
+                )
+            } else {
+                format!(
+                    "{} selected outline content · {} Scene(s), {} prose document(s); manuscript text retained",
+                    if include { "Included" } else { "Excluded" },
+                    scenes.len(),
+                    units.len()
+                )
+            };
             return Ok(());
         }
         let Some(row) = outline_rows(self).get(self.selected).cloned() else {
@@ -28870,12 +28949,14 @@ impl AppState {
                 let include = !states.iter().all(|included| *included);
                 let sole_unit_title =
                     (units.len() == 1 && scenes.is_empty()).then(|| units[0].title.clone());
-                for unit in &units {
-                    self.app.set_content_unit_included(unit.id, include)?;
-                }
-                for scene in &scenes {
-                    self.app.set_scene_included(scene.scene.id, include)?;
-                }
+                self.app.set_manuscript_inclusions(
+                    &units.iter().map(|unit| unit.id).collect::<Vec<_>>(),
+                    &scenes
+                        .iter()
+                        .map(|scene| scene.scene.id)
+                        .collect::<Vec<_>>(),
+                    include,
+                )?;
                 self.refresh()?;
                 self.message = match (include, sole_unit_title) {
                     (false, Some(title)) => {
@@ -93481,9 +93562,35 @@ mod tests {
 
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
-        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first_section = app.create_section("Part One", 0).unwrap();
+        let second_section = app.create_section("Part Two", 1).unwrap();
+        let chapter = app
+            .create_chapter(Some(first_section), "Chapter One", 0)
+            .unwrap();
         let opening = app.create_scene(chapter, "Opening", 0).unwrap();
         let later = app.create_scene(chapter, "Later", 1).unwrap();
+        let second_chapter = app
+            .create_chapter(Some(second_section), "Chapter Two", 0)
+            .unwrap();
+        let third = app.create_scene(second_chapter, "Third", 0).unwrap();
+        let first_body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::SectionBody,
+                "Part One prose",
+                Some(first_section),
+                0,
+                None,
+            )
+            .unwrap();
+        let second_body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::SectionBody,
+                "Part Two prose",
+                Some(second_section),
+                0,
+                None,
+            )
+            .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.refresh().unwrap();
         state.switch(Workspace::Outline);
@@ -93564,6 +93671,49 @@ mod tests {
         assert!(recovered.scenes_for_scope("selected").is_err());
         assert!(recovered.focus_manual_pane(1));
         assert_eq!(selected_ids(&recovered), [opening]);
+        for section in [first_section, second_section] {
+            recovered.selected = outline_rows(&recovered)
+                .iter()
+                .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
+                .unwrap();
+            handle(
+                &mut recovered,
+                KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL),
+            )
+            .unwrap();
+        }
+        handle(
+            &mut recovered,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(!recovered.app.scene_is_included(opening).unwrap());
+        assert!(!recovered.app.scene_is_included(later).unwrap());
+        assert!(!recovered.app.scene_is_included(third).unwrap());
+        assert!(!recovered.app.content_unit_is_included(first_body).unwrap());
+        assert!(!recovered.app.content_unit_is_included(second_body).unwrap());
+        assert!(
+            recovered
+                .message
+                .contains("3 Scene(s), 2 prose document(s)")
+        );
+        handle(
+            &mut recovered,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(recovered.app.scene_is_included(opening).unwrap());
+        assert!(recovered.app.scene_is_included(later).unwrap());
+        assert!(recovered.app.scene_is_included(third).unwrap());
+        assert!(recovered.app.content_unit_is_included(first_body).unwrap());
+        assert!(recovered.app.content_unit_is_included(second_body).unwrap());
+        drop(recovered);
+        let reopened = WriterApp::open_project(state.app.project_root()).unwrap();
+        assert!(reopened.scene_is_included(opening).unwrap());
+        assert!(reopened.scene_is_included(later).unwrap());
+        assert!(reopened.scene_is_included(third).unwrap());
+        assert!(reopened.content_unit_is_included(first_body).unwrap());
+        assert!(reopened.content_unit_is_included(second_body).unwrap());
     }
 
     #[test]

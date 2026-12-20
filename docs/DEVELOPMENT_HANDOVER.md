@@ -1,5 +1,23 @@
 # Beta 1 development handover — 20 December 2026
 
+## 20 December follow-up — structural multi-selection publication inclusion
+
+The pane-local Ctrl+Space selection of Sections and Chapters previously had
+no consumer in the Space/Toggle Inclusion action. The action now resolves the
+selected structural branches by stable node identity, gathers descendant
+Scenes plus each selected container's own prose documents, and updates all
+publication inclusion records in one storage transaction. A stale identity
+aborts the entire change; the transaction test verifies rollback when a mixed
+batch contains an invalid scene. Scene-only selection retains its existing
+status wording and behavior.
+
+Targeted verification passed: the production PTY toggles two selected Section
+subtrees and verifies their Scenes and own prose after reopening; the existing
+production scene-only bulk status/inclusion PTY passes; the pane-local
+selection unit passes; the storage atomicity/persistence unit passes; and
+strict Clippy for story-storage, story-app and terminal passes. T4 and human
+acceptance remain outstanding. The change is not packaged yet.
+
 ## 20 December corrective increment — discard restores baseline only when safe
 
 Focused state testing exposed a regression in the prior P0 change: Quit

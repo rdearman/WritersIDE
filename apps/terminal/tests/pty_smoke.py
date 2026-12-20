@@ -279,6 +279,7 @@ def main():
     bulk_recursive_outline = modes == ["bulk-recursive-outline"]
     scene_status_picker = modes == ["scene-status-picker"]
     bulk_scene_status = modes == ["bulk-scene-status"]
+    bulk_outline_inclusion = modes == ["bulk-outline-inclusion"]
     bulk_scene_planned_words = modes == ["bulk-scene-planned-words"]
     bulk_scene_pov = modes == ["bulk-scene-pov"]
     bulk_scene_locations = modes == ["bulk-scene-locations"]
@@ -593,6 +594,7 @@ def main():
         or bulk_recursive_outline
         or scene_status_picker
         or bulk_scene_status
+        or bulk_outline_inclusion
         or manuscript_status_settings
         or scene_planning_fields
         or outliner_columns
@@ -16674,6 +16676,43 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after bulk status assignment")
             print("PTY bulk outline status passed: two selected scenes changed through the shared status chooser and persisted on reopen.")
+            return
+
+        if bulk_outline_inclusion:
+            show_outline_tree_presentation()
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Part One" in row, "up", attempts=8
+            ):
+                raise AssertionError("could not select the first Section")
+            os.write(master, b"\x00")  # Ctrl+Space selects the entire Part One branch.
+            if not wait_for_pane_fragments(1, ("[x]", "Part One"), timeout=2.0):
+                raise AssertionError("Ctrl+Space did not select the first Section: " + repr(current_pane_text(1)))
+            if not move_outline_selection_until_in_pane(
+                1, lambda row: "Part Two" in row, "down", attempts=8
+            ):
+                raise AssertionError("could not select the second Section")
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected structural item(s)",), timeout=2.0):
+                raise AssertionError("the Outliner did not retain both selected Section identities")
+            os.write(master, b" ")
+            if not wait_for_screen_fragments(
+                (b"Excluded selected outline content", b"2 Scene(s)", b"2 prose document(s)"),
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Space did not toggle the selected Sections and their descendants: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after toggling selected Sections")
+            print("PTY selected outline inclusion passed: both Section subtrees were toggled and persisted.")
             return
 
         if bulk_scene_planned_words:

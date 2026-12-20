@@ -6859,6 +6859,80 @@ fn selected_scenes_receive_one_transactional_status_through_the_production_pty()
 
 #[cfg(target_os = "linux")]
 #[test]
+fn selected_outline_containers_toggle_all_descendant_content_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::ContentUnitKind;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Bulk Outline Inclusion Project");
+    let mut app = WriterApp::create_project(&project, "Bulk Outline Inclusion").unwrap();
+    let mut sections = Vec::new();
+    let mut scenes = Vec::new();
+    let mut prose = Vec::new();
+    for (section_index, section_title) in ["Part One", "Part Two"].into_iter().enumerate() {
+        let section = app
+            .create_section(section_title, section_index as u32)
+            .unwrap();
+        let chapter = app
+            .create_chapter(Some(section), &format!("Chapter {}", section_index + 1), 0)
+            .unwrap();
+        scenes.push(
+            app.create_scene(chapter, &format!("Scene {}", section_index + 1), 0)
+                .unwrap(),
+        );
+        prose.push(
+            app.create_content_unit(
+                ContentUnitKind::SectionBody,
+                &format!("{section_title} prose"),
+                Some(section),
+                0,
+                None,
+            )
+            .unwrap(),
+        );
+        sections.push(section);
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("bulk-outline-inclusion")
+        .output()
+        .expect("bulk toggle selected outline subtrees through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "bulk outline inclusion PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    for scene in scenes {
+        assert!(!reopened.scene_is_included(scene).unwrap());
+    }
+    for unit in prose {
+        assert!(!reopened.content_unit_is_included(unit).unwrap());
+    }
+    assert_eq!(reopened.list_structural_nodes().unwrap().len(), 4);
+    for section in sections {
+        assert!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| node.id == section)
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn selected_scenes_receive_a_shared_planned_word_target_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -3430,6 +3430,16 @@ impl WriterApp {
     pub fn set_content_unit_included(&mut self, id: ContentUnitId, included: bool) -> Result<()> {
         Ok(self.store.set_content_unit_included(id, included)?)
     }
+    pub fn set_manuscript_inclusions(
+        &mut self,
+        content_units: &[ContentUnitId],
+        scenes: &[SceneId],
+        included: bool,
+    ) -> Result<()> {
+        Ok(self
+            .store
+            .set_manuscript_inclusions(content_units, scenes, included)?)
+    }
     pub fn rename_content_unit(&mut self, id: ContentUnitId, title: &str) -> Result<()> {
         Ok(self.store.rename_content_unit(id, title)?)
     }
