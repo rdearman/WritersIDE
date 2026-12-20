@@ -9171,8 +9171,10 @@ verifies visible prompt, cancel/preserve, explicit discard, clean close, session
 cleanup and unchanged saved manuscript (1/1, 7.97 s). Existing production PTYs
 for quit Scratch resolution (1/1, 4.37 s), backup-failure close Cancel/override
 (1/1, 6.76 s), and conflict plus Scratch discard on quit (1/1, 8.25 s) also
-pass. Strict terminal Clippy and Python syntax checks pass. Human acceptance
-remains pending; no T4 was run.
+pass. Current-source rechecks also pass for explicit choice after exit-backup
+failure (1/1, 2.53 s) and autosaved-draft discard to the explicit baseline
+without a backup trap (1/1, 4.74 s). Strict terminal Clippy and Python syntax
+checks pass. Human acceptance remains pending; no T4 was run.
 
 The terminal binary unit suite was previously run with four threads on
 application source `6b6125c8`: 816 passed, 18 failed, 4 ignored. Focused reruns
