@@ -1,5 +1,47 @@
 # Beta 1 development handover — 19 December 2026
 
+## 20 December checkpoint — Alpha 185 P0 exit and Spell Check corrections
+
+GitHub #124's P0 report is reproduced in synthetic projects. Before this
+correction, Quit Without Saving called storage-level restore and could refuse
+to exit on external-file divergence; project close used the same blocking
+restore, and a required backup could then fail. Explicit no-save quit now
+abandons the in-memory session without writing a session checkpoint or
+starting another backup, leaving all project files untouched. Close Without
+Saving similarly completes the close without restoring or writing when a
+restore is blocked, and skips the required backup for that explicit choice.
+Normal Save, ordinary backup, and conflict-protection paths remain unchanged.
+Unit and production PTY tests cover both exit and close with an external
+manuscript conflict plus a backup destination rejected as unsafe. The external
+file remains byte-for-byte unchanged. This correction is not yet packaged or
+human accepted; full T4 remains for release qualification.
+
+Alpha 185's Spell Check report is also reproduced. Arrow navigation selected a
+different review finding but did not update the manuscript marker. Navigation
+now follows the selected finding while retaining review focus. Central
+temporary-activity dismissal now clears the diagnostic marker from all panes
+showing that source buffer. A targeted unit verifies the second range, rendered
+yellow span and Escape cleanup; the production PTY exercises second-finding
+navigation, yellow output and activity dismissal. Human acceptance remains
+pending.
+
+Targeted evidence on this working revision: `quit_without_saving` unit group
+(2/2), project-close conflict unit (1/1), production PTY quit with conflict
+and rejected backup destination (1/1), production PTY close with the same
+conditions (1/1), Spell Check follow/clear unit (1/1), Spell Check activity
+Escape PTY (1/1), and Character authoring/save/reopen PTY (1/1). These are
+focused T1/T2 results, not T4. The existing external-conflict review workflow
+also passes its PTY recheck. The `NO_COLOR` environment is explicitly removed
+in the Spell Check color regression because that test asserts actual yellow
+terminal output.
+
+Outstanding #124 hierarchy findings remain: Alt+Shift+Insert Section,
+cross-parent Shift+Arrow movement, Ctrl+Space selection for containers, and
+the visible ownership indentation of scenes under Sections versus Chapters.
+They remain open and are not part of this correction. Other UAT 167/185 gates
+and the complete open issue reconciliation are still outstanding; no human
+acceptance or Beta 1 readiness is claimed.
+
 Alpha 185 is verified from source `fa004ce9d2992d349bebc0555e07ac888c2b78ef`
 at `test-builds/alpha-uat-185-fa004ce`;
 `test-builds/current-test` points there. Launch with

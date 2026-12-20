@@ -240,6 +240,8 @@ def main():
     previous_position = modes == ["previous-position"]
     previous_position_history = modes == ["previous-position-history"]
     external_conflict = modes == ["external-conflict"]
+    external_conflict_quit = modes == ["external-conflict-quit"]
+    external_conflict_close = modes == ["external-conflict-close"]
     project_save_recovery = modes in (["project-save-recovery"], ["project-save-recovery-reopen"])
     scratch_exit_discard = modes == ["quit-scratch-discard"]
     scratch_exit_save = modes == ["quit-scratch-save"]
@@ -9865,6 +9867,18 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             if review_spellcheck_escape:
+                os.write(master, b"\x1b[B")  # Down: follow the second finding
+                if not wait_for_screen_fragments((b"Error 2/2", b"Wrng"), timeout=3.0):
+                    raise AssertionError(
+                        "moving to the second spelling finding did not update the visible manuscript highlight; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                assert_sgr_style_before_any_occurrence(
+                    output,
+                    "Wrng",
+                    43,
+                    "the second spelling finding must be visibly yellow in the manuscript",
+                )
                 os.write(master, b"\x1b")
                 if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
                     raise AssertionError(
@@ -9874,6 +9888,11 @@ def main():
                 if not wait_for_screen_absence(b"Pane 2", timeout=3.0):
                     raise AssertionError(
                         "Escape retained the temporary Spell Check pane; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                if not wait_for_screen_absence(b"> Wrng", timeout=3.0):
+                    raise AssertionError(
+                        "closing Spell Check left its diagnostic highlight in the manuscript; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 request_saved_quit()
@@ -18327,6 +18346,9 @@ def main():
             not section_removal_delete
             and not section_removal_rehome
             and not chapter_removal
+            and not external_conflict
+            and not external_conflict_quit
+            and not external_conflict_close
             and not date_time_unavailable
             and b"Arrival" not in output
         ):
@@ -18477,7 +18499,7 @@ def main():
             print("PTY navigation regression passed: Previous Position returns through populated history once; empty boundary preserves edits and remains saveable.")
             return
 
-        if external_conflict:
+        if external_conflict or external_conflict_quit or external_conflict_close:
             manuscript_path = os.environ["WIDE_PTY_EXTERNAL_MANUSCRIPT"]
             replacement = manuscript_path + ".external-tmp"
             with open(replacement, "w", encoding="utf-8") as manuscript:
@@ -18502,14 +18524,40 @@ def main():
                     "the conflicted editor did not offer an explicit quit-without-saving choice; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"d")
-            if not wait_for_screen_fragments((b"Discard stopped",), timeout=3.0):
-                raise AssertionError("Discard did not explain the external-version conflict")
-            if open(manuscript_path, encoding="utf-8").read() != "External editor version remains on disk.":
-                raise AssertionError("blocked Discard overwrote the external version")
+            if external_conflict_quit:
+                os.write(master, b"d")
+                deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError(
+                        "Quit Without Saving did not exit cleanly after backup failure and external conflict; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                print("PTY conflicted quit passed: Quit Without Saving exits without backup and preserves the external file.")
+                return
+            if external_conflict_close:
+                os.write(master, b"\x1b[21~")  # File menu
+                select_visible_menu_item("Close Project")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Close Without Saving (d)",), timeout=3.0):
+                    raise AssertionError("project close did not offer Close Without Saving")
+                os.write(master, b"d")
+                if not wait_for_screen_fragments((b"Project closed",), timeout=5.0):
+                    raise AssertionError(
+                        "Close Without Saving did not leave the conflicted project; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if open(manuscript_path, encoding="utf-8").read() != "External editor version remains on disk.":
+                    raise AssertionError("project close overwrote the external version")
+                print("PTY project close passed: conflict and backup failure closed safely without changing project files.")
+                return
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments((b"Local unsaved draft.",), timeout=2.0):
-                raise AssertionError("cancelling the blocked Discard lost the local draft")
+                raise AssertionError("cancelling quit lost the local conflict draft")
             open_global_menu_category("Review")
             select_visible_menu_item("Resolve Save Conflict")
             os.write(master, b"\ru")

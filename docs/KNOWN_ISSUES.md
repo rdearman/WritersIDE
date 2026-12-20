@@ -1,5 +1,27 @@
 # Alpha 129 bounded UAT findings (14 December 2026)
 
+## 20 December 2026 — Alpha 185 findings (#124)
+
+Current un-packaged source corrects the P0 Save/Discard/Close trap and Spell
+Check follow/cleanup defects. Explicit Quit Without Saving no longer attempts
+storage restore, session persistence or an exit backup; this leaves existing
+project files untouched and exits even when external edits conflict. Close
+Without Saving also closes without restoring when restoration is unsafe, and
+does not start a required backup for that explicit choice. Normal conflict
+protection and ordinary Save/backup behavior are retained. Synthetic project
+unit and PTY regressions pass for quit and close with an external file change
+and rejected backup destination. Human UAT is pending; not packaged or T4.
+
+Spell Check Up/Down follows the selected finding to the manuscript while
+retaining review focus. Dismissing the activity clears the transient source
+highlight across views of that document. A focused unit and production PTY
+cover second-finding yellow rendering and Escape cleanup. Human UAT is pending.
+
+Still open from #124: Alt+Shift+Insert Section, cross-parent Shift+Arrow
+movement, Ctrl+Space selection of Chapters/Sections, and clear visual
+indentation of Section-owned Scenes versus Chapter-owned Scenes. Do not claim
+these hierarchy regressions are fixed based on the current corrections.
+
 The exact Alpha 128 findings and implementation disposition are tracked in `tools/ALPHA_129_UAT_CHECKLIST.md`. Alpha 129 does not close human acceptance. Outstanding blockers for this corrective set: 128-004/#120 B33 bidirectional subtree transformation; 128-009/#89 selection-based document split/merge. Partial retest remains for 128-001 recursive duplicate failure (not reproduced in targeted storage regression), 128-007 visible active-match highlight/skip behavior, and 128-012 analytics keyboard drill-down/layout. Full T4 is not part of this exploratory Alpha package.
 
 # 14 December 2026 — #111/#114 recursive Scene movement

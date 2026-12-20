@@ -768,6 +768,7 @@ struct AppState {
     command_bindings: CommandBindings,
     context_command_bindings: Vec<ContextCommandBinding>,
     quit_requested: bool,
+    abandon_unsaved_project_changes: bool,
     quit_after_project_save: bool,
     close_after_project_save: bool,
     pending_project_open: Option<PathBuf>,
@@ -1058,6 +1059,7 @@ struct ThesaurusReview {
 struct SpellCheckReview {
     document_title: String,
     origin_pane_id: u64,
+    highlighted_pane_id: Option<u64>,
     origin_workspace: Workspace,
     scene_id: Option<SceneId>,
     content_unit_id: Option<story_core::ContentUnitId>,
@@ -11787,6 +11789,7 @@ impl AppState {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -17790,7 +17793,7 @@ impl AppState {
         path: PathBuf,
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_project_buffers() {
+        if self.editor.has_dirty_project_buffers() && !self.abandon_unsaved_project_changes {
             return Err(
                 "save or discard all project document buffers before changing books".into(),
             );
@@ -17798,7 +17801,9 @@ impl AppState {
         if self.active_challenge.is_some() {
             return Err("finish or quit the active writing challenge before changing books".into());
         }
-        self.save_session()?;
+        if !self.abandon_unsaved_project_changes {
+            self.save_session()?;
+        }
         let (function_bindings, function_warning) = load_bindings_or_default(&path);
         let (command_bindings, command_warning) = load_command_bindings_or_default(&path);
         let context_command_bindings = load_context_command_bindings_or_default(&path).0;
@@ -19472,6 +19477,16 @@ impl AppState {
         };
         let origin_pane_id = *origin_pane_id;
         let source_key = pane.source_key.clone();
+        let spelling_source_key = pane.spelling.as_ref().and_then(|review| {
+            review
+                .scene_id
+                .map(|scene| format!("scene:{scene}"))
+                .or_else(|| {
+                    review
+                        .content_unit_id
+                        .map(|unit| format!("content-unit:{unit}"))
+                })
+        });
         let dirty_unbacked = self.editor.get_buffer(&source_key).is_some_and(|buffer| {
             buffer.dirty
                 && !source_key.starts_with("scene:")
@@ -19486,6 +19501,16 @@ impl AppState {
         }
 
         self.retire_temporary_pane_ids(vec![pane_id])?;
+        if let Some(source_key) = spelling_source_key {
+            // Spell Check marks a range in the shared document buffer while
+            // this temporary activity is open. Dismissing the activity must
+            // remove that marker from every pane displaying the same source.
+            for pane in &mut self.pane_states.panes {
+                if pane.source_key == source_key {
+                    pane.proofreading_highlight = None;
+                }
+            }
+        }
         if let Some(origin) = origin_pane_id
             && self.pane_states.get(origin).is_some()
             && self.pane_states.focused_id() != origin
@@ -21050,6 +21075,13 @@ impl AppState {
         let document = first.document.clone();
         let occurrences = first.occurrences.clone();
         self.menu = None;
+        if let Some(origin) = self.pane_states.get_mut(origin_pane_id) {
+            // Spell Check owns the transient source highlight for the life of
+            // this review. Clear any previous review marker before assigning
+            // the first spelling occurrence so closing the activity can
+            // reliably remove only the current transient state.
+            origin.proofreading_highlight = None;
+        }
         self.open_temporary_activity_buffer(
             "review-language-tools",
             "spellcheck:current".into(),
@@ -21071,6 +21103,7 @@ impl AppState {
             pane.spelling = Some(SpellCheckReview {
                 document_title: document.title,
                 origin_pane_id,
+                highlighted_pane_id: None,
                 origin_workspace,
                 scene_id: document.scene_id,
                 content_unit_id: document.content_unit_id,
@@ -22429,6 +22462,7 @@ impl AppState {
             .and_then(|pane| pane.spelling.as_mut())
         {
             review.jumped_to_source = true;
+            review.highlighted_pane_id = Some(source_pane_id);
         }
         self.message = format!(
             "Highlighted spelling occurrence '{}' at line {}, column {} · manuscript unchanged",
@@ -33000,7 +33034,7 @@ impl AppState {
         self.prompt = value;
         self.prompt_cursor = grapheme_count(&self.prompt);
         self.prompt_selection_anchor = None;
-        self.message = format!("{label} · edit text · Enter saves · Esc cancels");
+        self.message = format!("{label} · Enter adds paragraph · Ctrl+S saves · Esc cancels");
         Ok(())
     }
 
@@ -35670,6 +35704,7 @@ impl AppState {
     }
 
     fn request_quit(&mut self) {
+        self.abandon_unsaved_project_changes = false;
         self.help_panel = None;
         self.command_palette = None;
         self.recent_project_picker = None;
@@ -35730,7 +35765,7 @@ impl AppState {
                 "This temporary project has no permanent location. Keep Work retains it and recovery copies without an explicit Save."
                     .into()
             } else {
-                "Discard may erase outside changes; restores last explicit Save. Keep Work retains recovery copies without an explicit Save.".into()
+                "Quit Without Saving leaves project files unchanged. Keep Work retains recovery copies without an explicit Save.".into()
             };
         } else {
             self.quit_requested = true;
@@ -35749,9 +35784,10 @@ impl AppState {
 
     fn finish_quit_after_scratch_resolution(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
         match self.mode {
-            Some('j') => {
-                self.discard_project_changes_with_scratch(ScratchDiscardPolicy::Discard)?
-            }
+            // Quit Without Saving is deliberately independent of project
+            // restore. A restore can be refused when external files conflict;
+            // that safety refusal must never trap the author in the process.
+            Some('j') => self.abandon_unsaved_project_changes = true,
             Some('w') => self.save_session()?,
             _ => return Err("quit scratch resolution lost its pending action".into()),
         }
@@ -35822,7 +35858,10 @@ impl AppState {
     fn request_project_close_after_confirmation(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor_preferences.backup_on_close && !self.temporary_project {
+        if self.editor_preferences.backup_on_close
+            && !self.temporary_project
+            && !self.abandon_unsaved_project_changes
+        {
             self.mode = Some('z');
             self.prompt = "Verifying project backup before close · Esc cancels close".into();
             self.message =
@@ -35873,12 +35912,12 @@ impl AppState {
             "This temporary project will be removed when closed unless you save a permanent copy."
                 .into()
         } else {
-            "Discard may erase outside changes; restores last explicit Save.".into()
+            "Close Without Saving leaves project files unchanged.".into()
         };
     }
 
     fn close_project_to_start_screen(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_project_buffers() {
+        if self.editor.has_dirty_project_buffers() && !self.abandon_unsaved_project_changes {
             return Err(
                 "save or discard project document buffers before closing the project".into(),
             );
@@ -35888,7 +35927,9 @@ impl AppState {
                 "finish or save the active writing challenge before closing the project".into(),
             );
         }
-        self.save_session()?;
+        if !self.abandon_unsaved_project_changes {
+            self.save_session()?;
+        }
         let discarded_stage =
             is_staged_project(self.app.project_root()).then(|| self.app.project_root().to_owned());
         let _closed_scratch_guard = self.scratch_guard.take();
@@ -48400,7 +48441,9 @@ fn prepare_to_quit(
     if state.active_challenge.is_some() {
         state.finish_active_challenge("quit")?;
     }
-    diagnostics::observe("shutdown-session-checkpoint", || state.save_session())?;
+    if !state.abandon_unsaved_project_changes {
+        diagnostics::observe("shutdown-session-checkpoint", || state.save_session())?;
+    }
     if discard_temporary {
         let project = state.app.project_root();
         if let Some(recent_path) = state.recent_projects_path.as_deref() {
@@ -48930,6 +48973,7 @@ fn run(
                     if should_quit {
                         if pending_backup_transition.is_none()
                             && s.editor_preferences.backup_on_exit
+                            && !s.abandon_unsaved_project_changes
                             && !discard_temporary
                         {
                             if s.active_challenge.is_some() {
@@ -72393,17 +72437,34 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Char('d' | 'D') => {
-                    if let Err(error) = s.discard_project_changes() {
-                        s.message = format!(
-                            "Discard stopped; the project remains open. Resolve the reported conflict or recovery error before retrying: {error}"
-                        );
+                    if let Some(purpose) = s.pending_project_browser.take() {
+                        s.mode = None;
+                        s.prompt.clear();
+                        s.start_file_browser(purpose)?;
+                        s.message =
+                            "Project browser opened · the current project remains unchanged".into();
                         return Ok(false);
+                    }
+                    // The author explicitly chose Discard and Close. Bypass
+                    // automatic close backup/session persistence so a backup
+                    // conflict cannot trap the author after this choice.
+                    // Storage restore is still attempted when safe; if it is
+                    // refused, the existing disk copy is preserved.
+                    s.abandon_unsaved_project_changes = true;
+                    let discard_error = s.discard_project_changes().err();
+                    if let Some(error) = discard_error {
+                        // The explicit Discard-and-Close choice cannot safely
+                        // restore the saved baseline when external files have
+                        // diverged. Preserve every file and finish closing the
+                        // in-memory project instead of trapping the author.
+                        s.abandon_unsaved_project_changes = true;
+                        s.message = format!(
+                            "The saved version could not be restored safely, so no project files were changed. Closing with the existing disk versions preserved: {error}"
+                        );
                     }
                     s.mode = None;
                     s.prompt.clear();
-                    if let Some(purpose) = s.pending_project_browser.take() {
-                        s.start_file_browser(purpose)?;
-                    } else if s.pending_project_open.is_some() {
+                    if s.pending_project_open.is_some() {
                         if let Err(error) = s.request_project_close_after_confirmation() {
                             s.message = format!("Project remains open: {error}");
                         }
@@ -72993,9 +73054,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Char('d' | 'D') => {
                     if s.mode == Some('j') {
-                        s.discard_project_changes_with_scratch(ScratchDiscardPolicy::Discard)?;
+                        // Explicit Discard and Quit is an in-memory operation.
+                        // Storage restore and session persistence can fail on
+                        // the same conflict that made Save unavailable. Exit
+                        // without touching any on-disk project or external file.
+                        s.abandon_unsaved_project_changes = true;
                         s.mode = None;
                         s.prompt.clear();
+                        s.message = "Discarding unsaved in-memory changes and quitting; existing project and external files are unchanged".into();
                         s.quit_requested = true;
                         return Ok(true);
                     }
@@ -73071,11 +73137,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             "Closing project without a verified backup by explicit choice".into();
                     } else {
                         if project_transition {
+                            if closing_project {
+                                s.abandon_unsaved_project_changes = true;
+                            }
                             s.quit_requested = false;
                             s.message =
                                 "Exiting without the requested backup by explicit choice".into();
                             return Ok(false);
                         } else {
+                            s.abandon_unsaved_project_changes = true;
                             s.quit_requested = true;
                             s.message =
                                 "Exiting without the requested backup by explicit choice".into();
@@ -73089,7 +73159,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         if s.mode == Some('q') {
             if s.prompt == QUIT_INSPECTION_FAILED_PROMPT
-                && !matches!(k.code, KeyCode::Esc | KeyCode::Char('k' | 'K'))
+                && !matches!(k.code, KeyCode::Esc | KeyCode::Char('k' | 'K' | 'd' | 'D'))
             {
                 return Ok(false);
             }
@@ -73146,15 +73216,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.enter_quit_scratch_resolution(true);
                         return Ok(false);
                     }
-                    if let Err(error) = s.discard_project_changes() {
-                        s.message = format!(
-                            "Discard stopped; the project remains open. Resolve the reported conflict or recovery error before retrying: {error}"
-                        );
-                        return Ok(false);
-                    }
+                    // Do not call storage restore here. It may fail on an
+                    // external-file or explicit-save conflict, which used to
+                    // trap the author in WIDE. This explicit choice discards
+                    // in-memory edits and exits without changing project
+                    // files; existing disk versions remain available.
+                    s.abandon_unsaved_project_changes = true;
                     s.mode = None;
-                    s.message =
-                        "Project changes discarded · attachments and templates retained".into();
+                    s.message = "Quit without saving · project files left unchanged".into();
                     return Ok(true);
                 }
                 KeyCode::Char('r' | 'R') => {
@@ -73410,19 +73479,24 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         handle_external_reference_key(s, k)?;
         return Ok(false);
     }
-    if let Some((_, id)) = s
-        .command_bindings
-        .iter()
-        .find(|(event, _)| same_keycode(event.code, k.code) && event.modifiers == k.modifiers)
-    {
-        if let Some(command) = command_by_id(id) {
-            dispatch_key_command(s, command)?;
+    let spell_check_owns_escape = k.code == KeyCode::Esc
+        && s.focused_registered_pane()
+            .is_some_and(|pane| pane.spelling.is_some());
+    if !spell_check_owns_escape {
+        if let Some((_, id)) = s
+            .command_bindings
+            .iter()
+            .find(|(event, _)| same_keycode(event.code, k.code) && event.modifiers == k.modifiers)
+        {
+            if let Some(command) = command_by_id(id) {
+                dispatch_key_command(s, command)?;
+            }
+            return Ok(false);
         }
-        return Ok(false);
-    }
-    if let Some(command) = command_for_effective_shortcut(s, k) {
-        dispatch_key_command(s, command)?;
-        return Ok(false);
+        if let Some(command) = command_for_effective_shortcut(s, k) {
+            dispatch_key_command(s, command)?;
+            return Ok(false);
+        }
     }
     if s.workspace == Workspace::Editor && k.code == KeyCode::F(3) {
         s.navigate_search_match(!k.modifiers.contains(KeyModifiers::SHIFT))?;
@@ -73726,12 +73800,43 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     .focused_registered_pane()
                     .and_then(|pane| pane.spelling.as_ref())
                     .map(|review| review.origin_workspace);
-                let target = s
+                let (target, highlighted_pane, source_buffer_id) = s
                     .focused_registered_pane()
                     .and_then(|pane| pane.spelling.as_ref())
-                    .and_then(|review| s.pane_states.get(review.origin_pane_id))
-                    .map(|pane| pane.pane_id);
-                if let Some(target) = target {
+                    .map(|review| {
+                        (
+                            review.origin_pane_id,
+                            review.highlighted_pane_id.unwrap_or(review.origin_pane_id),
+                            review
+                                .scene_id
+                                .map(|scene| format!("scene:{scene}"))
+                                .or_else(|| {
+                                    review
+                                        .content_unit_id
+                                        .map(|unit| format!("content-unit:{unit}"))
+                                }),
+                        )
+                    })
+                    .unwrap_or((s.pane_states.focused_id(), s.pane_states.focused_id(), None));
+                if let Some(target) = s.pane_states.get(target).map(|pane| pane.pane_id) {
+                    let clear_spell_highlight = |s: &mut AppState| {
+                        if let Some(source) = s.pane_states.get_mut(highlighted_pane) {
+                            source.proofreading_highlight = None;
+                        }
+                        // A document may be displayed in more than one pane.
+                        // The diagnostic marker belongs to the shared source
+                        // buffer, so clear it from every view of that buffer,
+                        // even if pane restoration changed the registered pane
+                        // identity while the temporary activity was closed.
+                        if let Some(source_buffer_id) = source_buffer_id.as_deref() {
+                            for pane in &mut s.pane_states.panes {
+                                if pane.source_key == source_buffer_id {
+                                    pane.proofreading_highlight = None;
+                                }
+                            }
+                        }
+                    };
+                    clear_spell_highlight(s);
                     let temporary_review = s.focused_registered_pane().is_some_and(|pane| {
                         matches!(
                             &pane.ownership,
@@ -73761,20 +73866,30 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.switch(workspace);
                         s.message = "Spell Check closed · returned to the originating pane".into();
                     }
+                    // Closing the temporary pane can restore a layout snapshot
+                    // and its pane state. Clear after that restoration too, so
+                    // the activity's yellow marker cannot survive dismissal.
+                    clear_spell_highlight(s);
                 } else {
                     s.message = "The originating manuscript pane is no longer available".into();
                 }
                 return Ok(false);
             }
             KeyCode::Up | KeyCode::Down => {
-                s.select_spelling_occurrence(k.code == KeyCode::Down);
+                if s.select_spelling_occurrence(k.code == KeyCode::Down) {
+                    // Selection in the review pane also follows the matching
+                    // text in its originating manuscript pane. The follow
+                    // operation restores focus to this activity, leaving the
+                    // author free to continue reviewing without pane hops.
+                    s.jump_to_selected_spelling_occurrence()?;
+                }
                 let selected = s
                     .focused_registered_pane()
                     .and_then(|pane| pane.spelling.as_ref())
                     .map(|review| review.selected + 1)
                     .unwrap_or(0);
                 s.message = format!(
-                    "Spelling occurrence {selected} selected · Enter goes to text · Esc manuscript"
+                    "Spelling occurrence {selected} highlighted in manuscript · Enter follows · Esc closes"
                 );
                 return Ok(false);
             }
@@ -86573,6 +86688,95 @@ mod tests {
         assert_eq!(span.style.bg, Some(Color::Yellow));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn spelling_navigation_follows_each_finding_and_clears_highlight_on_escape() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let executable = root.path().join("mock-aspell");
+        fs::write(
+            &executable,
+            "#!/bin/sh\ntext=$(cat)\ncase \"$*\" in *pipe*) case \"$text\" in *Baad*) echo '& Baad 4 1: bad, bead';; *Wrng*) echo '& Wrng 4 1: wrong, wring';; esac;; *) case \"$text\" in *Baad*) echo Baad;; esac; case \"$text\" in *Wrng*) echo Wrng;; esac;; esac\n",
+        )
+        .unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let source = "Baad weather. Wrng night.";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let origin = state.focused_pane_id();
+        state
+            .start_spelling_review_with_engine(UnicodeInspectionScope::CurrentDocument, &executable)
+            .unwrap();
+        let review_id = state.focused_pane_id();
+        assert_ne!(origin, review_id);
+        assert_eq!(
+            state
+                .pane_states
+                .get(origin)
+                .unwrap()
+                .proofreading_highlight
+                .map(|range| (range.start_byte, range.end_byte)),
+            Some((0, 4))
+        );
+
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        let second = source.find("Wrng").unwrap();
+        let source_pane = state.pane_states.get(origin).unwrap();
+        assert_eq!(state.focused_pane_id(), review_id);
+        assert_eq!(
+            source_pane
+                .proofreading_highlight
+                .map(|range| (range.start_byte, range.end_byte)),
+            Some((second, second + "Wrng".len()))
+        );
+        let lines =
+            inactive_editor_render_lines(&mut state.editor, &state.editor_preferences, source_pane)
+                .unwrap();
+        let span = lines[0]
+            .spans
+            .iter()
+            .find(|span| span.content.as_ref() == "Wrng")
+            .expect("the second finding is rendered in the source pane");
+        assert_eq!(span.style.bg, Some(Color::Yellow));
+
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+        assert!(state.message.contains("Activity closed"));
+        assert_eq!(state.focused_pane_id(), origin);
+        assert!(
+            state
+                .pane_states
+                .get(origin)
+                .unwrap()
+                .proofreading_highlight
+                .is_none(),
+            "closing Spell Check removes its transient source highlight; panes: {:?}",
+            state
+                .pane_states
+                .panes
+                .iter()
+                .map(|pane| (
+                    pane.pane_id,
+                    pane.source_key.clone(),
+                    pane.proofreading_highlight
+                ))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .join("\n"),
+            source
+        );
+    }
+
     #[test]
     fn spelling_suggestion_dialogue_applies_the_selected_candidate_and_saves() {
         let root = tempfile::tempdir().unwrap();
@@ -86603,6 +86807,7 @@ mod tests {
         state.focused_registered_pane_mut().unwrap().spelling = Some(SpellCheckReview {
             document_title: "Opening".into(),
             origin_pane_id,
+            highlighted_pane_id: None,
             origin_workspace: Workspace::Editor,
             scene_id: Some(scene),
             content_unit_id: None,
@@ -86709,6 +86914,7 @@ mod tests {
         state.focused_registered_pane_mut().unwrap().spelling = Some(SpellCheckReview {
             document_title: "Opening".into(),
             origin_pane_id,
+            highlighted_pane_id: None,
             origin_workspace: Workspace::Outline,
             scene_id: Some(scene),
             content_unit_id: None,
@@ -86811,6 +87017,7 @@ mod tests {
         state.focused_registered_pane_mut().unwrap().spelling = Some(SpellCheckReview {
             document_title: "Opening".into(),
             origin_pane_id,
+            highlighted_pane_id: None,
             origin_workspace: Workspace::Editor,
             scene_id: Some(scene),
             content_unit_id: None,
@@ -86953,6 +87160,7 @@ mod tests {
         state.focused_registered_pane_mut().unwrap().spelling = Some(SpellCheckReview {
             document_title: "Opening".into(),
             origin_pane_id,
+            highlighted_pane_id: None,
             origin_workspace: Workspace::Editor,
             scene_id: Some(scene),
             content_unit_id: None,
@@ -90293,6 +90501,16 @@ mod tests {
         let scratch = state.editor.get_buffer_mut(&scratch_key).unwrap();
         scratch.replace_lines(vec!["UNSAVED-SCRATCH-COPY".into()]);
         scratch.dirty = true;
+        let external_version = "externally changed while scratch is open";
+        fs::write(
+            state
+                .app
+                .project_root()
+                .join("manuscript")
+                .join(format!("{scene}.md")),
+            external_version,
+        )
+        .unwrap();
 
         assert!(!state.project_has_unsaved_changes());
         assert_eq!(state.editor.dirty_scratch_buffer_count(), 1);
@@ -90367,8 +90585,24 @@ mod tests {
             .unwrap()
         );
         assert!(state.quit_requested);
-        assert_eq!(state.editor.dirty_scratch_buffer_count(), 0);
-        assert_eq!(state.editor.get_buffer(&scratch_key).unwrap().lines(), [""]);
+        assert!(state.abandon_unsaved_project_changes);
+        assert_eq!(state.editor.dirty_scratch_buffer_count(), 1);
+        assert_eq!(
+            state.editor.get_buffer(&scratch_key).unwrap().lines(),
+            ["UNSAVED-SCRATCH-COPY"]
+        );
+        assert_eq!(
+            fs::read_to_string(
+                state
+                    .app
+                    .project_root()
+                    .join("manuscript")
+                    .join(format!("{scene}.md"))
+            )
+            .unwrap(),
+            external_version,
+            "discard and quit must leave a conflicting external manuscript intact"
+        );
     }
 
     #[test]
@@ -90510,6 +90744,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -103772,6 +104007,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -103932,6 +104168,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -104212,6 +104449,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -104376,6 +104614,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -104695,6 +104934,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -104859,6 +105099,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -104943,7 +105184,7 @@ mod tests {
     }
 
     #[test]
-    fn quit_discard_blocks_external_file_conflicts_without_touching_either_version() {
+    fn abandon_unsaved_project_changes_exits_without_touching_external_file_conflicts() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -104993,15 +105234,16 @@ mod tests {
             .unwrap()
         );
         assert!(
-            !handle(
+            handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)
             )
             .unwrap()
         );
-        assert!(state.message.starts_with("Discard stopped"));
-        assert_eq!(state.mode, Some('q'));
+        assert!(state.abandon_unsaved_project_changes);
+        assert_eq!(state.mode, None);
         assert!(state.editor.dirty);
+        assert!(state.message.contains("project files left unchanged"));
         assert_eq!(state.editor.join("\n"), "My in-memory edit");
         assert_eq!(
             fs::read_to_string(project.join("manuscript").join(format!("{scene}.md"))).unwrap(),
@@ -105010,7 +105252,51 @@ mod tests {
     }
 
     #[test]
-    fn quit_without_saving_preserves_disk_and_does_not_require_recovery() {
+    fn close_without_saving_leaves_external_conflict_untouched_and_returns_to_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved version")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state
+            .editor
+            .replace_active(vec!["Local unsaved draft".into()]);
+        state.editor.dirty = true;
+        state.editor_preferences.backup_on_close = true;
+        state.editor_preferences.backup_destination = project
+            .join("forbidden-backup-inside-project")
+            .display()
+            .to_string();
+        fs::write(
+            project.join("manuscript").join(format!("{scene}.md")),
+            "External version",
+        )
+        .unwrap();
+        state.show_project_close_confirmation();
+
+        assert!(
+            !handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)
+            )
+            .unwrap()
+        );
+        assert!(state.temporary_project);
+        assert!(state.message.contains("Project closed"));
+        assert_eq!(
+            fs::read_to_string(project.join("manuscript").join(format!("{scene}.md"))).unwrap(),
+            "External version"
+        );
+        assert!(!project.join("forbidden-backup-inside-project").exists());
+    }
+
+    #[test]
+    fn abandon_unsaved_project_changes_preserves_disk_and_does_not_require_recovery() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -105044,8 +105330,8 @@ mod tests {
             .unwrap()
         );
         assert!(
-            !state.editor.dirty,
-            "discard clears the active buffer's dirty flag"
+            state.editor.dirty,
+            "Quit Without Saving leaves the in-memory version untouched until process exit"
         );
         assert_eq!(
             fs::read_to_string(project.join("manuscript").join(format!("{scene}.md"))).unwrap(),
@@ -107137,6 +107423,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -107518,6 +107805,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -112041,6 +112329,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -112215,6 +112504,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,
@@ -112441,6 +112731,7 @@ mod tests {
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
             quit_requested: false,
+            abandon_unsaved_project_changes: false,
             quit_after_project_save: false,
             close_after_project_save: false,
             pending_project_open: None,

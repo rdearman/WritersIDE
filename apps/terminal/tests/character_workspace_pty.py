@@ -311,6 +311,15 @@ try:
     send(b"\x1b[A\t")  # Restore Ilyra's profile after the new cast member.
     wait("Find the lost atlas", "The Main Thread")
 
+    # A Preferred Name edit must not replace the stable canonical Character
+    # Name. The list uses the preferred display name; persistence keeps both.
+    send(b"\t\x1b[B\t")  # Return to cast list, select Mara, focus dossier.
+    wait("Mara Vale")
+    send(b"\r")
+    wait("Preferred name")
+    send(b"\x01Mara\x13")  # Replace the preferred display name and save.
+    wait("Mara · Supporting")
+
     status = save_and_quit()
     if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
         raise AssertionError(f"reopened terminal exited with status {status}")

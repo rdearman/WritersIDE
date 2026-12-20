@@ -4,6 +4,27 @@
 **Scope:** retained Beta 1 requirements in #120 and linked work; no requirement is downgraded by this triage.  
 **Status vocabulary:** *UAT failed* is the author's observation on Alpha 167; *automated only* means later source/tests do not yet amount to author acceptance; *partial* records a usable part alongside a failure; *accepted* is limited to the explicit human pass noted below.
 
+## Alpha 185 follow-up — current source correction, human retest pending
+
+Alpha 185's #124 report confirms a common activity-lifecycle issue: Spell
+Check navigation had a second selected result while the manuscript retained
+its first transient marker, and generic Escape dismissal retired the activity
+without clearing that marker. The source activity now follows Up/Down to the
+selected finding and clears its shared-buffer highlight when the temporary
+activity is dismissed. A unit checks the exact second byte range, yellow
+render style and cleanup; a production PTY checks terminal yellow output,
+second-finding navigation and Escape. Automated evidence is focused, not T4;
+human acceptance is pending.
+
+The P0 exit finding is addressed in the same lifecycle/data-safety checkpoint:
+Quit Without Saving and Close Without Saving no longer call the storage
+baseline restore when the author's explicit choice is to leave without saving.
+When conflict prevents restoration, the application exits/closes without
+writing project files, session state or a required backup; the external file
+remains unchanged. Tests use disposable projects with an external file
+conflict and rejected backup destinations. This is not permission to weaken
+ordinary conflict or backup checks. The correction is not yet human accepted.
+
 ## Findings register
 
 | ID | Priority | UAT observation and requirement | Current disposition / workstream |

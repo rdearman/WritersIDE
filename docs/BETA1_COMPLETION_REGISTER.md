@@ -4,6 +4,21 @@
 
 **Current packaged UAT:** Alpha 185 source `fa004ce9d2992d349bebc0555e07ac888c2b78ef` at `test-builds/alpha-uat-185-fa004ce`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Locked isolated release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksum checks passed. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the immutable package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. Alpha 183–185 are retained.
 
+**Current source follow-up for Alpha 185 (#124; not yet packaged):** The
+P0 exit trap is corrected for explicit no-save exit and close. When a safe
+restore fails on external-file divergence, the explicit no-save choice now
+leaves project files untouched and exits/closes without requiring session
+checkpoint or backup creation. This does not weaken normal save conflict
+checks. Focused unit and production PTY tests verify the conflict plus rejected
+backup path and byte-for-byte external file preservation. Spell Check Up/Down
+now follows each finding in the source pane while retaining activity focus;
+central activity dismissal removes its transient highlight from every pane
+showing that source buffer. Unit and production PTY evidence verifies the
+second yellow finding and Escape cleanup. This code has not been human tested,
+packaged, or run through full T4. #124's Alt+Shift+Insert, cross-parent
+Shift+Arrow, Ctrl+Space multi-selection and hierarchy-ownership indentation
+findings remain open.
+
 **Alpha 167-09 custom dossier values (Alpha 185; human retest pending):** The Character profile now renders applicable custom metadata names and typed values inline near the profile instructions, including unset values. In narrow panes the summary is omitted to preserve the existing compact layout; the existing Custom Metadata field remains the edit/manage route. A focused unit verifies Gender and a persisted Enum value in the profile projection. The production three-pane Character + Scene Metadata + manuscript PTY creates and assigns `company=House Orin`, verifies it in the visible Character pane, and continues through save/reopen assertions; the existing compact four-pane case also passes. Alpha 185 packages the correction. Human acceptance and full T4 remain open.
 
 **Alpha 167-11/12 shared multiline field editor (Alpha 184; human retest pending):** Synopsis, long metadata and character dossier fields now share visible Shift+Arrow selection and field-scoped Ctrl+Z/Ctrl+Y text history. The production Character PTY verifies multiline copy/cut, undo/redo, replacement, and saved/reopened final dossier text; a unit verifies highlighted selection and field-history isolation. The adjacent synopsis paragraph/save test passes. Targeted only; T4 and author acceptance remain open.

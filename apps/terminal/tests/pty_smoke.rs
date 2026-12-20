@@ -37,12 +37,15 @@ fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() 
     );
     let mara = characters
         .iter()
-        .find(|character| character.name == "Mara Vale")
-        .expect("the character created from the role group is persisted");
+        .find(|character| character.name == "Mara")
+        .expect("the preferred name is the cast-list display name");
     assert_eq!(
         mara.role, "supporting",
         "Insert inherits its selected role group"
     );
+    let mara_record = reopened.get_character(mara.id).unwrap();
+    assert_eq!(mara_record.full_name, "Mara Vale");
+    assert_eq!(mara_record.preferred_name, "Mara");
     let ilyra = characters
         .iter()
         .find(|character| character.name == "Ilyra Sen")
@@ -9632,6 +9635,106 @@ fn external_save_conflict_requires_explicit_resolution_and_preserves_disk_versio
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_quit_without_saving_bypasses_backup_after_external_conflict() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Conflicted Exit Project");
+    let mut app = WriterApp::create_project(&project, "Conflicted Exit Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original saved version.")
+        .unwrap();
+    drop(app);
+    let unsafe_backup = project.join("forbidden-backup-inside-project");
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        format!(
+            "[editor]\nbackup_destination = {:?}\n",
+            unsafe_backup.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let manuscript_path = project.join("manuscript").join(format!("{scene}.md"));
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("external-conflict-quit")
+        .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &manuscript_path)
+        .output()
+        .expect("run the conflict and quit workflow through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "conflicted quit PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(manuscript_path).unwrap(),
+        "External editor version remains on disk."
+    );
+    assert!(!unsafe_backup.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn production_pty_close_without_saving_bypasses_backup_after_external_conflict() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Conflicted Close Project");
+    let mut app = WriterApp::create_project(&project, "Conflicted Close Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original saved version.")
+        .unwrap();
+    drop(app);
+    let unsafe_backup = project.join("forbidden-backup-inside-project");
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        format!(
+            "[editor]\nbackup_on_close = true\nbackup_destination = {:?}\n",
+            unsafe_backup.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let manuscript_path = project.join("manuscript").join(format!("{scene}.md"));
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("external-conflict-close")
+        .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &manuscript_path)
+        .output()
+        .expect("run conflicted project close through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "conflicted close PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(manuscript_path).unwrap(),
+        "External editor version remains on disk."
+    );
+    assert!(!unsafe_backup.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn find_replace_fields_show_focus_caret_and_remain_editable_before_search_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
@@ -13793,14 +13896,14 @@ fn escape_dismisses_spellcheck_activity_and_returns_to_its_author_pane_through_p
     let chapter = app.create_chapter(None, "Opening", 0).unwrap();
     let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
-    app.save_scene_text(scene, Some(&hash), "Baad word.")
+    app.save_scene_text(scene, Some(&hash), "Baad word. Wrng night.")
         .unwrap();
     drop(app);
 
     let mock_aspell = root.path().join("aspell-mock");
     std::fs::write(
         &mock_aspell,
-        "#!/bin/sh\ntext=$(cat)\ncase \"$*\" in *pipe*) case \"$text\" in *Baad*) echo '& Baad 4 1: bad, bead, band, bat';; esac;; *) case \"$text\" in *Baad*) echo Baad;; esac;; esac\n",
+        "#!/bin/sh\ntext=$(cat)\ncase \"$*\" in *pipe*) case \"$text\" in *Baad*) echo '& Baad 4 1: bad, bead, band, bat';; *Wrng*) echo '& Wrng 4 13: wrong, wring';; esac;; *) case \"$text\" in *Baad*) echo Baad;; esac; case \"$text\" in *Wrng*) echo Wrng;; esac;; esac\n",
     )
     .unwrap();
     std::fs::set_permissions(&mock_aspell, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -13813,6 +13916,7 @@ fn escape_dismisses_spellcheck_activity_and_returns_to_its_author_pane_through_p
         .arg(root.path())
         .arg("spellcheck-escape")
         .env("WIDE_ASPELL", &mock_aspell)
+        .env_remove("NO_COLOR")
         .output()
         .expect("dismiss temporary Spell Check through the production Linux PTY");
     assert!(
@@ -13822,7 +13926,10 @@ fn escape_dismisses_spellcheck_activity_and_returns_to_its_author_pane_through_p
         String::from_utf8_lossy(&result.stderr)
     );
     let reopened = WriterApp::open_project(&project).unwrap();
-    assert_eq!(reopened.load_scene_text(scene).unwrap().0, "Baad word.");
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Baad word. Wrng night."
+    );
 }
 
 #[cfg(target_os = "linux")]
