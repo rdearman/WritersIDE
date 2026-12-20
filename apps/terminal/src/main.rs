@@ -35801,20 +35801,11 @@ impl AppState {
 
     fn finish_quit_after_scratch_resolution(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
         match self.mode {
-            // Quit Without Saving is deliberately independent of project
-            // restore. A restore can be refused when external files conflict;
-            // that safety refusal must never trap the author in the process.
-            Some('j') => {
-                self.abandon_unsaved_project_changes = true;
-                self.message = match self.save_session_without_project_buffer_recovery() {
-                    Ok(()) => {
-                        "Quit without saving · discarded manuscript recovery cleared; Scratch recovery retained".into()
-                    }
-                    Err(error) => format!(
-                        "Quit without saving · existing recovery was preserved because the session could not be updated: {error}"
-                    ),
-                };
-            }
+            // The project draft was explicitly discarded before Scratch was
+            // resolved. Restore its baseline if safe; on conflict, the helper
+            // preserves disk versions and filters project recovery while still
+            // allowing this explicit exit to complete.
+            Some('j') => self.discard_project_for_exit(ScratchDiscardPolicy::Preserve),
             Some('w') => self.save_session()?,
             _ => return Err("quit scratch resolution lost its pending action".into()),
         }
@@ -35822,6 +35813,29 @@ impl AppState {
         self.prompt.clear();
         self.quit_requested = true;
         Ok(true)
+    }
+
+    /// Honour an explicit project discard by restoring the last saved
+    /// baseline when storage can do so without overwriting an external edit.
+    /// If conflict detection refuses restoration, preserve the current disk
+    /// versions, clear this project's transient recovery where possible, and
+    /// allow the explicit exit to continue instead of trapping the author.
+    fn discard_project_for_exit(&mut self, scratch_policy: ScratchDiscardPolicy) {
+        self.abandon_unsaved_project_changes = true;
+        match self.discard_project_changes_with_scratch(scratch_policy) {
+            Ok(()) => {}
+            Err(error) => {
+                let recovery = self.save_session_without_project_buffer_recovery();
+                self.message = match recovery {
+                    Ok(()) => format!(
+                        "The saved project baseline could not be restored safely; no further project writes were made, and discarded manuscript recovery was cleared. Exit continues with existing disk versions preserved: {error}"
+                    ),
+                    Err(session_error) => format!(
+                        "The saved project baseline could not be restored safely; no further project writes were made. Existing session recovery was preserved because its update failed. Exit continues with existing disk versions preserved: {error}; session update failed: {session_error}"
+                    ),
+                };
+            }
+        }
     }
 
     fn clear_dirty_scratch_buffers(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -73216,11 +73230,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Char('d' | 'D') => {
                     if s.mode == Some('j') {
-                        // The author has now explicitly discarded both the
-                        // project draft and Scratch changes. Do not restore
-                        // project files (which may conflict with external
-                        // edits), but do replace the session checkpoint so a
-                        // later launch cannot resurrect the discarded draft.
                         s.clear_dirty_scratch_buffers()?;
                         s.finish_quit_after_scratch_resolution()?;
                         return Ok(true);
@@ -73231,10 +73240,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Char('k' | 'K') => {
                     if s.mode == Some('j') {
-                        s.discard_project_changes_with_scratch(ScratchDiscardPolicy::Preserve)?;
-                        s.mode = None;
-                        s.prompt.clear();
-                        s.quit_requested = true;
+                        s.finish_quit_after_scratch_resolution()?;
                         return Ok(true);
                     }
                     s.finish_quit_after_scratch_resolution()?;
@@ -73376,23 +73382,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.enter_quit_scratch_resolution(true);
                         return Ok(false);
                     }
-                    // Do not call storage restore here. It may fail on an
-                    // external-file or explicit-save conflict, which used to
-                    // trap the author in WIDE. This explicit choice discards
-                    // in-memory edits and exits without changing project
-                    // files; existing disk versions remain available. Clear
-                    // this project's transient recovery from the session so
-                    // a later reopen cannot revive the discarded draft.
-                    s.abandon_unsaved_project_changes = true;
+                    // Restore the last explicit baseline when conflict checks
+                    // allow it. If storage refuses because a file changed
+                    // externally, the explicit discard still exits without
+                    // overwriting that file or retaining discarded recovery.
+                    s.discard_project_for_exit(ScratchDiscardPolicy::RequireResolution);
                     s.mode = None;
-                    s.message = match s.save_session_without_project_buffer_recovery() {
-                        Ok(()) => {
-                            "Quit without saving · no further manuscript or asset writes; discarded manuscript recovery cleared".into()
-                        }
-                        Err(error) => format!(
-                            "Quit without saving · no further manuscript or asset writes; existing recovery was preserved because the session could not be updated: {error}"
-                        ),
-                    };
+                    s.prompt.clear();
                     return Ok(true);
                 }
                 KeyCode::Char('r' | 'R') => {
@@ -103305,6 +103301,11 @@ mod tests {
 
         state.mode = Some('j');
         assert!(state.finish_quit_after_scratch_resolution().unwrap());
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "Saved manuscript.",
+            "project discard after Scratch resolution must restore the saved manuscript baseline when safe"
+        );
         let snapshot = read_session_snapshot(
             &project_path.join(".writers-ide/session.json"),
             state.app.get_project().unwrap().id,

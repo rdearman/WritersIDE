@@ -46,16 +46,27 @@ removal and Scratch retention. Both PTYs and the unit pass. This closes the
 stale-draft resurrection path under automated checks only; human acceptance
 remains open.
 
+**P0 safe restore follow-up (20 December):** focused testing found that the
+prior no-save path also left a WIDE-written, uncommitted project version on
+disk when no external conflict existed. Explicit discard now attempts the
+normal conflict-checked restoration of the last explicit baseline. If
+restoration is refused, the exit remains non-blocking, preserves external
+disk versions, and removes this project's transient recovery from session
+state where safe. The previously passing conflict/backup and Scratch PTYs
+still pass, as do the unit checks for baseline restoration and external
+conflict refusal. Human acceptance remains open; this does not claim T4.
+
 **#124 hierarchy UAT follow-up:** production PTY `nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree` passes with real xterm Alt+Shift+Insert input after correcting a stale assertion that expected a Section under a Chapter (disallowed by the approved hierarchy); it verifies insertion at the Chapter's parent and following order. `outline_move_earlier_later_crosses_sections_and_persists_through_the_pty` passes with Shift+Arrow movement across Sections and reopen. This clarifies current automated behavior but does not pass the human Alpha 185 report; author retest remains open.
 
-**Current packaged UAT:** Alpha 188 source `ee64f84d376bdf667b4997fa0e92c0a65db7b3c1` at `test-builds/alpha-uat-188-ee64f84`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Isolated locked release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksums passed. Focused #124 clipboard/import/P0 human retest steps are appended to the checklist. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the immutable package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. The three retained packages are Alpha 186–188.
+**Current packaged UAT:** Alpha 189 source `e0ff26ac6f3b277bfcc6685fb8974afb1b7ec226` at `test-builds/alpha-uat-189-e0ff26a`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Isolated locked release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksums passed. Focused #124 clipboard/import/P0 human retest steps are in its immutable checklist. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. The three retained packages are Alpha 187–189.
 
-**Current source follow-up for Alpha 185 (#124; packaged in Alpha 188):** The
-P0 exit trap is corrected for explicit no-save exit and close. When a safe
-restore fails on external-file divergence, the explicit no-save choice now
-leaves project files untouched, skips another backup, and clears discarded
-manuscript/assembly recovery from the session checkpoint while retaining
-separate Scratch recovery. This does not weaken normal save conflict checks.
+**Current source follow-up for Alpha 185 (#124; packaged in Alpha 188 and
+continued after Alpha 189):** The P0 exit trap is corrected for explicit
+no-save exit and close. Explicit discard restores the last explicit baseline
+when storage conflict checks permit it. On external-file divergence, it
+leaves conflicting project files untouched, skips another backup, clears
+discarded manuscript/assembly recovery where safe, and still allows exit.
+This does not weaken normal save conflict checks.
 Focused unit and production PTY tests verify the conflict plus rejected backup
 path, discarded-draft removal from session recovery, and byte-for-byte
 external file preservation. Spell Check Up/Down

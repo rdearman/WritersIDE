@@ -1,5 +1,29 @@
 # Beta 1 development handover — 19 December 2026
 
+## 20 December corrective increment — discard restores baseline only when safe
+
+Focused state testing exposed a regression in the prior P0 change: Quit
+Without Saving always skipped storage restore, so a project version already
+written to working files by autosave/Save All remained on disk even when
+there was no conflict. Explicit project discard now calls the existing
+conflict-checked restore path. If an external modification or session conflict
+blocks restoration, it does not overwrite that version; it filters discarded
+project buffer recovery where the session can be safely updated and proceeds
+with the requested exit. Scratch resolution (Save, Discard, Keep, Cancel)
+continues to use the same no-trap exit path.
+
+The targeted unit that first reproduced the issue now passes, as do the
+explicit-discard recovery unit, the external session-conflict refusal unit,
+and saved-baseline-vs-newer-working-version unit. A new production PTY writes
+an autosaved working version, chooses Quit Without Saving with an unsafe
+backup destination configured, then reopens the project and verifies exact
+restoration of the prior saved prose; it passes (1/1, 4.53 s). Other PTYs pass
+for external-conflict no-save exit, conflict plus Scratch discard/reopen,
+failed backup exit choice, Scratch Save/Discard/Cancel, and failed
+project-close backup Cancel/override. This is focused automated evidence. The
+Alpha 189 package predates this correction; human acceptance and T4 remain
+pending.
+
 ## 20 December follow-up — clipboard PTY project location and exit assertion
 
 The production terminal regression for bracketed title paste and OSC 52 copy

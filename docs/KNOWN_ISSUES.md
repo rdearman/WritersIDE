@@ -12,6 +12,14 @@ clipboard behavior.
 discarded manuscript/assembly recovery records from the session checkpoint
 without removing separate Scratch recovery. Focused unit and both conflict/
 backup-failure production PTYs pass. Human acceptance remains outstanding.
+On 20 December, a further regression test showed that skipping storage restore
+in every case could leave a WIDE-written working version on disk even when
+there was no external conflict. The current source now tries the normal
+conflict-checked restore first; if that is refused, it preserves the existing
+disk version and continues the explicit exit without restoring discarded
+project recovery where the session file can be safely updated. Baseline,
+conflict-refusal and production conflict/quit PTYs pass; human acceptance
+remains open.
 
 ## 20 December 2026 — Alpha 185 findings (#124)
 

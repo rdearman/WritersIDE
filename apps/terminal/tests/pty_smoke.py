@@ -243,6 +243,7 @@ def main():
     external_conflict_quit = modes == ["external-conflict-quit"]
     external_conflict_quit_scratch = modes == ["external-conflict-quit-scratch"]
     external_conflict_close = modes == ["external-conflict-close"]
+    quit_discard_baseline = modes == ["quit-discard-baseline"]
     project_save_recovery = modes in (["project-save-recovery"], ["project-save-recovery-reopen"])
     scratch_exit_discard = modes == ["quit-scratch-discard"]
     scratch_exit_save = modes == ["quit-scratch-save"]
@@ -18390,6 +18391,7 @@ def main():
             and not external_conflict_quit
             and not external_conflict_quit_scratch
             and not external_conflict_close
+            and not quit_discard_baseline
             and not date_time_unavailable
             and b"Arrival" not in output
         ):
@@ -18538,6 +18540,37 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after populated-history navigation")
             print("PTY navigation regression passed: Previous Position returns through populated history once; empty boundary preserves edits and remains saveable.")
+            return
+
+        if quit_discard_baseline:
+            manuscript_path = os.environ["WIDE_PTY_WORKING_MANUSCRIPT"]
+            baseline = open(manuscript_path, encoding="utf-8").read()
+            os.write(master, b"LOCAL-WORKING-VERSION")
+            deadline = time.monotonic() + 8.0
+            while time.monotonic() < deadline:
+                read_for(0.1)
+                if open(manuscript_path, encoding="utf-8").read() != baseline:
+                    break
+            else:
+                raise AssertionError("the production editor did not persist the test working version before discard")
+            os.write(master, b"\x11")  # Ctrl+Q
+            if not wait_for_screen_fragments((b"Quit Without Saving (d)",), timeout=3.0):
+                raise AssertionError("the dirty editor did not offer Quit Without Saving")
+            os.write(master, b"d")
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError(
+                    "Quit Without Saving did not exit after restoring the safe baseline; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            if open(manuscript_path, encoding="utf-8").read() != baseline:
+                raise AssertionError("explicit discard did not restore the last saved manuscript baseline")
+            print("PTY no-save discard passed: a saved baseline was restored after an autosaved working version.")
             return
 
         if external_conflict or external_conflict_quit or external_conflict_quit_scratch or external_conflict_close:

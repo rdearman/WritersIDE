@@ -9630,6 +9630,59 @@ fn date_time_insertion_without_an_active_document_is_rejected_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_discard_restores_saved_baseline_after_autosave_without_backup_trap() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Discard Baseline Project");
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut app = WriterApp::create_project(&project, "Discard Baseline Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original saved version.")
+        .unwrap();
+    drop(app);
+
+    let unsafe_destination = project.join("forbidden-backups");
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        format!(
+            "[editor]\nbackup_destination = {:?}\n",
+            unsafe_destination.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let manuscript_path = project.join("manuscript").join(format!("{scene}.md"));
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("quit-discard-baseline")
+        .env("WIDE_PTY_WORKING_MANUSCRIPT", &manuscript_path)
+        .output()
+        .expect("exercise autosave followed by explicit discard through the production PTY");
+    assert!(
+        result.status.success(),
+        "baseline discard PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(!unsafe_destination.exists());
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Original saved version."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn external_save_conflict_requires_explicit_resolution_and_preserves_disk_version_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
