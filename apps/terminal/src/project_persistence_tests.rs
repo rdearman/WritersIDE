@@ -421,7 +421,7 @@ fn external_asset_changes_require_confirmation_before_leaving_project() {
         assert!(
             state
                 .message
-                .starts_with("Discard may erase outside changes"),
+                .starts_with("Quit Without Saving leaves project files unchanged"),
             "{change}"
         );
         key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
@@ -430,7 +430,7 @@ fn external_asset_changes_require_confirmation_before_leaving_project() {
         assert!(
             state
                 .message
-                .starts_with("Discard may erase outside changes"),
+                .starts_with("Close Without Saving leaves project files unchanged"),
             "{change}"
         );
         key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
@@ -438,6 +438,12 @@ fn external_asset_changes_require_confirmation_before_leaving_project() {
             .dispatch_registered_command_id("file.new-project")
             .unwrap();
         assert_eq!(state.mode, Some('X'), "{change}");
+        assert!(
+            state
+                .message
+                .starts_with("Close Without Saving leaves project files unchanged"),
+            "{change}"
+        );
         key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
         let target = directory.path().join("target");
         drop(WriterApp::create_project(&target, "Target").unwrap());
@@ -481,13 +487,13 @@ fn quit_reports_failure_to_inspect_project_files() {
     assert!(!state.quit_requested);
     assert!(state.message.contains("Could not check project changes"));
     assert_eq!(state.prompt, QUIT_INSPECTION_FAILED_PROMPT);
-    assert!(!key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE));
+    assert!(state.prompt.contains("Quit Without Saving (d)"));
     assert!(!key(&mut state, KeyCode::Char('s'), KeyModifiers::NONE));
     assert_eq!(state.mode, Some('q'));
-    assert!(key(&mut state, KeyCode::Char('k'), KeyModifiers::NONE));
+    assert!(key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE));
     prepare_to_quit(&mut state, false).unwrap();
     assert!(root.join("attachments/link").is_symlink());
-    assert!(state.request_close_project().is_err());
+    assert!(state.message.contains("existing disk versions preserved"));
 }
 
 #[test]

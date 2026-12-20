@@ -104,7 +104,8 @@ fn autosave_failure_message(error: &dyn std::error::Error) -> String {
 
 const RECOVERED_MANUSCRIPT_NOTICE: &str =
     "Recovered copies: Buffer > Switch Buffer. Compare with current documents.";
-const QUIT_INSPECTION_FAILED_PROMPT: &str = "Keep Work (k) · Cancel (Esc)";
+const QUIT_INSPECTION_FAILED_PROMPT: &str =
+    "Keep Work (k) · Quit Without Saving (d) · Cancel (Esc)";
 const QUIT_SCRATCH_RESOLUTION_PROMPT: &str =
     "Save Scratch (s) · Keep Scratch (k) · Discard Scratch (d) · Cancel (Esc)";
 

@@ -9231,3 +9231,15 @@ The existing P0 backup/save/discard/quit work remains the highest-priority
 release blocker. Alpha 192 is still the latest packaged UAT; its exact revision
 and package verification are recorded above. This follow-up is not in Alpha
 192.
+
+## 20 December follow-up — inspection-failure exit and persistence regression
+
+The changed project-persistence test group now passes 43/43 on the current
+worktree. Two previous assertions were stale: external attachment changes
+require transition confirmation without being counted as an in-memory dirty
+buffer, and a failed filesystem inspection offers a visible **Quit Without
+Saving** choice alongside Keep Work and Cancel. The latter uses the existing
+explicit no-save path; its test verifies that the external symlink remains
+present after exit preparation. This is affected-crate evidence, not T4, and
+human acceptance of the P0 conflict / save / discard / quit journey remains
+open.
