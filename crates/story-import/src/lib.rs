@@ -150,6 +150,7 @@ pub enum SourceType {
     Docx,
     Rtf,
     Odt,
+    Html,
     Epub,
     Unknown(String),
 }
@@ -1740,6 +1741,7 @@ pub fn inspect_manuscript(path: impl AsRef<Path>) -> Result<ManuscriptStaging, I
         "docx" => SourceType::Docx,
         "rtf" => SourceType::Rtf,
         "odt" => SourceType::Odt,
+        "html" | "htm" => SourceType::Html,
         "epub" => SourceType::Epub,
         _ => return Err(ImportError::UnsupportedFormat(extension)),
     };
@@ -1844,6 +1846,23 @@ pub fn inspect_manuscript(path: impl AsRef<Path>) -> Result<ManuscriptStaging, I
             staging.unsupported.push(
                 "RTF formatting, embedded objects, comments, and tracked changes require review"
                     .into(),
+            );
+        }
+        SourceType::Html => {
+            let source = String::from_utf8(bytes)
+                .map_err(|error| ImportError::InvalidEncoding(error.to_string()))?;
+            staging.units.push(ManuscriptUnit {
+                source_document_id: format!("html:{}:0", &fingerprint[..16]),
+                title: staging.title.clone(),
+                heading_level: None,
+                body_markdown: html_to_text(&source),
+                unsupported: vec![
+                    "HTML styling, links, embedded media, and document structure are not preserved"
+                        .into(),
+                ],
+            });
+            staging.unsupported.push(
+                "HTML is imported as plain prose; review headings, links, lists, and media".into(),
             );
         }
         SourceType::Epub => {
@@ -5098,6 +5117,23 @@ mod tests {
         assert!(staged.units[0].body_markdown.contains("— world"));
         assert!(!staged.units[0].body_markdown.contains("Times"));
         assert!(!staged.unsupported.is_empty());
+    }
+
+    #[test]
+    fn html_and_htm_staging_extracts_prose_and_reports_lost_markup() {
+        let directory = tempfile::tempdir().unwrap();
+        for filename in ["draft.html", "notes.HTM"] {
+            let path = directory.path().join(filename);
+            let source = "<!doctype html><html><head><title>Ignored</title></head><body><h1>Opening</h1><p>Élodie &amp; Sam.</p></body></html>";
+            std::fs::write(&path, source).unwrap();
+            let staged = inspect_manuscript(&path).unwrap();
+            assert_eq!(staged.source_type, SourceType::Html);
+            assert_eq!(staged.units.len(), 1);
+            assert!(staged.units[0].body_markdown.contains("Opening"));
+            assert!(staged.units[0].body_markdown.contains("Élodie & Sam."));
+            assert!(!staged.unsupported.is_empty());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+        }
     }
 
     #[test]

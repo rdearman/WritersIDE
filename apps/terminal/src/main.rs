@@ -1342,7 +1342,7 @@ struct FileBrowserState {
     overwrite_confirmed: bool,
     compile_profile: Option<story_app::ScrivenerEditionProfile>,
     org_import_mode: story_import::OrgImportMode,
-    text_import_preview: Option<story_import::TextDocumentPreview>,
+    text_import_preview: Option<story_import::ManuscriptStaging>,
     preview_scroll: usize,
     show_hidden: bool,
     path_editing: bool,
@@ -15950,7 +15950,7 @@ impl AppState {
             "Choose a writable parent · Tab to the folder name · Enter selects this destination"
                 .into()
         } else if purpose == FileBrowserPurpose::ImportDocument {
-            "This dialogue previews TXT, Markdown, and Org only · other import formats are unavailable here".into()
+            "Import supports TXT/Markdown/Org, DOCX, RTF, ODT, HTML/HTM and EPUB · legacy DOC unavailable".into()
         } else if purpose == FileBrowserPurpose::OpenProject {
             "Choose a Writer's IDE project · Enter opens a project or browses a folder · Esc cancels".into()
         } else {
@@ -16317,7 +16317,7 @@ impl AppState {
                     browser.preview_scroll = browser.preview_scroll.saturating_add(10)
                 }
                 KeyCode::F(2) | KeyCode::Char('o')
-                    if preview.format == story_import::TextDocumentFormat::Org
+                    if preview.source_type == story_import::SourceType::Org
                         && (key.code == KeyCode::F(2) || key.modifiers == KeyModifiers::ALT) =>
                 {
                     browser.org_import_mode = match browser.org_import_mode {
@@ -16338,7 +16338,8 @@ impl AppState {
                             browser.org_import_mode,
                         ) {
                             Ok(next) => {
-                                browser.text_import_preview = Some(next);
+                                browser.text_import_preview =
+                                    Some(manuscript_staging_from_text_preview(next));
                                 browser.preview_scroll = 0;
                             }
                             Err(error) => {
@@ -16358,43 +16359,7 @@ impl AppState {
                         .text_import_preview
                         .take()
                         .ok_or("import preview disappeared")?;
-                    let story_import::TextDocumentPreview {
-                        format,
-                        source_path,
-                        source_fingerprint,
-                        title,
-                        units,
-                        warnings,
-                        unsupported,
-                    } = preview;
-                    let source_type = match format {
-                        story_import::TextDocumentFormat::PlainText => {
-                            story_import::SourceType::PlainText
-                        }
-                        story_import::TextDocumentFormat::Markdown => {
-                            story_import::SourceType::Markdown
-                        }
-                        story_import::TextDocumentFormat::Org => story_import::SourceType::Org,
-                    };
-                    let staging = story_import::ManuscriptStaging {
-                        source_type,
-                        source_path,
-                        source_fingerprint,
-                        title,
-                        units: units
-                            .into_iter()
-                            .map(|unit| story_import::ManuscriptUnit {
-                                source_document_id: unit.source_document_id,
-                                title: unit.title,
-                                heading_level: unit.heading_level,
-                                body_markdown: unit.body_markdown,
-                                unsupported: Vec::new(),
-                            })
-                            .collect(),
-                        warnings,
-                        unsupported,
-                    };
-                    match self.app.import_staged_manuscript(&staging) {
+                    match self.app.import_staged_manuscript(&preview) {
                         Ok((run, scenes)) => {
                             self.refresh()?;
                             self.file_browser = None;
@@ -16415,7 +16380,7 @@ impl AppState {
                             } else {
                                 format!(
                                     "Imported {} unit(s) · {} scene(s) · run {run} · source unchanged",
-                                    staging.units.len(),
+                                    preview.units.len(),
                                     scenes.len()
                                 )
                             };
@@ -17046,8 +17011,7 @@ impl AppState {
                             self.retain_file_browser(browser);
                             return Ok(());
                         };
-                        match story_import::inspect_text_document(&source, browser.org_import_mode)
-                        {
+                        match story_import::inspect_manuscript(&source) {
                             Ok(preview) => {
                                 let words = preview
                                     .units
@@ -58792,11 +58756,12 @@ fn file_browser_entries_for_purpose(
         FileBrowserPurpose::OpenTextFile => {
             Some(&["txt", "text", "md", "markdown", "mdown", "org"])
         }
-        // These are the formats the current interactive import flow actually
-        // previews. Other service formats need preview integration first.
-        FileBrowserPurpose::ImportDocument => {
-            Some(&["txt", "text", "md", "markdown", "mdown", "org"])
-        }
+        // Keep this list aligned with inspect_manuscript, the handler used by
+        // the interactive preview/import flow. Legacy .doc is not supported.
+        FileBrowserPurpose::ImportDocument => Some(&[
+            "txt", "text", "md", "markdown", "mdown", "org", "docx", "rtf", "odt", "html", "htm",
+            "epub",
+        ]),
         _ => None,
     };
     if let Some(supported_extensions) = supported_extensions {
@@ -59489,7 +59454,7 @@ fn draw_new_project_dialog(
 fn draw_text_import_preview(
     frame: &mut ratatui::Frame<'_>,
     browser: &FileBrowserState,
-    preview: &story_import::TextDocumentPreview,
+    preview: &story_import::ManuscriptStaging,
 ) {
     let area = diagnostics::workspace_area(frame.area());
     if area.width < 30 || area.height < 8 {
@@ -59515,7 +59480,7 @@ fn draw_text_import_preview(
         format!("Source: {}", preview.source_path),
         format!(
             "Format: {:?} · {} unit(s) · about {words} words",
-            preview.format,
+            preview.source_type,
             preview.units.len()
         ),
         format!(
@@ -59527,7 +59492,7 @@ fn draw_text_import_preview(
                 .collect::<String>()
         ),
     ];
-    if preview.format == story_import::TextDocumentFormat::Org {
+    if preview.source_type == story_import::SourceType::Org {
         lines.push(format!("Org import mode: {mode} · Alt+O changes mode"));
     }
     lines.push("Proposed content".into());
@@ -59577,12 +59542,46 @@ fn draw_text_import_preview(
             .wrap(Wrap { trim: true }),
         chunks[0],
     );
+    let footer = if preview.source_type == story_import::SourceType::Org {
+        "Enter Import · ↑/↓ scroll · Alt+O Org mode · Esc back to files"
+    } else {
+        "Enter Import · ↑/↓ scroll · Esc back to files"
+    };
     frame.render_widget(
-        Paragraph::new("Enter Import · ↑/↓ scroll · Alt+O Org mode · Esc back to files")
+        Paragraph::new(footer)
             .wrap(Wrap { trim: true })
             .style(Style::default().fg(Color::Yellow)),
         chunks[1],
     );
+}
+
+fn manuscript_staging_from_text_preview(
+    preview: story_import::TextDocumentPreview,
+) -> story_import::ManuscriptStaging {
+    let source_type = match preview.format {
+        story_import::TextDocumentFormat::PlainText => story_import::SourceType::PlainText,
+        story_import::TextDocumentFormat::Markdown => story_import::SourceType::Markdown,
+        story_import::TextDocumentFormat::Org => story_import::SourceType::Org,
+    };
+    story_import::ManuscriptStaging {
+        source_type,
+        source_path: preview.source_path,
+        source_fingerprint: preview.source_fingerprint,
+        title: preview.title,
+        units: preview
+            .units
+            .into_iter()
+            .map(|unit| story_import::ManuscriptUnit {
+                source_document_id: unit.source_document_id,
+                title: unit.title,
+                heading_level: unit.heading_level,
+                body_markdown: unit.body_markdown,
+                unsupported: Vec::new(),
+            })
+            .collect(),
+        warnings: preview.warnings,
+        unsupported: preview.unsupported,
+    }
 }
 
 fn draw_keybinding_manager_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
@@ -81117,7 +81116,7 @@ mod tests {
 
         handle(&mut state, KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE)).unwrap();
 
-        assert!(state.file_browser.is_none());
+        assert!(state.file_browser.is_none(), "{}", state.message);
         assert!(state.scrivener_import.is_none());
         assert_eq!(state.workspace, Workspace::Outline);
         assert_eq!(state.app.get_project().unwrap().title, "Windows Regression");
@@ -116310,6 +116309,10 @@ mod tests {
             "paper.docx",
             "legacy.doc",
             "page.html",
+            "page.HTM",
+            "memo.rtf",
+            "open.odt",
+            "book.epub",
             "archive.zip",
         ] {
             fs::write(root.path().join(name), "fixture").unwrap();
@@ -116340,12 +116343,22 @@ mod tests {
             .collect::<BTreeSet<_>>();
         assert_eq!(
             import_names,
-            BTreeSet::from(["draft.MD", "nested-folder", "notes.txt", "outline.org"])
+            BTreeSet::from([
+                "book.epub",
+                "draft.MD",
+                "memo.rtf",
+                "nested-folder",
+                "notes.txt",
+                "open.odt",
+                "outline.org",
+                "page.HTM",
+                "page.html",
+                "paper.docx",
+            ])
         );
 
-        // The current interactive Import Document handler calls
-        // inspect_text_document; do not advertise formats that it rejects.
-        for name in ["paper.docx", "legacy.doc", "page.html", "archive.zip"] {
+        // DOCX and HTML have an inspection path; legacy DOC has no parser.
+        for name in ["legacy.doc", "archive.zip"] {
             assert!(!import_names.contains(name));
         }
     }
@@ -117140,6 +117153,59 @@ mod tests {
             "The door opens."
         );
         assert_eq!(fs::read(source).unwrap(), original);
+    }
+
+    #[test]
+    fn import_dialog_previews_and_imports_html_through_shared_staging_service() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let app = WriterApp::create_project(&project, "Novel").unwrap();
+        let source = directory.path().join("chapter.HTM");
+        fs::write(
+            &source,
+            "<html><body><h1>Opening</h1><p>Élodie &amp; Sam.</p></body></html>",
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("file.import-document")
+            .unwrap();
+        let browser = state.file_browser.as_mut().unwrap();
+        browser.current_dir = directory.path().to_owned();
+        browser.entries = file_browser_entries_for_purpose(
+            directory.path(),
+            false,
+            FileBrowserPurpose::ImportDocument,
+        )
+        .unwrap();
+        browser.selected = browser
+            .entries
+            .iter()
+            .position(|(name, is_dir)| name == "chapter.HTM" && !is_dir)
+            .unwrap();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .unwrap();
+        assert!(state.message.contains("Import preview: 1 unit"));
+        let preview = state
+            .file_browser
+            .as_ref()
+            .unwrap()
+            .text_import_preview
+            .as_ref()
+            .unwrap();
+        assert_eq!(preview.source_type, story_import::SourceType::Html);
+        assert!(!preview.unsupported.is_empty());
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert!(state.file_browser.is_none(), "{}", state.message);
+        let imported = state.app.list_scenes(false).unwrap();
+        assert_eq!(imported.len(), 1);
+        assert_eq!(
+            state.app.load_scene_text(imported[0].scene.id).unwrap().0,
+            "Opening\n\nÉlodie & Sam."
+        );
     }
 
     #[test]

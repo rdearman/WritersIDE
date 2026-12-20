@@ -7162,6 +7162,7 @@ impl WriterApp {
             story_import::SourceType::Docx => "docx",
             story_import::SourceType::Rtf => "rtf",
             story_import::SourceType::Odt => "odt",
+            story_import::SourceType::Html => "html",
             story_import::SourceType::Epub => "epub",
             _ => {
                 return Err(AppError::Domain(

@@ -2,16 +2,20 @@
 
 **Controlling scope:** GitHub issue [#120](https://github.com/rdearman/WritersIDE/issues/120), supplemented by the author-approved amendments in [#105](https://github.com/rdearman/WritersIDE/issues/105), [#121](https://github.com/rdearman/WritersIDE/issues/121), and [#3](https://github.com/rdearman/WritersIDE/issues/3). This register does not change scope. Recursive Scene descendants, B22–25, B29–30, B32 (except B31/B33), B34, B37–39, B41–43, B45, B47–51 except the narrowly authorized basic image insertion, B53–55, B58, and B60–66 remain deferred per #120 unless a later explicit decision retains a subset.
 
-**Alpha 186 follow-up (20 December):** terminal clipboard guidance now separates
-WIDE internal Ctrl+V from host-terminal paste; production bracketed-paste and
-cross-pane copy/paste tests pass. Open Text File and Import Document filters
-now reflect what their handlers currently accept. The interactive import
-dialogue still lacks DOCX/RTF/ODT integration, legacy DOC, and HTML/HTM; this
-is a functional gap, not just a filter issue. A focused Outliner unit verifies
-pane-local Ctrl+Space Section/Chapter selection and parent-visible indentation;
-bulk commands do not yet consume selected structural IDs. These checks are
-targeted, not T4 or human acceptance. See the current handover and known-issue
-register for exact limitations.
+**Alpha 186 follow-up (20 December):** Import Document now reuses the shared
+`inspect_manuscript` staging service and filters case-insensitively to handled
+TXT/text, Markdown, Org, DOCX, RTF, ODT, HTML/HTM, and EPUB files. HTML/HTM is
+plain-prose extraction with explicit fidelity warnings; legacy binary DOC
+remains unsupported and is excluded. Existing DOCX/RTF/ODT/EPUB paths are now
+available in the terminal preview/import flow, but complete fidelity and
+human acceptance are not established. Focused importer (48/48), terminal HTML
+preview/import and filter tests pass. Clipboard guidance remains: Ctrl+V is
+WIDE internal clipboard; terminal host paste commonly uses Shift+Insert. T2
+bracketed host-paste and internal clipboard tests pass, while author's terminal
+behavior awaits acceptance. The P0 conflict-safe explicit no-save exit PTYs
+also pass; human acceptance remains required. Outliner structural selection is
+visible and pane-local but not consumed by every bulk command. These are
+targeted checks, not T4. See handover and known issues.
 
 **Current packaged UAT:** Alpha 186 source `99fa6883111bf54c31eb5a4500349a175a9c03f2` at `test-builds/alpha-uat-186-99fa688`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Locked isolated release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksum checks passed. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the immutable package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. Alpha 184–186 are retained.
 

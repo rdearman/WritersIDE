@@ -2,23 +2,31 @@
 
 ## 20 December 2026 — Alpha 185 findings (#124)
 
-The 20 December 14:41 amendment adds clipboard and file-dialog findings.
-Current-source follow-up now filters Open Text File and Import Document to
-extensions their interactive handlers accept, and explains that Ctrl+V uses
-WIDE's internal clipboard while desktop paste must be delivered by the
-terminal (commonly Shift+Insert). Bracketed multiline terminal paste and
-production cross-pane copy/paste tests pass. This is targeted Linux PTY
-evidence; host-terminal key translation still requires author retest.
+The 14:41 clipboard finding is classified by event route: Ctrl+V inserts the
+WIDE internal clipboard; desktop paste arrives through the terminal's paste
+protocol (commonly Shift+Insert). Existing guidance distinguishes them and
+retains Shift+Insert. Targeted Linux PTYs pass for bracketed multiline host
+paste, internal copy/paste, and cross-pane clipboard. Exact behavior in the
+author's terminal remains a human acceptance check; terminal key translation
+has not been shown to be an application defect.
 
-Remaining import gap: the Import Document dialogue handles TXT/text,
-Markdown, and Org only. The underlying `story-import::inspect_manuscript`
-supports DOCX, RTF, ODT, and EPUB, but this dialogue does not use it. Legacy
-DOC and HTML/HTM are not supported by the current interactive import path.
-The requested formats therefore represent missing UI/backend integration,
-not a file-filter-only problem. No claims of complete import fidelity are
-made. Outliner follow-up supports pane-local structural Ctrl+Space selection
-and visible hierarchy indentation, but bulk commands do not yet consume the
-structural selection set; treat container multi-selection as partial.
+The shared Import Document dialogue now uses `inspect_manuscript` rather than
+the narrower text-only inspector, and its case-insensitive filter advertises
+only formats with an actual handler: TXT/text, Markdown, Org, DOCX, RTF, ODT,
+HTML/HTM, and EPUB. HTML is imported as plain prose with explicit fidelity
+warnings; existing DOCX/RTF/ODT/EPUB inspectors are reused. Legacy binary DOC
+has no parser and is intentionally omitted from the picker. This closes the
+reported filter mismatch and connects existing supported import service
+formats to the dialogue; it does not establish complete format fidelity or
+support for DOC. Focused terminal preview/import and importer tests pass.
+
+The P0 conflict-safe explicit Save/Discard/Quit correction remains the
+highest-priority release concern: synthetic unit/PTY checks show that explicit
+no-save close and quit leave conflicting project files untouched and exit
+without invoking a failing backup, while normal conflict checks remain. Human
+acceptance is pending. The Ctrl+Space container selection set remains visible
+and pane-local but is not consumed by every bulk command; structural
+multi-selection is partial.
 
 Alpha 186 packages the P0 Save/Discard/Close and Spell Check follow/cleanup
 corrections. Explicit Quit Without Saving no longer attempts

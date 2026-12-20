@@ -13,15 +13,25 @@ recheck took 145.94 seconds; an earlier run failed at the Outline-return
 step, but the diagnostic rerun passed. Cause of that intermittent result is
 not established.
 
-The shared browser now filters Open Text File and Import Document entries by
-the formats their current handlers accept, while keeping directories
-navigable. A targeted unit verifies case-insensitive filters. Import Document
-still previews only TXT/text, Markdown, and Org. `story-import` has a lower
-level inspector for DOCX, RTF, ODT, and EPUB, but the interactive dialogue is
-not wired to it; legacy DOC and HTML/HTM import are also absent. This is
-unfinished import functionality, not merely a file-picker defect, and remains
-open against the agreed import scope. Current dialogue output names this
-limitation to prevent selecting formats that the preview rejects.
+The shared browser filters Open Text File and Import Document entries by the
+formats their handlers accept. Import Document now routes through the common
+`inspect_manuscript` staging API, exposing its DOCX, RTF, ODT, and EPUB
+support, plus TXT/text, Markdown, and Org. HTML/HTM uses plain-prose extraction
+and reports styling, links, media, and structure as unsupported. Legacy binary
+DOC has no parser and is excluded. This resolves the incorrect filter and
+missing UI integration for existing import handlers, but not full fidelity or
+the legacy DOC requirement. Focused coverage: importer crate 48/48; terminal
+case-insensitive filter and HTML preview/import pass; app text/Org staging
+test passes. T4 was not run and human acceptance remains pending.
+
+Clipboard routing is also covered: Ctrl+V inserts WIDE's internal clipboard;
+terminal host-paste protocol (usually Shift+Insert) remains the supported
+desktop paste route and is still explained in UI feedback. Production
+bracketed-paste PTY, internal multiline clipboard unit, and the previously
+recorded cross-pane clipboard PTY pass. Host-specific translation awaits
+author retest. The P0 conflict-safe explicit no-save exit and close tests were
+re-run in the same checkpoint (two targeted PTYs pass); this is not human
+acceptance or T4.
 
 This working tree also completes pane-local structural selection and
 hierarchy-aware Outliner indentation from #124: Ctrl+Space visibly selects
