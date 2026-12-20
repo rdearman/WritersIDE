@@ -1,17 +1,20 @@
 # Current checkpoint — 20 December 2026
 
-Alpha 189 was packaged from source `e0ff26ac6f3b277bfcc6685fb8974afb1b7ec226`
-at `test-builds/alpha-uat-189-e0ff26a`; `current-test` points to it. The
-package adds targeted P0 conflict/backup/discard/quit and 20 December #124
-clipboard/import retests. Production PTYs now cover conflict plus dirty
-Scratch discard, external-file preservation and no stale session recovery.
-The isolated release build, package smoke, sample DB integrity and checksums
-pass. Full T4 was not run; human acceptance is pending. The author's native
-terminal/SSH/tmux clipboard route remains unverified. Import Document exposes
-DOCX, RTF, ODT, EPUB, TXT/text, Markdown, Org and HTML/HTM inspection; HTML/HTM
-is plain-prose extraction with fidelity warnings. Legacy binary DOC remains
-unsupported because no parser is present. Import fidelity is not
-comprehensively accepted. Retest steps are in the immutable package checklist.
+Alpha 190 was packaged from source `42e0d13a8ae3715608729909d380ed3c9bab4c90`
+at `test-builds/alpha-uat-190-42e0d13`; `current-test` points to it. The
+package includes the #124 clipboard/import findings and the P0 safe-discard
+correction. With no external conflict, Quit Without Saving restores the last
+explicit baseline even if working prose was already written by autosave. If
+conflict detection refuses restore, existing project files are preserved and
+the explicit exit proceeds; discarded project recovery is filtered where the
+session file is writable. Targeted unit and production PTY coverage passes for
+these cases, failed-backup choices and Scratch resolution. Package build,
+sample integrity, launch/clean-exit, pane and diagnostic smoke, relocation and
+checksums pass. Full T4 and human acceptance remain pending. The author's
+native terminal/SSH/tmux clipboard translation remains a human check. Import
+Document exposes DOCX, RTF, ODT, EPUB, TXT/text, Markdown, Org and HTML/HTM;
+HTML/HTM is plain-prose extraction with fidelity warnings. Legacy binary DOC
+remains unsupported because no parser is present. See the package checklist.
 
 ## Alpha 129 corrective checkpoint — 14 December 2026
 
