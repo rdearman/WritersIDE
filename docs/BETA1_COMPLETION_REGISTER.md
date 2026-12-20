@@ -1,10 +1,11 @@
 # Beta 1 completion register
 
-**Current UAT:** Alpha 190, source `42e0d13a8ae3715608729909d380ed3c9bab4c90`,
-at `test-builds/alpha-uat-190-42e0d13`; `test-builds/current-test` launches
+**Current UAT:** Alpha 191, source `ef0b1fc4f5f033fe231c0563cecbc88cd0a80109`,
+at `test-builds/alpha-uat-191-ef0b1fc`; `test-builds/current-test` launches
 this package. Isolated release build, sample integrity, launch/sample-open/
-clean-exit, pane-prefix smoke and checksums pass. The focused #124/P0
-checklist is included. Full T4 was not run; human acceptance remains pending.
+clean-exit, diagnostic sidebar, pane-prefix create/restore smoke and checksums
+pass. Full T4 was not run; human acceptance remains pending. Alpha 190 remains
+retained as fallback.
 
 **20 December targeted recheck on current source:** The P0 discard-baseline
 unit, baseline-restoration PTY, failed-exit-backup choice PTY, failed-close-
@@ -16,7 +17,7 @@ These are focused checks, not T4 or human acceptance. Binary `.doc` remains
 unsupported; host clipboard translation remains terminal-dependent.
 
 **Current source after Alpha 190:** Commit
-`7c071e60067aff145fe998289d66201caca5558f` is pushed (implementation commit
+`ef0b1fc4f5f033fe231c0563cecbc88cd0a80109` is the packaged source (implementation commit
 `a761a43e8e71728733695f20f613a5c6a4d31900`). Ctrl+Space-selected
 Sections/Chapters can now toggle publication inclusion for their descendant Scenes and prose in one transaction; mixed
 stale selections roll back atomically. The new production PTY selects two

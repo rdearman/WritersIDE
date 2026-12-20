@@ -1,9 +1,15 @@
 # Beta 1 development handover — 20 December 2026
 
 **Latest application/test source:** `7c071e60067aff145fe998289d66201caca5558f`.
-**Latest verified UAT:** Alpha 190 remains the latest packaged revision;
-Alpha 191 has not been built. Targeted test evidence below is from current
-source and does not replace T4 or human acceptance.
+**Latest verified UAT:** Alpha 191 at
+`test-builds/alpha-uat-191-ef0b1fc`, frozen from
+`ef0b1fc4f5f033fe231c0563cecbc88cd0a80109`; `test-builds/current-test`
+points to it. Launch with `./test-builds/current-test/run.sh`. The isolated
+locked release build, generated sample integrity, launch/sample-open/clean-
+exit, diagnostic sidebar, pane-prefix create/restore and checksum smokes pass.
+Full T4 was not run; human acceptance is pending. Its general checklist is in
+the immutable bundle; the mixed Section/Chapter inclusion retest is recorded
+in #105 comment 7892431147.
 
 ## 20 December follow-up — structural multi-selection publication inclusion
 
@@ -22,8 +28,8 @@ byte-exact Scene and owned prose
 after reopening; the existing
 production scene-only bulk status/inclusion PTY passes; the pane-local
 selection unit passes; the storage atomicity/persistence unit passes; and
-strict Clippy for story-storage, story-app and terminal passes. T4 and human
-acceptance remain outstanding. The change is not packaged yet.
+strict Clippy for story-storage, story-app and terminal passes. Alpha 191
+includes this change. T4 and human acceptance remain outstanding.
 
 ## 20 December corrective increment — discard restores baseline only when safe
 
