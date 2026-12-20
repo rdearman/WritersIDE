@@ -12641,9 +12641,25 @@ impl AppState {
         Ok(())
     }
     fn save_session(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        diagnostics::observe("session-checkpoint", || self.save_session_impl())
+        self.save_session_with_project_buffer_recovery(true)
     }
-    fn save_session_impl(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+    fn save_session_without_project_buffer_recovery(
+        &mut self,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.save_session_with_project_buffer_recovery(false)
+    }
+    fn save_session_with_project_buffer_recovery(
+        &mut self,
+        include_project_buffer_recovery: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        diagnostics::observe("session-checkpoint", || {
+            self.save_session_impl(include_project_buffer_recovery)
+        })
+    }
+    fn save_session_impl(
+        &mut self,
+        include_project_buffer_recovery: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         // Cursor, scroll and selection are owned directly by the focused pane.
         // Persist only document identity and pane-level workspace metadata.
         let focused_id = self.pane_states.focused_id();
@@ -12703,9 +12719,21 @@ impl AppState {
         let path = self.session_path();
         let parent = path.parent().ok_or("session file has no parent")?;
         fs::create_dir_all(parent)?;
+        let mut buffer_recovery = self.editor.transient_recovery();
+        if !include_project_buffer_recovery {
+            // An explicit Discard choice must not leave a failed project
+            // restore's manuscript/assembly text in session recovery. Keep
+            // separate Scratch and external-text buffers recoverable.
+            buffer_recovery.retain(|buffer| {
+                !buffer.id().starts_with("assembly-draft:")
+                    && !buffer
+                        .id()
+                        .starts_with("scratch-buffer:recovered-manuscript:")
+            });
+        }
         let snapshot = SessionSnapshot {
             project_id: Some(self.app.get_project()?.id),
-            buffer_recovery: self.editor.transient_recovery(),
+            buffer_recovery,
             workspace: session_workspace.title().to_owned(),
             selected_scene: self.active_scene().map(|id| id.to_string()),
             editing_scene: focused_scene.map(|id| id.to_string()),
@@ -72564,12 +72592,22 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     if let Some(error) = discard_error {
                         // The explicit Discard-and-Close choice cannot safely
                         // restore the saved baseline when external files have
-                        // diverged. Preserve every file and finish closing the
-                        // in-memory project instead of trapping the author.
+                        // diverged. Keep the external files and finish closing
+                        // without reloading discarded manuscript/assembly
+                        // recovery from the session on a later reopen.
                         s.abandon_unsaved_project_changes = true;
-                        s.message = format!(
-                            "The saved version could not be restored safely, so no project files were changed. Closing with the existing disk versions preserved: {error}"
-                        );
+                        match s.save_session_without_project_buffer_recovery() {
+                            Ok(()) => {
+                                s.message = format!(
+                                    "The saved version could not be restored safely, so project files were left untouched. The discarded manuscript draft will not be restored from this session; separate Scratch recovery is retained. Closing with existing disk versions preserved: {error}"
+                                );
+                            }
+                            Err(session_error) => {
+                                s.message = format!(
+                                    "The saved version could not be restored safely, so project files were left untouched. The session recovery file could not be updated, so previously recorded recovery data was preserved. Closing with existing disk versions preserved: {error}; session update failed: {session_error}"
+                                );
+                            }
+                        }
                     }
                     s.mode = None;
                     s.prompt.clear();
@@ -73329,10 +73367,19 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     // external-file or explicit-save conflict, which used to
                     // trap the author in WIDE. This explicit choice discards
                     // in-memory edits and exits without changing project
-                    // files; existing disk versions remain available.
+                    // files; existing disk versions remain available. Clear
+                    // this project's transient recovery from the session so
+                    // a later reopen cannot revive the discarded draft.
                     s.abandon_unsaved_project_changes = true;
                     s.mode = None;
-                    s.message = "Quit without saving · project files left unchanged".into();
+                    s.message = match s.save_session_without_project_buffer_recovery() {
+                        Ok(()) => {
+                            "Quit without saving · project files left unchanged; discarded manuscript recovery cleared".into()
+                        }
+                        Err(error) => format!(
+                            "Quit without saving · project files left unchanged; existing recovery was preserved because the session could not be updated: {error}"
+                        ),
+                    };
                     return Ok(true);
                 }
                 KeyCode::Char('r' | 'R') => {
@@ -103203,6 +103250,59 @@ mod tests {
                     .is_some_and(|buffer| buffer.join("\n") == "scene passage")
             });
         assert!(recovered_scene);
+    }
+
+    #[test]
+    fn explicit_discard_checkpoint_keeps_scratch_recovery_but_drops_project_drafts() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Discard Recovery");
+        let mut app = WriterApp::create_project(&project_path, "Discard Recovery").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Saved manuscript.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let scene_buffer_id = format!("scene:{scene}");
+        state
+            .editor
+            .get_buffer_mut(&scene_buffer_id)
+            .unwrap()
+            .replace_lines(vec!["Discarded manuscript draft.".into()]);
+        state.editor.get_buffer_mut(&scene_buffer_id).unwrap().dirty = true;
+        state.editor.seed_loaded_buffer(
+            "scratch-buffer:keep-on-discard",
+            vec!["Separate scratch.".into()],
+        );
+        state
+            .editor
+            .get_buffer_mut("scratch-buffer:keep-on-discard")
+            .unwrap()
+            .dirty = true;
+
+        state
+            .save_session_without_project_buffer_recovery()
+            .unwrap();
+        let snapshot = read_session_snapshot(
+            &project_path.join(".writers-ide/session.json"),
+            state.app.get_project().unwrap().id,
+        )
+        .unwrap()
+        .unwrap()
+        .0;
+        assert!(
+            snapshot
+                .buffer_recovery
+                .iter()
+                .any(|buffer| buffer.id() == "scratch-buffer:keep-on-discard")
+        );
+        assert!(snapshot.buffer_recovery.iter().all(|buffer| {
+            !buffer.id().starts_with("assembly-draft:")
+                && !buffer
+                    .id()
+                    .starts_with("scratch-buffer:recovered-manuscript:")
+        }));
     }
 
     #[test]

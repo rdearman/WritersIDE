@@ -9718,6 +9718,12 @@ fn production_pty_quit_without_saving_bypasses_backup_after_external_conflict() 
         "External editor version remains on disk."
     );
     assert!(!unsafe_backup.exists());
+
+    let session = std::fs::read_to_string(project.join(".writers-ide/session.json")).unwrap();
+    assert!(
+        !session.contains("Local unsaved draft."),
+        "Quit Without Saving must not persist the discarded manuscript draft for session recovery"
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -9768,6 +9774,12 @@ fn production_pty_close_without_saving_bypasses_backup_after_external_conflict()
         "External editor version remains on disk."
     );
     assert!(!unsafe_backup.exists());
+
+    let session = std::fs::read_to_string(project.join(".writers-ide/session.json")).unwrap();
+    assert!(
+        !session.contains("Local unsaved draft."),
+        "Close Without Saving must not persist the discarded manuscript draft for session recovery"
+    );
 }
 
 #[cfg(target_os = "linux")]

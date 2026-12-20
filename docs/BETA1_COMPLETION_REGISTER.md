@@ -19,6 +19,15 @@ no-save exit PTYs also pass; human acceptance remains required. Outliner structu
 visible and pane-local but not consumed by every bulk command. These are
 targeted checks, not T4. See handover and known issues.
 
+**P0 discard/recovery follow-up:** explicit Quit Without Saving and Close
+Without Saving now replace the session checkpoint without discarded
+manuscript or assembly recovery, while retaining separate Scratch recovery.
+The production conflict/backup-failure PTYs assert the discarded local draft
+is absent from persisted session JSON; a focused unit verifies project-draft
+removal and Scratch retention. Both PTYs and the unit pass. This closes the
+stale-draft resurrection path under automated checks only; human acceptance
+remains open.
+
 **#124 hierarchy UAT follow-up:** production PTY `nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree` passes with real xterm Alt+Shift+Insert input after correcting a stale assertion that expected a Section under a Chapter (disallowed by the approved hierarchy); it verifies insertion at the Chapter's parent and following order. `outline_move_earlier_later_crosses_sections_and_persists_through_the_pty` passes with Shift+Arrow movement across Sections and reopen. This clarifies current automated behavior but does not pass the human Alpha 185 report; author retest remains open.
 
 **Current packaged UAT:** Alpha 186 source `99fa6883111bf54c31eb5a4500349a175a9c03f2` at `test-builds/alpha-uat-186-99fa688`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Locked isolated release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksum checks passed. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the immutable package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. Alpha 184–186 are retained.
@@ -26,10 +35,12 @@ targeted checks, not T4. See handover and known issues.
 **Current source follow-up for Alpha 185 (#124; packaged in Alpha 186):** The
 P0 exit trap is corrected for explicit no-save exit and close. When a safe
 restore fails on external-file divergence, the explicit no-save choice now
-leaves project files untouched and exits/closes without requiring session
-checkpoint or backup creation. This does not weaken normal save conflict
-checks. Focused unit and production PTY tests verify the conflict plus rejected
-backup path and byte-for-byte external file preservation. Spell Check Up/Down
+leaves project files untouched, skips another backup, and clears discarded
+manuscript/assembly recovery from the session checkpoint while retaining
+separate Scratch recovery. This does not weaken normal save conflict checks.
+Focused unit and production PTY tests verify the conflict plus rejected backup
+path, discarded-draft removal from session recovery, and byte-for-byte
+external file preservation. Spell Check Up/Down
 now follows each finding in the source pane while retaining activity focus;
 central activity dismissal removes its transient highlight from every pane
 showing that source buffer. Unit and production PTY evidence verifies the

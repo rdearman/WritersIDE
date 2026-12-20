@@ -8,6 +8,11 @@ still terminal-mediated (Shift+Insert/bracketed paste), and author-terminal
 acceptance remains open. This does not yet establish all shared field-dialogue
 clipboard behavior.
 
+**P0 discard/recovery follow-up:** explicit no-save exit and close remove
+discarded manuscript/assembly recovery records from the session checkpoint
+without removing separate Scratch recovery. Focused unit and both conflict/
+backup-failure production PTYs pass. Human acceptance remains outstanding.
+
 ## 20 December 2026 — Alpha 185 findings (#124)
 
 The 14:41 clipboard finding is classified by event route: Ctrl+V inserts the

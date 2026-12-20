@@ -20,6 +20,21 @@ recheck took 145.94 seconds; an earlier run failed at the Outline-return
 step, but the diagnostic rerun passed. Cause of that intermittent result is
 not established.
 
+**P0 session-recovery correction:** review found that a failed storage restore
+after explicit Discard could leave the pre-discard session checkpoint
+containing the local manuscript draft. Quit Without Saving and Close Without
+Saving now replace the session checkpoint without recovered project
+manuscript/assembly buffers, while preserving separate Scratch recovery. The
+two production conflict/backup-failure PTYs assert that the discarded draft
+is absent from persisted session JSON; a focused unit verifies Scratch
+recovery remains. All three pass. Human retest of the full
+conflict/backup/save/discard/quit workflow remains required.
+
+**Latest pushed source:** `794f285b69cfd7607b3d64136a075890ac38c5cf`.
+It includes focused synopsis-field Ctrl+C/X/V dispatch and production
+copy/paste/save persistence verification. The P0 session-recovery correction
+described above is in the current working tree and is not yet committed.
+
 The shared browser filters Open Text File and Import Document entries by the
 formats their handlers accept. Import Document now routes through the common
 `inspect_manuscript` staging API, exposing its DOCX, RTF, ODT, and EPUB
@@ -71,16 +86,15 @@ This is package smoke, not T4; human acceptance is pending.
 GitHub #124's P0 report is reproduced in synthetic projects. Before this
 correction, Quit Without Saving called storage-level restore and could refuse
 to exit on external-file divergence; project close used the same blocking
-restore, and a required backup could then fail. Explicit no-save quit now
-abandons the in-memory session without writing a session checkpoint or
-starting another backup, leaving all project files untouched. Close Without
-Saving similarly completes the close without restoring or writing when a
-restore is blocked, and skips the required backup for that explicit choice.
-Normal Save, ordinary backup, and conflict-protection paths remain unchanged.
-Unit and production PTY tests cover both exit and close with an external
-manuscript conflict plus a backup destination rejected as unsafe. The external
-file remains byte-for-byte unchanged. This correction is not yet packaged or
-human accepted; full T4 remains for release qualification.
+restore, and a required backup could then fail. Explicit no-save quit and
+close now leave project files untouched, skip another required backup, and
+clear discarded manuscript/assembly recovery from the session checkpoint
+while retaining separate Scratch recovery. Normal Save, ordinary backup, and
+conflict-protection paths remain unchanged. Focused unit and production PTY
+tests cover both exit and close with an external manuscript conflict plus a
+backup destination rejected as unsafe; they verify external file preservation
+and absence of the discarded draft from session recovery. Human acceptance is
+pending; full T4 remains for release qualification.
 
 Alpha 185's Spell Check report is also reproduced. Arrow navigation selected a
 different review finding but did not update the manuscript marker. Navigation
