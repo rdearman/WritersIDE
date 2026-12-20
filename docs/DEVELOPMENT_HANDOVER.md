@@ -55,12 +55,17 @@ unchanged and neither draft text is present in `session.json`. This is still
 targeted automated verification; the author must retest on Alpha 188 or a
 later package.
 
-**Latest pushed source:** `9d3446d2`. It includes Alpha 188's clipboard and
-import corrections and the P0 discard-session fix, plus production PTY
-coverage for the combined external-conflict and dirty-Scratch discard route.
-Commit `d675efe7` clarifies that no-save means no further manuscript/asset
-writes; it does not assert that a previous failed partial Save was rolled
-back.
+**Latest pushed source before Alpha 189 checklist:** `ecd13163`. It includes
+Alpha 188's clipboard and import corrections and the P0 discard-session fix,
+plus production PTY coverage for the combined external-conflict and
+dirty-Scratch discard route. Commit `d675efe7` clarifies that no-save means no
+further manuscript/asset writes; it does not assert that a previous failed
+partial Save was rolled back.
+
+The focused Alpha 189 checklist is `tools/ALPHA_189_UAT_CHECKLIST.md`; it
+separates P0 conflict/backup/discard/quit retests from clipboard and import
+format checks. Alpha 189 packaging is the next UAT checkpoint; Alpha 188
+remains the `current-test` fallback until the new package is verified.
 
 **Latest verified UAT:** Alpha 188 at
 `test-builds/alpha-uat-188-ee64f84`, frozen from
