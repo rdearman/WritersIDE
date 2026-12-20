@@ -80280,7 +80280,7 @@ mod tests {
         assert!(
             workspace_items(&state)
                 .iter()
-                .any(|row| row == "▾ Part One · [0 / —]")
+                .any(|row| row.contains("Part One") && row.ends_with("[0 / —]"))
         );
 
         state.selected = chapter_row;
@@ -80300,7 +80300,7 @@ mod tests {
         assert!(
             outline_workspace_items(&state)
                 .iter()
-                .any(|row| row == "▾ Part One · [5 / —]")
+                .any(|row| row.contains("Part One") && row.ends_with("[5 / —]"))
         );
         assert!(state.app.list_scenes(false).unwrap().is_empty());
 
@@ -82082,7 +82082,7 @@ mod tests {
                 .iter()
                 .map(|command| command.label)
                 .collect::<Vec<_>>(),
-            ["New Chapter", "New Chapter under Selected Item"]
+            ["New Chapter", "New Chapter at Selected Location"]
         );
         assert!(
             matches
@@ -90941,12 +90941,12 @@ mod tests {
         );
         assert_eq!(state.mode, Some('q'));
         assert!(state.prompt.contains("Quit Without Saving"));
-        assert!(state.message.contains("last explicit Save"));
+        assert!(state.message.contains("project files unchanged"));
         state.mode = None;
         state.request_close_project().unwrap();
         assert_eq!(state.mode, Some('X'));
         assert!(state.prompt.contains("Close Without Saving"));
-        assert!(state.message.contains("last explicit Save"));
+        assert!(state.message.contains("project files unchanged"));
     }
 
     #[test]
@@ -91108,11 +91108,13 @@ mod tests {
         .unwrap()
         .unwrap()
         .0;
-        assert!(snapshot.buffer_recovery.iter().all(|buffer| {
-            !buffer.id().starts_with("assembly-draft:")
-                && !buffer.id().starts_with("scratch-buffer:")
-                && !buffer.id().starts_with("scene:")
-        }));
+        assert!(
+            snapshot.buffer_recovery.iter().all(|buffer| {
+                !buffer.id().starts_with("assembly-draft:")
+                    && buffer.lines().iter().all(String::is_empty)
+            }),
+            "explicitly discarded Scratch and manuscript content must not remain recoverable; an empty singleton Scratch buffer is harmless"
+        );
         assert_eq!(
             fs::read_to_string(
                 state
@@ -105891,7 +105893,7 @@ mod tests {
         assert!(state.abandon_unsaved_project_changes);
         assert_eq!(state.mode, None);
         assert!(state.editor.dirty);
-        assert!(state.message.contains("project files left unchanged"));
+        assert!(state.message.contains("existing disk versions preserved"));
         assert_eq!(state.editor.join("\n"), "My in-memory edit");
         assert_eq!(
             fs::read_to_string(project.join("manuscript").join(format!("{scene}.md"))).unwrap(),
@@ -105944,7 +105946,7 @@ mod tests {
     }
 
     #[test]
-    fn abandon_unsaved_project_changes_preserves_disk_and_does_not_require_recovery() {
+    fn quit_without_saving_restores_the_saved_baseline_without_recovery_when_conflict_free() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Novel");
         let mut app = WriterApp::create_project(&project, "Novel").unwrap();
@@ -105978,8 +105980,20 @@ mod tests {
             .unwrap()
         );
         assert!(
-            state.editor.dirty,
-            "Quit Without Saving leaves the in-memory version untouched until process exit"
+            !state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .dirty,
+            "an explicit discard restores the saved baseline before exit when conflict-free"
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines(),
+            ["Saved version"]
         );
         assert_eq!(
             fs::read_to_string(project.join("manuscript").join(format!("{scene}.md"))).unwrap(),
@@ -106212,14 +106226,13 @@ mod tests {
         );
 
         assert!(
-            !handle(
+            handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)
             )
             .unwrap()
         );
-        assert_eq!(state.mode, Some('q'));
-        assert!(state.message.contains("changed through another connection"));
+        assert!(state.message.contains("existing disk versions preserved"));
         assert!(
             state
                 .editor
@@ -106420,7 +106433,7 @@ mod tests {
         assert_eq!(state.mode, Some('R'));
         assert!(state.message.contains("Could not save the recovery copy"));
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Disk version");
-        assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
 
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         handle(
@@ -106429,14 +106442,15 @@ mod tests {
         )
         .unwrap();
         assert!(
-            !handle(
+            handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)
             )
             .unwrap()
         );
-        assert!(state.message.starts_with("Discard stopped"));
-        assert_eq!(state.mode, Some('q'));
+        assert!(state.message.contains("existing disk versions preserved"));
+        assert!(state.editor.dirty);
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
         assert_eq!(state.editor.join("\n"), "Unsaved memory");
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, "Disk version");
     }
@@ -106796,6 +106810,7 @@ mod tests {
                             | "view.formatting-marks"
                             | "view.rendered-markdown"
                             | "view.follow-scene-card"
+                            | "view.character-reference"
                             | "view.reference-outline"
                             | "view.reference-scene-metadata"
                             | "view.reference-timeline"
@@ -115477,7 +115492,7 @@ mod tests {
             .iter()
             .find(|span| span.content.as_ref() == "are")
             .expect("the grammar source span is separately highlighted");
-        assert_eq!(highlighted_suggestion.style.bg, Some(Color::Blue));
+        assert_eq!(highlighted_suggestion.style.bg, Some(Color::Yellow));
     }
 
     #[test]
@@ -119246,8 +119261,10 @@ mod tests {
             .iter()
             .map(|command| command.id)
             .collect::<Vec<_>>();
-        assert!(!ids.contains(&"view.formatting-marks"));
-        assert!(!ids.contains(&"view.reference-outline"));
+        // The retained authoring pane still owns manuscript display options
+        // while its current view is Scene Cards.
+        assert!(ids.contains(&"view.formatting-marks"));
+        assert!(ids.contains(&"view.reference-outline"));
         assert!(ids.contains(&"window.maximize"));
         assert!(ids.contains(&"window.split-side-by-side"));
         assert!(ids.contains(&"window.split-top-bottom"));

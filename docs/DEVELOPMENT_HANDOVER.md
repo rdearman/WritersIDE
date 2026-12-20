@@ -1,5 +1,31 @@
 # Beta 1 development handover — 20 December 2026
 
+## Current T4 qualification checkpoint
+
+Full serial T4 was started in an isolated archive of pushed revision
+`99bcaddb71c1475de45a966eedd10071d4caa1fb` with
+`cargo test --locked --workspace -- --test-threads=1`. The sandboxed attempt
+stopped in the Ollama localhost mock because loopback bind returned
+`PermissionDenied`; the unchanged run with local-socket permission passed that
+test and reached the terminal binary. Workspace suites before it passed; the
+terminal unit binary reported 824 passed, 12 failed and 4 ignored in 743.64 s.
+Cargo stopped before production PTYs, so this was a failed, incomplete T4.
+Complete logs: `/tmp/wide-t4-99bcaddb.log` (sandboxed) and
+`/tmp/wide-t4-99bcaddb-unsandboxed.log` (full failure diagnostics); timing and
+environment metadata are beside the latter.
+
+The 12 failures were audited against current author-approved behavior. They
+were stale assertions/reference outputs: current menu labels and Character
+Reference entry, checkbox-decorated outline rows, yellow proofreading mark,
+explicit no-save exit that preserves external disk versions, conflict-free
+baseline restoration on discard, and an empty singleton Scratch recovery
+record. The two generated keybinding references were regenerated. Each of the
+12 affected tests passes individually at the corrected worktree; focused log:
+`/tmp/wide-t4-focused-99bcaddb-final.txt`. No application source behavior was
+changed in this correction. Commit these test/reference changes, then repeat
+the complete T4 run at that exact pushed revision; the production PTY phase is
+still unverified.
+
 **Latest pushed application/test source:**
 `c83a9e4652d3bbb030222fca47c3c820c1d9abd5` (`origin/master`; import format
 mapping `0afce62d`).

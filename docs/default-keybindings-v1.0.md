@@ -420,14 +420,14 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Find and Replace | `Ctrl+H` (global); `Alt+E, f` (menu) | global defaults replaced by proposed aliases | `search.replace-panel` — Open the bottom Find and Replace panel |
 | Find in Manuscript | `Ctrl+F` (global) | global defaults replaced by proposed aliases | `search.find-panel` — Open the bottom Find panel |
 | Open Edit Menu | `Alt+E` (global) | global defaults replaced by proposed aliases | `menu.edit` — Open this top-level menu directly |
-| Paste | `Ctrl+V` (global); `Alt+E, p` (menu) | global defaults replaced by proposed aliases | `edit.paste-clipboard` — Insert text from the local clipboard at the editor cursor |
+| Paste | `Ctrl+V` (global); `Alt+E, p` (menu) | global defaults replaced by proposed aliases | `edit.paste-clipboard` — Insert text from WIDE's clipboard at the editor cursor; use the terminal's paste command (often Shift+Insert) for the desktop clipboard |
 | Select All | `Ctrl+A` (global); `Alt+E, l` (menu) | global defaults replaced by proposed aliases | `edit.select-all` — Select all text in the current manuscript document |
 
 #### menu
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
-| Change Outline Type… | `Alt+U, t` (menu) |  | `document.convert-heading` — Change a structural item's type when its contents are compatible |
+| Change Outline Type… | `Alt+U, t` (menu) |  | `document.convert-heading` — Convert a selected Section, Chapter or Scene while preserving its identity and contents |
 | Find Next | `Alt+E, n` (menu) | `F3` | `search.find-next` — Move to the next match in the active search |
 | Find Previous | `Alt+E, b` (menu) | `Shift+F3` | `search.find-previous` — Move to the previous match in the active search |
 | Join Adjacent Paragraphs | `Alt+E, j` (menu) |  | `edit.join-paragraphs` — Join the current paragraph to the next, or to the previous at document end |
@@ -1011,7 +1011,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Move Scene Earlier | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.move-earlier` — Move the selected scene one position earlier in the manuscript |
 | Move Scene Later | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.move-later` — Move the selected scene one position later in the manuscript |
 | Move Scene to Removed | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.remove` — Reversibly remove the selected scene while preserving its prose and relationships |
-| New Chapter under Selected Item | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.subchapter` — Create a chapter under the selected structural container |
+| New Chapter at Selected Location | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.subchapter` — Create a Chapter at the selected outline location using a valid parent and mixed sibling order |
 | Remove Selected Section or Chapter… | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.remove-empty-node` — Choose how to retain, rehome or recoverably remove its contents |
 | Rename Scene | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.rename` — Rename a scene without changing its identity |
 | Restore Selected Prose Document | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.restore-content-unit` — Restore removed chapter or section prose to its original location |
