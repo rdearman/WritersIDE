@@ -2176,6 +2176,8 @@ struct PaneViewSnapshot {
     #[serde(default)]
     selected_scenes: Vec<String>,
     #[serde(default)]
+    selected_structural_nodes: Vec<String>,
+    #[serde(default)]
     removed_scenes_list: bool,
     #[serde(default)]
     removed_scenes_return: Option<RemovedScenesReturn>,
@@ -4629,7 +4631,7 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "edit.paste-clipboard",
             label: "Paste",
-            description: "Insert text from the local clipboard at the editor cursor",
+            description: "Insert text from WIDE's clipboard at the editor cursor; use the terminal's paste command (often Shift+Insert) for the desktop clipboard",
             category: "Edit",
             default_shortcuts: &[],
             mnemonic: None,
@@ -12846,6 +12848,11 @@ impl AppState {
                             .iter()
                             .map(ToString::to_string)
                             .collect(),
+                        selected_structural_nodes: pane
+                            .selected_structural_nodes
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect(),
                         removed_scenes_list: pane.removed_scenes_list,
                         removed_scenes_return: pane.removed_scenes_return,
                         removed_content_units_list: pane.removed_content_units_list,
@@ -13701,6 +13708,15 @@ impl AppState {
                         scenes
                     })
                     .unwrap_or_default();
+                let selected_structural_nodes = saved_view
+                    .map(|pane| {
+                        pane.selected_structural_nodes
+                            .iter()
+                            .filter_map(|id| id.parse::<uuid::Uuid>().ok().map(NodeId))
+                            .filter(|id| structural_nodes.iter().any(|node| node.id == *id))
+                            .collect::<BTreeSet<_>>()
+                    })
+                    .unwrap_or_default();
                 let requested_root = saved_view
                     .and_then(|pane| pane.outline_root)
                     .or(legacy_outline_root);
@@ -13725,6 +13741,7 @@ impl AppState {
                     outline_root,
                     scene_search_ids,
                     selected_scenes,
+                    selected_structural_nodes,
                     removed_scenes_list: saved_view.is_some_and(|pane| pane.removed_scenes_list),
                     removed_scenes_return: saved_view.and_then(|pane| pane.removed_scenes_return),
                     removed_content_units_list: saved_view
@@ -15842,7 +15859,7 @@ impl AppState {
                 format!("{}.{}", safe_filename(&title), format.extension())
             }
         };
-        let entries = file_browser_entries(&current_dir)?;
+        let entries = file_browser_entries_for_purpose(&current_dir, false, purpose)?;
         let tree_selected = file_browser_ancestors(&current_dir).len().saturating_sub(1);
         let folder_name = if purpose == FileBrowserPurpose::NewProject {
             name.clone()
@@ -15925,14 +15942,15 @@ impl AppState {
         ) {
             "Directory tree focused · Tab moves to folder contents · Enter opens a folder or imports a Scrivener project · Esc cancels".into()
         } else if purpose == FileBrowserPurpose::OpenTextFile {
-            "Choose a text file · Enter opens a read-only reference · Esc cancels".into()
+            "Choose a TXT, Markdown, or Org file · Enter opens a read-only reference · Esc cancels"
+                .into()
         } else if purpose == FileBrowserPurpose::InsertPicture {
             "Choose a PNG/JPEG · Enter selects it · edit Alternative text · Enter inserts · Esc cancels".into()
         } else if purpose == FileBrowserPurpose::ImportScrivenerDestination {
             "Choose a writable parent · Tab to the folder name · Enter selects this destination"
                 .into()
         } else if purpose == FileBrowserPurpose::ImportDocument {
-            "Choose a text, Markdown, or Org file · Enter previews import options".into()
+            "This dialogue previews TXT, Markdown, and Org only · other import formats are unavailable here".into()
         } else if purpose == FileBrowserPurpose::OpenProject {
             "Choose a Writer's IDE project · Enter opens a project or browses a folder · Esc cancels".into()
         } else {
@@ -20115,6 +20133,7 @@ impl AppState {
             outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            selected_structural_nodes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
             removed_content_units_list: false,
@@ -20245,6 +20264,7 @@ impl AppState {
             outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            selected_structural_nodes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
             removed_content_units_list: false,
@@ -23455,6 +23475,7 @@ impl AppState {
                 let selected_card_chapter = pane.selected_card_chapter;
                 let analytics_expanded_categories = pane.analytics_expanded_categories.clone();
                 let selected_scenes = std::mem::take(&mut pane.selected_scenes);
+                let selected_structural_nodes = std::mem::take(&mut pane.selected_structural_nodes);
                 let removed_scenes_list = pane.removed_scenes_list;
                 let removed_scenes_return = pane.removed_scenes_return;
                 let removed_content_units_list = pane.removed_content_units_list;
@@ -23470,6 +23491,7 @@ impl AppState {
                     outline_book_collapsed,
                     selected_card_chapter,
                     selected_scenes,
+                    selected_structural_nodes,
                     removed_scenes_list,
                     removed_scenes_return,
                     removed_content_units_list,
@@ -23595,6 +23617,7 @@ impl AppState {
             let selected_card_chapter = existing.selected_card_chapter;
             let analytics_expanded_categories = existing.analytics_expanded_categories.clone();
             let selected_scenes = existing.selected_scenes.clone();
+            let selected_structural_nodes = existing.selected_structural_nodes.clone();
             let removed_scenes_list = existing.removed_scenes_list;
             let removed_scenes_return = existing.removed_scenes_return;
             let removed_content_units_list = existing.removed_content_units_list;
@@ -23615,6 +23638,7 @@ impl AppState {
                     outline_book_collapsed,
                     selected_card_chapter,
                     selected_scenes,
+                    selected_structural_nodes,
                     removed_scenes_list,
                     removed_scenes_return,
                     removed_content_units_list,
@@ -23713,6 +23737,7 @@ impl AppState {
                 outline_book_collapsed: false,
                 selected_card_chapter: None,
                 selected_scenes: BTreeSet::new(),
+                selected_structural_nodes: BTreeSet::new(),
                 removed_scenes_list: false,
                 removed_scenes_return: None,
                 removed_content_units_list: false,
@@ -45601,17 +45626,17 @@ impl AppState {
         self.pending_terminal_clipboard = Some(text);
         self.message = if self.focused_external_text_pane().is_some() {
             format!(
-                "Copied {} characters to WIDE's clipboard",
+                "Copied {} characters to WIDE's clipboard · desktop paste uses the terminal command (often Shift+Insert)",
                 self.clipboard.chars().count()
             )
         } else {
-            "Selection copied to the local clipboard".into()
+            "Selection copied to WIDE's clipboard · desktop paste uses the terminal command (often Shift+Insert)".into()
         };
         Ok(())
     }
     fn paste_clipboard(&mut self) {
         if self.clipboard.is_empty() {
-            self.message = "The local clipboard is empty".into();
+            self.message = "WIDE's clipboard is empty · desktop clipboard paste uses the terminal command (often Shift+Insert)".into();
             return;
         }
         let text = self.clipboard.clone();
@@ -58750,8 +58775,44 @@ fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     );
 }
 
+#[cfg(test)]
 fn file_browser_entries(path: &Path) -> io::Result<Vec<(String, bool)>> {
     file_browser_entries_with_hidden(path, false)
+}
+
+fn file_browser_entries_for_purpose(
+    path: &Path,
+    show_hidden: bool,
+    purpose: FileBrowserPurpose,
+) -> io::Result<Vec<(String, bool)>> {
+    let mut entries = file_browser_entries_with_hidden(path, show_hidden)?;
+    let supported_extensions: Option<&[&str]> = match purpose {
+        // Open Text File creates a read-only UTF-8 reference buffer. Keep the
+        // picker focused on supported plain-text and markup source files.
+        FileBrowserPurpose::OpenTextFile => {
+            Some(&["txt", "text", "md", "markdown", "mdown", "org"])
+        }
+        // These are the formats the current interactive import flow actually
+        // previews. Other service formats need preview integration first.
+        FileBrowserPurpose::ImportDocument => {
+            Some(&["txt", "text", "md", "markdown", "mdown", "org"])
+        }
+        _ => None,
+    };
+    if let Some(supported_extensions) = supported_extensions {
+        entries.retain(|(name, is_dir)| {
+            *is_dir
+                || Path::new(name)
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| {
+                        supported_extensions
+                            .iter()
+                            .any(|supported| extension.eq_ignore_ascii_case(supported))
+                    })
+        });
+    }
+    Ok(entries)
 }
 
 fn file_browser_entries_with_hidden(
@@ -58781,7 +58842,7 @@ fn file_browser_entries_with_hidden(
 }
 
 fn set_file_browser_directory(browser: &mut FileBrowserState, path: PathBuf) -> io::Result<()> {
-    let entries = file_browser_entries_with_hidden(&path, browser.show_hidden)?;
+    let entries = file_browser_entries_for_purpose(&path, browser.show_hidden, browser.purpose)?;
     browser.current_dir = path;
     browser.path_input = browser.current_dir.display().to_string();
     browser.path_cursor = grapheme_count(&browser.path_input);
@@ -64719,6 +64780,26 @@ fn focused_outline_row(s: &AppState) -> Option<OutlineRow> {
     outline_rows_for_pane(s, pane).get(pane.selected).cloned()
 }
 
+fn outline_item_depth(
+    parents: &std::collections::HashMap<
+        story_storage::OutlineParent,
+        Option<story_storage::OutlineParent>,
+    >,
+    identity: story_storage::OutlineParent,
+) -> usize {
+    let mut depth = 0;
+    let mut cursor = Some(identity);
+    let mut visited = std::collections::HashSet::new();
+    while let Some(current) = cursor {
+        if current == story_storage::OutlineParent::Book || !visited.insert(current) {
+            break;
+        }
+        depth += 1;
+        cursor = parents.get(&current).copied().flatten();
+    }
+    depth
+}
+
 /// Resolve a prose buffer back to its single author-facing outline item.
 /// Container-owned prose shares the Section/Chapter row; standalone prose
 /// documents retain their own row.
@@ -66028,8 +66109,17 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     unit.kind == story_core::ContentUnitKind::SectionBody
                         && unit.parent_id == Some(id)
                 });
+                let prefix = "  ".repeat(outline_item_depth(
+                    &parent_by_identity,
+                    story_storage::OutlineParent::Structural(id),
+                ));
                 let mut line = format!(
-                    "{} {}{}{} · {}",
+                    "{prefix}{}{} {}{}{} · {}",
+                    if pane.selected_structural_nodes.contains(&id) {
+                        "[x] "
+                    } else {
+                        "[ ] "
+                    },
                     if collapsed { "▸" } else { "▾" },
                     title,
                     if own_prose.is_some_and(|unit| !unit.included) {
@@ -66071,8 +66161,17 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     unit.kind == story_core::ContentUnitKind::ChapterBody
                         && unit.parent_id == Some(id)
                 });
+                let prefix = "  ".repeat(outline_item_depth(
+                    &parent_by_identity,
+                    story_storage::OutlineParent::Structural(id),
+                ));
                 let mut line = format!(
-                    "  {} {}{}{} · {} scene(s) · {}",
+                    "{prefix}{}{} {}{}{} · {} scene(s) · {}",
+                    if pane.selected_structural_nodes.contains(&id) {
+                        "[x] "
+                    } else {
+                        "[ ] "
+                    },
                     if collapsed { "▸" } else { "▾" },
                     title,
                     if own_prose.is_some_and(|unit| !unit.included) {
@@ -66150,8 +66249,12 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                         story_core::WordBudgetOwner::Scene(id),
                         actual,
                     );
+                    let prefix = "  ".repeat(outline_item_depth(
+                        &parent_by_identity,
+                        story_storage::OutlineParent::Scene(id),
+                    ));
                     let mut line = format!(
-                        "  {scene_expansion} {}{} {budget}",
+                        "{prefix}{scene_expansion} {}{} {budget}",
                         if pane.selected_scenes.contains(&id) {
                             "[x] "
                         } else {
@@ -74305,7 +74408,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.pending_terminal_clipboard = Some(s.clipboard.clone());
                 let copied = s.clipboard.clone();
                 s.remember_kill(copied)?;
-                s.message = "Copied to Writer's IDE clipboard and terminal clipboard if supported · Ctrl+V also works here".into();
+                s.message = "Copied to WIDE's clipboard · Ctrl+V pastes WIDE text; use terminal paste (often Shift+Insert) for desktop clipboard text".into();
                 return Ok(false);
             }
             if let Some(reference) = s.focused_registered_pane_mut() {
@@ -75362,8 +75465,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         KeyCode::Char(' ')
             if s.workspace == Workspace::Outline && k.modifiers == KeyModifiers::CONTROL =>
         {
-            if let Some(scene) = selected_scene_for_workspace(s) {
-                toggle_scene_selection(s, scene);
+            match focused_outline_row(s) {
+                Some(OutlineRow::Scene(scene)) => toggle_scene_selection(s, scene),
+                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => {
+                    let selected_count = if let Some(pane) = s.focused_registered_pane_mut() {
+                        if !pane.selected_structural_nodes.remove(&id) {
+                            pane.selected_structural_nodes.insert(id);
+                        }
+                        Some(pane.selected_structural_nodes.len())
+                    } else {
+                        None
+                    };
+                    if let Some(selected_count) = selected_count {
+                        s.message = format!(
+                            "{selected_count} selected structural item(s) in this Outliner pane"
+                        );
+                    }
+                }
+                _ => {
+                    s.message =
+                        "Select a Section, Chapter, or Scene to add it to the Outline selection"
+                            .into()
+                }
             }
         }
         KeyCode::Char(' ') if s.workspace == Workspace::Search && k.modifiers.is_empty() => {
@@ -79738,6 +79861,106 @@ mod tests {
         .unwrap();
         assert!(state.app.scene_is_included(scene).unwrap());
         assert!(state.message.contains("to Included"));
+    }
+
+    #[test]
+    fn outline_indents_parentage_and_ctrl_space_selects_sections_and_chapters_per_pane() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        app.create_scene(chapter, "Chapter Scene", 0).unwrap();
+        app.create_scenes_batch_at_outline_parent(
+            Some((story_storage::OutlineParent::Structural(section), 1)),
+            &["Part Scene".into()],
+        )
+        .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.workspace = Workspace::Outline;
+        let peer_pane_id = state.pane_states.allocate_id().unwrap();
+        state.pane_states.push(PaneState::new(peer_pane_id));
+        let rows = outline_rows(&state);
+        let section_row = rows
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
+            .unwrap();
+        let chapter_row = rows
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Chapter { id, .. } if *id == chapter))
+            .unwrap();
+        state.selected = section_row;
+        state
+            .pane_states
+            .get_mut(state.pane_states.focused_id())
+            .unwrap()
+            .selected = section_row;
+
+        let rows = outline_workspace_items(&state);
+        assert!(
+            rows.iter().any(|row| row.starts_with("  [ ] ▾ Part One")),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.starts_with("    [ ] ▾ Chapter One")),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.starts_with("        [ ] Chapter Scene")),
+            "{rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.starts_with("      [ ] Part Scene")),
+            "{rows:?}"
+        );
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert!(
+            state
+                .focused_registered_pane()
+                .unwrap()
+                .selected_structural_nodes
+                .contains(&section)
+        );
+        assert!(
+            state
+                .pane_states
+                .get(peer_pane_id)
+                .unwrap()
+                .selected_structural_nodes
+                .is_empty()
+        );
+        let rows = outline_workspace_items(&state);
+        assert!(
+            rows.iter().any(|row| row.starts_with("  [x] ▾ Part One")),
+            "{rows:?}"
+        );
+
+        state.selected = chapter_row;
+        state
+            .pane_states
+            .get_mut(state.pane_states.focused_id())
+            .unwrap()
+            .selected = chapter_row;
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        let selected = &state
+            .focused_registered_pane()
+            .unwrap()
+            .selected_structural_nodes;
+        assert!(selected.contains(&section));
+        assert!(selected.contains(&chapter));
     }
 
     #[test]
@@ -116078,6 +116301,56 @@ mod tests {
     }
 
     #[test]
+    fn file_browser_filters_open_text_and_import_to_supported_dialogue_formats() {
+        let root = tempfile::tempdir().unwrap();
+        for name in [
+            "notes.txt",
+            "draft.MD",
+            "outline.org",
+            "paper.docx",
+            "legacy.doc",
+            "page.html",
+            "archive.zip",
+        ] {
+            fs::write(root.path().join(name), "fixture").unwrap();
+        }
+        fs::create_dir(root.path().join("nested-folder")).unwrap();
+
+        let open_text =
+            file_browser_entries_for_purpose(root.path(), false, FileBrowserPurpose::OpenTextFile)
+                .unwrap();
+        let open_names = open_text
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            open_names,
+            BTreeSet::from(["draft.MD", "nested-folder", "notes.txt", "outline.org"])
+        );
+
+        let import = file_browser_entries_for_purpose(
+            root.path(),
+            false,
+            FileBrowserPurpose::ImportDocument,
+        )
+        .unwrap();
+        let import_names = import
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            import_names,
+            BTreeSet::from(["draft.MD", "nested-folder", "notes.txt", "outline.org"])
+        );
+
+        // The current interactive Import Document handler calls
+        // inspect_text_document; do not advertise formats that it rejects.
+        for name in ["paper.docx", "legacy.doc", "page.html", "archive.zip"] {
+            assert!(!import_names.contains(name));
+        }
+    }
+
+    #[test]
     fn file_browser_keeps_the_current_folder_and_reports_navigation_errors() {
         let directory = tempfile::tempdir().unwrap();
         let current = directory.path().join("current");
@@ -119544,6 +119817,7 @@ mod tests {
             outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            selected_structural_nodes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
             removed_content_units_list: false,
@@ -119728,6 +120002,7 @@ mod tests {
             outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            selected_structural_nodes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
             removed_content_units_list: false,
@@ -119883,6 +120158,7 @@ mod tests {
             outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            selected_structural_nodes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
             removed_content_units_list: false,
@@ -120037,6 +120313,7 @@ mod tests {
             outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            selected_structural_nodes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
             removed_content_units_list: false,

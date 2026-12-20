@@ -5843,7 +5843,10 @@ def main():
             select_visible_menu_item("Switch View…")
             os.write(master, b"\rOutline\r")
             if not wait_for_pane_fragments(2, ("Arrival", "Outline"), timeout=3.0):
-                raise AssertionError("Pane 2 could not return to its Outline after opening the item")
+                raise AssertionError(
+                    "Pane 2 could not return to its Outline after opening the item; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             buffer_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Switch Buffer…")

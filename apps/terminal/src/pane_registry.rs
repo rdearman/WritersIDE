@@ -910,6 +910,8 @@ pub(super) struct PaneState {
     pub(super) outline_book_collapsed: bool,
     pub(super) selected_card_chapter: Option<(NodeId, bool)>,
     pub(super) selected_scenes: BTreeSet<SceneId>,
+    /// Structural multi-selection is pane-local and keyed by stable node ID.
+    pub(super) selected_structural_nodes: BTreeSet<NodeId>,
     pub(super) removed_scenes_list: bool,
     pub(super) removed_scenes_return: Option<RemovedScenesReturn>,
     pub(super) removed_content_units_list: bool,
@@ -1087,6 +1089,7 @@ impl PaneState {
             outline_book_collapsed: false,
             selected_card_chapter: None,
             selected_scenes: BTreeSet::new(),
+            selected_structural_nodes: BTreeSet::new(),
             removed_scenes_list: false,
             removed_scenes_return: None,
             removed_content_units_list: false,

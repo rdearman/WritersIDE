@@ -1,5 +1,39 @@
 # Beta 1 development handover — 19 December 2026
 
+## 20 December follow-up — #124 clipboard, file picker, and Outliner
+
+The 14:41 #124 amendment distinguishes terminal paste from WIDE clipboard
+commands. The application accepts bracketed terminal paste (`Event::Paste`);
+Ctrl+V inserts WIDE's internal clipboard, while host clipboard paste depends
+on the terminal emulator and commonly arrives through Shift+Insert. Command
+help and copy/empty-clipboard feedback now explain that distinction without
+changing established bindings. Production PTY tests pass for bracketed
+multiline desktop paste and cross-pane/reference copy/paste. The latter
+recheck took 145.94 seconds; an earlier run failed at the Outline-return
+step, but the diagnostic rerun passed. Cause of that intermittent result is
+not established.
+
+The shared browser now filters Open Text File and Import Document entries by
+the formats their current handlers accept, while keeping directories
+navigable. A targeted unit verifies case-insensitive filters. Import Document
+still previews only TXT/text, Markdown, and Org. `story-import` has a lower
+level inspector for DOCX, RTF, ODT, and EPUB, but the interactive dialogue is
+not wired to it; legacy DOC and HTML/HTM import are also absent. This is
+unfinished import functionality, not merely a file-picker defect, and remains
+open against the agreed import scope. Current dialogue output names this
+limitation to prevent selecting formats that the preview rejects.
+
+This working tree also completes pane-local structural selection and
+hierarchy-aware Outliner indentation from #124: Ctrl+Space visibly selects
+Section/Chapter rows and the rendered tree distinguishes scenes beneath a
+Chapter from scenes beneath a Section. A focused unit passes. Structural
+selection is not yet consumed by all bulk outline commands, so broader
+selection semantics remain incomplete. The prior uncommitted partial field
+was incorporated into this change; it is now serialized in pane session
+state. No full T4 or UAT package was run. The P0 conflict-safe explicit
+Save/Discard/Quit correction remains the highest-priority completed
+implementation checkpoint, with human acceptance pending.
+
 ## 20 December checkpoint — Alpha 185 P0 exit and Spell Check corrections
 
 GitHub #124's P0 report is reproduced in synthetic projects. Before this
