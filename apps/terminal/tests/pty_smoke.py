@@ -16688,12 +16688,12 @@ def main():
             if not wait_for_pane_fragments(1, ("[x]", "Part One"), timeout=2.0):
                 raise AssertionError("Ctrl+Space did not select the first Section: " + repr(current_pane_text(1)))
             if not move_outline_selection_until_in_pane(
-                1, lambda row: "Part Two" in row, "down", attempts=8
+                1, lambda row: "Chapter 2" in row, "down", attempts=12
             ):
-                raise AssertionError("could not select the second Section")
+                raise AssertionError("could not select the second Chapter")
             os.write(master, b"\x00")
             if not wait_for_screen_fragments((b"2 selected structural item(s)",), timeout=2.0):
-                raise AssertionError("the Outliner did not retain both selected Section identities")
+                raise AssertionError("the Outliner did not retain both selected structural identities")
             os.write(master, b" ")
             if not wait_for_screen_fragments(
                 (b"Excluded selected outline content", b"2 Scene(s)", b"2 prose document(s)"),
@@ -16712,7 +16712,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after toggling selected Sections")
-            print("PTY selected outline inclusion passed: both Section subtrees were toggled and persisted.")
+            print("PTY selected outline inclusion passed: a Section and Chapter subtree were toggled and persisted.")
             return
 
         if bulk_scene_planned_words:

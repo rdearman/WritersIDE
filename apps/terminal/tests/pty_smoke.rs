@@ -6869,6 +6869,7 @@ fn selected_outline_containers_toggle_all_descendant_content_through_the_product
     let project = root.path().join("Bulk Outline Inclusion Project");
     let mut app = WriterApp::create_project(&project, "Bulk Outline Inclusion").unwrap();
     let mut sections = Vec::new();
+    let mut chapters = Vec::new();
     let mut scenes = Vec::new();
     let mut prose = Vec::new();
     for (section_index, section_title) in ["Part One", "Part Two"].into_iter().enumerate() {
@@ -6878,6 +6879,7 @@ fn selected_outline_containers_toggle_all_descendant_content_through_the_product
         let chapter = app
             .create_chapter(Some(section), &format!("Chapter {}", section_index + 1), 0)
             .unwrap();
+        chapters.push(chapter);
         let scene = app
             .create_scene(chapter, &format!("Scene {}", section_index + 1), 0)
             .unwrap();
@@ -6886,11 +6888,17 @@ fn selected_outline_containers_toggle_all_descendant_content_through_the_product
         app.save_scene_text(scene, Some(&scene_hash), &scene_text)
             .unwrap();
         scenes.push((scene, scene_text));
+        let unit_kind = if section_index == 0 {
+            ContentUnitKind::SectionBody
+        } else {
+            ContentUnitKind::ChapterBody
+        };
+        let unit_parent = if section_index == 0 { section } else { chapter };
         let unit = app
             .create_content_unit(
-                ContentUnitKind::SectionBody,
+                unit_kind,
                 &format!("{section_title} prose"),
-                Some(section),
+                Some(unit_parent),
                 0,
                 None,
             )
@@ -6942,6 +6950,13 @@ fn selected_outline_containers_toggle_all_descendant_content_through_the_product
                 .any(|node| node.id == section)
         );
     }
+    assert!(
+        reopened
+            .list_structural_nodes()
+            .unwrap()
+            .iter()
+            .any(|node| node.id == chapters[1])
+    );
 }
 
 #[cfg(target_os = "linux")]

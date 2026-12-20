@@ -25,7 +25,9 @@ after reopen, checking the exact scene and container prose bytes as unchanged.
 The previous scene-only bulk inclusion PTY still passes. The
 pane-local selection and storage atomicity tests plus strict Clippy pass. This
 addresses inclusion routing only; it does not claim every bulk Outliner
-command consumes structural multi-selection. No new UAT package, T4 or human
+command consumes structural multi-selection. The production PTY now selects a
+Section and a Chapter together, confirming both structural row types. No new
+UAT package, T4 or human
 acceptance is claimed. The current-source production Spell Check PTY also
 passes next-finding yellow highlighting and Escape cleanup for two findings.
 

@@ -16,8 +16,9 @@ aborts the entire change; the transaction test verifies rollback when a mixed
 batch contains an invalid scene. Scene-only selection retains its existing
 status wording and behavior.
 
-Targeted verification passed: the production PTY toggles two selected Section
-subtrees and verifies persisted inclusion plus byte-exact Scene and own prose
+Targeted verification passed: the production PTY selects a Section and a
+Chapter together, toggles both branches and verifies persisted inclusion plus
+byte-exact Scene and owned prose
 after reopening; the existing
 production scene-only bulk status/inclusion PTY passes; the pane-local
 selection unit passes; the storage atomicity/persistence unit passes; and
