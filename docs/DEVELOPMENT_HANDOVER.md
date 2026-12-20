@@ -1,15 +1,32 @@
 # Beta 1 development handover — 20 December 2026
 
-**Latest application/test source:** `ef0b1fc4f5f033fe231c0563cecbc88cd0a80109`.
-**Latest verified UAT:** Alpha 191 at
-`test-builds/alpha-uat-191-ef0b1fc`, frozen from
-`ef0b1fc4f5f033fe231c0563cecbc88cd0a80109`; `test-builds/current-test`
-points to it. Launch with `./test-builds/current-test/run.sh`. The isolated
-locked release build, generated sample integrity, launch/sample-open/clean-
-exit, diagnostic sidebar, pane-prefix create/restore and checksum smokes pass.
-Full T4 was not run; human acceptance is pending. Its general checklist is in
-the immutable bundle; the mixed Section/Chapter inclusion retest is recorded
-in #105 comment 7892431147.
+**Latest pushed application/test source:**
+`fe15d3ff5359c4b5f83652f4038f018b26a87de6` (`origin/master`).
+**Latest verified UAT:** Alpha 192 at `test-builds/alpha-uat-192-23b029a`,
+frozen from `23b029aeaeaa7308d72b50f327ca3eca450494dc`; `test-builds/current-test`
+points to it. Launch with `./test-builds/current-test/run.sh`. Its isolated
+release build, generated sample integrity, startup/sample-open/clean-exit,
+diagnostic sidebar, pane-prefix create/restore and checksum smokes passed.
+Full T4 was not run; human acceptance is pending.
+
+## 20 December current-source recheck (`fe15d3ff`)
+
+The Alpha 185 P0 backup/save/discard/quit routes were rechecked on current
+source with production PTYs: explicit choice after exit backup failure;
+failed project-close backup Cancel/override; no-save exit with an external
+conflict; conflict plus modified Scratch discard and recovery cleanup; and
+normal verified whole-project backup before exit and before project close.
+All six pass. The latest #124 clipboard/import report is classified in code
+and tests: WIDE Ctrl+V is its internal clipboard; terminal host paste arrives
+as `Event::Paste` (Shift+Insert works in the reported Linux desktop setup and
+host-specific translation still needs author retest). Open Text File filters
+to handled UTF-8 text/Markdown/Org; Import Document is integrated for
+TXT/text, Markdown, Org, DOCX, RTF, ODT, HTML/HTM and EPUB. HTML is imported as
+plain prose with warnings. Legacy binary `.doc` remains unsupported because
+there is no parser; it is a capability gap, not a filter defect. Focused
+current-source PTYs pass for bracketed manuscript paste and multiline Synopsis
+copy/paste; filter and HTML/DOCX staging tests pass. These are targeted checks,
+not T4 or human acceptance. Do not claim desktop-host clipboard acceptance.
 
 ## 20 December current-source focused verification (`6b6125c8`)
 

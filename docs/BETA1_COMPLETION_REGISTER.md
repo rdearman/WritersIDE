@@ -1,11 +1,12 @@
 # Beta 1 completion register
 
-**Current UAT:** Alpha 191, source `ef0b1fc4f5f033fe231c0563cecbc88cd0a80109`,
-at `test-builds/alpha-uat-191-ef0b1fc`; `test-builds/current-test` launches
-this package. Isolated release build, sample integrity, launch/sample-open/
-clean-exit, diagnostic sidebar, pane-prefix create/restore smoke and checksums
-pass. Full T4 was not run; human acceptance remains pending. Alpha 190 remains
-retained as fallback.
+**Current source:** `fe15d3ff5359c4b5f83652f4038f018b26a87de6` on
+`origin/master`. **Current UAT:** Alpha 192, source
+`23b029aeaeaa7308d72b50f327ca3eca450494dc`, at
+`test-builds/alpha-uat-192-23b029a`; `test-builds/current-test` launches this
+package. Isolated release build, sample integrity, launch/sample-open/clean-
+exit, diagnostic sidebar, pane-prefix create/restore smoke and checksums pass.
+Full T4 was not run; human acceptance remains pending.
 
 **20 December targeted recheck on current source:** The P0 discard-baseline
 unit, baseline-restoration PTY, failed-exit-backup choice PTY, failed-close-
@@ -15,6 +16,18 @@ bracketed-paste PTY, four importer format tests (Markdown/Org, DOCX/ODT, RTF,
 HTML/HTM), shared-dialog filter unit and rendered format-guidance unit pass.
 These are focused checks, not T4 or human acceptance. Binary `.doc` remains
 unsupported; host clipboard translation remains terminal-dependent.
+
+**Additional targeted recheck on `fe15d3ff`:** Production PTYs pass for
+explicit choice after failed exit backup (1/1), project-close backup failure
+with Cancel/override (1/1), external-conflict no-save quit (1/1), external
+conflict plus Scratch discard/session recovery cleanup (1/1), normal verified
+backup before exit (1/1), and normal verified backup before project close
+(1/1). Bracketed desktop paste into a manuscript and multiline Synopsis
+internal clipboard copy/paste pass (1/1 each). The Open Text/Import Document
+filter unit and HTML/DOCX import staging units pass (1/1 each). These are
+targeted checks only; no full T4 or human acceptance is claimed. Legacy `.doc`
+has no parser and remains unavailable; Shift+Insert terminal-host behavior
+still requires author UAT.
 
 **Current-source B33 recheck (`6b6125c8`):** Production Linux PTY direct
 Scene/Chapter conversion round trip passes 1/1 (41.87s), and populated
