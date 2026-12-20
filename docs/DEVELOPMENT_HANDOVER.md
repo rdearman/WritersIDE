@@ -1,5 +1,10 @@
 # Beta 1 development handover — 20 December 2026
 
+**Latest pushed source:** `7c071e60067aff145fe998289d66201caca5558f`.
+**Latest verified UAT:** Alpha 190 remains the latest packaged revision;
+Alpha 191 has not been built. Targeted test evidence below is from current
+source and does not replace T4 or human acceptance.
+
 ## 20 December follow-up — structural multi-selection publication inclusion
 
 The pane-local Ctrl+Space selection of Sections and Chapters previously had
@@ -12,7 +17,8 @@ batch contains an invalid scene. Scene-only selection retains its existing
 status wording and behavior.
 
 Targeted verification passed: the production PTY toggles two selected Section
-subtrees and verifies their Scenes and own prose after reopening; the existing
+subtrees and verifies persisted inclusion plus byte-exact Scene and own prose
+after reopening; the existing
 production scene-only bulk status/inclusion PTY passes; the pane-local
 selection unit passes; the storage atomicity/persistence unit passes; and
 strict Clippy for story-storage, story-app and terminal passes. T4 and human

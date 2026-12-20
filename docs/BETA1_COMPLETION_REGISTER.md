@@ -15,12 +15,14 @@ HTML/HTM), shared-dialog filter unit and rendered format-guidance unit pass.
 These are focused checks, not T4 or human acceptance. Binary `.doc` remains
 unsupported; host clipboard translation remains terminal-dependent.
 
-**Current source after Alpha 190:** Commit `a761a43e8e71728733695f20f613a5c6a4d31900`
-is pushed. Ctrl+Space-selected Sections/Chapters can now toggle publication
-inclusion for their descendant Scenes and prose in one transaction; mixed
+**Current source after Alpha 190:** Commit
+`7c071e60067aff145fe998289d66201caca5558f` is pushed (implementation commit
+`a761a43e8e71728733695f20f613a5c6a4d31900`). Ctrl+Space-selected
+Sections/Chapters can now toggle publication inclusion for their descendant Scenes and prose in one transaction; mixed
 stale selections roll back atomically. The new production PTY selects two
 Section branches, toggles inclusion and verifies persisted Scene/prose state
-after reopen. The previous scene-only bulk inclusion PTY still passes. The
+after reopen, checking the exact scene and container prose bytes as unchanged.
+The previous scene-only bulk inclusion PTY still passes. The
 pane-local selection and storage atomicity tests plus strict Clippy pass. This
 addresses inclusion routing only; it does not claim every bulk Outliner
 command consumes structural multi-selection. No new UAT package, T4 or human
