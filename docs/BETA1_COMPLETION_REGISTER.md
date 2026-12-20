@@ -17,6 +17,8 @@ also pass; human acceptance remains required. Outliner structural selection is
 visible and pane-local but not consumed by every bulk command. These are
 targeted checks, not T4. See handover and known issues.
 
+**#124 hierarchy UAT follow-up:** production PTY `nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree` passes with real xterm Alt+Shift+Insert input after correcting a stale assertion that expected a Section under a Chapter (disallowed by the approved hierarchy); it verifies insertion at the Chapter's parent and following order. `outline_move_earlier_later_crosses_sections_and_persists_through_the_pty` passes with Shift+Arrow movement across Sections and reopen. This clarifies current automated behavior but does not pass the human Alpha 185 report; author retest remains open.
+
 **Current packaged UAT:** Alpha 186 source `99fa6883111bf54c31eb5a4500349a175a9c03f2` at `test-builds/alpha-uat-186-99fa688`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Locked isolated release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksum checks passed. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the immutable package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. Alpha 184–186 are retained.
 
 **Current source follow-up for Alpha 185 (#124; packaged in Alpha 186):** The

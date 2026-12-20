@@ -24,9 +24,16 @@ The P0 conflict-safe explicit Save/Discard/Quit correction remains the
 highest-priority release concern: synthetic unit/PTY checks show that explicit
 no-save close and quit leave conflicting project files untouched and exit
 without invoking a failing backup, while normal conflict checks remain. Human
-acceptance is pending. The Ctrl+Space container selection set remains visible
-and pane-local but is not consumed by every bulk command; structural
-multi-selection is partial.
+acceptance is pending. Ctrl+Space container selection is visible and pane-local
+but is not consumed by every bulk command; structural multi-selection is
+partial. The production Outliner shortcut PTY exercises Alt+Shift+Insert with
+the terminal's modified-Insert sequence and confirms Section creation. Its
+previous failure was a stale test assertion expecting the Section to be a
+child of the selected Chapter, which the approved hierarchy forbids. The
+assertion now verifies the Section is inserted after the Chapter at the same
+parent level. That PTY and the cross-parent Shift+Arrow movement PTY pass.
+Both findings remain open for author retest because Alpha 185 human testing
+reported failures.
 
 Alpha 186 packages the P0 Save/Discard/Close and Spell Check follow/cleanup
 corrections. Explicit Quit Without Saving no longer attempts
@@ -43,10 +50,10 @@ retaining review focus. Dismissing the activity clears the transient source
 highlight across views of that document. A focused unit and production PTY
 cover second-finding yellow rendering and Escape cleanup. Human UAT is pending.
 
-Still open from #124: Alt+Shift+Insert Section, cross-parent Shift+Arrow
-movement, Ctrl+Space selection of Chapters/Sections, and clear visual
-indentation of Section-owned Scenes versus Chapter-owned Scenes. Do not claim
-these hierarchy regressions are fixed based on the current corrections.
+Still open from #124: human retest of Alt+Shift+Insert and cross-parent
+Shift+Arrow; Ctrl+Space selection is not yet consumed by every bulk command;
+and the author's Outliner ownership-indentation retest remains pending. Do not
+claim human acceptance from the automated checks.
 
 The exact Alpha 128 findings and implementation disposition are tracked in `tools/ALPHA_129_UAT_CHECKLIST.md`. Alpha 129 does not close human acceptance. Outstanding blockers for this corrective set: 128-004/#120 B33 bidirectional subtree transformation; 128-009/#89 selection-based document split/merge. Partial retest remains for 128-001 recursive duplicate failure (not reproduced in targeted storage regression), 128-007 visible active-match highlight/skip behavior, and 128-012 analytics keyboard drill-down/layout. Full T4 is not part of this exploratory Alpha package.
 

@@ -14764,12 +14764,16 @@ fn nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree() {
     let inserted_section = nodes
         .iter()
         .find(|node| node.kind == "section" && node.title == "Inserted Section")
-        .expect("Ctrl+Shift+Insert creates a Section beneath the selected Chapter");
+        .expect("Alt+Shift+Insert creates a Section after the selected Chapter");
     let following_chapter = nodes
         .iter()
         .find(|node| node.kind == "chapter" && node.title == "Following Chapter")
         .expect("Shift+Insert creates the following Chapter");
-    assert_eq!(inserted_section.parent_id, Some(following_chapter.id));
+    // Sections cannot be children of Chapters in the approved hierarchy;
+    // creating one from a selected Chapter inserts it after that Chapter at
+    // the Chapter's parent level (Book root in this fixture).
+    assert_eq!(inserted_section.parent_id, following_chapter.parent_id);
+    assert!(inserted_section.position > following_chapter.position);
     let scenes = reopened.list_scenes(false).unwrap();
     let scene = scenes
         .iter()

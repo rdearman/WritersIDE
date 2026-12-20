@@ -33,6 +33,16 @@ author retest. The P0 conflict-safe explicit no-save exit and close tests were
 re-run in the same checkpoint (two targeted PTYs pass); this is not human
 acceptance or T4.
 
+The current Alpha 185 regression report's Alt+Shift+Insert Section finding
+was checked through the production modified-Insert PTY. The key event created
+and selected a Section. That test had failed afterward because its assertion
+expected the Section beneath a selected Chapter; the approved hierarchy
+requires inserting it at the Chapter's parent level. The corrected PTY passes
+and checks that parent/order. The production Shift+Arrow cross-parent Chapter
+movement PTY also passes. These results do not close the author's human UAT
+reports; placement clarity and terminal behavior still need retest. Ctrl+Space
+container selection remains not fully connected to bulk operations.
+
 This working tree also completes pane-local structural selection and
 hierarchy-aware Outliner indentation from #124: Ctrl+Space visibly selects
 Section/Chapter rows and the rendered tree distinguishes scenes beneath a
