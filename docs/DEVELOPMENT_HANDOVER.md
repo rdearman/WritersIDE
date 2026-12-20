@@ -31,10 +31,12 @@ recovery remains, including quit-after-scratch-resolution. Existing failed-
 backup cancel/retry/explicit-override PTYs also pass. Human retest of the
 full conflict/backup/save/discard/quit workflow remains required.
 
-**Latest pushed source:** `121f7daf`.
+**Latest pushed source:** `d675efe7`.
 It includes focused synopsis-field Ctrl+C/X/V dispatch and production
 copy/paste/save persistence verification, plus P0 stale session-recovery
-cleanup for explicit discard, including Scratch-resolved quit.
+cleanup for explicit discard, including Scratch-resolved quit. Commit
+`d675efe7` clarifies that no-save means no further manuscript/asset writes;
+it does not assert that a previous failed partial Save was rolled back.
 
 The shared browser filters Open Text File and Import Document entries by the
 formats their handlers accept. Import Document now routes through the common
