@@ -20,15 +20,15 @@ made. Outliner follow-up supports pane-local structural Ctrl+Space selection
 and visible hierarchy indentation, but bulk commands do not yet consume the
 structural selection set; treat container multi-selection as partial.
 
-Current un-packaged source corrects the P0 Save/Discard/Close trap and Spell
-Check follow/cleanup defects. Explicit Quit Without Saving no longer attempts
+Alpha 186 packages the P0 Save/Discard/Close and Spell Check follow/cleanup
+corrections. Explicit Quit Without Saving no longer attempts
 storage restore, session persistence or an exit backup; this leaves existing
 project files untouched and exits even when external edits conflict. Close
 Without Saving also closes without restoring when restoration is unsafe, and
 does not start a required backup for that explicit choice. Normal conflict
 protection and ordinary Save/backup behavior are retained. Synthetic project
 unit and PTY regressions pass for quit and close with an external file change
-and rejected backup destination. Human UAT is pending; not packaged or T4.
+and rejected backup destination. Human UAT is pending; full T4 was not run.
 
 Spell Check Up/Down follows the selected finding to the manuscript while
 retaining review focus. Dismissing the activity clears the transient source

@@ -30,9 +30,14 @@ Chapter from scenes beneath a Section. A focused unit passes. Structural
 selection is not yet consumed by all bulk outline commands, so broader
 selection semantics remain incomplete. The prior uncommitted partial field
 was incorporated into this change; it is now serialized in pane session
-state. No full T4 or UAT package was run. The P0 conflict-safe explicit
-Save/Discard/Quit correction remains the highest-priority completed
-implementation checkpoint, with human acceptance pending.
+state. The P0 conflict-safe explicit Save/Discard/Quit correction remains
+the highest-priority completed implementation checkpoint, with human
+acceptance pending. Alpha UAT 186 now
+packages exact pushed commit `99fa6883111bf54c31eb5a4500349a175a9c03f2` at
+`test-builds/alpha-uat-186-99fa688`; `current-test` points there. The
+isolated locked release build, generated sample integrity, startup/sample
+open/clean-exit, diagnostics, pane-prefix, relocation and checksums passed.
+This is package smoke, not T4; human acceptance is pending.
 
 ## 20 December checkpoint — Alpha 185 P0 exit and Spell Check corrections
 

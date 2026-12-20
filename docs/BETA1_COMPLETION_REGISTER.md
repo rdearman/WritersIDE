@@ -2,7 +2,7 @@
 
 **Controlling scope:** GitHub issue [#120](https://github.com/rdearman/WritersIDE/issues/120), supplemented by the author-approved amendments in [#105](https://github.com/rdearman/WritersIDE/issues/105), [#121](https://github.com/rdearman/WritersIDE/issues/121), and [#3](https://github.com/rdearman/WritersIDE/issues/3). This register does not change scope. Recursive Scene descendants, B22–25, B29–30, B32 (except B31/B33), B34, B37–39, B41–43, B45, B47–51 except the narrowly authorized basic image insertion, B53–55, B58, and B60–66 remain deferred per #120 unless a later explicit decision retains a subset.
 
-**Unpackaged 20 December follow-up:** terminal clipboard guidance now separates
+**Alpha 186 follow-up (20 December):** terminal clipboard guidance now separates
 WIDE internal Ctrl+V from host-terminal paste; production bracketed-paste and
 cross-pane copy/paste tests pass. Open Text File and Import Document filters
 now reflect what their handlers currently accept. The interactive import
@@ -13,9 +13,9 @@ bulk commands do not yet consume selected structural IDs. These checks are
 targeted, not T4 or human acceptance. See the current handover and known-issue
 register for exact limitations.
 
-**Current packaged UAT:** Alpha 185 source `fa004ce9d2992d349bebc0555e07ac888c2b78ef` at `test-builds/alpha-uat-185-fa004ce`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Locked isolated release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksum checks passed. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the immutable package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. Alpha 183–185 are retained.
+**Current packaged UAT:** Alpha 186 source `99fa6883111bf54c31eb5a4500349a175a9c03f2` at `test-builds/alpha-uat-186-99fa688`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Locked isolated release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksum checks passed. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the immutable package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. Alpha 184–186 are retained.
 
-**Current source follow-up for Alpha 185 (#124; not yet packaged):** The
+**Current source follow-up for Alpha 185 (#124; packaged in Alpha 186):** The
 P0 exit trap is corrected for explicit no-save exit and close. When a safe
 restore fails on external-file divergence, the explicit no-save choice now
 leaves project files untouched and exits/closes without requiring session
@@ -25,8 +25,8 @@ backup path and byte-for-byte external file preservation. Spell Check Up/Down
 now follows each finding in the source pane while retaining activity focus;
 central activity dismissal removes its transient highlight from every pane
 showing that source buffer. Unit and production PTY evidence verifies the
-second yellow finding and Escape cleanup. This code has not been human tested,
-packaged, or run through full T4. #124's Alt+Shift+Insert, cross-parent
+second yellow finding and Escape cleanup. Alpha 186 packages this source;
+human acceptance and full T4 remain pending. #124's Alt+Shift+Insert, cross-parent
 Shift+Arrow, Ctrl+Space multi-selection and hierarchy-ownership indentation
 findings remain open.
 
