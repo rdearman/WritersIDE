@@ -27,13 +27,14 @@ Saving now replace the session checkpoint without recovered project
 manuscript/assembly buffers, while preserving separate Scratch recovery. The
 two production conflict/backup-failure PTYs assert that the discarded draft
 is absent from persisted session JSON; a focused unit verifies Scratch
-recovery remains. All three pass. Human retest of the full
-conflict/backup/save/discard/quit workflow remains required.
+recovery remains, including quit-after-scratch-resolution. Existing failed-
+backup cancel/retry/explicit-override PTYs also pass. Human retest of the
+full conflict/backup/save/discard/quit workflow remains required.
 
-**Latest pushed source:** `794f285b69cfd7607b3d64136a075890ac38c5cf`.
+**Latest pushed source:** `121f7daf`.
 It includes focused synopsis-field Ctrl+C/X/V dispatch and production
-copy/paste/save persistence verification. The P0 session-recovery correction
-described above is in the current working tree and is not yet committed.
+copy/paste/save persistence verification, plus P0 stale session-recovery
+cleanup for explicit discard, including Scratch-resolved quit.
 
 The shared browser filters Open Text File and Import Document entries by the
 formats their handlers accept. Import Document now routes through the common
