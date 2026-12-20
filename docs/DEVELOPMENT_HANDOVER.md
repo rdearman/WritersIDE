@@ -9180,7 +9180,9 @@ failure (1/1, 2.53 s) and autosaved-draft discard to the explicit baseline
 without a backup trap (1/1, 4.74 s). Strict terminal Clippy and Python syntax
 checks pass. Human acceptance remains pending; no T4 was run.
 
-The terminal binary unit suite was previously run with four threads on
+The follow-on session-revision guard and its persistence unit are pushed in
+`6dd0d541`. The terminal binary unit suite was previously run with four
+threads on
 application source `6b6125c8`: 816 passed, 18 failed, 4 ignored. Focused reruns
 confirmed multiple old persistence assertions expect former blocked-discard
 behavior and need case-by-case reconciliation with the explicit-discard safety
