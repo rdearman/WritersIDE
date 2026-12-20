@@ -1,3 +1,16 @@
+# Current checkpoint — 20 December 2026
+
+Alpha 188 (when built) is intended to freeze the latest pushed correction for
+the 20 December #124 clipboard/import findings and P0 conflict-safe discard.
+The current source has focused Linux production PTY evidence for multiline
+synopsis Ctrl+C/X/V and conflict/backup-failure quit/close; strict terminal
+Clippy and targeted unit tests pass. Full T4 is not run and human acceptance
+is pending. The author's native terminal/SSH/tmux clipboard route remains
+unverified. The `Import Document` filter now exposes implemented DOCX, RTF,
+ODT, EPUB, TXT/text, Markdown, Org and HTML/HTM inspection; HTML/HTM is
+plain-prose extraction with fidelity warnings. Legacy binary DOC is unsupported
+because no parser is present. Import fidelity is not comprehensively accepted.
+
 ## Alpha 129 corrective checkpoint — 14 December 2026
 
 Alpha 129 is an exploratory corrective package for the 16 Alpha 128 findings.
