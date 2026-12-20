@@ -15,9 +15,10 @@ Full T4 was not run; human acceptance is pending.
 The Alpha 185 P0 backup/save/discard/quit routes were rechecked on current
 source with production PTYs: explicit choice after exit backup failure;
 failed project-close backup Cancel/override; no-save exit with an external
-conflict; conflict plus modified Scratch discard and recovery cleanup; and
-normal verified whole-project backup before exit and before project close.
-All six pass. The latest #124 clipboard/import report is classified in code
+conflict; no-save project close with an external conflict; conflict plus
+modified Scratch discard and recovery cleanup; and normal verified whole-
+project backup before exit and before project close. All seven pass. The latest
+#124 clipboard/import report is classified in code
 and tests: WIDE Ctrl+V is its internal clipboard; terminal host paste arrives
 as `Event::Paste` (Shift+Insert works in the reported Linux desktop setup and
 host-specific translation still needs author retest). Open Text File filters

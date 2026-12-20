@@ -19,10 +19,10 @@ unsupported; host clipboard translation remains terminal-dependent.
 
 **Additional targeted recheck on `fe15d3ff`:** Production PTYs pass for
 explicit choice after failed exit backup (1/1), project-close backup failure
-with Cancel/override (1/1), external-conflict no-save quit (1/1), external
-conflict plus Scratch discard/session recovery cleanup (1/1), normal verified
-backup before exit (1/1), and normal verified backup before project close
-(1/1). Bracketed desktop paste into a manuscript and multiline Synopsis
+with Cancel/override (1/1), external-conflict no-save quit and project close
+(1/1 each), external conflict plus Scratch discard/session recovery cleanup
+(1/1), normal verified backup before exit (1/1), and normal verified backup
+before project close (1/1). Bracketed desktop paste into a manuscript and multiline Synopsis
 internal clipboard copy/paste pass (1/1 each). The Open Text/Import Document
 filter unit and HTML/DOCX import staging units pass (1/1 each). These are
 targeted checks only; no full T4 or human acceptance is claimed. Legacy `.doc`
