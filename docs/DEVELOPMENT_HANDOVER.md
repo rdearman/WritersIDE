@@ -1,6 +1,7 @@
 # Beta 1 development handover — 20 December 2026
 
-**Latest pushed source:** `7c071e60067aff145fe998289d66201caca5558f`.
+**Latest application/test source:** `7c071e60067aff145fe998289d66201caca5558f`.
+**Latest repository HEAD:** `24e35b8e` (documentation-only handover/register update).
 **Latest verified UAT:** Alpha 190 remains the latest packaged revision;
 Alpha 191 has not been built. Targeted test evidence below is from current
 source and does not replace T4 or human acceptance.
