@@ -9153,8 +9153,9 @@ DOCX, RTF, ODT, HTML/HTM and EPUB. HTML/HTM import is plain-prose extraction
 with a warning. Legacy binary DOC has no parser; this is a missing import
 capability, not a file-filter defect, and remains unsupported. Focused
 extension-filter, rendered-guidance and HTML/DOCX importer tests passed before
-this change; the amendment does not justify adding an unapproved binary DOC
-parser.
+this change and were rerun on the current worktree: the filter/rendered dialog
+test, HTML import and DOCX import pass (1/1 each). The amendment does not
+justify adding an unapproved binary DOC parser.
 
 A further P0 path was reproduced in
 `temporary_project_discard_preserves_unsaved_scratch_on_close_and_quit`:
