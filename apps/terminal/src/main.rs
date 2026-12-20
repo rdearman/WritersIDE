@@ -35804,7 +35804,17 @@ impl AppState {
             // Quit Without Saving is deliberately independent of project
             // restore. A restore can be refused when external files conflict;
             // that safety refusal must never trap the author in the process.
-            Some('j') => self.abandon_unsaved_project_changes = true,
+            Some('j') => {
+                self.abandon_unsaved_project_changes = true;
+                self.message = match self.save_session_without_project_buffer_recovery() {
+                    Ok(()) => {
+                        "Quit without saving · discarded manuscript recovery cleared; Scratch recovery retained".into()
+                    }
+                    Err(error) => format!(
+                        "Quit without saving · existing recovery was preserved because the session could not be updated: {error}"
+                    ),
+                };
+            }
             Some('w') => self.save_session()?,
             _ => return Err("quit scratch resolution lost its pending action".into()),
         }
@@ -103281,9 +103291,8 @@ mod tests {
             .unwrap()
             .dirty = true;
 
-        state
-            .save_session_without_project_buffer_recovery()
-            .unwrap();
+        state.mode = Some('j');
+        assert!(state.finish_quit_after_scratch_resolution().unwrap());
         let snapshot = read_session_snapshot(
             &project_path.join(".writers-ide/session.json"),
             state.app.get_project().unwrap().id,
