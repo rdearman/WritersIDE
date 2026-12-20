@@ -15,6 +15,18 @@ HTML/HTM), shared-dialog filter unit and rendered format-guidance unit pass.
 These are focused checks, not T4 or human acceptance. Binary `.doc` remains
 unsupported; host clipboard translation remains terminal-dependent.
 
+**Current source after Alpha 190:** Commit `a761a43e8e71728733695f20f613a5c6a4d31900`
+is pushed. Ctrl+Space-selected Sections/Chapters can now toggle publication
+inclusion for their descendant Scenes and prose in one transaction; mixed
+stale selections roll back atomically. The new production PTY selects two
+Section branches, toggles inclusion and verifies persisted Scene/prose state
+after reopen. The previous scene-only bulk inclusion PTY still passes. The
+pane-local selection and storage atomicity tests plus strict Clippy pass. This
+addresses inclusion routing only; it does not claim every bulk Outliner
+command consumes structural multi-selection. No new UAT package, T4 or human
+acceptance is claimed. The current-source production Spell Check PTY also
+passes next-finding yellow highlighting and Escape cleanup for two findings.
+
 **P0 Scratch discard follow-up (20 December):** the combined project-discard
 then Scratch-discard exit now removes both discarded drafts from session
 recovery. The prior path exited without replacing the session checkpoint,
