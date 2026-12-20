@@ -154,6 +154,29 @@ pub enum SourceType {
     Epub,
     Unknown(String),
 }
+
+/// Resolve a manuscript-import filename extension using the same mapping as
+/// [`inspect_manuscript`]. UI file filters should use this function so an
+/// extension cannot appear selectable without an import handler (or disappear
+/// from the picker while its handler remains available). A leading dot is
+/// accepted for callers that already have a dotted extension.
+pub fn manuscript_source_type_for_extension(extension: &str) -> Option<SourceType> {
+    let extension = extension
+        .strip_prefix('.')
+        .unwrap_or(extension)
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "txt" | "text" => Some(SourceType::PlainText),
+        "md" | "markdown" | "mdown" => Some(SourceType::Markdown),
+        "org" => Some(SourceType::Org),
+        "docx" => Some(SourceType::Docx),
+        "rtf" => Some(SourceType::Rtf),
+        "odt" => Some(SourceType::Odt),
+        "html" | "htm" => Some(SourceType::Html),
+        "epub" => Some(SourceType::Epub),
+        _ => None,
+    }
+}
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct InventoryItem {
     pub source_document_id: String,
@@ -1707,16 +1730,13 @@ pub fn inspect_manuscript(path: impl AsRef<Path>) -> Result<ManuscriptStaging, I
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
+    let source_type = manuscript_source_type_for_extension(&extension)
+        .ok_or_else(|| ImportError::UnsupportedFormat(extension.clone()))?;
     if matches!(
-        extension.as_str(),
-        "txt" | "text" | "md" | "markdown" | "mdown" | "org"
+        source_type,
+        SourceType::PlainText | SourceType::Markdown | SourceType::Org
     ) {
         let preview = inspect_text_document(path, OrgImportMode::SingleDocument)?;
-        let source_type = match preview.format {
-            TextDocumentFormat::PlainText => SourceType::PlainText,
-            TextDocumentFormat::Markdown => SourceType::Markdown,
-            TextDocumentFormat::Org => SourceType::Org,
-        };
         return Ok(ManuscriptStaging {
             source_type,
             source_path: preview.source_path,
@@ -1737,14 +1757,6 @@ pub fn inspect_manuscript(path: impl AsRef<Path>) -> Result<ManuscriptStaging, I
             unsupported: preview.unsupported,
         });
     }
-    let source_type = match extension.as_str() {
-        "docx" => SourceType::Docx,
-        "rtf" => SourceType::Rtf,
-        "odt" => SourceType::Odt,
-        "html" | "htm" => SourceType::Html,
-        "epub" => SourceType::Epub,
-        _ => return Err(ImportError::UnsupportedFormat(extension)),
-    };
     let bytes = read_source_bytes(path)?;
     if matches!(
         source_type,
@@ -4679,6 +4691,38 @@ impl ImportInventory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manuscript_extension_mapping_matches_import_support_and_rejects_legacy_doc() {
+        for (extension, expected) in [
+            ("TXT", SourceType::PlainText),
+            ("text", SourceType::PlainText),
+            ("md", SourceType::Markdown),
+            ("markdown", SourceType::Markdown),
+            ("mdown", SourceType::Markdown),
+            ("org", SourceType::Org),
+            ("docx", SourceType::Docx),
+            ("rtf", SourceType::Rtf),
+            ("odt", SourceType::Odt),
+            ("html", SourceType::Html),
+            ("HTM", SourceType::Html),
+            ("epub", SourceType::Epub),
+            (".docx", SourceType::Docx),
+        ] {
+            assert_eq!(
+                manuscript_source_type_for_extension(extension),
+                Some(expected),
+                "extension {extension:?}"
+            );
+        }
+        for unsupported in ["doc", "pdf", "zip", ""] {
+            assert_eq!(
+                manuscript_source_type_for_extension(unsupported),
+                None,
+                "extension {unsupported:?}"
+            );
+        }
+    }
     use sha2::{Digest, Sha256};
     use std::io::Write;
 

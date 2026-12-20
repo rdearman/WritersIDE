@@ -58961,31 +58961,29 @@ fn file_browser_entries_for_purpose(
     purpose: FileBrowserPurpose,
 ) -> io::Result<Vec<(String, bool)>> {
     let mut entries = file_browser_entries_with_hidden(path, show_hidden)?;
-    let supported_extensions: Option<&[&str]> = match purpose {
+    let extension_is_supported = |extension: &str| match purpose {
         // Open Text File creates a read-only UTF-8 reference buffer. Keep the
         // picker focused on supported plain-text and markup source files.
-        FileBrowserPurpose::OpenTextFile => {
-            Some(&["txt", "text", "md", "markdown", "mdown", "org"])
+        FileBrowserPurpose::OpenTextFile => ["txt", "text", "md", "markdown", "mdown", "org"]
+            .iter()
+            .any(|supported| extension.eq_ignore_ascii_case(supported)),
+        // Use the import service's actual extension mapping so the dialog
+        // cannot drift from the handler. Legacy .doc has no parser.
+        FileBrowserPurpose::ImportDocument => {
+            story_import::manuscript_source_type_for_extension(extension).is_some()
         }
-        // Keep this list aligned with inspect_manuscript, the handler used by
-        // the interactive preview/import flow. Legacy .doc is not supported.
-        FileBrowserPurpose::ImportDocument => Some(&[
-            "txt", "text", "md", "markdown", "mdown", "org", "docx", "rtf", "odt", "html", "htm",
-            "epub",
-        ]),
-        _ => None,
+        _ => true,
     };
-    if let Some(supported_extensions) = supported_extensions {
+    if matches!(
+        purpose,
+        FileBrowserPurpose::OpenTextFile | FileBrowserPurpose::ImportDocument
+    ) {
         entries.retain(|(name, is_dir)| {
             *is_dir
                 || Path::new(name)
                     .extension()
                     .and_then(|extension| extension.to_str())
-                    .is_some_and(|extension| {
-                        supported_extensions
-                            .iter()
-                            .any(|supported| extension.eq_ignore_ascii_case(supported))
-                    })
+                    .is_some_and(extension_is_supported)
         });
     }
     Ok(entries)
