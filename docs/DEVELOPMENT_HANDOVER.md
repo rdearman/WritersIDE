@@ -55,26 +55,27 @@ unchanged and neither draft text is present in `session.json`. This is still
 targeted automated verification; the author must retest on Alpha 188 or a
 later package.
 
-**Latest pushed source before Alpha 189 checklist:** `ecd13163`. It includes
-Alpha 188's clipboard and import corrections and the P0 discard-session fix,
-plus production PTY coverage for the combined external-conflict and
-dirty-Scratch discard route. Commit `d675efe7` clarifies that no-save means no
-further manuscript/asset writes; it does not assert that a previous failed
-partial Save was rolled back.
+**Latest packaged source:** `e0ff26ac6f3b277bfcc6685fb8974afb1b7ec226`.
+The preceding corrective commits are `04129e8d` (clear discarded Scratch and
+project recovery), `9d3446d2` (production PTY for combined external conflict
+and Scratch discard), and `ecd13163` (accurate file-dialog format guidance).
+Commit `d675efe7` clarifies that no-save means no further manuscript/asset
+writes; it does not assert that a previous failed partial Save was rolled
+back.
 
 The focused Alpha 189 checklist is `tools/ALPHA_189_UAT_CHECKLIST.md`; it
 separates P0 conflict/backup/discard/quit retests from clipboard and import
 format checks. Alpha 189 packaging is the next UAT checkpoint; Alpha 188
 remains the `current-test` fallback until the new package is verified.
 
-**Latest verified UAT:** Alpha 188 at
-`test-builds/alpha-uat-188-ee64f84`, frozen from
-`ee64f84d376bdf667b4997fa0e92c0a65db7b3c1`; `test-builds/current-test` points
+**Latest verified UAT:** Alpha 189 at
+`test-builds/alpha-uat-189-e0ff26a`, frozen from
+`e0ff26ac6f3b277bfcc6685fb8974afb1b7ec226`; `test-builds/current-test` points
 to it. Launch with `./test-builds/current-test/run.sh`. The isolated locked
 release build, generated sample integrity, startup/sample-open/clean-exit,
 diagnostic sidebar, pane-prefix create/restore, relocation and checksums pass.
-Its appended focused checklist covers the 20 Dec clipboard/import report and
-P0 conflict/discard recovery. Full T4 was not run; human acceptance remains
+Its focused checklist covers P0 conflict/backup/discard/quit and the 20 Dec
+clipboard/import report. Full T4 was not run; human acceptance remains
 pending. Package evidence is in its immutable manifest and verification file.
 
 The shared browser filters Open Text File and Import Document entries by the

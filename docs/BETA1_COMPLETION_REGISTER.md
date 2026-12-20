@@ -1,5 +1,11 @@
 # Beta 1 completion register
 
+**Current UAT:** Alpha 189, source `e0ff26ac6f3b277bfcc6685fb8974afb1b7ec226`,
+at `test-builds/alpha-uat-189-e0ff26a`; `test-builds/current-test` launches
+this package. Isolated release build, sample integrity, launch/sample-open/
+clean-exit, pane-prefix smoke and checksums pass. The focused #124/P0
+checklist is included. Full T4 was not run; human acceptance remains pending.
+
 **P0 Scratch discard follow-up (20 December):** the combined project-discard
 then Scratch-discard exit now removes both discarded drafts from session
 recovery. The prior path exited without replacing the session checkpoint,
