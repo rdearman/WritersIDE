@@ -1,6 +1,6 @@
 # Beta 1 completion register
 
-**Current source:** `fe15d3ff5359c4b5f83652f4038f018b26a87de6` on
+**Current source:** `0afce62dbad633c45a5a9cf06d225a6bd7b96f90` on
 `origin/master`. **Current UAT:** Alpha 192, source
 `23b029aeaeaa7308d72b50f327ca3eca450494dc`, at
 `test-builds/alpha-uat-192-23b029a`; `test-builds/current-test` launches this
@@ -28,6 +28,14 @@ filter unit and HTML/DOCX import staging units pass (1/1 each). These are
 targeted checks only; no full T4 or human acceptance is claimed. Legacy `.doc`
 has no parser and remains unavailable; Shift+Insert terminal-host behavior
 still requires author UAT.
+
+**Import-filter correction (`0afce62d`):** Import Document now uses the
+importer's own extension-to-format mapping instead of maintaining a second
+dialog-only list. All 49 story-import tests pass, including case-insensitive
+coverage and explicit rejection of legacy `.doc`; focused terminal filter and
+HTML/DOCX preview-import tests pass 1/1 each. The Open Text File list remains
+separate because it intentionally supports only text, Markdown and Org.
+Human acceptance is pending; `.doc` parsing remains missing functionality.
 
 **Current-source B33 recheck (`6b6125c8`):** Production Linux PTY direct
 Scene/Chapter conversion round trip passes 1/1 (41.87s), and populated

@@ -1,7 +1,7 @@
 # Beta 1 development handover — 20 December 2026
 
 **Latest pushed application/test source:**
-`fe15d3ff5359c4b5f83652f4038f018b26a87de6` (`origin/master`).
+`0afce62d854870c5da36ef999f1cafb5e581ec9e` (`origin/master`).
 **Latest verified UAT:** Alpha 192 at `test-builds/alpha-uat-192-23b029a`,
 frozen from `23b029aeaeaa7308d72b50f327ca3eca450494dc`; `test-builds/current-test`
 points to it. Launch with `./test-builds/current-test/run.sh`. Its isolated
@@ -27,6 +27,26 @@ there is no parser; it is a capability gap, not a filter defect. Focused
 current-source PTYs pass for bracketed manuscript paste and multiline Synopsis
 copy/paste; filter and HTML/DOCX staging tests pass. These are targeted checks,
 not T4 or human acceptance. Do not claim desktop-host clipboard acceptance.
+
+## 20 December import filter/integration follow-up (`0afce62d`)
+
+The shared Import Document chooser previously duplicated the import service's
+extension list. It now asks `story_import::manuscript_source_type_for_extension`
+for the same mapping used by `inspect_manuscript`, while Open Text File retains
+its intentionally smaller reference-text/Markdown/Org list. This makes the
+current capability distinction explicit: DOCX, RTF, ODT, HTML/HTM, TXT/text,
+Markdown, Org and EPUB route to import; legacy binary DOC remains unsupported
+because no parser exists. No parser or other import functionality was added.
+
+Verification on the exact implementation commit: all 49 `story-import` tests
+pass, including a case-insensitive format-mapping test that rejects `.doc`;
+the shared-dialog filter test and HTML/DOCX import-dialog staging tests pass
+(1/1 each); bracketed terminal paste and multiline Synopsis clipboard PTYs
+pass (1/1 each). Strict Clippy for `story-import` and terminal passes, as do
+workspace formatting and diff checks. P0 exit PTYs were separately rerun at
+parent source `fe15d3ff` and all six passed. No full T4 was run; no human
+acceptance is claimed. The UI filter and terminal paste paths still need
+author retest, and `.doc` remains a known import limitation.
 
 ## 20 December current-source focused verification (`6b6125c8`)
 
