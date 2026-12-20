@@ -35901,6 +35901,21 @@ impl AppState {
     }
 
     fn finish_close_after_scratch_resolution(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(purpose) = self.pending_project_browser.take() {
+            if let Err(error) = self.discard_project_changes() {
+                self.mode = None;
+                self.prompt.clear();
+                self.message = format!(
+                    "Project remains open; changes could not be discarded safely, so the requested transition was cancelled: {error}"
+                );
+                return Ok(());
+            }
+            self.mode = None;
+            self.prompt.clear();
+            self.start_file_browser(purpose)?;
+            self.message = "Project changes discarded · choose the requested destination or press Esc to remain in this project".into();
+            return Ok(());
+        }
         // Resolve independent Scratch before closing: a temporary project may
         // be removed immediately, taking its only session recovery with it.
         self.abandon_unsaved_project_changes = true;
@@ -72746,12 +72761,18 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Char('d' | 'D') => {
-                    if let Some(purpose) = s.pending_project_browser.take() {
-                        s.mode = None;
-                        s.prompt.clear();
-                        s.start_file_browser(purpose)?;
-                        s.message =
-                            "Project browser opened · the current project remains unchanged".into();
+                    if s.pending_project_browser.is_some() {
+                        if s.editor.dirty_scratch_buffer_count() > 0 {
+                            s.mode = Some('k');
+                            s.prompt = QUIT_SCRATCH_RESOLUTION_PROMPT.into();
+                            let count = s.editor.dirty_scratch_buffer_count();
+                            s.message = format!(
+                                "Resolve {count} modified Scratch buffer{} before discarding project changes. Save each buffer, explicitly discard its text, or press Esc to cancel the project change.",
+                                if count == 1 { "" } else { "s" }
+                            );
+                        } else {
+                            s.finish_close_after_scratch_resolution()?;
+                        }
                         return Ok(false);
                     }
                     if s.editor.dirty_scratch_buffer_count() > 0 {
@@ -73337,9 +73358,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             match k.code {
                 KeyCode::Esc => {
                     let closing_project = s.mode == Some('k');
+                    let replacing_project = closing_project && s.pending_project_browser.is_some();
+                    if replacing_project {
+                        s.pending_project_browser = None;
+                    }
                     s.mode = None;
                     s.prompt.clear();
-                    s.message = if closing_project {
+                    s.message = if replacing_project {
+                        "Project change cancelled; manuscript and Scratch remain open".into()
+                    } else if closing_project {
                         "Project close cancelled; project and Scratch text remain open".into()
                     } else {
                         "Quit cancelled; return to authoring with the Scratch text unchanged".into()
@@ -73413,9 +73440,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Char('k' | 'K') => {
                     if s.mode == Some('k') {
+                        let replacing_project = s.pending_project_browser.take().is_some();
                         s.mode = None;
                         s.prompt.clear();
-                        s.message = "Project close cancelled; Scratch remains unchanged".into();
+                        s.message = if replacing_project {
+                            "Project change cancelled; Scratch remains unchanged".into()
+                        } else {
+                            "Project close cancelled; Scratch remains unchanged".into()
+                        };
                         return Ok(false);
                     }
                     if s.mode == Some('j') {

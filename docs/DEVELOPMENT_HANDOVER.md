@@ -9197,3 +9197,37 @@ relocation and checksum checks passed; full T4 and human acceptance remain
 open. Launch through `./test-builds/current-test/run.sh`. Untracked `.serena/`,
 `UAT/` and Python cache files are user/workspace data and must remain
 unstaged.
+
+## 20 December follow-up — discard before New Project / Scrivener transition
+
+A focused rerun found a real transition defect: choosing **Discard Project
+Changes and Continue** for New Project or Scrivener import opened the file
+picker while the current project still had dirty state. The later switch/import
+then rejected the transition. The confirmed discard now restores the saved
+baseline before opening the picker. Modified Scratch buffers are resolved first
+with the existing Save / Discard / Cancel flow; cancelling the Scratch choice
+preserves the current project. If baseline restoration detects an external
+conflict, the transition is cancelled and both the current project and external
+disk version remain available for resolution. Cancelling the picker after a
+confirmed discard leaves the current project open at its saved baseline.
+
+Focused terminal-state tests pass for import-picker entry and cancellation,
+successful New Project transition, Scratch resolution, and external-conflict
+preservation. Relevant production PTYs also pass for saved-baseline discard
+after autosave and failed exit-backup choices. Formatting, diff checks, and
+strict terminal Clippy pass. These results do not establish a dedicated PTY
+journey for the New Project/Scrivener discard gate, T4, or human acceptance.
+
+The 20 December 14:41 #124 clipboard and import findings remain distinct:
+Ctrl+V is WIDE's internal clipboard; host/terminal paste is delivered by the
+terminal paste event (Shift+Insert works in the reported Linux desktop setup).
+Open Text filtering is separate from Import Document capability. Current
+import paths cover TXT/text, Markdown, Org, DOCX, RTF, ODT, HTML/HTM and EPUB;
+HTML/HTM produce plain-prose extraction with warnings. Legacy binary DOC is
+unsupported because no parser exists. Production host-specific clipboard
+acceptance and the complete import/filter human workflow remain open.
+
+The existing P0 backup/save/discard/quit work remains the highest-priority
+release blocker. Alpha 192 is still the latest packaged UAT; its exact revision
+and package verification are recorded above. This follow-up is not in Alpha
+192.

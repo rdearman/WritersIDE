@@ -1767,7 +1767,8 @@ fn discard_does_not_depend_on_an_absent_scratch_directory() {
 #[test]
 fn new_project_and_import_use_the_same_save_discard_cancel_gate() {
     let directory = tempfile::tempdir().unwrap();
-    let app = WriterApp::create_project(directory.path().join("project"), "Project").unwrap();
+    let project_path = directory.path().join("project");
+    let app = WriterApp::create_project(&project_path, "Project").unwrap();
     let mut state = AppState::new(app, default_bindings());
     state.app.create_character("Working character").unwrap();
     state
@@ -1788,4 +1789,127 @@ fn new_project_and_import_use_the_same_save_discard_cancel_gate() {
         FileBrowserPurpose::ImportScrivenerSource
     );
     assert!(!state.project_has_unsaved_changes());
+    assert!(
+        state
+            .app
+            .list_characters()
+            .unwrap()
+            .iter()
+            .all(|character| character.name != "Working character"),
+        "confirmed Discard must restore the current project's saved baseline before opening the import picker"
+    );
+
+    state
+        .handle_file_browser_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+        .unwrap();
+    assert_eq!(state.app.project_root(), project_path.as_path());
+    assert!(!state.project_has_unsaved_changes());
+    assert_eq!(
+        WriterApp::open_project(&project_path)
+            .unwrap()
+            .list_characters()
+            .unwrap()
+            .iter()
+            .filter(|character| character.name == "Working character")
+            .count(),
+        0,
+        "cancelling the picker after explicit Discard must not resurrect discarded project changes"
+    );
+
+    state
+        .app
+        .create_character("Second unsaved character")
+        .unwrap();
+    state
+        .dispatch_registered_command_id("file.new-project")
+        .unwrap();
+    key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
+    state.file_browser.as_mut().unwrap().name = "Replacement Project".into();
+    state
+        .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+        .unwrap();
+    assert_eq!(
+        state.app.get_project().unwrap().title,
+        "Replacement Project"
+    );
+    assert!(!state.project_has_unsaved_changes());
+    assert!(
+        WriterApp::open_project(&project_path)
+            .unwrap()
+            .list_characters()
+            .unwrap()
+            .iter()
+            .all(|character| character.name != "Second unsaved character")
+    );
+}
+
+#[test]
+fn replacement_discard_resolves_scratch_before_opening_the_project_picker() {
+    let directory = tempfile::tempdir().unwrap();
+    let project_path = directory.path().join("project");
+    let app = WriterApp::create_project(&project_path, "Project").unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.app.create_character("Unsaved character").unwrap();
+    state
+        .dispatch_registered_command_id("buffer.new-scratch")
+        .unwrap();
+    key(&mut state, KeyCode::Char('S'), KeyModifiers::NONE);
+    state
+        .request_project_replacement_browser(FileBrowserPurpose::NewProject)
+        .unwrap();
+    key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
+
+    assert_eq!(state.mode, Some('k'));
+    assert!(state.file_browser.is_none());
+    assert!(state.project_has_unsaved_changes());
+    key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
+
+    assert_eq!(state.mode, None);
+    assert_eq!(
+        state.file_browser.as_ref().unwrap().purpose,
+        FileBrowserPurpose::NewProject
+    );
+    assert!(!state.project_has_unsaved_changes());
+    assert_eq!(state.editor.dirty_scratch_buffer_count(), 0);
+    assert!(
+        state
+            .app
+            .list_characters()
+            .unwrap()
+            .iter()
+            .all(|character| character.name != "Unsaved character")
+    );
+}
+
+#[test]
+fn replacement_discard_conflict_keeps_the_current_project_and_external_version() {
+    let directory = tempfile::tempdir().unwrap();
+    let project_path = directory.path().join("project");
+    let mut app = WriterApp::create_project(&project_path, "Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Saved baseline")
+        .unwrap();
+    let mut state = AppState::new(app, default_bindings());
+    state.open_scene(scene).unwrap();
+    state.insert_text_at_cursor("Local draft").unwrap();
+    let manuscript = project_path.join("manuscript").join(format!("{scene}.md"));
+    let mut concurrent = WriterApp::open_project(&project_path).unwrap();
+    let (_, external_hash) = concurrent.load_scene_text(scene).unwrap();
+    concurrent
+        .save_scene_text(scene, Some(&external_hash), "External version")
+        .unwrap();
+
+    state
+        .request_project_replacement_browser(FileBrowserPurpose::NewProject)
+        .unwrap();
+    key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
+
+    assert_eq!(state.app.project_root(), project_path.as_path());
+    assert_eq!(state.mode, None);
+    assert!(state.file_browser.is_none());
+    assert!(state.editor.has_dirty_project_buffers());
+    assert!(state.message.contains("could not be discarded safely"));
+    assert_eq!(fs::read_to_string(manuscript).unwrap(), "External version");
 }
