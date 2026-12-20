@@ -70650,7 +70650,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         handle_find_panel_key(s, k)?;
         return Ok(false);
     }
-    if let Some(command) = registered_global_command_for_key(s, k) {
+    // The multiline synopsis/metadata editor is an active text field with its
+    // own prompt selection. Route its clipboard chords to that field editor
+    // instead of the global manuscript-buffer commands; outside this modal,
+    // Ctrl+C/X/V keep their normal application-wide meaning.
+    let field_clipboard_key = s.mode == Some('Y')
+        && k.modifiers == KeyModifiers::CONTROL
+        && matches!(k.code, KeyCode::Char('c' | 'x' | 'v'));
+    if !field_clipboard_key && let Some(command) = registered_global_command_for_key(s, k) {
         if matches!(
             command.action,
             CommandAction::OpenMainMenu | CommandAction::OpenMenuCategory(_)
@@ -75765,6 +75772,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.prompt, "beta");
+
+        state.prompt = "alpha beta".into();
+        state.prompt_cursor = grapheme_count(&state.prompt);
+        state.prompt_selection_anchor = Some(6);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.clipboard, "beta");
+        state.prompt_selection_anchor = None;
+        handle(&mut state, KeyEvent::new(KeyCode::End, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(state.prompt, "alpha betabeta");
 
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         state.mode = Some('Y');

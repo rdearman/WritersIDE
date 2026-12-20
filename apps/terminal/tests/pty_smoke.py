@@ -291,6 +291,7 @@ def main():
     bulk_scene_plotline_create = modes == ["bulk-scene-plotline-create"]
     manuscript_status_settings = modes == ["manuscript-status-settings"]
     scene_planning_fields = modes == ["scene-planning-fields"]
+    synopsis_clipboard = modes == ["synopsis-clipboard"]
     empty_scene_associations = modes == ["empty-scene-associations"]
     inline_plotline_pending = modes == ["inline-plotline-pending"]
     outliner_columns = modes == ["outliner-columns"]
@@ -16262,6 +16263,37 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("empty-project association workflow did not exit cleanly")
             print("PTY empty-project outlining passed: created and immediately associated POV, participant, locations and plotline.")
+            return
+
+        if synopsis_clipboard:
+            show_outline_tree_presentation()
+            os.write(master, b"\x1b[B\x1b[B")
+            if not wait_for_screen_fragments((b"Selected Outline Item", b"Scene: Arrival"), timeout=2.0):
+                raise AssertionError("synthetic scene was not selected for synopsis clipboard test")
+            start = len(output)
+            os.write(master, b"\t\r")
+            if not wait_for_screen_fragments((b"Synopsis", b"Ctrl+S saves"), start, timeout=2.0):
+                raise AssertionError("could not open the scene synopsis editor")
+            os.write(master, b"\x1b[200~First paragraph.\nSecond paragraph.\x1b[201~")
+            os.write(master, b"\x01\x03\x1b[F\x16")  # Ctrl+A, Ctrl+C, End, Ctrl+V
+            if not wait_for_screen_fragments((b"First paragraph.", b"Second paragraph."), start, timeout=2.0):
+                raise AssertionError("synopsis clipboard chords did not leave text visible")
+            screen = "\n".join(terminal_snapshot(output, 24, 80))
+            if screen.count("First paragraph.") < 2:
+                raise AssertionError("Ctrl+C/Ctrl+V did not duplicate the selected synopsis text")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved synopsis",), start, timeout=2.0):
+                raise AssertionError("copied synopsis text was not saved")
+            request_saved_quit()
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("synopsis clipboard workflow did not exit cleanly")
+            print("PTY synopsis clipboard passed: copy/paste in the focused multiline field persisted.")
             return
 
         if scene_planning_fields:

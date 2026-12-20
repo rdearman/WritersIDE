@@ -2,6 +2,13 @@
 
 ## 20 December follow-up — #124 clipboard, file picker, and Outliner
 
+The focused synopsis clipboard route is now corrected: when a multiline
+Synopsis/custom field is active, Ctrl+C/X/V dispatch to that field's own
+selection and history rather than the global manuscript buffer. A new short
+production PTY selects, copies, pastes, saves, exits and verifies the exact
+persisted two-paragraph result; the field unit and PTY pass. This does not
+change manuscript clipboard bindings or claim remote-terminal acceptance.
+
 The 14:41 #124 amendment distinguishes terminal paste from WIDE clipboard
 commands. The application accepts bracketed terminal paste (`Event::Paste`);
 Ctrl+V inserts WIDE's internal clipboard, while host clipboard paste depends

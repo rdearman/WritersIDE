@@ -9,11 +9,13 @@ plain-prose extraction with explicit fidelity warnings; legacy binary DOC
 remains unsupported and is excluded. Existing DOCX/RTF/ODT/EPUB paths are now
 available in the terminal preview/import flow, but complete fidelity and
 human acceptance are not established. Focused importer (48/48), terminal HTML
-and DOCX preview/import, and filter tests pass. Clipboard guidance remains: Ctrl+V is
-WIDE internal clipboard; terminal host paste commonly uses Shift+Insert. T2
-bracketed host-paste and internal clipboard tests pass, while author's terminal
-behavior awaits acceptance. The P0 conflict-safe explicit no-save exit PTYs
-also pass; human acceptance remains required. Outliner structural selection is
+and DOCX preview/import, and filter tests pass. In focused multiline synopsis
+editing, Ctrl+C/X/V now route to the active field rather than the global
+manuscript command; a production PTY verifies copy/paste and persisted text.
+For manuscript editing, Ctrl+V still inserts WIDE's internal clipboard, while
+terminal host paste commonly uses Shift+Insert or bracketed paste. Human
+terminal-specific behavior remains open. The P0 conflict-safe explicit
+no-save exit PTYs also pass; human acceptance remains required. Outliner structural selection is
 visible and pane-local but not consumed by every bulk command. These are
 targeted checks, not T4. See handover and known issues.
 

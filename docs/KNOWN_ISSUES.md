@@ -1,5 +1,13 @@
 # Alpha 129 bounded UAT findings (14 December 2026)
 
+**20 December #124 clipboard follow-up:** Ctrl+C/X/V in a focused multiline
+Synopsis/custom field now target that field's selection, while manuscript
+clipboard commands retain their normal routing. The focused unit and a
+production PTY that saves and reopens the copied synopsis pass. Host paste is
+still terminal-mediated (Shift+Insert/bracketed paste), and author-terminal
+acceptance remains open. This does not yet establish all shared field-dialogue
+clipboard behavior.
+
 ## 20 December 2026 — Alpha 185 findings (#124)
 
 The 14:41 clipboard finding is classified by event route: Ctrl+V inserts the
