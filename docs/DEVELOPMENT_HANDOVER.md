@@ -1,5 +1,31 @@
 # Beta 1 development handover — 19 December 2026
 
+## 20 December follow-up — clipboard PTY project location and exit assertion
+
+The production terminal regression for bracketed title paste and OSC 52 copy
+initially failed after the PTY workflow printed success. The failure was in
+the test's reopen step: New Project correctly placed its temporary project in
+WIDE's managed `data/writers-ide/staging` directory, but the test looked in
+the process HOME root. The PTY now reopens the actual managed staging path and
+fails if its exit helper cannot confirm completion. The corrected production
+PTY passes (1/1, 14.00 s). This was a test-path/assertion defect, not a
+reproduced clipboard or application-save failure.
+
+Current targeted checks also pass for production bracketed desktop paste
+(1/1, 4.29 s), multiline Synopsis field copy/paste and persisted text (1/1,
+5.27 s), the Open Text/Import Document extension filter unit (1/1), and the
+three P0 backup/quit journeys: failed project-close backup Cancel/override
+(1/1, 6.63 s), failed exit-backup choice (1/1, 2.38 s), and external conflict
+with explicit project/Scratch discard and recovery checks (1/1, 8.37 s).
+Formatting, Python syntax, diff checks and strict terminal Clippy pass. This
+does not close P0 human acceptance, establish T4, or provide legacy `.doc`
+import support. The #124 format audit remains: DOCX, RTF, ODT, HTML/HTM,
+TXT/text, Markdown and existing Org/EPUB routes are wired; HTML is plain-prose
+with warnings; binary DOC has no parser and is filtered out. Clipboard host
+translation remains terminal-dependent; Ctrl+V is contextual WIDE clipboard
+inside editor/fields and Shift+Insert/bracketed terminal paste is the host
+paste route.
+
 ## 20 December follow-up — explicit discard from Scratch resolution
 
 The P0 no-save path had one remaining branch: after choosing project discard

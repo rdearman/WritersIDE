@@ -18321,7 +18321,11 @@ def main():
                     + "; output tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
-            request_saved_quit()
+            if not request_saved_quit():
+                raise AssertionError(
+                    "WIDE did not complete the project-exit request after the verified backup; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0

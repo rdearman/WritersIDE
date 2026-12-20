@@ -11524,8 +11524,22 @@ fn full_screen_terminal_pastes_project_title_and_application_copy_emits_osc52() 
         String::from_utf8_lossy(&result.stderr)
     );
 
-    let project = home.join("Pasted Clipboard Novel");
-    let app = WriterApp::open_project(&project).unwrap();
+    // New Project first creates an isolated temporary project in WIDE's
+    // managed staging directory. Save As promotes it within that directory;
+    // it does not choose the test process's HOME directory directly.
+    let project = home
+        .join("data")
+        .join("writers-ide")
+        .join("staging")
+        .join("Pasted Clipboard Novel");
+    let app = WriterApp::open_project(&project).unwrap_or_else(|error| {
+        panic!(
+            "could not reopen the staged pasted-title project at {}: {error}; PTY output:\n{}\n{}",
+            project.display(),
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        )
+    });
     assert_eq!(app.get_project().unwrap().title, "Pasted Clipboard Novel");
     assert_eq!(app.get_project().unwrap().book_type, BookType::Fiction);
     let scenes = app.list_scenes(false).unwrap();
