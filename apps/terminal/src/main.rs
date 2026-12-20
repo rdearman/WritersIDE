@@ -48596,10 +48596,44 @@ fn prepare_to_quit(
     }
     if discard_temporary {
         let project = state.app.project_root();
-        if let Some(recent_path) = state.recent_projects_path.as_deref() {
-            forget_recent_project(recent_path, project)?;
+        let session_matches_checkpoint = match fs::read(state.session_path()) {
+            Ok(bytes) => state.session_revision.as_ref().is_some_and(|expected| {
+                expected.as_ref() == Some(&story_storage::sha256_bytes(&bytes))
+            }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                state.session_revision.as_ref().is_some_and(Option::is_none)
+            }
+            Err(_) => false,
+        };
+        match state.app.project_has_unsaved_changes_including_files() {
+            Ok(false) if session_matches_checkpoint => {
+                if let Err(error) = mark_staged_project_for_discard(project) {
+                    state.message = format!(
+                        "WIDE can exit, but the temporary project was retained because cleanup could not be recorded: {error}"
+                    );
+                    return Ok(());
+                }
+                if let Some(recent_path) = state.recent_projects_path.as_deref()
+                    && let Err(error) = forget_recent_project(recent_path, project)
+                {
+                    state.message = format!(
+                        "The temporary project is marked for safe cleanup, but its recent-project entry could not be updated: {error}"
+                    );
+                }
+            }
+            Ok(true) | Ok(false) => {
+                state.message = format!(
+                    "WIDE can exit; temporary project data were retained at {} because project files or the session changed after the discard decision",
+                    project.display()
+                );
+            }
+            Err(error) => {
+                state.message = format!(
+                    "WIDE can exit; temporary project data were retained at {} because their final integrity check failed: {error}",
+                    project.display()
+                );
+            }
         }
-        mark_staged_project_for_discard(project)?;
     }
     Ok(())
 }

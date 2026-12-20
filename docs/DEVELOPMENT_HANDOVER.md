@@ -9163,9 +9163,13 @@ Scratch decision, including for temporary projects whose session store is
 removed on close. Close now enters an explicit Scratch Save/Discard/Cancel
 resolution. Cancel returns to the still-open project; Save uses the existing
 Save Buffer flow; Discard clears Scratch and proceeds with conflict-checked
-project discard. If an external conflict prevents restoring the baseline,
-external files are left untouched and the author can still finish the explicit
-close. The focused state test passes, and the production PTY
+project discard. Temporary project cleanup also rechecks both project files
+and the session revision against WIDE's last checkpoint. If either changed or
+cannot be checked, WIDE exits while retaining the staged project rather than
+marking it for deletion. The focused state test reproduces an external session
+change between discard and shutdown, verifies the session bytes are preserved
+and checks that cleanup is deferred; after restoring the checkpoint, it
+verifies normal cleanup marking. The production PTY
 `modified_scratch_must_be_resolved_before_discarding_and_closing_a_project`
 verifies visible prompt, cancel/preserve, explicit discard, clean close, session
 cleanup and unchanged saved manuscript (1/1, 7.97 s). Existing production PTYs
