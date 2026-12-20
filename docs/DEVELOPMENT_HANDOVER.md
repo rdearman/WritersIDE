@@ -9243,3 +9243,11 @@ explicit no-save path; its test verifies that the external symlink remains
 present after exit preparation. This is affected-crate evidence, not T4, and
 human acceptance of the P0 conflict / save / discard / quit journey remains
 open.
+
+On pushed source `cd0dcad9`, targeted checks also pass for production bracketed
+terminal paste into a manuscript (1/1), Synopsis internal copy/paste with
+persisted multiline text (1/1), the shared Open Text/Import Document extension
+filter (1/1), and HTML and DOCX dialog import (1/1 each). These confirm the
+distinct terminal `Event::Paste` and WIDE clipboard paths in Linux PTY
+execution; they do not prove the author's desktop terminal translation or add
+legacy `.doc` support.
