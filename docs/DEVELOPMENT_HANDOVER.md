@@ -9180,6 +9180,7 @@ confirmed multiple old persistence assertions expect former blocked-discard
 behavior and need case-by-case reconciliation with the explicit-discard safety
 contract; not all 18 failures have been classified. Do not treat that suite as
 passing. The P0 production PTY workflows above are targeted evidence only. The
-current worktree changes are not yet committed or included in a UAT package;
-Alpha 191 remains the latest package. Untracked `.serena/`, `UAT/` and Python
-cache files are user/workspace data and must remain unstaged.
+Scratch close correction and PTY are pushed in `bc2f4f90`; it is not yet
+included in a UAT package. Alpha 191 remains the latest package. Untracked
+`.serena/`, `UAT/` and Python cache files are user/workspace data and must
+remain unstaged.
