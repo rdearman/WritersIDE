@@ -24,6 +24,15 @@ project-close backup Cancel/override. This is focused automated evidence. The
 Alpha 189 package predates this correction; human acceptance and T4 remain
 pending.
 
+**Latest package:** Alpha 190 is at `test-builds/alpha-uat-190-42e0d13`,
+frozen from `42e0d13a8ae3715608729909d380ed3c9bab4c90`; the
+`test-builds/current-test` symlink points to it. Its immutable checklist
+covers safe no-save baseline restore, external conflict, failed backup,
+Scratch decisions, clipboard routes, and file filtering/import capability.
+Package build, integrity/checksums, startup/sample-open/clean-exit, pane
+smoke and diagnostic PTY smoke passed. Full T4 was not run. Package smoke is
+not human acceptance.
+
 ## 20 December follow-up — clipboard PTY project location and exit assertion
 
 The production terminal regression for bracketed title paste and OSC 52 copy

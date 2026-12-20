@@ -54,11 +54,14 @@ restoration is refused, the exit remains non-blocking, preserves external
 disk versions, and removes this project's transient recovery from session
 state where safe. The previously passing conflict/backup and Scratch PTYs
 still pass, as do the unit checks for baseline restoration and external
-conflict refusal. Human acceptance remains open; this does not claim T4.
+conflict refusal. A new production PTY verifies that an autosaved working
+version returns to the last explicit baseline after Quit Without Saving, even
+with an unsafe backup destination configured. Human acceptance remains open;
+this does not claim T4.
 
 **#124 hierarchy UAT follow-up:** production PTY `nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree` passes with real xterm Alt+Shift+Insert input after correcting a stale assertion that expected a Section under a Chapter (disallowed by the approved hierarchy); it verifies insertion at the Chapter's parent and following order. `outline_move_earlier_later_crosses_sections_and_persists_through_the_pty` passes with Shift+Arrow movement across Sections and reopen. This clarifies current automated behavior but does not pass the human Alpha 185 report; author retest remains open.
 
-**Current packaged UAT:** Alpha 189 source `e0ff26ac6f3b277bfcc6685fb8974afb1b7ec226` at `test-builds/alpha-uat-189-e0ff26a`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. Isolated locked release build, generated sample database integrity, startup/sample-open/clean-exit, diagnostics, pane-prefix create/restore, relocation and checksums passed. Focused #124 clipboard/import/P0 human retest steps are in its immutable checklist. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. See the package `VERIFICATION.md`, `BUILD-MANIFEST.md`, `KNOWN-LIMITATIONS.md` and `UAT-CHECKLIST.md`. The three retained packages are Alpha 187–189.
+**Current packaged UAT:** Alpha 190 source `42e0d13a8ae3715608729909d380ed3c9bab4c90` at `test-builds/alpha-uat-190-42e0d13`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. The isolated locked release build, generated sample DB integrity, startup/sample-open/clean-exit, pane regression journey, diagnostic PTY, relocation and checksums passed. Alpha 190's checklist covers #124 safe no-save baseline restore, external conflict, failed backup, Scratch choices, clipboard and file picker/import retests. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. The retained packages are Alpha 188–190.
 
 **Current source follow-up for Alpha 185 (#124; packaged in Alpha 188 and
 continued after Alpha 189):** The P0 exit trap is corrected for explicit
