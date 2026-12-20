@@ -1,4 +1,4 @@
-# Beta 1 development handover — 19 December 2026
+# Beta 1 development handover — 20 December 2026
 
 ## 20 December corrective increment — discard restores baseline only when safe
 
@@ -23,6 +23,17 @@ failed backup exit choice, Scratch Save/Discard/Cancel, and failed
 project-close backup Cancel/override. This is focused automated evidence. The
 Alpha 189 package predates this correction; human acceptance and T4 remain
 pending.
+
+**Focused verification after Alpha 190:** On current pushed source, the P0
+discard-baseline unit and production PTYs for no-save baseline restore,
+failed exit-backup choice, failed close-backup Cancel/override,
+external-conflict quit and close, and combined conflict plus Scratch discard
+all pass. The production bracketed desktop-paste PTY passes. Importer tests
+for Markdown/Org, DOCX/ODT, RTF, and HTML/HTM pass, along with the terminal
+shared-dialog filter and rendered-guidance tests. These checks re-exercise
+the 20 December 14:41 #124 findings without claiming host-specific clipboard
+acceptance, legacy `.doc` support, T4, or human acceptance. No application
+source changed during this recheck.
 
 **Latest package:** Alpha 190 is at `test-builds/alpha-uat-190-42e0d13`,
 frozen from `42e0d13a8ae3715608729909d380ed3c9bab4c90`; the

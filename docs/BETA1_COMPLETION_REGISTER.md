@@ -1,10 +1,19 @@
 # Beta 1 completion register
 
-**Current UAT:** Alpha 189, source `e0ff26ac6f3b277bfcc6685fb8974afb1b7ec226`,
-at `test-builds/alpha-uat-189-e0ff26a`; `test-builds/current-test` launches
+**Current UAT:** Alpha 190, source `42e0d13a8ae3715608729909d380ed3c9bab4c90`,
+at `test-builds/alpha-uat-190-42e0d13`; `test-builds/current-test` launches
 this package. Isolated release build, sample integrity, launch/sample-open/
 clean-exit, pane-prefix smoke and checksums pass. The focused #124/P0
 checklist is included. Full T4 was not run; human acceptance remains pending.
+
+**20 December targeted recheck on current source:** The P0 discard-baseline
+unit, baseline-restoration PTY, failed-exit-backup choice PTY, failed-close-
+backup Cancel/override PTY, external-conflict quit/close PTYs, and combined
+external-conflict plus Scratch-discard recovery PTY all pass. Clipboard
+bracketed-paste PTY, four importer format tests (Markdown/Org, DOCX/ODT, RTF,
+HTML/HTM), shared-dialog filter unit and rendered format-guidance unit pass.
+These are focused checks, not T4 or human acceptance. Binary `.doc` remains
+unsupported; host clipboard translation remains terminal-dependent.
 
 **P0 Scratch discard follow-up (20 December):** the combined project-discard
 then Scratch-discard exit now removes both discarded drafts from session
