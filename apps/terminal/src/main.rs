@@ -17035,7 +17035,7 @@ impl AppState {
                                 })
                         else {
                             self.message =
-                                "Select a text, Markdown, or Org file, then press Enter to preview import".into();
+                                "Select a supported document (TXT, Markdown, Org, DOCX, RTF, ODT, HTML/HTM, or EPUB) to preview import; legacy DOC is unsupported".into();
                             self.retain_file_browser(browser);
                             return Ok(());
                         };
@@ -59216,7 +59216,12 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     } else if browser.purpose == FileBrowserPurpose::OpenTextFile {
         (
             "Enter Open Read-only Reference or browse folder · Esc Cancel",
-            "Tab/Shift+Tab: panes · Home: Home · /: Root · Backspace: Parent",
+            "UTF-8 text, Markdown and Org · Tab/Shift+Tab: panes · Home: Home · /: Root · Backspace: Parent",
+        )
+    } else if browser.purpose == FileBrowserPurpose::ImportDocument {
+        (
+            "Enter Preview/Import selected document · Esc Cancel",
+            "TXT, Markdown, Org, DOCX, RTF, ODT, HTML/HTM, EPUB · legacy DOC unsupported; HTML imports plain prose",
         )
     } else if browser.purpose == FileBrowserPurpose::InsertPicture {
         (
@@ -116502,6 +116507,56 @@ mod tests {
         for name in ["legacy.doc", "archive.zip"] {
             assert!(!import_names.contains(name));
         }
+    }
+
+    #[test]
+    fn file_browser_displays_accurate_text_and_import_format_guidance() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("file.import-document")
+            .unwrap();
+        let browser = state.file_browser.as_mut().unwrap();
+        browser.current_dir = directory.path().to_owned();
+        browser.entries = file_browser_entries_for_purpose(
+            directory.path(),
+            false,
+            FileBrowserPurpose::ImportDocument,
+        )
+        .unwrap();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        for format in ["DOCX", "RTF", "ODT", "HTML/HTM", "EPUB"] {
+            assert!(rendered.contains(format), "missing {format}: {rendered}");
+        }
+        assert!(rendered.contains("legacy DOC unsupported"), "{rendered}");
+        assert!(rendered.contains("HTML imports plain prose"), "{rendered}");
+
+        state.file_browser = None;
+        state
+            .dispatch_registered_command_id("file.open-text")
+            .unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(
+            rendered.contains("UTF-8 text, Markdown and Org"),
+            "{rendered}"
+        );
     }
 
     #[test]

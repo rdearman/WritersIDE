@@ -55,12 +55,12 @@ unchanged and neither draft text is present in `session.json`. This is still
 targeted automated verification; the author must retest on Alpha 188 or a
 later package.
 
-**Latest pushed source before this increment:** `878a098d` (Alpha 188 handover).
-It includes focused synopsis-field Ctrl+C/X/V dispatch and production
-copy/paste/save persistence verification, plus P0 stale session-recovery
-cleanup for explicit discard, including Scratch-resolved quit. Commit
-`d675efe7` clarifies that no-save means no further manuscript/asset writes;
-it does not assert that a previous failed partial Save was rolled back.
+**Latest pushed source:** `9d3446d2`. It includes Alpha 188's clipboard and
+import corrections and the P0 discard-session fix, plus production PTY
+coverage for the combined external-conflict and dirty-Scratch discard route.
+Commit `d675efe7` clarifies that no-save means no further manuscript/asset
+writes; it does not assert that a previous failed partial Save was rolled
+back.
 
 **Latest verified UAT:** Alpha 188 at
 `test-builds/alpha-uat-188-ee64f84`, frozen from
@@ -82,6 +82,10 @@ missing UI integration for existing import handlers, but not full fidelity or
 the legacy DOC requirement. Focused coverage: importer crate 48/48; terminal
 case-insensitive filter and HTML/DOCX preview/import pass; app text/Org
 staging test passes. T4 was not run and human acceptance remains pending.
+The picker now displays its supported format list and distinguishes the
+read-only UTF-8/Markdown/Org reference path; a rendered terminal unit asserts
+the guidance. Legacy `.doc` remains a genuine missing parser/capability, not a
+filter-only issue.
 
 Clipboard routing is also covered: Ctrl+V inserts WIDE's internal clipboard;
 terminal host-paste protocol (usually Shift+Insert) remains the supported
