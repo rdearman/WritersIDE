@@ -155,6 +155,21 @@ pub enum SourceType {
     Unknown(String),
 }
 
+/// Resolve a text/reference filename extension with the same mapping used by
+/// [`inspect_text_document`].
+pub fn text_document_format_for_extension(extension: &str) -> Option<TextDocumentFormat> {
+    let extension = extension
+        .strip_prefix('.')
+        .unwrap_or(extension)
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "txt" | "text" => Some(TextDocumentFormat::PlainText),
+        "md" | "markdown" | "mdown" => Some(TextDocumentFormat::Markdown),
+        "org" => Some(TextDocumentFormat::Org),
+        _ => None,
+    }
+}
+
 /// Resolve a manuscript-import filename extension using the same mapping as
 /// [`inspect_manuscript`]. UI file filters should use this function so an
 /// extension cannot appear selectable without an import handler (or disappear
@@ -165,16 +180,18 @@ pub fn manuscript_source_type_for_extension(extension: &str) -> Option<SourceTyp
         .strip_prefix('.')
         .unwrap_or(extension)
         .to_ascii_lowercase();
-    match extension.as_str() {
-        "txt" | "text" => Some(SourceType::PlainText),
-        "md" | "markdown" | "mdown" => Some(SourceType::Markdown),
-        "org" => Some(SourceType::Org),
-        "docx" => Some(SourceType::Docx),
-        "rtf" => Some(SourceType::Rtf),
-        "odt" => Some(SourceType::Odt),
-        "html" | "htm" => Some(SourceType::Html),
-        "epub" => Some(SourceType::Epub),
-        _ => None,
+    match text_document_format_for_extension(&extension) {
+        Some(TextDocumentFormat::PlainText) => Some(SourceType::PlainText),
+        Some(TextDocumentFormat::Markdown) => Some(SourceType::Markdown),
+        Some(TextDocumentFormat::Org) => Some(SourceType::Org),
+        None => match extension.as_str() {
+            "docx" => Some(SourceType::Docx),
+            "rtf" => Some(SourceType::Rtf),
+            "odt" => Some(SourceType::Odt),
+            "html" | "htm" => Some(SourceType::Html),
+            "epub" => Some(SourceType::Epub),
+            _ => None,
+        },
     }
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -301,12 +318,8 @@ pub fn inspect_text_document(
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let format = match extension.as_str() {
-        "txt" | "text" => TextDocumentFormat::PlainText,
-        "md" | "markdown" | "mdown" => TextDocumentFormat::Markdown,
-        "org" => TextDocumentFormat::Org,
-        _ => return Err(ImportError::UnsupportedFormat(extension)),
-    };
+    let format = text_document_format_for_extension(&extension)
+        .ok_or_else(|| ImportError::UnsupportedFormat(extension.clone()))?;
     let title = path
         .file_stem()
         .and_then(|value| value.to_str())
@@ -4715,12 +4728,28 @@ mod tests {
                 "extension {extension:?}"
             );
         }
+        for (extension, expected) in [
+            ("txt", TextDocumentFormat::PlainText),
+            ("TEXT", TextDocumentFormat::PlainText),
+            ("md", TextDocumentFormat::Markdown),
+            ("markdown", TextDocumentFormat::Markdown),
+            ("mdown", TextDocumentFormat::Markdown),
+            ("org", TextDocumentFormat::Org),
+            (".md", TextDocumentFormat::Markdown),
+        ] {
+            assert_eq!(
+                text_document_format_for_extension(extension),
+                Some(expected),
+                "text extension {extension:?}"
+            );
+        }
         for unsupported in ["doc", "pdf", "zip", ""] {
             assert_eq!(
                 manuscript_source_type_for_extension(unsupported),
                 None,
                 "extension {unsupported:?}"
             );
+            assert_eq!(text_document_format_for_extension(unsupported), None);
         }
     }
     use sha2::{Digest, Sha256};

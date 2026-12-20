@@ -58964,9 +58964,9 @@ fn file_browser_entries_for_purpose(
     let extension_is_supported = |extension: &str| match purpose {
         // Open Text File creates a read-only UTF-8 reference buffer. Keep the
         // picker focused on supported plain-text and markup source files.
-        FileBrowserPurpose::OpenTextFile => ["txt", "text", "md", "markdown", "mdown", "org"]
-            .iter()
-            .any(|supported| extension.eq_ignore_ascii_case(supported)),
+        FileBrowserPurpose::OpenTextFile => {
+            story_import::text_document_format_for_extension(extension).is_some()
+        }
         // Use the import service's actual extension mapping so the dialog
         // cannot drift from the handler. Legacy .doc has no parser.
         FileBrowserPurpose::ImportDocument => {
