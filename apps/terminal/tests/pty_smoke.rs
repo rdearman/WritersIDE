@@ -9728,6 +9728,48 @@ fn production_pty_quit_without_saving_bypasses_backup_after_external_conflict() 
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_conflict_and_scratch_discard_quit_clears_recovery_without_overwriting() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Conflicted Exit with Scratch");
+    let mut app = WriterApp::create_project(&project, "Conflicted Exit with Scratch").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Original saved version.")
+        .unwrap();
+    drop(app);
+    let manuscript_path = project.join("manuscript").join(format!("{scene}.md"));
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("external-conflict-quit-scratch")
+        .env("WIDE_PTY_EXTERNAL_MANUSCRIPT", &manuscript_path)
+        .output()
+        .expect("exercise external conflict, Scratch discard and Quit through production PTY");
+    assert!(
+        result.status.success(),
+        "conflict plus Scratch discard PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&manuscript_path).unwrap(),
+        "External editor version remains on disk."
+    );
+    let session = std::fs::read_to_string(project.join(".writers-ide/session.json")).unwrap();
+    assert!(!session.contains("Local unsaved draft."));
+    assert!(!session.contains("UNSAVED-CONFLICT-SCRATCH"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_close_without_saving_bypasses_backup_after_external_conflict() {
     let _guard = lock_pty_test();
     use std::process::Command;

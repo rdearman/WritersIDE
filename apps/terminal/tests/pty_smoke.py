@@ -241,6 +241,7 @@ def main():
     previous_position_history = modes == ["previous-position-history"]
     external_conflict = modes == ["external-conflict"]
     external_conflict_quit = modes == ["external-conflict-quit"]
+    external_conflict_quit_scratch = modes == ["external-conflict-quit-scratch"]
     external_conflict_close = modes == ["external-conflict-close"]
     project_save_recovery = modes in (["project-save-recovery"], ["project-save-recovery-reopen"])
     scratch_exit_discard = modes == ["quit-scratch-discard"]
@@ -18383,6 +18384,7 @@ def main():
             and not chapter_removal
             and not external_conflict
             and not external_conflict_quit
+            and not external_conflict_quit_scratch
             and not external_conflict_close
             and not date_time_unavailable
             and b"Arrival" not in output
@@ -18534,7 +18536,7 @@ def main():
             print("PTY navigation regression passed: Previous Position returns through populated history once; empty boundary preserves edits and remains saveable.")
             return
 
-        if external_conflict or external_conflict_quit or external_conflict_close:
+        if external_conflict or external_conflict_quit or external_conflict_quit_scratch or external_conflict_close:
             manuscript_path = os.environ["WIDE_PTY_EXTERNAL_MANUSCRIPT"]
             replacement = manuscript_path + ".external-tmp"
             with open(replacement, "w", encoding="utf-8") as manuscript:
@@ -18573,6 +18575,46 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 print("PTY conflicted quit passed: Quit Without Saving exits without backup and preserves the external file.")
+                return
+            if external_conflict_quit_scratch:
+                os.write(master, b"\x1b")  # Keep the draft, return to editing before adding Scratch.
+                if not wait_for_screen_fragments((b"Local unsaved draft.",), timeout=3.0):
+                    raise AssertionError("cancelling the first Quit lost the conflicted manuscript draft")
+                open_global_menu_category("Buffer")
+                select_visible_menu_item("New Scratch Buffer")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"scratch buffer",), timeout=3.0):
+                    raise AssertionError(
+                        "could not create a Scratch pane after the save conflict; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                os.write(master, b"UNSAVED-CONFLICT-SCRATCH")
+                if not wait_for_screen_fragments((b"UNSAVED-CONFLICT-SCRATCH",), timeout=3.0):
+                    raise AssertionError("conflict Scratch text was not rendered")
+                os.write(master, b"\x11")
+                if not wait_for_screen_fragments((b"Quit Without Saving",), timeout=3.0):
+                    raise AssertionError("conflicted Quit omitted its explicit no-save choice")
+                os.write(master, b"d")
+                if not wait_for_screen_fragments((b"Discard Scratch",), timeout=3.0):
+                    raise AssertionError("project discard did not offer an explicit Scratch decision")
+                os.write(master, b"d")
+                deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError(
+                        "project and Scratch discard did not exit cleanly; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                session = open(os.path.join(project, ".writers-ide", "session.json"), encoding="utf-8").read()
+                if "Local unsaved draft." in session or "UNSAVED-CONFLICT-SCRATCH" in session:
+                    raise AssertionError("explicit conflict/Scratch discard left a stale recovery draft")
+                if open(manuscript_path, encoding="utf-8").read() != "External editor version remains on disk.":
+                    raise AssertionError("conflict/Scratch discard overwrote the external manuscript")
+                print("PTY conflict + Scratch discard passed: exit is clean, discarded drafts are absent from session recovery, and the external manuscript is unchanged.")
                 return
             if external_conflict_close:
                 os.write(master, b"\x1b[21~")  # File menu

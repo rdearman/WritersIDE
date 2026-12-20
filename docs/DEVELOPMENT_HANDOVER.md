@@ -46,6 +46,15 @@ discarded drafts are absent from persisted session JSON. Existing failed-
 backup cancel/retry/explicit-override PTYs also pass. Human retest of the
 full conflict/backup/save/discard/quit workflow remains required.
 
+The combined production journey
+`production_pty_conflict_and_scratch_discard_quit_clears_recovery_without_overwriting`
+also passes. It creates an external file conflict, preserves the local edit
+when Quit is first cancelled, creates dirty Scratch, then exercises both
+discard choices. After exit it verifies the external manuscript remains
+unchanged and neither draft text is present in `session.json`. This is still
+targeted automated verification; the author must retest on Alpha 188 or a
+later package.
+
 **Latest pushed source before this increment:** `878a098d` (Alpha 188 handover).
 It includes focused synopsis-field Ctrl+C/X/V dispatch and production
 copy/paste/save persistence verification, plus P0 stale session-recovery
