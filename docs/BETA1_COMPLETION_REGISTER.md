@@ -9,7 +9,7 @@ plain-prose extraction with explicit fidelity warnings; legacy binary DOC
 remains unsupported and is excluded. Existing DOCX/RTF/ODT/EPUB paths are now
 available in the terminal preview/import flow, but complete fidelity and
 human acceptance are not established. Focused importer (48/48), terminal HTML
-preview/import and filter tests pass. Clipboard guidance remains: Ctrl+V is
+and DOCX preview/import, and filter tests pass. Clipboard guidance remains: Ctrl+V is
 WIDE internal clipboard; terminal host paste commonly uses Shift+Insert. T2
 bracketed host-paste and internal clipboard tests pass, while author's terminal
 behavior awaits acceptance. The P0 conflict-safe explicit no-save exit PTYs

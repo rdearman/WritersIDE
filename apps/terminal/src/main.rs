@@ -117209,6 +117209,65 @@ mod tests {
     }
 
     #[test]
+    fn import_dialog_previews_and_imports_docx_through_shared_staging_service() {
+        use std::io::Write;
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let app = WriterApp::create_project(&project, "Novel").unwrap();
+        let source = directory.path().join("chapter.docx");
+        let mut archive = zip::ZipWriter::new(fs::File::create(&source).unwrap());
+        archive
+            .start_file("word/document.xml", zip::write::FileOptions::default())
+            .unwrap();
+        archive
+            .write_all("<w:document><w:body><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Opening</w:t></w:r></w:p><w:p><w:r><w:t>Élodie enters.</w:t></w:r></w:p></w:body></w:document>".as_bytes())
+            .unwrap();
+        archive.finish().unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state
+            .dispatch_registered_command_id("file.import-document")
+            .unwrap();
+        let browser = state.file_browser.as_mut().unwrap();
+        browser.current_dir = directory.path().to_owned();
+        browser.entries = file_browser_entries_for_purpose(
+            directory.path(),
+            false,
+            FileBrowserPurpose::ImportDocument,
+        )
+        .unwrap();
+        browser.selected = browser
+            .entries
+            .iter()
+            .position(|(name, is_dir)| name == "chapter.docx" && !is_dir)
+            .unwrap();
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(
+            state
+                .file_browser
+                .as_ref()
+                .unwrap()
+                .text_import_preview
+                .as_ref()
+                .unwrap()
+                .source_type,
+            story_import::SourceType::Docx
+        );
+        state
+            .handle_file_browser_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        let imported = state.app.list_scenes(false).unwrap();
+        assert_eq!(imported.len(), 1);
+        assert_eq!(imported[0].scene.title, "Opening");
+        assert_eq!(
+            state.app.load_scene_text(imported[0].scene.id).unwrap().0,
+            "Élodie enters."
+        );
+    }
+
+    #[test]
     fn welcome_and_command_search_help_actions_dispatch_through_registry() {
         let directory = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();

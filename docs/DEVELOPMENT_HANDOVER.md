@@ -21,8 +21,8 @@ and reports styling, links, media, and structure as unsupported. Legacy binary
 DOC has no parser and is excluded. This resolves the incorrect filter and
 missing UI integration for existing import handlers, but not full fidelity or
 the legacy DOC requirement. Focused coverage: importer crate 48/48; terminal
-case-insensitive filter and HTML preview/import pass; app text/Org staging
-test passes. T4 was not run and human acceptance remains pending.
+case-insensitive filter and HTML/DOCX preview/import pass; app text/Org
+staging test passes. T4 was not run and human acceptance remains pending.
 
 Clipboard routing is also covered: Ctrl+V inserts WIDE's internal clipboard;
 terminal host-paste protocol (usually Shift+Insert) remains the supported
