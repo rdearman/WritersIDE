@@ -8209,18 +8209,23 @@ def main():
             if not wait_for_workspace_title("Editor", timeout=5.0):
                 raise AssertionError("active-format fixture did not open in Editor")
             inserted = (
-                ("bold", "ALPHABOLD"),
-                ("italic", "COMBOITALIC"),
-                ("bold", "CHARLIEITALIC"),
-                ("italic", "PLAINAFTERFORMAT"),
+                ("bold", "ALPHABOLD", b"Typing: [B]"),
+                ("italic", "COMBOITALIC", b"Typing: [B I]"),
+                ("bold", "CHARLIEITALIC", b"Typing: [I]"),
+                ("italic", "PLAINAFTERFORMAT", b"Typing: [plain]"),
             )
-            for command, text in inserted:
+            for command, text, expected_format in inserted:
                 os.write(master, b"\x10")
                 if not wait_for_screen_fragments((b"Command Palette",), timeout=3.0):
                     raise AssertionError(f"palette did not open for active {command}")
                 os.write(master, command.encode("ascii") + b"\r")
                 if not wait_for_screen_absence(b"Command Palette", timeout=3.0):
                     raise AssertionError(f"active {command} command did not close the palette")
+                if not wait_for_screen_fragments((expected_format,), timeout=2.0):
+                    raise AssertionError(
+                        f"active {command} state was not visible as {expected_format!r}: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 for character in text.encode("ascii"):
                     os.write(master, bytes((character,)))
                     read_for(0.12)

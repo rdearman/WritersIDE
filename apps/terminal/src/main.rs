@@ -53245,6 +53245,34 @@ fn project_save_indicator(s: &AppState) -> (&'static str, Color) {
     }
 }
 
+fn active_insertion_format_label(s: &AppState) -> Option<String> {
+    let pane = s
+        .focused_registered_pane()
+        .filter(|pane| pane.workspace == Workspace::Editor && pane_is_authoring_view(pane))?;
+    let format = pane.insertion_format;
+    if !format.armed {
+        return None;
+    }
+    let mut active = Vec::new();
+    if format.bold {
+        active.push("B");
+    }
+    if format.italic {
+        active.push("I");
+    }
+    if format.underline {
+        active.push("U");
+    }
+    if format.strikethrough {
+        active.push("S");
+    }
+    Some(if active.is_empty() {
+        "[plain]".into()
+    } else {
+        format!("[{}]", active.join(" "))
+    })
+}
+
 fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     let area = diagnostics::workspace_area(f.area());
     let status_definitions = s.app.list_manuscript_statuses().unwrap_or_default();
@@ -54576,6 +54604,11 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 actions
             };
+            let actions = if let Some(format) = active_insertion_format_label(s) {
+                format!("Typing: {format} · {actions}")
+            } else {
+                actions
+            };
             f.render_widget(
                 Paragraph::new(truncate_display_cells(
                     &actions,
@@ -54798,6 +54831,11 @@ fn wrap_multiline_editor_selection(
     let mut lines = vec![Vec::<Span<'static>>::new()];
     let (mut row, mut column, mut offset) = (0usize, 0usize, 0usize);
     let selected_style = Style::default().fg(Color::White).bg(Color::Blue);
+    let cursor_style = Style::default()
+        .fg(Color::Black)
+        .bg(Color::Yellow)
+        .add_modifier(Modifier::BOLD);
+    let (_, cursor_row, cursor_column) = wrap_multiline_editor_text(text, cursor, width);
 
     let logical_lines = text.split('\n').collect::<Vec<_>>();
     for (line_index, logical_line) in logical_lines.iter().enumerate() {
@@ -54808,7 +54846,9 @@ fn wrap_multiline_editor_selection(
                 row += 1;
                 column = 0;
             }
-            let style = if selection.is_some_and(|(start, end)| offset >= start && offset < end) {
+            let style = if offset == cursor || (row == cursor_row && column == cursor_column) {
+                cursor_style
+            } else if selection.is_some_and(|(start, end)| offset >= start && offset < end) {
                 selected_style
             } else {
                 Style::default()
@@ -54823,6 +54863,20 @@ fn wrap_multiline_editor_selection(
             column = 0;
             offset += 1;
         }
+    }
+
+    while lines.len() <= cursor_row {
+        lines.push(Vec::new());
+    }
+    let occupied = lines[cursor_row]
+        .iter()
+        .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
+        .sum::<usize>();
+    if occupied <= cursor_column {
+        for _ in occupied..cursor_column {
+            lines[cursor_row].push(Span::raw(" "));
+        }
+        lines[cursor_row].push(Span::styled(" ", cursor_style));
     }
 
     lines.into_iter().map(Line::from).collect()
@@ -76563,6 +76617,19 @@ mod tests {
 
         let (_, row, column) = wrap_multiline_editor_text("a界b", 2, 8);
         assert_eq!((row, column), (0, 3));
+
+        let at_character = wrap_multiline_editor_selection("alpha", 2, None, 20);
+        let caret = at_character[0]
+            .spans
+            .iter()
+            .find(|span| span.content == "p")
+            .expect("the grapheme at the insertion point is rendered with a block caret");
+        assert_eq!(caret.style.bg, Some(Color::Yellow));
+        assert!(caret.style.add_modifier.contains(Modifier::BOLD));
+
+        let at_end = wrap_multiline_editor_selection("", 0, None, 20);
+        assert_eq!(at_end[0].spans[0].content, " ");
+        assert_eq!(at_end[0].spans[0].style.bg, Some(Color::Yellow));
     }
 
     #[test]

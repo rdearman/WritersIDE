@@ -1,5 +1,20 @@
 # Beta 1 completion register
 
+## Current P2 authoring usability increment — multiline caret and typing-format status
+
+Multiline synopsis/metadata/character editors now render a high-contrast block
+caret at the insertion position, including at an empty field or end of line.
+The main authoring status line shows the active insertion style (for example
+`[B]`, `[B I]`, or `[plain]`) while an authoring editor is focused. Existing
+formatting state is unchanged; the indicator reflects the pane-local state.
+
+Verification on the working revision: formatting and diff checks pass; focused
+cursor-render unit test passes 1/1; production PTY active-format toggle/persist
+journey passes 1/1 (12.06s); multiline synopsis clipboard journey passes 1/1
+(7.12s); strict terminal Clippy passes. No full critical gate or T4 was run for
+this bounded UI change. Human acceptance is pending.
+
+
 **Current implementation increment (21 December 2026):** The Outline
 Duplicate command honours Ctrl+Space multi-selection for Scenes, Chapters and
 Sections, pruning selected descendants when a selected ancestor already
