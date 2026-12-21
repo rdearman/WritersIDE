@@ -764,3 +764,13 @@ production PTY workflows after `93256ffc`. This is targeted T2 evidence, not a
 new T4 run. Alpha 193 remains the immutable T4-qualified snapshot at
 `970435f0342abc20ce8c47900f181affbb50d0fd`; this correction is not in that
 package and has not yet been packaged. Human acceptance remains pending.
+
+**Proofreading regression-gate addition:** the production PTY
+`escape_dismisses_spellcheck_activity_and_returns_to_its_author_pane_through_production_pty`
+exercises the previously reported repeated-finding defect: it follows the
+second misspelling, asserts the yellow source highlight moved, dismisses Spell
+Check, and asserts the transient highlight and activity pane are gone. It
+passes 1/1 (8.75 s) on current source and is now included in
+`tools/test_critical_regressions.sh`. The 26-case gate passed at its prior
+revision; this additional case passed independently, so the expanded 27-case
+gate has not been run as a whole. No T4 or human acceptance is claimed.

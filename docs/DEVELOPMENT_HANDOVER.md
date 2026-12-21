@@ -9821,3 +9821,10 @@ is targeted T2 evidence, not a new T4 run. Alpha 193 remains the exact full-T4
 baseline at `970435f0342abc20ce8c47900f181affbb50d0fd`. The close correction
 is not part of that immutable package and has not yet been packaged. Human
 acceptance of the complete save/discard/close workflow remains open.
+
+The same 21 December follow-up adds the production Spell Check Escape PTY to
+the critical gate. It follows finding 2 and verifies yellow highlighting moves
+to that occurrence, then verifies Escape clears the highlight and removes the
+temporary activity pane. The case passed independently (1/1, 8.75 s); the
+previous 26-case suite passed as a whole, but the expanded 27-case suite has
+not yet been rerun. No T4 or human acceptance is claimed.
