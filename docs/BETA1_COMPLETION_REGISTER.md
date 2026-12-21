@@ -652,3 +652,11 @@ formatting, proofreading, Write-or-Die, sustained editing, import and
 publication journeys at T2. The clean-worktree packaging discrepancy for the
 failed-backup close test remains an open investigation, and Alpha 193 remains
 the last revision with full T4 evidence. Human acceptance is still required.
+
+The critical T2 script now also includes three previously uncovered Alpha 185
+Outliner workflows: non-primary `Alt+Shift+Insert` Section creation,
+`Shift+Arrow` cross-Section Chapter movement, and Ctrl+Space-selected
+Section/Chapter publication inclusion. Each production PTY passed individually
+at `a82e403d` (1/1 each, persisted outcomes checked). The updated 23-workflow
+combined gate must still be run at its committed revision before it is called
+green as a whole.

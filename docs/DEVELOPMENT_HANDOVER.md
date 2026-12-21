@@ -9635,3 +9635,12 @@ unexplained despite the current passing T2 gate. Do not call it fixed based on
 this pass. Alpha 193 remains the last package with recorded full T4 evidence;
 that T4 had two explicitly deferred recursive-Scene failures and five ignored
 tests. No new T4 or human acceptance is claimed at `b8d7bd53`.
+
+Three Alpha 185 Outliner production journeys were missing from the durable
+critical gate despite existing tests. Added them to the gate: non-primary
+`Alt+Shift+Insert` Section creation; `Shift+Arrow` Chapter movement across
+Sections with persisted ordering; and Ctrl+Space-selected structural
+inclusion with descendant content preserved. Each targeted PTY passed 1/1 at
+`a82e403d`. This is regression-protection work, not a claim of human
+acceptance. The combined gate now has 23 cases and needs one full serial run at
+the commit containing this gate update.
