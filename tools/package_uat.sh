@@ -369,7 +369,7 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 - Isolated HOME and preferences: data/projects, preferences/
 - Sample source: tools/uat-fixtures/samples.json, generated using the bundled production CLI
 - Synthetic sample input SHA-256: $FIXTURE_SHA256
-- Verification: 18 exact critical production PTY regressions, diagnostics input-capture unit, release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
+- Verification: 19 exact critical production PTY regressions, diagnostics input-capture unit, release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
 - Regression classification: exploratory development snapshot; a complete T4 regression is not implied unless separately recorded
 - Known limitations and outstanding regression evidence: see KNOWN-LIMITATIONS.md
 - Human acceptance: pending; see UAT-CHECKLIST.md
@@ -451,9 +451,9 @@ cat > "$BUNDLE_STAGE/VERIFICATION.md" <<EOF
 - Source revision: $RESOLVED_COMMIT
 - Build and verification time: $PACKAGE_TIMESTAMP
 - Build: \`cargo build --offline --locked --workspace --release\` from clean \`git archive\`.
-- Passed: \`tools/test_critical_regressions.sh\` (18 exact production PTY author workflows).
+- Passed: \`tools/test_critical_regressions.sh\` (19 exact production PTY author workflows).
 - Passed: generated sample SQLite integrity checks.
-- Passed: 18 critical production authoring PTYs on the exact application/test source revision.
+- Passed: 19 critical production authoring PTYs on the exact application/test source revision.
 - Passed: immutable-file SHA-256 checks before and after relocation.
 - Passed: \`tools/smoke_uat_bundle.py\` before and after relocation (launch, sample open, clean exit).
 - Passed: \`tools/regress_uat_panes.py\` before and after relocation.

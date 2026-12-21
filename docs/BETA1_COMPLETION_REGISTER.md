@@ -447,6 +447,13 @@ same application source. The full serial 18-case sequence then passed with
 zero failures; full output is
 `/tmp/wide-critical-gate-970435f-18.log`. Human acceptance remains open.
 
+Find/Replace now also has a critical-gate case for visible Replace All, Undo
+and exact save/reopen restoration. The production PTY
+`find_replace_replace_all_can_be_undone_and_the_original_persists` passed
+1/1 in 11.47 seconds on the same application source. The gate now has 19
+cases; the new case is targeted evidence and the 19-case sequence has not
+been rerun.
+
 This is a living register. Update a row only with source/test/package evidence; do not infer human acceptance from automation.
 
 

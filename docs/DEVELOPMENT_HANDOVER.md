@@ -9458,7 +9458,7 @@ source. T4 itself remains completed but not green: 1,640 passed, 2 deferred
 recursive-Scene failures, and 5 ignored, as detailed in the package evidence.
 No human acceptance is claimed.
 
-The reusable `tools/test_critical_regressions.sh` now runs 18 exact production
+The reusable `tools/test_critical_regressions.sh` now runs 19 exact production
 PTY workflows spanning backup/exit, combined external conflict and Scratch
 discard, Save All conflict, independent and three-pane workspaces, bulk
 hierarchy, subtree conversion, active formatting, spell correction, repeated
@@ -9498,3 +9498,10 @@ in the tested tree; full output is
 `/tmp/wide-critical-gate-970435f-18.log`. This is package-critical production
 PTY qualification, not a new full T4 run or human acceptance. The application
 source remains Alpha 193's T4-qualified `970435f0`.
+
+The Find/Replace gate now also covers visible Replace All, Undo and exact
+save/reopen restoration with
+`find_replace_replace_all_can_be_undone_and_the_original_persists` (1/1,
+11.47s). The gate has 19 workflows. This additional case passed individually
+on the same application source; the complete 19-case sequence has not yet
+been rerun.
