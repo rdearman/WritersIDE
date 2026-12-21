@@ -27051,6 +27051,11 @@ impl AppState {
         Ok(())
     }
     fn outline_entry_can_move(&self, move_down: bool) -> bool {
+        if self.workspace == Workspace::Outline
+            && (!self.selected_scenes.is_empty() || !self.selected_structural_nodes.is_empty())
+        {
+            return true;
+        }
         match focused_outline_row(self).as_ref() {
             Some(OutlineRow::Scene(_)) => true,
             Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => {
@@ -27112,6 +27117,40 @@ impl AppState {
         &mut self,
         move_down: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.workspace == Workspace::Outline
+            && (!self.selected_scenes.is_empty() || !self.selected_structural_nodes.is_empty())
+        {
+            let mut selection = self
+                .selected_structural_nodes
+                .iter()
+                .copied()
+                .map(story_storage::OutlineItemIdentity::Structural)
+                .collect::<Vec<_>>();
+            selection.extend(
+                self.selected_scenes
+                    .iter()
+                    .copied()
+                    .map(story_storage::OutlineItemIdentity::Scene),
+            );
+            let selected_key = focused_outline_row(self)
+                .as_ref()
+                .map(outline_row_selection_key);
+            let moved = self
+                .app
+                .move_outline_selection_one_position(&selection, move_down)?;
+            self.refresh()?;
+            self.restore_outliner_selection_key(selected_key.as_deref());
+            self.save_session()?;
+            self.message = if moved == 0 {
+                "Selected outline items are already at that sibling boundary".into()
+            } else {
+                format!(
+                    "Moved {moved} selected outline item(s) {} within their parent outlines",
+                    if move_down { "later" } else { "earlier" }
+                )
+            };
+            return Ok(());
+        }
         if self.workspace == Workspace::Cards {
             if self.selected_card_chapter.is_some() {
                 return self.move_selected_card_chapter(if move_down { 1 } else { -1 });
@@ -29963,6 +30002,12 @@ impl AppState {
                         .latest_structural_batch_creation(false)
                         .ok()
                         .flatten()
+                        .is_none()
+                    && self
+                        .app
+                        .latest_structural_reorder(false)
+                        .ok()
+                        .flatten()
                         .is_none() =>
             {
                 return Some("There is no edit or structural change to undo");
@@ -29980,6 +30025,12 @@ impl AppState {
                     && self
                         .app
                         .latest_structural_batch_creation(true)
+                        .ok()
+                        .flatten()
+                        .is_none()
+                    && self
+                        .app
+                        .latest_structural_reorder(true)
                         .ok()
                         .flatten()
                         .is_none()
@@ -48033,6 +48084,16 @@ impl AppState {
                     self.message = format!("Scene merge could not be undone safely: {error}")
                 }
             }
+        } else if let Ok(Some(reorder_id)) = self.app.latest_structural_reorder(false) {
+            match self.app.undo_structural_reorder(reorder_id) {
+                Ok(()) => {
+                    let _ = self.refresh();
+                    self.message = "Selected outline movement undone atomically".into();
+                }
+                Err(error) => {
+                    self.message = format!("Outline movement could not be undone safely: {error}")
+                }
+            }
         } else if let Ok(Some((batch_id, root_id))) =
             self.app.latest_structural_batch_creation(false)
         {
@@ -48133,6 +48194,16 @@ impl AppState {
                 Ok(None) => self.message = "No Scene merge is available to redo".into(),
                 Err(error) => {
                     self.message = format!("Scene merge could not be redone safely: {error}")
+                }
+            }
+        } else if let Ok(Some(reorder_id)) = self.app.latest_structural_reorder(true) {
+            match self.app.redo_structural_reorder(reorder_id) {
+                Ok(()) => {
+                    let _ = self.refresh();
+                    self.message = "Selected outline movement redone atomically".into();
+                }
+                Err(error) => {
+                    self.message = format!("Outline movement could not be redone safely: {error}")
                 }
             }
         } else if let Ok(Some((batch_id, root_id))) =

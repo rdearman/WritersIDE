@@ -552,6 +552,7 @@ def main():
     outline_mouse_selection = modes == ["outline-mouse-selection"]
     editor_mouse_selection = modes == ["editor-mouse-selection"]
     outline_scene_multi_copy = modes == ["outline-scene-multi-copy-paste"]
+    outline_scene_multi_move = modes == ["outline-scene-multi-move"]
     chapter_removal = modes in (
         ["chapter-removal"],
         ["chapter-removal-target"],
@@ -596,6 +597,7 @@ def main():
         or bulk_hierarchical_outline
         or outline_subtree_copy_paste
         or outline_scene_multi_copy
+        or outline_scene_multi_move
         or bulk_recursive_outline
         or scene_status_picker
         or bulk_scene_status
@@ -15825,6 +15827,53 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after hierarchical bulk creation")
             print("PTY hierarchical bulk creation passed: the Outline dialogue created 25 numbered Chapters with three Scenes each in one operation.")
+            return
+
+        if outline_scene_multi_move:
+            choose_pane_view(1, "Outline")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("Switch View did not open the Outline")
+            if not move_outline_selection_to_title("Scene One"):
+                raise AssertionError("the first Scene was not visible for collective movement")
+            os.write(master, b"\x00")  # Ctrl+Space selects Scene One.
+            if not wait_for_screen_fragments((b"1 selected scene(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not select the first Scene")
+            os.write(master, b"\x1b[B")
+            read_for(0.25)
+            os.write(master, b"\x00")  # Ctrl+Space adds adjacent Scene Two.
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not retain both Scenes")
+            move_start = len(output)
+            os.write(master, b"\x1b[1;2B")  # Shift+Down: move both selected rows later.
+            if not wait_for_screen_fragments(
+                (b"Moved 2 selected outline item(s) later",), move_start, timeout=4.0
+            ):
+                raise AssertionError(
+                    "Shift+Down did not move the selected Scenes together: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            undo_start = len(output)
+            os.write(master, b"\x1a")  # Ctrl+Z restores the complete mixed sibling order.
+            if not wait_for_screen_fragments(
+                (b"Selected outline movement undone atomically",), undo_start, timeout=4.0
+            ):
+                raise AssertionError("Ctrl+Z did not atomically undo collective movement")
+            redo_start = len(output)
+            os.write(master, b"\x19")  # Ctrl+Y reapplies the same operation.
+            if not wait_for_screen_fragments(
+                (b"Selected outline movement redone atomically",), redo_start, timeout=4.0
+            ):
+                raise AssertionError("Ctrl+Y did not atomically redo collective movement")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 6.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after collective Scene movement")
+            print("PTY collective Scene movement passed through Ctrl+Space and Shift+Down.")
             return
 
         if outline_scene_multi_copy:

@@ -1,5 +1,18 @@
 # Beta 1 completion register
 
+**Current worktree increment (21 December 2026):** Selected Outline rows
+(Scenes, Chapters and Sections) move one sibling position as a group through
+Shift+Up/Down, preserving selected order and mixed sibling identities. Schema
+72 stores persistent before/after snapshots; one Undo/Redo transaction is
+available while no intervening structural history exists, and conflicting
+membership or ordering changes are rejected atomically. Focused storage
+reopen/Undo/Redo and production PTY tests pass 1/1 each. The production
+workflow was added to `tools/test_critical_regressions.sh`; full critical gate
+has not yet been rerun. Full `story-storage` T3 passes 205/205 with four
+threads, including migration/back-up regressions. Current changes are
+uncommitted and not human accepted. Cross-parent collective movement and one-step history for
+duplication, conversion and explicit Move To remain outstanding.
+
 **Current implementation increment (21 December 2026):** Alpha 167-27's
 one-step Undo/Redo for generated bulk Chapter/Scene batches is implemented in
 the current uncommitted worktree. A schema-71 migration journals logical

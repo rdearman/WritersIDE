@@ -5,7 +5,7 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -94,6 +94,7 @@ const MIGRATION_68: &str = include_str!("../migrations/0068_character_workspace.
 const MIGRATION_69: &str = include_str!("../migrations/0069_active_root_structural_order.sql");
 const MIGRATION_70: &str = include_str!("../migrations/0070_character_custom_metadata.sql");
 const MIGRATION_71: &str = include_str!("../migrations/0071_structural_batch_creation_history.sql");
+const MIGRATION_72: &str = include_str!("../migrations/0072_structural_reorder_history.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -789,6 +790,13 @@ pub struct StructuralNodeSummary {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum OutlineParent {
     Book,
+    Structural(NodeId),
+    Scene(SceneId),
+}
+
+/// Stable identity for one Scene or structural row in the mixed Outliner.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum OutlineItemIdentity {
     Structural(NodeId),
     Scene(SceneId),
 }
@@ -2421,6 +2429,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\n{MIGRATION_65}\nINSERT INTO schema_migrations(version,applied_at) VALUES(65,'{}');\n{MIGRATION_66}\nINSERT INTO schema_migrations(version,applied_at) VALUES(66,'{}');\n{MIGRATION_67}\nINSERT INTO schema_migrations(version,applied_at) VALUES(67,'{}');\n{MIGRATION_68}\nINSERT INTO schema_migrations(version,applied_at) VALUES(68,'{}');\n{MIGRATION_69}\nINSERT INTO schema_migrations(version,applied_at) VALUES(69,'{}');\nCOMMIT;", now(), now(), now(), now(), now(), now(), now(), now(), now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_70}\nINSERT INTO schema_migrations(version,applied_at) VALUES(70,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_71}\nINSERT INTO schema_migrations(version,applied_at) VALUES(71,'{}');\nCOMMIT;", now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_72}\nINSERT INTO schema_migrations(version,applied_at) VALUES(72,'{}');\nCOMMIT;", now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy,word_budget_mode) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13,?14)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str(),if cfg.target_words.is_some() { "manual" } else { "unallocated" }])?;
         let observed_database_version =
@@ -2449,7 +2458,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..71).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..73).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -2495,7 +2504,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 71 {
+        if version > 72 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2780,6 +2789,10 @@ impl ProjectStore {
         }
         if current_version == 70 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_71}\nINSERT INTO schema_migrations(version,applied_at) VALUES(71,'{}');\nCOMMIT;", now()))?;
+            current_version = 71;
+        }
+        if current_version == 71 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_72}\nINSERT INTO schema_migrations(version,applied_at) VALUES(72,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -4555,6 +4568,137 @@ impl ProjectStore {
         tx.commit()?;
         Ok(())
     }
+
+    /// Move every selected mixed-outline row one sibling position in the
+    /// requested direction. Each parent group is updated in a single SQLite
+    /// transaction; selected rows retain their relative order and do not
+    /// cross one another. Items at an edge remain in place.
+    pub fn move_outline_selection_one_position(
+        &mut self,
+        selection: &[OutlineItemIdentity],
+        move_down: bool,
+    ) -> Result<usize> {
+        if selection.is_empty() {
+            return Err(StorageError::Invalid(
+                "select at least one outline item before moving".into(),
+            ));
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let mut groups = HashMap::<Option<String>, Vec<MixedOutlineItem>>::new();
+        for item in selection {
+            let (parent_node, parent_scene, mixed_item) = match item {
+                OutlineItemIdentity::Structural(id) => {
+                    let (node, scene): (Option<String>, Option<String>) = tx
+                        .query_row(
+                            "SELECT parent_id,parent_scene_id FROM structural_node WHERE id=?1 AND archived=0",
+                            [id.to_string()],
+                            |row| Ok((row.get(0)?, row.get(1)?)),
+                        )
+                        .optional()?
+                        .ok_or_else(|| StorageError::NotFound(id.to_string()))?;
+                    (node, scene, MixedOutlineItem::Structural(id.to_string()))
+                }
+                OutlineItemIdentity::Scene(id) => {
+                    let (node, scene): (Option<String>, Option<String>) = tx
+                        .query_row(
+                            "SELECT placement.chapter_id,placement.parent_scene_id FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id WHERE placement.scene_id=?1 AND scene.archived=0",
+                            [id.to_string()],
+                            |row| Ok((row.get(0)?, row.get(1)?)),
+                        )
+                        .optional()?
+                        .ok_or_else(|| StorageError::Invalid(format!(
+                            "Scene {id} is unplaced or no longer active in the Outline"
+                        )))?;
+                    (node, scene, MixedOutlineItem::Scene(id.to_string()))
+                }
+            };
+            let parent = parent_scene
+                .map(|scene| format!("scene:{scene}"))
+                .or(parent_node);
+            let entries = groups.entry(parent).or_default();
+            if !entries.contains(&mixed_item) {
+                entries.push(mixed_item);
+            }
+        }
+
+        let mut moved = 0usize;
+        let mut reorder_snapshots = Vec::new();
+        for (parent, selected) in groups {
+            let mut siblings = query_mixed_outline_siblings(&tx, parent.as_deref())?;
+            if selected.iter().any(|item| !siblings.contains(item)) {
+                return Err(StorageError::RecoveryConflict(
+                    "selected Outline items changed parent during movement".into(),
+                ));
+            }
+            let before = siblings.clone();
+            let original_positions = selected
+                .iter()
+                .filter_map(|item| siblings.iter().position(|sibling| sibling == item))
+                .collect::<Vec<_>>();
+            if move_down {
+                for index in (0..siblings.len().saturating_sub(1)).rev() {
+                    if selected.contains(&siblings[index])
+                        && !selected.contains(&siblings[index + 1])
+                    {
+                        siblings.swap(index, index + 1);
+                    }
+                }
+            } else {
+                for index in 1..siblings.len() {
+                    if selected.contains(&siblings[index])
+                        && !selected.contains(&siblings[index - 1])
+                    {
+                        siblings.swap(index, index - 1);
+                    }
+                }
+            }
+            let new_positions = selected
+                .iter()
+                .filter_map(|item| siblings.iter().position(|sibling| sibling == item))
+                .collect::<Vec<_>>();
+            moved += original_positions
+                .iter()
+                .zip(&new_positions)
+                .filter(|(before, after)| before != after)
+                .count();
+            if original_positions != new_positions {
+                stage_mixed_outline_siblings(&tx, parent.as_deref())?;
+                write_mixed_outline_order(&tx, parent.as_deref(), &siblings)?;
+                reorder_snapshots.push((parent, before, siblings));
+            }
+        }
+        if moved > 0 {
+            let operation_id = Uuid::new_v4();
+            tx.execute(
+                "INSERT INTO structural_reorder_operation(id,created_at) VALUES(?1,?2)",
+                params![operation_id.to_string(), now()],
+            )?;
+            for (parent, before, after) in reorder_snapshots {
+                let parent_key = parent.unwrap_or_else(|| "book".to_owned());
+                for (position, item) in before.iter().enumerate() {
+                    let (kind, id) = match item {
+                        MixedOutlineItem::Structural(id) => ("structural", id),
+                        MixedOutlineItem::Scene(id) => ("scene", id),
+                    };
+                    let after_position = after
+                        .iter()
+                        .position(|candidate| candidate == item)
+                        .ok_or_else(|| {
+                            StorageError::RecoveryConflict(
+                                "outline item disappeared while recording movement".into(),
+                            )
+                        })?;
+                    tx.execute(
+                        "INSERT INTO structural_reorder_item(operation_id,parent_key,item_kind,item_id,before_position,after_position) VALUES(?1,?2,?3,?4,?5,?6)",
+                        params![operation_id.to_string(), parent_key, kind, id, position as i64, after_position as i64],
+                    )?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(moved)
+    }
+
     pub fn create_scene(&mut self, chapter: NodeId, position: u32, title: &str) -> Result<SceneId> {
         self.create_scene_record(Some((OutlineParent::Structural(chapter), position)), title)
     }
@@ -9379,6 +9523,161 @@ impl ProjectStore {
                 Ok((id, NodeId(root)))
             })
             .transpose()
+    }
+
+    /// Return the newest collective Outline movement when it is the latest
+    /// structural history entry. `undone` selects the state used by Redo.
+    pub fn latest_structural_reorder(&self, undone: bool) -> Result<Option<Uuid>> {
+        let record: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT operation.id FROM structural_reorder_operation operation
+             JOIN structural_history_order history
+               ON history.operation_kind='reorder' AND history.operation_id=operation.id
+             WHERE (operation.undone_at IS NOT NULL)=?1
+               AND history.sequence=(SELECT MAX(sequence) FROM structural_history_order)
+             ORDER BY operation.rowid DESC LIMIT 1",
+                [undone],
+                |row| row.get(0),
+            )
+            .optional()?;
+        record
+            .map(|id| {
+                Uuid::parse_str(&id).map_err(|error| StorageError::Invalid(error.to_string()))
+            })
+            .transpose()
+    }
+
+    /// Undo one collective sibling movement. The operation is rejected
+    /// atomically if any affected sibling set or position has since changed.
+    pub fn undo_structural_reorder(&mut self, id: Uuid) -> Result<()> {
+        self.apply_structural_reorder_history(id, false)
+    }
+
+    /// Redo one collective sibling movement after validating its exact source
+    /// order and identities.
+    pub fn redo_structural_reorder(&mut self, id: Uuid) -> Result<()> {
+        self.apply_structural_reorder_history(id, true)
+    }
+
+    fn apply_structural_reorder_history(&mut self, id: Uuid, redo: bool) -> Result<()> {
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let undone_at: Option<String> = tx
+            .query_row(
+                "SELECT undone_at FROM structural_reorder_operation WHERE id=?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(format!("structural reorder {id}")))?;
+        if undone_at.is_some() != redo {
+            return Err(StorageError::Invalid(if redo {
+                "this Outline movement is not currently undone".into()
+            } else {
+                "this Outline movement is already undone".into()
+            }));
+        }
+        let latest: Option<(String, String)> = tx.query_row(
+            "SELECT operation_kind,operation_id FROM structural_history_order ORDER BY sequence DESC LIMIT 1",
+            [], |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?;
+        if latest
+            .as_ref()
+            .is_none_or(|(kind, operation)| kind != "reorder" || operation != &id.to_string())
+        {
+            return Err(StorageError::RecoveryConflict(
+                "a newer structural operation prevents safe Outline movement undo/redo".into(),
+            ));
+        }
+        let mut statement = tx.prepare(
+            "SELECT parent_key,item_kind,item_id,before_position,after_position
+               FROM structural_reorder_item WHERE operation_id=?1
+              ORDER BY parent_key,before_position",
+        )?;
+        let snapshots = statement
+            .query_map([id.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(statement);
+        if snapshots.is_empty() {
+            return Err(StorageError::RecoveryConflict(
+                "Outline movement history is empty".into(),
+            ));
+        }
+        let mut groups = BTreeMap::<String, Vec<(String, String, i64, i64)>>::new();
+        for (parent, kind, item, before, after) in snapshots {
+            groups
+                .entry(parent)
+                .or_default()
+                .push((kind, item, before, after));
+        }
+        for (parent_key, rows) in groups {
+            let parent = if parent_key == "book" {
+                None
+            } else {
+                Some(parent_key.as_str())
+            };
+            let current = query_mixed_outline_siblings(&tx, parent)?;
+            if current.len() != rows.len() {
+                return Err(StorageError::RecoveryConflict(
+                    "Outline sibling membership changed since the recorded movement".into(),
+                ));
+            }
+            let expected_position =
+                |row: &(String, String, i64, i64)| if redo { row.2 } else { row.3 };
+            let target_position =
+                |row: &(String, String, i64, i64)| if redo { row.3 } else { row.2 };
+            let mut target = vec![None; rows.len()];
+            for row in &rows {
+                let current_identity = match row.0.as_str() {
+                    "structural" => MixedOutlineItem::Structural(row.1.clone()),
+                    "scene" => MixedOutlineItem::Scene(row.1.clone()),
+                    _ => {
+                        return Err(StorageError::RecoveryConflict(
+                            "invalid Outline history item kind".into(),
+                        ));
+                    }
+                };
+                let expected = usize::try_from(expected_position(row)).map_err(|_| {
+                    StorageError::RecoveryConflict("invalid Outline history position".into())
+                })?;
+                if current.get(expected) != Some(&current_identity) {
+                    return Err(StorageError::RecoveryConflict(
+                        "Outline sibling order changed since the recorded movement".into(),
+                    ));
+                }
+                let position = usize::try_from(target_position(row)).map_err(|_| {
+                    StorageError::RecoveryConflict("invalid Outline history position".into())
+                })?;
+                if position >= target.len() || target[position].replace(current_identity).is_some()
+                {
+                    return Err(StorageError::RecoveryConflict(
+                        "invalid Outline movement snapshot".into(),
+                    ));
+                }
+            }
+            let target = target
+                .into_iter()
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| {
+                    StorageError::RecoveryConflict("incomplete Outline movement snapshot".into())
+                })?;
+            stage_mixed_outline_siblings(&tx, parent)?;
+            write_mixed_outline_order(&tx, parent, &target)?;
+        }
+        tx.execute(
+            "UPDATE structural_reorder_operation SET undone_at=?2 WHERE id=?1",
+            params![id.to_string(), if redo { None } else { Some(now()) }],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Atomically undo one complete generated Chapter/Scene batch. Refuse to
@@ -18983,7 +19282,38 @@ fn query_ref_ids(conn: &Connection, field: FieldId, value: &str) -> Result<Vec<S
 
 #[cfg(test)]
 mod tests {
+    fn remove_reorder_history_schema_for_legacy_fixture(conn: &rusqlite::Connection) {
+        conn.execute_batch(
+            "DROP TRIGGER IF EXISTS structural_history_order_reorder_insert;
+             DROP TABLE IF EXISTS structural_reorder_item;
+             DROP TABLE IF EXISTS structural_reorder_operation;
+             DROP TRIGGER IF EXISTS structural_history_order_removal_insert;
+             DROP TRIGGER IF EXISTS structural_history_order_batch_insert;
+             ALTER TABLE structural_history_order RENAME TO structural_history_order_v72_fixture;
+             CREATE TABLE structural_history_order(
+               sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+               operation_kind TEXT NOT NULL CHECK(operation_kind IN('removal','batch_creation')),
+               operation_id TEXT NOT NULL,
+               UNIQUE(operation_kind,operation_id)
+             );
+             INSERT INTO structural_history_order(sequence,operation_kind,operation_id)
+               SELECT sequence,operation_kind,operation_id FROM structural_history_order_v72_fixture
+                WHERE operation_kind IN('removal','batch_creation') ORDER BY sequence;
+             DROP TABLE structural_history_order_v72_fixture;
+             CREATE TRIGGER structural_history_order_removal_insert
+               AFTER INSERT ON structural_removal BEGIN
+                 INSERT INTO structural_history_order(operation_kind,operation_id) VALUES('removal',NEW.id);
+               END;
+             CREATE TRIGGER structural_history_order_batch_insert
+               AFTER INSERT ON structural_batch_creation BEGIN
+                 INSERT INTO structural_history_order(operation_kind,operation_id) VALUES('batch_creation',NEW.id);
+               END;",
+        )
+        .unwrap();
+    }
+
     fn remove_scene_parented_outline_schema_for_legacy_fixture(conn: &rusqlite::Connection) {
+        remove_reorder_history_schema_for_legacy_fixture(conn);
         conn.execute_batch(
             "DROP TRIGGER IF EXISTS structural_parent_scene_insert;
              DROP TRIGGER IF EXISTS structural_parent_scene_update;
@@ -19207,7 +19537,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            71
+            72
         );
     }
 
@@ -19826,7 +20156,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -19885,7 +20215,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 71);
+        assert_eq!(schema_version, 72);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -21179,12 +21509,13 @@ mod tests {
         drop(ProjectStore::create(&project, "Schema 68 Root Positions").unwrap());
 
         let database = Connection::open(project.join("story.db")).unwrap();
+        remove_reorder_history_schema_for_legacy_fixture(&database);
         database
             .execute_batch(
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
                    WHERE parent_id IS NULL AND parent_scene_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version IN (69,70,71);",
+                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72);",
             )
             .unwrap();
         drop(database);
@@ -21212,20 +21543,22 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            71
+            72
         );
     }
 
     #[test]
-    fn migration_71_creates_verified_pre_upgrade_backup_from_schema_70() {
+    fn migration_72_creates_verified_pre_upgrade_backup_from_schema_71() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Schema 70 Batch Undo");
         drop(ProjectStore::create(&project, "Schema 70 Batch Undo").unwrap());
 
-        Connection::open(project.join("story.db"))
-            .unwrap()
-            .execute("DELETE FROM schema_migrations WHERE version=71", [])
+        let database = Connection::open(project.join("story.db")).unwrap();
+        remove_reorder_history_schema_for_legacy_fixture(&database);
+        database
+            .execute("DELETE FROM schema_migrations WHERE version=72", [])
             .unwrap();
+        drop(database);
 
         let upgraded = ProjectStore::open(&project).unwrap();
         let backup_path = upgraded
@@ -21237,14 +21570,14 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(backup_version, 70);
+        assert_eq!(backup_version, 71);
         let upgraded_version: i64 = upgraded
             .conn
             .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 71);
+        assert_eq!(upgraded_version, 72);
     }
 
     #[test]
@@ -21275,6 +21608,7 @@ mod tests {
         drop(store);
 
         let database = Connection::open(project.join("story.db")).unwrap();
+        remove_reorder_history_schema_for_legacy_fixture(&database);
         database
             .execute_batch(
                 "PRAGMA foreign_keys=OFF;
@@ -21305,7 +21639,7 @@ mod tests {
                  INSERT INTO custom_field_owner_value SELECT owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value_v70;
                  DROP TABLE custom_field_owner_value_v70;
                  DROP TABLE custom_field_applicability_v70;
-                 DELETE FROM schema_migrations WHERE version IN (70,71);
+                 DELETE FROM schema_migrations WHERE version IN (70,71,72);
                  COMMIT;
                  PRAGMA foreign_keys=ON;",
             )
@@ -21811,7 +22145,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -22128,6 +22462,7 @@ mod tests {
         drop(store);
 
         let database = Connection::open(project.join("story.db")).unwrap();
+        remove_reorder_history_schema_for_legacy_fixture(&database);
         database
             .execute_batch(
                 "DROP INDEX structural_root_position;
@@ -22168,7 +22503,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 71);
+        assert_eq!(schema_version, 72);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -22202,6 +22537,7 @@ mod tests {
         let store = ProjectStore::create(&project, "Existing Schema 66").unwrap();
         drop(store);
         let database = Connection::open(project.join("story.db")).unwrap();
+        remove_reorder_history_schema_for_legacy_fixture(&database);
         database
             .execute_batch(
                 "DROP TRIGGER converted_scene_content_sync;
@@ -22235,7 +22571,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 71);
+        assert_eq!(schema_version, 72);
         let tables: i64 = store
             .conn
             .query_row(
@@ -24535,7 +24871,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 71))
+            .map(|version| assert_eq!(version, 72))
             .unwrap();
     }
 
@@ -24957,7 +25293,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -27351,6 +27687,150 @@ mod tests {
     }
 
     #[test]
+    fn collective_mixed_outline_move_keeps_selected_rows_ordered_and_is_atomic() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Collective Outline Move");
+        let mut store = ProjectStore::create(&project, "Collective Outline Move").unwrap();
+        let first_scene = store.create_book_scene(0, "Scene A").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter B", 1)
+            .unwrap();
+        let last_scene = store.create_book_scene(2, "Scene C").unwrap();
+
+        let moved = store
+            .move_outline_selection_one_position(
+                &[
+                    OutlineItemIdentity::Scene(first_scene),
+                    OutlineItemIdentity::Structural(chapter),
+                ],
+                true,
+            )
+            .unwrap();
+        assert_eq!(moved, 2);
+        let order = store
+            .conn
+            .prepare(
+                "SELECT item_kind,item_id FROM (
+                   SELECT 'scene' AS item_kind,placement.scene_id AS item_id,placement.position
+                     FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id
+                    WHERE placement.chapter_id IS NULL AND placement.parent_scene_id IS NULL AND scene.archived=0
+                   UNION ALL
+                   SELECT 'structural',node.id,node.position FROM structural_node node
+                    WHERE node.parent_id IS NULL AND node.parent_scene_id IS NULL AND node.archived=0
+                 ) ORDER BY position",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .unwrap()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            order,
+            [
+                ("scene".into(), last_scene.to_string()),
+                ("scene".into(), first_scene.to_string()),
+                ("structural".into(), chapter.to_string()),
+            ]
+        );
+
+        store
+            .move_outline_selection_one_position(
+                &[
+                    OutlineItemIdentity::Scene(first_scene),
+                    OutlineItemIdentity::Structural(chapter),
+                ],
+                false,
+            )
+            .unwrap();
+        let restored = store
+            .conn
+            .prepare(
+                "SELECT item_kind,item_id FROM (
+                   SELECT 'scene' AS item_kind,placement.scene_id AS item_id,placement.position
+                     FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id
+                    WHERE placement.chapter_id IS NULL AND placement.parent_scene_id IS NULL AND scene.archived=0
+                   UNION ALL
+                   SELECT 'structural',node.id,node.position FROM structural_node node
+                    WHERE node.parent_id IS NULL AND node.parent_scene_id IS NULL AND node.archived=0
+                 ) ORDER BY position",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .unwrap()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            restored,
+            [
+                ("scene".into(), first_scene.to_string()),
+                ("structural".into(), chapter.to_string()),
+                ("scene".into(), last_scene.to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn collective_outline_movement_undo_redo_survives_reopen() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Collective Move History");
+        let mut store = ProjectStore::create(&project, "Collective Move History").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scenes = [
+            store.create_scene(chapter, 0, "A").unwrap(),
+            store.create_scene(chapter, 1, "B").unwrap(),
+            store.create_scene(chapter, 2, "C").unwrap(),
+        ];
+        assert_eq!(
+            store
+                .move_outline_selection_one_position(
+                    &[
+                        OutlineItemIdentity::Scene(scenes[0]),
+                        OutlineItemIdentity::Scene(scenes[1]),
+                    ],
+                    true,
+                )
+                .unwrap(),
+            2
+        );
+        let operation = store.latest_structural_reorder(false).unwrap().unwrap();
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        reopened.undo_structural_reorder(operation).unwrap();
+        assert_eq!(
+            reopened
+                .list_scene_placement_summaries(false)
+                .unwrap()
+                .into_iter()
+                .filter(|placement| placement.parent_id == Some(chapter))
+                .map(|placement| placement.scene_id)
+                .collect::<Vec<_>>(),
+            scenes
+        );
+        assert_eq!(
+            reopened.latest_structural_reorder(true).unwrap(),
+            Some(operation)
+        );
+        reopened.redo_structural_reorder(operation).unwrap();
+        assert_eq!(
+            reopened
+                .list_scene_placement_summaries(false)
+                .unwrap()
+                .into_iter()
+                .filter(|placement| placement.parent_id == Some(chapter))
+                .map(|placement| placement.scene_id)
+                .collect::<Vec<_>>(),
+            [scenes[2], scenes[0], scenes[1]]
+        );
+        assert_eq!(
+            reopened.latest_structural_reorder(false).unwrap(),
+            Some(operation)
+        );
+    }
+
+    #[test]
     fn recursive_container_types_allow_mixed_structural_children_and_cross_type_moves() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");
@@ -27474,7 +27954,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
     }
 
     #[test]
@@ -28768,7 +29248,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
     }
 
     #[test]
@@ -29676,7 +30156,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 71);
+        assert_eq!(version, 72);
     }
 
     #[test]

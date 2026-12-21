@@ -1,5 +1,21 @@
 # Beta 1 development handover — 21 December 2026
 
+## Current worktree increment — collective Outline movement and history
+
+Ctrl+Space selections in the Outline now move together one sibling slot with
+Shift+Up/Down. The storage change groups mixed Scene/Chapter/Section rows by
+their existing parent and reorders each group transactionally. Schema 72
+records before/after identity and position snapshots; Ctrl+Z/Ctrl+Y restore
+the full sibling order only when identities and positions still match, and
+refuse atomically after conflicting changes. A production PTY now performs
+the actual multi-select, Shift+Down, Undo and Redo, then saves and reopens to
+verify order and prose. Storage tests pass 205/205 (four threads), including a
+schema-71→72 verified-backup upgrade and legacy-schema migration fixtures. The
+reopen/undo/redo storage test and production PTY pass 1/1 each. The PTY was
+added to the package-critical gate. This is current uncommitted work; it does
+not cover cross-parent collective movement or atomic Undo/Redo for
+duplication, conversion or Move To. Human acceptance remains outstanding.
+
 ## Current worktree increment — bulk outline Undo/Redo
 
 The Alpha 167-27 gap is now addressed in current source: the production

@@ -2107,6 +2107,15 @@ impl WriterApp {
     ) -> Result<Option<(uuid::Uuid, NodeId)>> {
         Ok(self.store.latest_structural_batch_creation(undone)?)
     }
+    pub fn latest_structural_reorder(&self, undone: bool) -> Result<Option<uuid::Uuid>> {
+        Ok(self.store.latest_structural_reorder(undone)?)
+    }
+    pub fn undo_structural_reorder(&mut self, id: uuid::Uuid) -> Result<()> {
+        Ok(self.store.undo_structural_reorder(id)?)
+    }
+    pub fn redo_structural_reorder(&mut self, id: uuid::Uuid) -> Result<()> {
+        Ok(self.store.redo_structural_reorder(id)?)
+    }
     pub fn undo_structural_batch_creation(&mut self, id: uuid::Uuid) -> Result<NodeId> {
         Ok(self.store.undo_structural_batch_creation(id)?)
     }
@@ -2427,6 +2436,15 @@ impl WriterApp {
         position: u32,
     ) -> Result<()> {
         Ok(self.store.move_node_to_scene(node, parent, position)?)
+    }
+    pub fn move_outline_selection_one_position(
+        &mut self,
+        selection: &[story_storage::OutlineItemIdentity],
+        move_down: bool,
+    ) -> Result<usize> {
+        Ok(self
+            .store
+            .move_outline_selection_one_position(selection, move_down)?)
     }
     pub fn duplicate_structural_node(&mut self, node: NodeId) -> Result<NodeId> {
         Ok(self.store.duplicate_structural_node(node)?)
