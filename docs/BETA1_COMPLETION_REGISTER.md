@@ -1,13 +1,19 @@
 # Beta 1 completion register
 
-**Current source:** `82eebe6683eba7207cbfc35a1bcb3dccf3c467a2` on
-`origin/master`. **Current UAT:** Alpha 192, source
-`23b029aeaeaa7308d72b50f327ca3eca450494dc`, at
-`test-builds/alpha-uat-192-23b029a`; `test-builds/current-test` launches this
-package. Isolated release build, sample integrity, launch/sample-open/clean-
-exit, diagnostic sidebar, pane-prefix create/restore smoke and checksums pass.
-Human acceptance remains pending. Full T4 on the current source is recorded
-below and failed in 19 production PTY cases.
+**Current regression-qualified application source:**
+`970435f0342abc20ce8c47900f181affbb50d0fd`.
+Full serial T4 on the source completed with 1,640 passed, 2 failed and 5
+ignored. Both failures are recursive-Scene PTYs outside Beta 1 scope per #120;
+they are still failures, so T4 is complete but not green. See the dated result
+at the end of this register and `/tmp/wide-t4-970435f0.log`.
+
+**Current UAT:** Alpha 193, exact application source
+`970435f0342abc20ce8c47900f181affbb50d0fd`, at
+`test-builds/alpha-uat-193-970435f`; `test-builds/current-test` launches this
+package. It contains `REGRESSION-RESULTS.md`, the full `REGRESSION-LOG.txt`,
+and consolidated `UAT-CHECKLIST.md`. Isolated release build, synthetic sample
+integrity, startup/sample-open/clean-exit, diagnostic sidebar, pane-prefix
+create/restore, relocation and checksums pass. Human acceptance is pending.
 
 **20 December targeted recheck on current source:** The P0 discard-baseline
 unit, baseline-restoration PTY, failed-exit-backup choice PTY, failed-close-
@@ -18,7 +24,7 @@ HTML/HTM), shared-dialog filter unit and rendered format-guidance unit pass.
 These are focused checks, not T4 or human acceptance. Binary `.doc` remains
 unsupported; host clipboard translation remains terminal-dependent.
 
-## Full T4 baseline — 21 December 2026
+## Historical full T4 baseline — 21 December 2026
 
 The complete serial workspace + production-terminal T4 ran against exact
 committed revision `82eebe6683eba7207cbfc35a1bcb3dccf3c467a2` in an isolated
@@ -492,3 +498,15 @@ are retained recursive-Scene PTYs, which #120 explicitly excludes from Beta 1
 acceptance. They remain test failures, not passes or suppressed tests; all
 retained-scope test targets passed. Therefore T4 execution is complete, but the
 full gate is not green. Automated results do not imply human acceptance.
+
+### Alpha 193 package
+
+Alpha 193 at `test-builds/alpha-uat-193-970435f` is built from exact T4-tested
+application source `970435f0342abc20ce8c47900f181affbb50d0fd`; the
+`current-test` link points to it. The package includes the exact T4 summary,
+full raw test output, and focused consolidated human UAT checklist. Release
+build, two generated sample integrity checks, launch/sample-open/clean-exit,
+diagnostic sidebar, pane-prefix, relocation and checksum verification pass.
+The 11-workflow critical production regression gate passes on this source.
+Human acceptance is pending; T4 remains completed but not green because of the
+two deferred recursive-Scene tests and five ignored cases documented above.

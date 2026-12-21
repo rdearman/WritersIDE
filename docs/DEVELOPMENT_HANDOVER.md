@@ -1,34 +1,32 @@
 # Beta 1 development handover — 21 December 2026
 
-## Current T4 qualification checkpoint — revision `82eebe66`
+## Current checkpoint — T4 completed on source `970435f0`
 
-The complete serial T4 ran in an isolated checkout of exact pushed revision
-`82eebe6683eba7207cbfc35a1bcb3dccf3c467a2` using
-`cargo test --locked --workspace -- --test-threads=1`. All phases completed;
-the command exited 101 after 6,641 seconds (about 1 h 51 m). Aggregate: 1,621
-passed, 19 failed, 5 ignored, 0 measured/filtered. Terminal unit tests: 836
-passed, 0 failed, 4 ignored; production PTYs: 236 passed, 19 failed, 1
-ignored. The ignored PTY requires the private Arrowmaking fixture. Full output
-is retained at `/tmp/wide-t4-82eebe66-retry.log`. No release pass is claimed.
+Latest pushed commit is `c043c5dc` (handover/register update); the exact
+application/test source qualified by T4 is parent revision
+`970435f0342abc20ce8c47900f181affbb50d0fd`. The serial full-workspace run
+completed all targets with `--no-fail-fast`: **1,640 passed, 2 failed, 5
+ignored**. Terminal unit tests were 838/0/4 and production PTYs 253/2/1.
+Both remaining failures are recursive-Scene PTYs, explicitly outside Beta 1
+scope in #120; they remain reported failures, so the full gate is completed
+but not green. Full log: `/tmp/wide-t4-970435f0.log`. Human acceptance remains
+separate and pending; Alpha 192 is still the latest UAT package.
 
-Historical workstream crosswalk and the complete baseline inventory are in
-`docs/BETA1_COMPLETION_REGISTER.md` under “Full T4 baseline — 21 December
-2026”. Seventeen of the nineteen failed production PTYs have since passed
-focused reruns on the current worktree. The two remaining baseline failures
-exercise recursive Scene descendants, explicitly deferred for Beta 1 by #120.
-The Spell Check PTY failure was caused by Cargo's inherited `NO_COLOR=1` in
-the test child; the test now clears that variable because it asserts emitted
-yellow SGR. The exact failing workflow passes 1/1. Other test changes include
-accurate Save As interactions/paths, structural menu recognition and
-observable text/selection expectations. Two actual corrections were also
-made: empty inactive Research lists no longer panic, and imported Scrivener
-sources cannot receive the first WIDE project Save inside the source package.
-The Scrivener PTY checks the source tree byte-for-byte.
+The historical failure inventory and workstream coverage map are in
+`docs/BETA1_COMPLETION_REGISTER.md`. The earlier 19-failure baseline was
+followed by a complete T4 on the current source: only the two explicitly
+deferred recursive-Scene PTYs fail; every retained-scope test target passes.
+The in-scope harness issues corrected include Cargo's inherited `NO_COLOR=1`
+in a Spell Check child, stale Save As paths, PTY menu recognition and timing,
+and output/selection expectations. Product corrections include safe rendering
+of empty inactive Research panes and preventing the first WIDE Save from
+modifying an imported Scrivener source package; the Scrivener PTY verifies the
+source tree byte-for-byte.
 
-Worktree corrections remain uncommitted and have not received a new T4. Run
-T0/T1 and the targeted terminal journeys, then commit the coherent correction
-set and repeat the required serial full T4 on that exact commit. Alpha 192
-remains the latest UAT package; human acceptance has not changed.
+This earlier `82eebe66` run is retained below as historical baseline evidence.
+Its in-scope harness and test corrections were committed and the subsequent
+full T4 result is recorded later in this handover. Alpha 192 remains the
+latest UAT package; human acceptance has not changed.
 
 ## Previous T4 checkpoint — revision `99bcaddb`
 
@@ -57,15 +55,17 @@ the complete T4 run at that exact pushed revision; the production PTY phase is
 still unverified.
 
 **Latest pushed application/test source:**
-`82eebe6683eba7207cbfc35a1bcb3dccf3c467a2` (`origin/master`; latest T4
-source and menu/interaction test reconciliation).
+`970435f0342abc20ce8c47900f181affbb50d0fd` (full T4 source; current
+`origin/master` additionally contains the documentation-only T4 record
+`c043c5dc`).
 **Latest verified UAT:** Alpha 192 at `test-builds/alpha-uat-192-23b029a`,
 frozen from `23b029aeaeaa7308d72b50f327ca3eca450494dc`; `test-builds/current-test`
 points to it. Launch with `./test-builds/current-test/run.sh`. Its isolated
 release build, generated sample integrity, startup/sample-open/clean-exit,
 diagnostic sidebar, pane-prefix create/restore and checksum smokes passed.
-Full T4 failed on 19 production PTYs as detailed above; human acceptance is
-pending.
+The complete T4 on the current source has two explicitly deferred
+recursive-Scene PTY failures; no retained-scope test target failed. Human
+acceptance is pending.
 
 ## 20 December current-source recheck (`fe15d3ff`)
 
@@ -9435,3 +9435,30 @@ Untracked `.serena/`, `UAT/`, and Python `__pycache__` directories were present
 and left untouched; none were staged. Next: continue the highest-priority
 retained Beta 1 defect/requirement using current author issue evidence, while
 preserving this exact T4 result and the two deferred failures.
+
+## Alpha 193 — regression-qualified UAT package
+
+Alpha 193 is packaged at `test-builds/alpha-uat-193-970435f`; the
+`test-builds/current-test` launcher points to it. The binaries were built from
+exact T4-tested source `970435f0342abc20ce8c47900f181affbb50d0fd`. The package
+contains the exact-revision T4 summary, complete raw log, and a focused
+consolidated human UAT checklist. The release build, two synthetic sample DB
+integrity checks, startup/sample-open/clean-exit, diagnostic sidebar,
+pane-prefix create/restore, relocation and checksums all passed. The 11
+critical production regression workflows also passed on that application/test
+source. T4 itself remains completed but not green: 1,640 passed, 2 deferred
+recursive-Scene failures, and 5 ignored, as detailed in the package evidence.
+No human acceptance is claimed.
+
+The reusable `tools/test_critical_regressions.sh` now runs 11 exact production
+PTY workflows spanning backup/exit, Save All conflict, independent and
+three-pane workspaces, bulk hierarchy, subtree conversion, active formatting,
+spell correction, sustained typing/reopen, and publication heading/TOC. The
+UAT packager runs this gate for revisions containing the script; an exact
+revision-matched full T4 evidence record is accepted as stronger qualification
+for an older application source. CI's package job therefore fails if the
+current critical gate fails. Verification on the current application source:
+11/11 pass; Bash syntax, formatting and diff checks pass. Next: commit/push
+this gate and keep it as the required UAT package regression barrier, then
+continue retained Beta 1 defect and workflow work. Human acceptance is still
+pending.

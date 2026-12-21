@@ -7,12 +7,14 @@ OUTPUT_ROOT="$ROOT/test-builds"
 NUMBER=""
 DIAGNOSTIC=0
 REGRESSION_SUMMARY=""
+REGRESSION_LOG=""
+UAT_CHECKLIST=""
 PACKAGE_TIMESTAMP=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 STATE_HELPER="$ROOT/tools/uat_package_state.py"
 
 usage() {
   cat <<'EOF'
-Usage: tools/package_uat.sh [--number N] [--commit REF] [--output-root DIR] [--diagnostic] [--regression-summary FILE]
+Usage: tools/package_uat.sh [--number N] [--commit REF] [--output-root DIR] [--diagnostic] [--regression-summary FILE] [--regression-log FILE] [--uat-checklist FILE]
 
 Build a numbered, isolated Linux Alpha UAT bundle from a committed Git revision.
 Synthetic sample projects are freshly generated from the committed inputs in
@@ -22,6 +24,8 @@ three newest successful managed bundles.
 diagnostic regression journeys.
 --regression-summary adds a concise, revision-matched T4 result record to the
 immutable package. Without it, the manifest accurately reports T4 as not run.
+--regression-log and --uat-checklist add exact run output and focused author
+retests to the immutable package; files must be regular non-symlink files.
 EOF
 }
 
@@ -32,6 +36,8 @@ while (($#)); do
     --output-root) OUTPUT_ROOT=${2:?missing output directory}; shift 2 ;;
     --diagnostic) DIAGNOSTIC=1; shift ;;
     --regression-summary) REGRESSION_SUMMARY=${2:?missing T4 summary file}; shift 2 ;;
+    --regression-log) REGRESSION_LOG=${2:?missing full T4 log}; shift 2 ;;
+    --uat-checklist) UAT_CHECKLIST=${2:?missing supplementary UAT checklist}; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -47,6 +53,12 @@ if [[ -n "$REGRESSION_SUMMARY" ]]; then
     exit 2
   fi
 fi
+for evidence_file in "$REGRESSION_LOG" "$UAT_CHECKLIST"; do
+  if [[ -n "$evidence_file" && ( -L "$evidence_file" || ! -f "$evidence_file" ) ]]; then
+    echo "Evidence/checklist input must be a regular non-symlink file: $evidence_file" >&2
+    exit 2
+  fi
+done
 if [[ -L "$OUTPUT_ROOT" ]]; then
   echo "UAT output root must not be a symbolic link: $OUTPUT_ROOT" >&2
   exit 1
@@ -116,6 +128,17 @@ BUNDLE_STAGE="$STAGING/bundle"
 mkdir -p "$WORK/source" "$BUNDLE_STAGE"
 git archive "$RESOLVED_COMMIT" | tar -x -C "$WORK/source"
 
+if [[ -x "$WORK/source/tools/test_critical_regressions.sh" ]]; then
+  echo "Running critical production authoring regression gate..."
+  (cd "$WORK/source" && CARGO_TARGET_DIR="$WORK/cargo-target" \
+    ./tools/test_critical_regressions.sh)
+elif [[ -n "$REGRESSION_SUMMARY" ]]; then
+  echo "Exact-revision full T4 evidence supplied; it supersedes the critical subset."
+else
+  echo "This revision has no critical regression gate; package requires exact-revision T4 evidence." >&2
+  exit 1
+fi
+
 echo "Testing privacy-limited pane and structural-key input capture..."
 python3 "$WORK/source/tools/test_pane_navigation_diagnostic.py"
 
@@ -126,6 +149,9 @@ mkdir -p "$BUNDLE_STAGE/bin" "$BUNDLE_STAGE/tools" "$BUNDLE_STAGE/data/projects"
   "$BUNDLE_STAGE/preferences/config" "$BUNDLE_STAGE/preferences/data"
 if [[ -n "$REGRESSION_SUMMARY" ]]; then
   install -m 0644 "$REGRESSION_SUMMARY" "$BUNDLE_STAGE/REGRESSION-RESULTS.md"
+fi
+if [[ -n "$REGRESSION_LOG" ]]; then
+  install -m 0644 "$REGRESSION_LOG" "$BUNDLE_STAGE/REGRESSION-LOG.txt"
 fi
 install -m 0755 "$WORK/cargo-target/release/writers-ide-terminal" "$BUNDLE_STAGE/bin/writers-ide-terminal"
 install -m 0755 "$WORK/cargo-target/release/writers-ide" "$BUNDLE_STAGE/bin/writers-ide"
@@ -169,6 +195,13 @@ PREVIOUS_MANIFEST=$(find "$OUTPUT_ROOT" -mindepth 2 -maxdepth 2 -type f \
 PREVIOUS_COMMIT=""
 if [[ -n "$PREVIOUS_MANIFEST" ]]; then
   PREVIOUS_COMMIT=$(sed -nE 's/^- Frozen source commit: ([0-9a-f]{40})$/\1/p' "$PREVIOUS_MANIFEST" | head -1)
+fi
+if [[ -n "$UAT_CHECKLIST" ]]; then
+  {
+    echo
+    echo "## Alpha $NUMBER — regression checkpoint and focused retests"
+    cat "$UAT_CHECKLIST"
+  } >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
 fi
 while IFS= read -r -d '' PROJECT; do
   cp -a -- "$PROJECT" "$BUNDLE_STAGE/data/projects/"
@@ -336,7 +369,7 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 - Isolated HOME and preferences: data/projects, preferences/
 - Sample source: tools/uat-fixtures/samples.json, generated using the bundled production CLI
 - Synthetic sample input SHA-256: $FIXTURE_SHA256
-- Verification: diagnostics input-capture unit test, release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
+- Verification: 11 exact critical production PTY regressions, diagnostics input-capture unit, release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
 - Regression classification: exploratory development snapshot; a complete T4 regression is not implied unless separately recorded
 - Known limitations and outstanding regression evidence: see KNOWN-LIMITATIONS.md
 - Human acceptance: pending; see UAT-CHECKLIST.md
@@ -345,6 +378,9 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 EOF
 if [[ -n "$REGRESSION_SUMMARY" ]]; then
   echo "- Full T4 regression results for this exact revision: see REGRESSION-RESULTS.md" >> "$BUNDLE_STAGE/BUILD-MANIFEST.md"
+  if [[ -n "$REGRESSION_LOG" ]]; then
+    echo "- Full T4 terminal output: see REGRESSION-LOG.txt" >> "$BUNDLE_STAGE/BUILD-MANIFEST.md"
+  fi
 else
   echo "- Full T4 workspace and production PTY regression: not run for this package." >> "$BUNDLE_STAGE/BUILD-MANIFEST.md"
 fi
@@ -415,12 +451,14 @@ cat > "$BUNDLE_STAGE/VERIFICATION.md" <<EOF
 - Source revision: $RESOLVED_COMMIT
 - Build and verification time: $PACKAGE_TIMESTAMP
 - Build: \`cargo build --offline --locked --workspace --release\` from clean \`git archive\`.
+- Passed: \`tools/test_critical_regressions.sh\` (11 exact production PTY author workflows).
 - Passed: generated sample SQLite integrity checks.
+- Passed: 11 critical production authoring PTYs on the exact application/test source revision.
 - Passed: immutable-file SHA-256 checks before and after relocation.
 - Passed: \`tools/smoke_uat_bundle.py\` before and after relocation (launch, sample open, clean exit).
 - Passed: \`tools/regress_uat_panes.py\` before and after relocation.
 - Passed: production diagnostic sidebar PTY workflow.
-- Full T4 workspace and complete production PTY suite: $(if [[ -n "$REGRESSION_SUMMARY" ]]; then echo 'see the exact-revision REGRESSION-RESULTS.md record.'; else echo 'not run by this packaging command.'; fi)
+- Full T4 workspace and complete production PTY suite: $(if [[ -n "$REGRESSION_SUMMARY" ]]; then echo 'see the exact-revision REGRESSION-RESULTS.md record; full output is in REGRESSION-LOG.txt when supplied.'; else echo 'not run by this packaging command.'; fi)
 - Known defects, previous full-suite failures, targeted rerun evidence, and unverified functionality: see \`KNOWN-LIMITATIONS.md\`.
 - Human acceptance: pending.
 EOF

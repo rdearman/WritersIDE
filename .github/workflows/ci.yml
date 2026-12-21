@@ -58,6 +58,8 @@ jobs:
       - name: Build isolated UAT bundle from committed source
         run: |
           output="$(mktemp -d "${RUNNER_TEMP}/wide-uat-ci.XXXXXX")"
+          # package_uat.sh runs the release-critical production PTY gate before
+          # the release build or publication; a regression blocks the package.
           ./tools/package_uat.sh --number 999 --commit "$GITHUB_SHA" --output-root "$output"
           bundle=$(find "$output" -mindepth 1 -maxdepth 1 -type d -name 'alpha-uat-999-*' -print -quit)
           test -n "$bundle"
