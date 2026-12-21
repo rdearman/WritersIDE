@@ -615,3 +615,13 @@ gate now compiles its PTY executable once and runs the exact 20 workflows
 serially from that binary; the complete sequence passed 20/20 in the working
 tree. A clean-worktree packaging run using the revised runner remains
 required. Logs and diagnostics are recorded in the handover.
+
+The revised single-binary runner itself passed all 20 workflows on the
+development tree, but a clean-worktree package run at `316e11dc` still failed
+the failed-backup close journey with `Close Anyway (x)` visible after the key
+was sent. Focused normal and diagnostic reruns passed. Diagnostic timing of
+the project-close preflight was 0.6–0.7 ms in those passing runs, ruling out
+that operation as a demonstrated source of the delay but not explaining the
+package-only failure. Alpha 193 remains current; this backup close path is
+not considered regression-qualified for the newer revision until the clean
+package gate passes.

@@ -36024,7 +36024,10 @@ impl AppState {
                 "Finish or save the active writing challenge before closing this project".into();
             return Ok(());
         }
-        if self.project_replacement_requires_confirmation()? {
+        let requires_confirmation = diagnostics::observe("project-close-preflight", || {
+            self.project_replacement_requires_confirmation()
+        })?;
+        if requires_confirmation {
             self.show_project_close_confirmation();
             return Ok(());
         }

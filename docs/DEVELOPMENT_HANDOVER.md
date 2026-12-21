@@ -51,6 +51,17 @@ not T4. The fresh-worktree packaging gate still needs a successful run against
 the pushed runner revision before Alpha 194 can be published. Alpha 193 and
 `current-test` remain untouched as the verified fallback.
 
+After pushing runner commit `316e11dc`, the fresh-worktree package run still
+failed the same failed-backup close PTY (package log
+`/tmp/wide-alpha194-runner-revision.log`). The 20-case single-binary run in
+the development tree had passed, so the package gate remains an unresolved
+discrepancy. Added diagnostic timing around the project-close preflight; the
+exact close-choice PTY passed 1/1 both normally and with diagnostics, and the
+preflight measured 0.6–0.7 ms in those passing runs. This does not explain the
+intermittent package failure. Do not publish Alpha 194 or describe the backup
+workflow as regression-qualified on the new revision; Alpha 193 remains the
+fallback while the package-only failure is investigated.
+
 ## Current checkpoint — Alpha 193 and regression gate
 
 Latest pushed commit is `c46d1dcf` (critical regression gate, package evidence
