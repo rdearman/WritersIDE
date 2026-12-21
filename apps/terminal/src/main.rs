@@ -69810,7 +69810,78 @@ fn handle_window_prefix_key(
     Ok(())
 }
 
+fn handle_backup_failure_key(state: &mut AppState, key: KeyEvent) -> bool {
+    if state.prompt.starts_with("Creating required") {
+        if key.code == KeyCode::Esc {
+            let opening_project = state.prompt.contains("project-switch");
+            let closing_project = state.prompt.contains("project-close");
+            state.mode = None;
+            state.prompt.clear();
+            state.message = if opening_project {
+                "Project switch cancelled; the current project remains open while the backup finishes"
+                    .into()
+            } else if closing_project {
+                "Project close cancelled; the verified backup will finish in the background".into()
+            } else {
+                "Exit cancelled; the verified backup will finish in the background".into()
+            };
+        }
+        return false;
+    }
+
+    let opening_project = state.prompt.contains("Open Anyway");
+    let closing_project = state.prompt.contains("Close Anyway");
+    let project_transition = opening_project || closing_project;
+    match key.code {
+        KeyCode::Esc => {
+            state.mode = None;
+            state.prompt.clear();
+            state.message = if opening_project {
+                "Project open cancelled; the current project remains open after backup failure"
+                    .into()
+            } else if closing_project {
+                "Project close cancelled; the project remains open after backup failure".into()
+            } else {
+                "Exit cancelled; the project remains open after backup failure".into()
+            };
+        }
+        KeyCode::Char('r' | 'R') => {
+            state.mode = None;
+            state.prompt.clear();
+            state.message = "Retrying the required whole-project backup…".into();
+        }
+        KeyCode::Char('x' | 'X') => {
+            state.mode = None;
+            state.prompt.clear();
+            if opening_project {
+                state.message =
+                    "Opening the selected project without a verified backup by explicit choice"
+                        .into();
+            } else if closing_project {
+                state.message =
+                    "Closing project without a verified backup by explicit choice".into();
+                state.abandon_unsaved_project_changes = true;
+            } else {
+                state.abandon_unsaved_project_changes = true;
+                state.quit_requested = true;
+                state.message = "Exiting without the requested backup by explicit choice".into();
+                return !project_transition;
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
 fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Error>> {
+    // Backup failure choices are application-level safety controls. They must
+    // remain operable even if a transient pane identity needs repair; these
+    // keys cannot edit a fallback document.
+    if s.mode == Some('b') {
+        s.pane_states.take_repaired_focus_key_guard();
+        let key = normalize_standard_terminal_key(s, k);
+        return Ok(handle_backup_failure_key(s, key));
+    }
     if s.pane_states.take_repaired_focus_key_guard() {
         s.message =
             "Workspace focus was recovered · key discarded to protect the other document".into();
@@ -73470,79 +73541,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                     s.finish_quit_after_scratch_resolution()?;
                     return Ok(true);
-                }
-                _ => {}
-            }
-            return Ok(false);
-        }
-        if s.mode == Some('b') {
-            if s.prompt.starts_with("Creating required") {
-                if k.code == KeyCode::Esc {
-                    let opening_project = s.prompt.contains("project-switch");
-                    let closing_project = s.prompt.contains("project-close");
-                    s.mode = None;
-                    s.prompt.clear();
-                    s.message = if opening_project {
-                        "Project switch cancelled; the current project remains open while the backup finishes"
-                            .into()
-                    } else if closing_project {
-                        "Project close cancelled; the verified backup will finish in the background"
-                            .into()
-                    } else {
-                        "Exit cancelled; the verified backup will finish in the background".into()
-                    };
-                }
-                return Ok(false);
-            }
-            let opening_project = s.prompt.contains("Open Anyway");
-            let closing_project = s.prompt.contains("Close Anyway");
-            let project_transition = opening_project || closing_project;
-            match k.code {
-                KeyCode::Esc => {
-                    s.mode = None;
-                    s.prompt.clear();
-                    s.message = if opening_project {
-                        "Project open cancelled; the current project remains open after backup failure"
-                            .into()
-                    } else if closing_project {
-                        "Project close cancelled; the project remains open after backup failure"
-                            .into()
-                    } else {
-                        "Exit cancelled; the project remains open after backup failure".into()
-                    };
-                }
-                KeyCode::Char('r' | 'R') => {
-                    s.mode = None;
-                    s.prompt.clear();
-                    s.message = "Retrying the required whole-project backup…".into();
-                }
-                KeyCode::Char('x' | 'X') => {
-                    s.mode = None;
-                    s.prompt.clear();
-                    if opening_project {
-                        s.message =
-                            "Opening the selected project without a verified backup by explicit choice"
-                                .into();
-                    } else if closing_project {
-                        s.message =
-                            "Closing project without a verified backup by explicit choice".into();
-                    } else {
-                        if project_transition {
-                            if closing_project {
-                                s.abandon_unsaved_project_changes = true;
-                            }
-                            s.quit_requested = false;
-                            s.message =
-                                "Exiting without the requested backup by explicit choice".into();
-                            return Ok(false);
-                        } else {
-                            s.abandon_unsaved_project_changes = true;
-                            s.quit_requested = true;
-                            s.message =
-                                "Exiting without the requested backup by explicit choice".into();
-                            return Ok(true);
-                        }
-                    }
                 }
                 _ => {}
             }
@@ -100184,6 +100182,36 @@ mod tests {
             "the formerly focused document must remain unchanged"
         );
         assert!(state.message.contains("focus was recovered"));
+    }
+
+    #[test]
+    fn backup_failure_override_precedes_stale_focus_key_guard() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.pane_states.set_invalid_focus_for_test(u64::MAX);
+        state.repair_focused_pane_identity();
+        assert_eq!(state.pane_states.focused_id(), 1);
+        assert!(state.message.contains("focus was recovered"));
+
+        state.mode = Some('b');
+        state.prompt = "Retry Backup (r) · Close Anyway (x) · Cancel Close (Esc)".into();
+        let should_quit = handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        assert!(!should_quit, "project close is a transition, not app quit");
+        assert_eq!(state.mode, None);
+        assert!(state.prompt.is_empty());
+        assert!(state.abandon_unsaved_project_changes);
+        assert!(!state.pane_states.take_repaired_focus_key_guard());
+        assert!(
+            state
+                .message
+                .contains("Closing project without a verified backup")
+        );
     }
 
     #[test]

@@ -72,6 +72,15 @@ package execution condition, but does not classify it as harness or
 application. Stop repeating full package gates until a reproducer or
 instrumented event trace explains why the key is not reflected in the screen.
 
+At the next corrective checkpoint, backup-failure modal dispatch was moved
+ahead of stale-pane focus guards. These safety choices do not edit a pane, so
+an ambiguous editor-key guard must not consume Escape/Retry/Close Anyway.
+Regression `backup_failure_override_precedes_stale_focus_key_guard` passes
+1/1 and the production failed-close PTY passes 1/1; strict terminal Clippy,
+formatting and diff checks pass. This is justified safety hardening, not a
+demonstrated cause of the intermittent package failure. Full 20-workflow gate
+and clean packaging remain to be rerun on the pushed correction.
+
 ## Current checkpoint — Alpha 193 and regression gate
 
 Latest pushed commit is `c46d1dcf` (critical regression gate, package evidence

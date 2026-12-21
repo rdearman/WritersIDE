@@ -631,3 +631,12 @@ The package gate at `f3403901` failed the same way; the exact package log is
 failed-exit and failed-close backup PTYs passed 10/10 in the development
 tree. The discrepancy is still unclassified. Do not count these reruns as a
 clean-worktree package pass; Alpha 193 remains the current UAT package.
+
+**Backup modal focus safety hardening:** an app-level backup failure choice
+now precedes stale-pane key guards, because its explicit choices cannot edit a
+document and must remain available when pane focus needs repair. The unit
+`backup_failure_override_precedes_stale_focus_key_guard` and production
+failed-close backup PTY pass 1/1 each; strict terminal Clippy, formatting and
+diff checks pass. This does not yet explain the package-only intermittent
+failure. Run the complete critical gate and a clean-worktree package check at
+the new commit before claiming regression qualification.
