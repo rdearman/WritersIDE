@@ -18971,6 +18971,23 @@ def main():
             return
 
         if external_conflict or external_conflict_quit or external_conflict_quit_scratch or external_conflict_close:
+            # Do not race the external write against initial session/project
+            # restoration. The conflict scenario begins only after the
+            # production editor visibly loaded the saved baseline.
+            if not wait_for_workspace_title("Editor", timeout=8.0):
+                raise AssertionError(
+                    "external-conflict setup began before the Editor was ready; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; terminal tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
+                )
+            if not wait_for_screen_fragments((b"Original saved version.",), timeout=8.0):
+                raise AssertionError(
+                    "the original manuscript baseline was not rendered before the external edit; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; terminal tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
+                )
             manuscript_path = os.environ["WIDE_PTY_EXTERNAL_MANUSCRIPT"]
             replacement = manuscript_path + ".external-tmp"
             with open(replacement, "w", encoding="utf-8") as manuscript:

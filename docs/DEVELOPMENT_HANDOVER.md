@@ -9835,3 +9835,14 @@ asserts that its save-and-quit prompt was reached and records rendered screen,
 terminal tail and child status if exit times out. The first failure remains
 unclassified; this evidence does not prove intermittent exit timing is fixed.
 No T4 or human acceptance is claimed.
+
+The first Alpha 194 clean-package attempt aborted in the combined external
+conflict/Scratch workflow. Its screen showed the terminal-level manuscript
+conflict error rather than the expected live-editor state. Inspection found
+the PTY modified the manuscript without first waiting for the Editor to render
+the saved baseline; this is consistent with a setup race but was not captured
+as a deterministic reproduction. The harness now waits for the Editor title
+and exact saved baseline before replacing the file. The combined conflict /
+Scratch test and related external-save, no-save-quit, and no-save-close PTYs
+pass individually (4/4). Re-run the clean packaging gate; Alpha 194 was not
+published and Alpha 193 remains the fallback.

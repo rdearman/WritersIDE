@@ -778,3 +778,13 @@ the test lacked screen/status diagnostics. Three isolated reruns and the
 expanded gate passed after adding prompt and timeout diagnostics. The earlier
 failure is unclassified, so do not claim intermittent exit timing is fixed.
 No T4 or human acceptance is claimed.
+
+The first clean Alpha 194 packaging gate also aborted in the external
+conflict/Scratch test. The terminal output was a manuscript conflict error
+before the workflow's expected live-editor assertion. The PTY had replaced the
+file without confirming that the editor had rendered the saved baseline. A
+readiness wait now guards the external mutation. The affected combined
+conflict/Scratch, external-save, no-save-quit and no-save-close production
+PTYs pass individually (4/4). This is consistent with a test startup race but
+not a proven root cause; repeat the clean package gate before claiming it.
+Alpha 194 was not published; Alpha 193 remains the T4-qualified fallback.
