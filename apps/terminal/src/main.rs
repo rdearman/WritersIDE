@@ -31874,6 +31874,80 @@ impl AppState {
             self.message = "Return to the active manuscript Outline to duplicate an item".into();
             return Ok(());
         }
+        if self.workspace == Workspace::Outline
+            && (!self.selected_scenes.is_empty() || !self.selected_structural_nodes.is_empty())
+        {
+            let sources = self.outline_items_for_clipboard_copy().map_err(|error| {
+                format!("selected Outline items could not be duplicated: {error}")
+            })?;
+            if sources.is_empty() {
+                self.message = "Select a Scene, Chapter or Section to duplicate".into();
+                return Ok(());
+            }
+            let nodes = self.app.list_structural_nodes()?;
+            let mut titles = Vec::with_capacity(sources.len());
+            for source in &sources {
+                let title = match source {
+                    OutlineClipboardItem::Structural(id) => nodes
+                        .iter()
+                        .find(|node| node.id == *id)
+                        .map(|node| node.title.clone()),
+                    OutlineClipboardItem::Scene(id) => {
+                        self.app.get_scene(*id).ok().map(|scene| scene.scene.title)
+                    }
+                };
+                let Some(title) = title else {
+                    self.message =
+                        "A selected Outline item changed · nothing was duplicated".into();
+                    return Ok(());
+                };
+                titles.push(title);
+            }
+            let mut copies = Vec::with_capacity(sources.len());
+            for (source, title) in sources.into_iter().zip(titles) {
+                let result = match source {
+                    OutlineClipboardItem::Structural(id) => self
+                        .app
+                        .duplicate_structural_node(id)
+                        .map(OutlineClipboardItem::Structural),
+                    OutlineClipboardItem::Scene(id) => self
+                        .app
+                        .duplicate_scene(id)
+                        .map(OutlineClipboardItem::Scene),
+                };
+                match result {
+                    Ok(copy) => copies.push((copy, title)),
+                    Err(error) => {
+                        self.refresh()?;
+                        self.message = if copies.is_empty() {
+                            format!("Outline duplication failed: {error}")
+                        } else {
+                            format!(
+                                "Outline duplication stopped after {} copy/copies; those copies remain: {error}",
+                                copies.len()
+                            )
+                        };
+                        return Ok(());
+                    }
+                }
+            }
+            self.refresh()?;
+            let copied_ids = copies.iter().map(|(item, _)| *item).collect::<Vec<_>>();
+            if let Some(index) = outline_rows(self).iter().position(|row| match row {
+                OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => {
+                    copied_ids.contains(&OutlineClipboardItem::Structural(*id))
+                }
+                OutlineRow::Scene(id) => copied_ids.contains(&OutlineClipboardItem::Scene(*id)),
+                _ => false,
+            }) {
+                self.selected = index;
+            }
+            self.message = format!(
+                "Duplicated {} selected top-level Outline item(s) with fresh identities · first copy selected",
+                copies.len()
+            );
+            return Ok(());
+        }
         if let Some(source) = selected_scene_for_workspace(self) {
             let source_title = self.app.get_scene(source)?.scene.title;
             let duplicate = self.app.duplicate_scene(source)?;

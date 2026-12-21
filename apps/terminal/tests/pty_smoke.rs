@@ -6172,7 +6172,11 @@ fn outline_ctrl_c_ctrl_v_copies_multiple_selected_scenes_through_the_production_
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let scenes = reopened.list_scenes(false).unwrap();
-    assert_eq!(scenes.len(), 4);
+    assert_eq!(
+        scenes.len(),
+        6,
+        "Ctrl+V and Duplicate each copy both selected Scenes"
+    );
     let copied = scenes
         .iter()
         .filter(|scene| scene.scene.id != first && scene.scene.id != second)

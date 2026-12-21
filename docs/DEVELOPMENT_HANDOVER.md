@@ -1,6 +1,22 @@
 # Beta 1 development handover — 21 December 2026
 
-## Current worktree increment — collective Outline movement and history
+## Current implementation increment — collective Outline Duplicate
+
+The Outline Duplicate command now honours Ctrl+Space multi-selection using
+the same stable-identity, visible top-level subtree selection as Ctrl+C/V.
+Selecting a parent and its descendant duplicates only the parent subtree; the
+existing single-item behavior remains. A production PTY selects two Scenes,
+copies/pastes them, invokes `document.duplicate-selected` through the actual
+command palette, then saves, quits and reopens to verify all six records and
+their prose. That PTY passes 1/1 (7.83s); the structural subtree copy/paste
+PTY passes 1/1 (6.76s), strict terminal Clippy passes, and formatting/diff
+checks pass. The existing multi-item duplication services still run one root
+at a time: an I/O failure after a successful root reports how many copies
+remain. Atomic batch duplication and one-step Undo/Redo remain outstanding.
+No human acceptance is claimed. Latest source is the pushed revision recorded
+in Git; the complete critical gate has not been rerun for this increment.
+
+## Current implementation checkpoint — collective Outline movement and history
 
 Ctrl+Space selections in the Outline now move together one sibling slot with
 Shift+Up/Down. The storage change groups mixed Scene/Chapter/Section rows by
@@ -11,19 +27,22 @@ refuse atomically after conflicting changes. A production PTY now performs
 the actual multi-select, Shift+Down, Undo and Redo, then saves and reopens to
 verify order and prose. Storage tests pass 205/205 (four threads), including a
 schema-71→72 verified-backup upgrade and legacy-schema migration fixtures. The
-reopen/undo/redo storage test and production PTY pass 1/1 each. The PTY was
-added to the package-critical gate. This is current uncommitted work; it does
-not cover cross-parent collective movement or atomic Undo/Redo for
-duplication, conversion or Move To. Human acceptance remains outstanding.
+reopen/undo/redo storage test and production PTY pass 1/1 each. The ordinary
+single-Scene movement PTY also passes 1/1 (6.37s) and is listed in the
+package-critical gate. Cross-parent collective movement and atomic Undo/Redo
+for duplication, conversion or explicit Move To remain outstanding. Human
+acceptance remains outstanding.
 
 The base movement/history milestone is pushed as `800effe2` (full revision
 obtainable with `git rev-parse HEAD`). `story-storage` T3 passed 205/205, and
 the serial package-critical production gate passed all 31 listed journeys on
 that revision, including selected Scene movement with Ctrl+Z/Ctrl+Y and
-existing cross-parent movement. A follow-up worktree change routes ordinary
-single Scene/Chapter sibling movement through the same history operation; its
-single-Scene production PTY and the existing cross-parent movement PTY pass.
-The follow-up has not yet been committed or included in the 31-case gate.
+existing cross-parent movement. The follow-up routes ordinary single
+Scene/Chapter sibling movement through the same history operation and is
+pushed as `ae5cc163`; its single-Scene production PTY passes 1/1 (6.37s), as
+does the existing cross-parent movement PTY. The complete critical gate has
+not been rerun after this follow-up; its latest complete result remains
+31/31 on `800effe2`.
 
 ## Current worktree increment — bulk outline Undo/Redo
 
@@ -39,7 +58,7 @@ Verification: storage T3 `cargo test --locked -p story-storage --
 focused tests for that guard, migration backup, prose protection and
 undo/reopen/redo pass after it. The actual production PTY for bulk creation
 plus Ctrl+Z/Ctrl+Y passes 1/1. `cargo fmt --all -- --check`, `git diff --check`
-and strict Clippy pass. This work is uncommitted and not human accepted yet.
+and strict Clippy pass. This work is committed and not human accepted yet.
 Other structural operations still need atomic Undo/Redo; this does not close
 the broader requirement.
 

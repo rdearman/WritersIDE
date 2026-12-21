@@ -15934,6 +15934,15 @@ def main():
             os.write(master, b"\x16")
             if not wait_for_screen_fragments((b"Pasted 2 selected subtrees",), copy_start, timeout=7.0):
                 raise AssertionError("Ctrl+V did not paste both selected Scene documents")
+            duplicate_start = len(output)
+            os.write(master, b"\x10document.duplicate-selected\r")
+            if not wait_for_screen_fragments(
+                (b"Duplicated 2 selected top-level Outline item(s)",), duplicate_start, timeout=7.0
+            ):
+                raise AssertionError(
+                    "the production command palette did not duplicate both selected Scenes: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             request_saved_quit()
             quit_deadline = time.monotonic() + 6.0
             finished_pid = 0
@@ -15943,7 +15952,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after multi-Scene paste")
-            print("PTY multi-Scene Outline copy/paste passed through actual Ctrl+Space, Ctrl+C and Ctrl+V.")
+            print("PTY multi-Scene Outline copy/paste and Duplicate command passed through actual keys and palette.")
             return
 
         if outline_subtree_copy_paste:

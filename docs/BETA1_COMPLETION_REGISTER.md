@@ -1,6 +1,19 @@
 # Beta 1 completion register
 
-**Current worktree increment (21 December 2026):** Selected Outline rows
+**Current implementation increment (21 December 2026):** The Outline
+Duplicate command honours Ctrl+Space multi-selection for Scenes, Chapters and
+Sections, pruning selected descendants when a selected ancestor already
+contains them. This reuses the existing subtree duplication services and
+stable identities. The production PTY selects two Scenes, performs Ctrl+C/V,
+invokes Duplicate through the command palette, then reopens and verifies six
+scenes and copied prose. Focused PTY: 1/1 (7.83s); structural subtree
+clipboard PTY: 1/1 (6.76s); strict terminal Clippy and format/diff checks
+pass. **Partial:** multiple roots still duplicate sequentially and are not
+atomic on an I/O error; batch duplication Undo/Redo remains outstanding.
+Human acceptance is open. The full critical gate has not been rerun after
+this increment.
+
+**Current implementation checkpoint (21 December 2026):** Selected Outline rows
 (Scenes, Chapters and Sections) move one sibling position as a group through
 Shift+Up/Down, preserving selected order and mixed sibling identities. Schema
 72 stores persistent before/after snapshots; one Undo/Redo transaction is
@@ -8,9 +21,11 @@ available while no intervening structural history exists, and conflicting
 membership or ordering changes are rejected atomically. Focused storage
 reopen/Undo/Redo and production PTY tests pass 1/1 each. The production
 workflow was added to `tools/test_critical_regressions.sh`; full critical gate
-has not yet been rerun. Full `story-storage` T3 passes 205/205 with four
-threads, including migration/back-up regressions. Current changes are
-uncommitted and not human accepted. Cross-parent collective movement and one-step history for
+has not yet been rerun after the latest single-row history follow-up. Full
+`story-storage` T3 passes 205/205 with four threads, including
+migration/back-up regressions. The single-Scene production PTY passes 1/1
+(6.37s), and is included in the gate. Changes are pushed but not human
+accepted. Cross-parent collective movement and one-step history for
 duplication, conversion and explicit Move To remain outstanding.
 
 The base increment is pushed at `800effe2`. Full `story-storage` T3 passed
@@ -18,7 +33,8 @@ The base increment is pushed at `800effe2`. Full `story-storage` T3 passed
 that revision. A follow-up routes ordinary single Scene/Chapter sibling moves
 through the same persistent history path; a new single-Scene Ctrl+Z/Ctrl+Y
 PTY passes, as does the existing cross-parent movement PTY. This follow-up is
-uncommitted and has not yet been rerun through the full critical gate.
+pushed as `ae5cc163`; the complete critical gate has not yet been rerun after
+it (the latest complete result remains 31/31 on `800effe2`).
 
 **Current implementation increment (21 December 2026):** Alpha 167-27's
 one-step Undo/Redo for generated bulk Chapter/Scene batches is implemented in
