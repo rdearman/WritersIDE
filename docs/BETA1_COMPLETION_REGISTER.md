@@ -741,3 +741,10 @@ is unresolved. Test-only tracing now includes F10 and `/`; a focused rerun
 passed but does not clear the isolated failure. Keep the failed-backup close
 P0 human acceptance gate open and do not claim stable isolated packaging until
 a clean critical gate passes.
+
+A third isolated package gate at `163a07f6` failed before Ctrl+Q because the
+exit-backup PTY observed no startup screen within its prior ten-second wait.
+This differs from the post-Cancel blank-screen and close-transition failures.
+The test now captures process liveness/state and allows a bounded 30-second
+cold-start diagnostic window. The focused current-tree test passes, but isolated
+startup/close reliability is unresolved until a clean package gate completes.

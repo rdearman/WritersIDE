@@ -9777,3 +9777,14 @@ this one run does not classify the isolated blank-screen episode. Keep both
 observations separate and use the next clean package gate to reproduce with
 input evidence. The P0 path is not declared stable, and no new package is
 published.
+
+A third clean-package attempt at `163a07f6` failed in the first failed-backup
+exit case, before any Ctrl+Q was sent: no project screen bytes were visible
+within ten seconds after the test launched the terminal. This differs from the
+other close-journey failures and may be isolated-process startup latency or an
+application startup stall; no process-state evidence had been captured. The
+failure branch now records child `waitid` and `/proc` state and waits a bounded
+30 seconds to diagnose cold isolated startup. A focused current-tree rerun
+passed in 6.16 seconds. Do not treat that focused pass as proof about a clean
+package. A new isolated gate must run before publishing; Alpha 193 remains the
+fallback.

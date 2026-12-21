@@ -8709,11 +8709,29 @@ def main():
 
         if backup_exit_failure:
             if not wait_for_screen_fragments(
-                (b"The failed backup must not damage this draft.",), timeout=10.0
+                (b"The failed backup must not damage this draft.",), timeout=30.0
             ):
+                try:
+                    child_exit = os.waitid(
+                        os.P_PID,
+                        child_pid,
+                        os.WEXITED | os.WNOHANG | os.WNOWAIT,
+                    )
+                except (AttributeError, OSError) as error:
+                    child_exit = f"unavailable: {error}"
+                try:
+                    with open(f"/proc/{child_pid}/status", encoding="utf-8") as status_file:
+                        child_status = "".join(
+                            line for line in status_file if line.startswith(
+                                ("Name:", "State:", "Threads:", "VmRSS:", "voluntary_ctxt_switches:")
+                            )
+                        )
+                except OSError as error:
+                    child_status = f"unavailable: {error}"
                 raise AssertionError(
                     "project did not finish opening before Ctrl+Q; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + f"; child waitid={child_exit!r}; child status={child_status!r}"
                 )
             initial_failure_start = len(output)
             os.write(master, b"\x11")  # Ctrl+Q
