@@ -1,5 +1,31 @@
 # Beta 1 development handover — 21 December 2026
 
+## Current post-Alpha 193 checkpoint — 21 December 2026
+
+The exact T4-qualified application source remains
+`970435f0342abc20ce8c47900f181affbb50d0fd`; Alpha 193 remains immutable and
+`test-builds/current-test` still points to it. Latest pushed commit
+`688b6270` changes regression coverage only: it adds a production PTY journey
+for author-defined Character Enum grouping, adds it to the package-critical
+gate, and supplies `tools/ALPHA_194_UAT_CHECKLIST.md`. It does not change
+application behavior or the Alpha 193 binary.
+
+Focused verification on the change: new custom-group PTY 1/1 (14.62 s),
+existing character create/dossier/relationship PTY 1/1 (45.37 s), and the
+character grouping unit test 1/1. Terminal all-target strict Clippy, workspace
+format check, PTY harness Python syntax, shell syntax and `git diff --check`
+pass. The critical gate now lists 20 workflows. Its prior 19-case sequence
+passed on the previous exact tree; the added 20th workflow passed individually,
+so the complete 20-case sequence has not yet run. T4 was not rerun. Human
+acceptance remains open.
+
+Alpha 193 checksum verification passes when run inside its package directory.
+The package’s launch/sample-open/clean-exit evidence is in its
+`VERIFICATION.md`; invoking its launcher without a terminal in this session
+returns a terminal-device error and is not a launch smoke result. A new
+incremental package should be built from the next coherent pushed checkpoint,
+with the same T4 evidence and the new focused test clearly separated.
+
 ## Current checkpoint — Alpha 193 and regression gate
 
 Latest pushed commit is `c46d1dcf` (critical regression gate, package evidence
