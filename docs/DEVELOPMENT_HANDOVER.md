@@ -9723,7 +9723,7 @@ serially and rerun the complete critical gate before the next package attempt.
 
 ## 21 December — critical gate after failed-backup PTY diagnosis
 
-At working-tree revision based on `68400dc1`, the failed-backup exit PTY was
+At exact pushed revision `bd44d3c1`, the failed-backup exit PTY was
 reproduced on the first-run Welcome screen: the harness waited for manuscript
 prose and sent Ctrl+Q without dismissing onboarding. This was a test setup
 omission, not evidence that WIDE was hung. The isolated-home setup now marks
@@ -9733,8 +9733,8 @@ modifiers and asserts that the real event reached the production event loop.
 The focused exit test passed 1/1; the failed-close focused test passed 1/1 and
 retained its transition and menu-dispatch assertions. `cargo fmt --all --
 --check`, strict terminal Clippy, Python syntax compilation and `git diff
---check` passed. The serial `./tools/test_critical_regressions.sh` gate then
-passed all 23/23 production PTY workflows on the same working tree, including
+--check` passed. The serial `./tools/test_critical_regressions.sh` gate passed
+all 23/23 production PTY workflows at exact pushed revision `bd44d3c1`, including
 the backup exit/close and long multi-pane, typing, import, and publication
 journeys. No full workspace T4 was run. This is T2 evidence, not human
 acceptance; Alpha 193 remains the exact-source T4 baseline (1,640 passed, 2

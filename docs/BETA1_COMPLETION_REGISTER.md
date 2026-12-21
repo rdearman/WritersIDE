@@ -708,7 +708,7 @@ requires repeat and full critical-gate verification before package publication.
 
 ### 21 December — production critical regression gate update
 
-The serial critical PTY gate at the working tree based on `68400dc1` passed
+The serial critical PTY gate at exact pushed revision `bd44d3c1` passed
 23/23 workflows. A reproduced failed-backup exit failure was caused by the
 PTY harness not dismissing the first-run Welcome screen before waiting for
 fixture prose and sending Ctrl+Q. The harness now establishes startup state,
