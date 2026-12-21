@@ -662,6 +662,7 @@ def main():
         or dirty_find_navigation
         or desktop_paste
         or empty_scene_associations
+        or backup_exit_failure
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
         # first-run onboarding to consume editing keys.
@@ -702,8 +703,9 @@ def main():
     )
     backup_key_trace = os.path.join(isolated_home, "backup-choice-keys.log")
     backup_menu_trace = os.path.join(isolated_home, "backup-menu-dispatch.log")
-    if backup_close_failure:
+    if backup_close_failure or backup_exit_failure:
         environment["WIDE_TEST_BACKUP_KEY_TRACE"] = backup_key_trace
+    if backup_close_failure:
         environment["WIDE_TEST_MENU_TRACE"] = backup_menu_trace
     render_trace = os.path.join(isolated_home, "render-latency.json")
     if latency_probe:
@@ -8699,6 +8701,13 @@ def main():
             return
 
         if backup_exit_failure:
+            if not wait_for_screen_fragments(
+                (b"The failed backup must not damage this draft.",), timeout=10.0
+            ):
+                raise AssertionError(
+                    "project did not finish opening before Ctrl+Q; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             initial_failure_start = len(output)
             os.write(master, b"\x11")  # Ctrl+Q
             if not wait_for_screen_fragments(
@@ -8707,7 +8716,13 @@ def main():
                 timeout=5.0,
             ):
                 raise AssertionError(
-                    "unsafe backup destination did not block normal exit; screen: "
+                    "unsafe backup destination did not block normal exit; key trace: "
+                    + repr(
+                        open(backup_key_trace, encoding="utf-8").read()
+                        if os.path.exists(backup_key_trace)
+                        else "no key event recorded"
+                    )
+                    + "; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             cancel_start = len(output)

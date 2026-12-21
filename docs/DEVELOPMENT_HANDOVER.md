@@ -9720,3 +9720,23 @@ Down before menu readiness could disturb the next workflow. This was another
 harness synchronization gap. The focused failed-backup close PTY passed once
 with the readiness wait and recorded a completed 628 ms transition. Repeat
 serially and rerun the complete critical gate before the next package attempt.
+
+## 21 December — critical gate after failed-backup PTY diagnosis
+
+At working-tree revision based on `68400dc1`, the failed-backup exit PTY was
+reproduced on the first-run Welcome screen: the harness waited for manuscript
+prose and sent Ctrl+Q without dismissing onboarding. This was a test setup
+omission, not evidence that WIDE was hung. The isolated-home setup now marks
+onboarding as seen for this lifecycle scenario and waits for the fixture prose
+before sending Ctrl+Q. The test-only key trace records Ctrl+Q receipt and
+modifiers and asserts that the real event reached the production event loop.
+The focused exit test passed 1/1; the failed-close focused test passed 1/1 and
+retained its transition and menu-dispatch assertions. `cargo fmt --all --
+--check`, strict terminal Clippy, Python syntax compilation and `git diff
+--check` passed. The serial `./tools/test_critical_regressions.sh` gate then
+passed all 23/23 production PTY workflows on the same working tree, including
+the backup exit/close and long multi-pane, typing, import, and publication
+journeys. No full workspace T4 was run. This is T2 evidence, not human
+acceptance; Alpha 193 remains the exact-source T4 baseline (1,640 passed, 2
+explicitly deferred recursive-Scene failures, 5 ignored). Continue tracking
+safe failed-backup exit/close as a human acceptance item.

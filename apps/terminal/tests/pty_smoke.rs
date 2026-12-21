@@ -8423,7 +8423,9 @@ fn production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_ov
     assert!(backup_key_trace.contains("close-transition-start"));
     assert!(backup_key_trace.contains("close-transition-finished"));
     assert!(backup_key_trace.contains("received code=Char('x')"));
-    assert!(backup_key_trace.contains("handled code=Char('x') mode=None close_prompt=false"));
+    assert!(backup_key_trace.contains(
+        "handled code=Char('x') modifiers=KeyModifiers(0x0) mode=None close_prompt=false"
+    ));
     let backup_menu_trace = std::fs::read_to_string(home.join("backup-menu-dispatch.log"))
         .expect("the PTY records the command selected when Enter is dispatched");
     assert_eq!(
@@ -8489,6 +8491,13 @@ fn production_pty_requires_an_explicit_choice_when_exit_backup_fails() {
         "backup failure-choice PTY failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
+    );
+    let backup_key_trace = std::fs::read_to_string(home.join("backup-choice-keys.log"))
+        .expect("the PTY records Ctrl+Q receipt and the resulting backup-choice state");
+    assert!(
+        backup_key_trace.contains("received code=Char('q')")
+            && backup_key_trace.contains("modifiers=KeyModifiers(CONTROL)"),
+        "the actual Ctrl+Q request must reach the production event loop: {backup_key_trace}"
     );
     assert!(!project.join("forbidden-backup-inside-project").exists());
     let reopened = WriterApp::open_project(&project).unwrap();

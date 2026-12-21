@@ -705,3 +705,14 @@ before sending Down, addressing a second harness race observed after cancelling
 a backup prompt. The focused failed-backup close case passed with this change;
 its transition trace recorded a 628 ms completion. This diagnostic correction
 requires repeat and full critical-gate verification before package publication.
+
+### 21 December — production critical regression gate update
+
+The serial critical PTY gate at the working tree based on `68400dc1` passed
+23/23 workflows. A reproduced failed-backup exit failure was caused by the
+PTY harness not dismissing the first-run Welcome screen before waiting for
+fixture prose and sending Ctrl+Q. The harness now establishes startup state,
+waits for the fixture content, and verifies Ctrl+Q event receipt through an
+opt-in trace. Failed-backup close and exit tests both pass individually and in
+the combined gate. Human UAT remains required for safe exit/discard behavior;
+this automated evidence does not close that acceptance gate. No T4 was run.

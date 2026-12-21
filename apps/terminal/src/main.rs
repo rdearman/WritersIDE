@@ -48116,10 +48116,14 @@ fn trace_backup_choice_key(
     pending_transition: Option<PendingBackupTransition>,
     transition_bypass: bool,
 ) {
-    if !matches!(
+    let backup_choice = matches!(
         key.code,
         KeyCode::Esc | KeyCode::Char('r' | 'R' | 'x' | 'X')
-    ) || (state.mode != Some('b') && !matches!(stage, "handled"))
+    );
+    let quit_request =
+        key.code == KeyCode::Char('q') && key.modifiers.contains(KeyModifiers::CONTROL);
+    if (!backup_choice && !quit_request)
+        || (state.mode != Some('b') && !matches!(stage, "handled") && !quit_request)
     {
         return;
     }
@@ -48130,8 +48134,9 @@ fn trace_backup_choice_key(
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(
             file,
-            "{stage} code={:?} mode={:?} close_prompt={} quit_requested={} pending={pending_transition:?} bypass={transition_bypass}",
+            "{stage} code={:?} modifiers={:?} mode={:?} close_prompt={} quit_requested={} pending={pending_transition:?} bypass={transition_bypass}",
             key.code,
+            key.modifiers,
             state.mode,
             state.prompt.contains("Close Anyway"),
             state.quit_requested
