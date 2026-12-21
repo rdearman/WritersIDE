@@ -68,6 +68,73 @@ fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() 
 
 #[cfg(target_os = "linux")]
 #[test]
+fn character_custom_category_grouping_is_discoverable_and_collapsible_through_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+    use story_core::{CustomFieldDefinition, FieldId, FieldType, FieldValue};
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Character Category Groups");
+    let mut app = WriterApp::create_project(&project, "Character Category Groups").unwrap();
+    let mara = app.create_character("Mara Vale").unwrap();
+    let eli = app.create_character("Eli Orin").unwrap();
+    let _noa = app.create_character("Noa Pell").unwrap();
+    let house = CustomFieldDefinition {
+        id: FieldId::new(),
+        name: "House".into(),
+        field_type: FieldType::Enum,
+        required: false,
+        default_value: None,
+        enum_values: vec!["Vale".into(), "Orin".into()],
+        reference_kind: None,
+    };
+    app.define_custom_field_for_owners(&house, &[story_core::CustomFieldOwnerKind::Character])
+        .unwrap();
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Character(mara),
+        house.id,
+        &FieldValue::Enum("Vale".into()),
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Character(eli),
+        house.id,
+        &FieldValue::Enum("Orin".into()),
+    )
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("character-custom-group")
+        .output()
+        .expect("exercise custom character grouping through the production terminal");
+    assert!(
+        result.status.success(),
+        "character category grouping PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.list_characters().unwrap().len(), 3);
+    for (character, expected) in [(mara, "Vale"), (eli, "Orin")] {
+        let values = reopened
+            .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character))
+            .unwrap();
+        assert!(values.into_iter().any(|(definition, value)| {
+            definition.id == house.id && value == Some(FieldValue::Enum(expected.into()))
+        }));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn character_reference_follows_scene_and_shows_directional_relationships_through_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

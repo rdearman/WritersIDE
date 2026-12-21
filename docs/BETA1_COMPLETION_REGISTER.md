@@ -585,3 +585,20 @@ profile warnings, and candidate differences remain unresolved rather than
 being declared import or renderer defects without a confirmed source-format
 mapping. Harness unit tests pass 27/27. This strengthens evidence and exposes
 the remaining fidelity question; it is not a product correction or acceptance.
+
+## 21 December — production character-category grouping regression
+
+The retained #121 character workflow now has a production Linux PTY test for
+the previously unit-only custom categorical grouping path:
+`character_custom_category_grouping_is_discoverable_and_collapsible_through_pty`.
+It opens Characters through Navigate, opens the contextual Characters menu,
+chooses an author-defined Enum field, checks two populated categories and
+Unassigned in rendered output, collapses/reopens a group, and verifies the
+character metadata after reopening the project. It passes 1/1 (14.62 s).
+The existing empty-cast character creation/dossier/relationship journey also
+passes 1/1 (45.37 s); the grouping unit test passes 1/1. Strict terminal
+Clippy, formatting, PTY Python syntax and diff checks pass. The critical gate
+script now contains 20 workflows: the prior 19-case sequence passed at its
+exact tested tree, while this new test is verified individually; the entire
+20-case sequence has not yet run. No application behavior changed, T4 was not
+rerun, and author acceptance remains open.

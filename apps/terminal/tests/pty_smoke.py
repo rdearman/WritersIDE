@@ -481,6 +481,7 @@ def main():
     grammar_nested_origin = modes == ["grammar-nested-origin"]
     grammar_delete_line_above = modes == ["grammar-delete-line-above"]
     character_role_label = modes == ["character-role-label"]
+    character_custom_group = modes == ["character-custom-group"]
     review_spellcheck_shared_origin = modes == ["spellcheck-shared-origin"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
@@ -1463,6 +1464,73 @@ def main():
         return False
 
     try:
+        if character_custom_group:
+            set_size(master, 42, 140)
+            screen_rows, screen_columns = 42, 140
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                os.write(master, b"\x1b")
+            menu_start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Characters")
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Characters", timeout=4.0):
+                raise AssertionError("Navigate menu did not open the cast workspace")
+
+            # Ctrl+/ opens the pane's contextual Outline slot, presented as
+            # the Characters menu while the cast workspace is active.
+            menu_start = len(output)
+            os.write(master, b"\x1f")  # Ctrl+/ opens the active contextual menu.
+            for _ in range(16):
+                current = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+                if "Characters · actions" in current:
+                    break
+                os.write(master, b"\x1b[C")
+                read_for(0.22)
+            else:
+                raise AssertionError("contextual menu could not reach Characters")
+            select_visible_menu_item("Group by Character Category…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Group Characters By", b"Gender", b"House"), menu_start, timeout=3.0
+            ):
+                raise AssertionError("author-defined category chooser did not show House")
+            os.write(master, b"\x1b[B")  # Gender is first; House is the next author field.
+            read_for(0.25)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                tuple(value.encode("utf-8") for value in (
+                    "▾ Orin (1)", "▾ Unassigned (1)", "▾ Vale (1)"
+                )),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "custom category values and missing-value group were not rendered: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            for _ in range(8):
+                os.write(master, b"\x1b[A")
+                read_for(0.18)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(("▸ Orin (1)".encode(),), menu_start, timeout=3.0):
+                raise AssertionError("the custom category group did not collapse")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                ("▾ Orin (1)".encode(), b"Eli Orin"), menu_start, timeout=3.0
+            ):
+                raise AssertionError("the custom category group did not expand")
+            if not request_saved_quit():
+                raise AssertionError("custom category grouping workflow did not quit cleanly")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after custom grouping")
+            print("PTY character custom grouping passed: category values, Unassigned, collapse and expand are visible.")
+            return
+
         if character_role_label:
             set_size(master, 40, 120)
             screen_rows, screen_columns = 40, 120
