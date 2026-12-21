@@ -830,6 +830,7 @@ struct PendingCloseStartScreen {
     receiver: mpsc::Receiver<Result<(WriterApp, tempfile::TempDir), String>>,
     discarded_stage: Option<PathBuf>,
     started: Instant,
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -36131,9 +36132,20 @@ impl AppState {
         let discarded_stage =
             is_staged_project(self.app.project_root()).then(|| self.app.project_root().to_owned());
         let (sender, receiver) = mpsc::channel();
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let worker_cancelled = Arc::clone(&cancelled);
         thread::Builder::new()
             .name("wide-start-screen-project".into())
             .spawn(move || {
+                #[cfg(debug_assertions)]
+                if let Ok(delay) = env::var("WIDE_TEST_CLOSE_START_SCREEN_DELAY_MS")
+                    && let Ok(delay) = delay.parse::<u64>()
+                {
+                    thread::sleep(Duration::from_millis(delay));
+                }
+                if worker_cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
                 let result = (|| {
                     let scratch = tempfile::Builder::new()
                         .prefix("writers-ide-startup-")
@@ -36144,12 +36156,16 @@ impl AppState {
                         .map_err(|error| error.to_string())?;
                     Ok((app, scratch))
                 })();
+                if worker_cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
                 let _ = sender.send(result);
             })?;
         self.pending_close_start_screen = Some(PendingCloseStartScreen {
             receiver,
             discarded_stage,
             started: start_project_started,
+            cancelled,
         });
         self.help_panel = Some(HelpPanel {
             title: "Closing Project".into(),
@@ -36238,6 +36254,9 @@ impl AppState {
 
     fn cancel_pending_project_close(&mut self) {
         if let Some(pending) = self.pending_close_start_screen.as_ref() {
+            pending
+                .cancelled
+                .store(true, std::sync::atomic::Ordering::Relaxed);
             trace_backup_transition(
                 "close-start-project-create-cancelled",
                 self,
@@ -36252,6 +36271,9 @@ impl AppState {
 
     fn exit_while_project_close_pending(&mut self) {
         if let Some(pending) = self.pending_close_start_screen.as_ref() {
+            pending
+                .cancelled
+                .store(true, std::sync::atomic::Ordering::Relaxed);
             trace_backup_transition(
                 "close-start-project-create-abandoned-for-exit",
                 self,

@@ -9809,11 +9809,15 @@ ready; worker failure leaves the current project open.
 
 Focused verification on the current working source: pending-close Escape and
 Ctrl+Q unit tests pass; the temporary-project return unit passes; production
-PTYs pass for failed-backup close with Cancel/Close Anyway, conflicted Close
-Without Saving, and a normal verified backup before close. Formatting, strict
-terminal Clippy and diff checks pass. No T4 was run and no new UAT package was
-produced. Alpha 193 remains the exact T4 baseline at
-`970435f0342abc20ce8c47900f181affbb50d0fd`; this uncommitted change is not
-part of that package or its qualification. A deliberate slow-worker production
-PTY and human acceptance of the complete save/discard/close workflow remain
-open.
+PTYs pass for failed-backup close with Cancel/Close Anyway, deliberately
+delayed start-project creation followed by Escape, conflicted Close Without
+Saving, and a normal verified backup before close. The 3-second injected delay
+is debug-only; the production PTY verifies the live terminal still renders the
+pending state and accepts Escape within its 2-second bound, without changing
+the project manuscript. Formatting, strict terminal Clippy and diff checks
+pass. The serial critical gate `./tools/test_critical_regressions.sh` passed
+all 26 production PTY workflows on the working source after `93256ffc`; this
+is targeted T2 evidence, not a new T4 run. Alpha 193 remains the exact full-T4
+baseline at `970435f0342abc20ce8c47900f181affbb50d0fd`. The close correction
+is not part of that immutable package and has not yet been packaged. Human
+acceptance of the complete save/discard/close workflow remains open.

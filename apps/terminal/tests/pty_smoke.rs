@@ -8446,6 +8446,55 @@ fn production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_ov
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_can_cancel_close_while_start_screen_creation_is_slow() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Slow Close Project");
+    let mut app = WriterApp::create_project(&project, "Slow Close Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Current Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The manuscript remains intact.")
+        .unwrap();
+    drop(app);
+
+    let unsafe_destination = project.join("forbidden-backups");
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        format!(
+            "[editor]\nbackup_on_close = true\nbackup_on_exit = false\nbackup_destination = {:?}\n",
+            unsafe_destination.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("backup-close-cancel-pending")
+        .output()
+        .expect("exercise Escape while project-close preparation is delayed");
+    assert!(
+        result.status.success(),
+        "pending project-close cancellation PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The manuscript remains intact."
+    );
+    assert!(!unsafe_destination.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_requires_an_explicit_choice_when_exit_backup_fails() {
     let _guard = lock_pty_test();
     use std::process::Command;

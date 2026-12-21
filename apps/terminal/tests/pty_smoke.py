@@ -270,6 +270,7 @@ def main():
     backup_exit = modes == ["backup-exit"]
     backup_close = modes == ["backup-close"]
     backup_close_failure = modes == ["backup-close-failure"]
+    backup_close_cancel_pending = modes == ["backup-close-cancel-pending"]
     backup_exit_failure = modes == ["backup-exit-failure"]
     restore_backup = modes == ["restore-backup"]
     authoring_audit = modes == ["authoring-audit"]
@@ -662,6 +663,7 @@ def main():
         or dirty_find_navigation
         or desktop_paste
         or empty_scene_associations
+        or backup_close_cancel_pending
         or backup_exit_failure
     ):
         # Keep this workflow focused on project lifecycle rather than allowing
@@ -703,10 +705,12 @@ def main():
     )
     backup_key_trace = os.path.join(isolated_home, "backup-choice-keys.log")
     backup_menu_trace = os.path.join(isolated_home, "backup-menu-dispatch.log")
-    if backup_close_failure or backup_exit_failure:
+    if backup_close_failure or backup_close_cancel_pending or backup_exit_failure:
         environment["WIDE_TEST_BACKUP_KEY_TRACE"] = backup_key_trace
     if backup_close_failure:
         environment["WIDE_TEST_MENU_TRACE"] = backup_menu_trace
+    if backup_close_cancel_pending:
+        environment["WIDE_TEST_CLOSE_START_SCREEN_DELAY_MS"] = "3000"
     render_trace = os.path.join(isolated_home, "render-latency.json")
     if latency_probe:
         environment["WIDE_RENDER_TRACE"] = render_trace
@@ -8705,6 +8709,45 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Close Anyway")
             print("PTY failed project-close backup choices passed: Cancel Close retained the project; explicit Close Anyway returned to start without touching the unsafe destination.")
+            return
+
+        if backup_close_cancel_pending:
+            os.write(master, b"\x1b[21~")  # File menu
+            select_visible_menu_item("Close Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Close Anyway (x)", b"Cancel Close (Esc)"), timeout=5.0
+            ):
+                raise AssertionError("unsafe close did not present explicit backup choices")
+            os.write(master, b"x")
+            if not wait_for_screen_fragments(
+                (b"Closing Project", b"Preparing a clean start screen"), timeout=2.0
+            ):
+                raise AssertionError(
+                    "close did not remain responsive while start-project creation was delayed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            cancel_start = len(output)
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments(
+                (b"Project close cancelled", b"Current Scene"),
+                cancel_start,
+                timeout=2.0,
+            ):
+                raise AssertionError(
+                    "Escape could not cancel the pending close; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x11")  # Ctrl+Q; backup_on_exit is disabled for this fixture.
+            deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after cancelling the pending close")
+            print("PTY pending-close cancellation passed: WIDE drew and accepted Escape while temporary start-project creation was delayed.")
             return
 
         if backup_exit_failure:

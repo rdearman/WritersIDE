@@ -755,7 +755,12 @@ hold the terminal UI thread in I/O wait after Close Anyway. That work now runs
 in a background worker; Escape cancels while retaining the project, and Ctrl+Q
 can exit while preparation is pending. Session and manuscript checkpoints are
 suppressed during the pending transition to prevent restoring a discarded
-draft. Focused unit and three production close PTYs pass, including external
-conflict discard and a verified backup close. No full T4 or new package is
-claimed. Alpha 193 remains the T4-qualified snapshot; this correction awaits
-the serial critical package gate and human acceptance.
+draft. Focused unit and four production close PTYs pass, including a debug-only
+three-second delayed start-project creation with live Escape cancellation,
+external-conflict discard, failed-backup override and verified backup close.
+The PTY verifies project prose is unchanged after the cancelled operation. The
+serial critical gate `./tools/test_critical_regressions.sh` passed all 26
+production PTY workflows after `93256ffc`. This is targeted T2 evidence, not a
+new T4 run. Alpha 193 remains the immutable T4-qualified snapshot at
+`970435f0342abc20ce8c47900f181affbb50d0fd`; this correction is not in that
+package and has not yet been packaged. Human acceptance remains pending.
