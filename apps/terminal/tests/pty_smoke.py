@@ -8578,7 +8578,16 @@ def main():
             select_visible_menu_item("Close Project")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(failure_choice, timeout=5.0):
-                raise AssertionError("Close Anyway retry did not show the backup failure choice")
+                raise AssertionError(
+                    "Close Anyway retry did not show the backup failure choice; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; key trace: "
+                    + repr(
+                        open(backup_key_trace, encoding="utf-8").read()
+                        if os.path.exists(backup_key_trace)
+                        else "no key event recorded"
+                    )
+                )
             # The prompt is rendered after an asynchronous backup failure.
             # Require it to remain present across another terminal-input poll
             # before sending the override, so this journey tests the command
