@@ -9616,3 +9616,22 @@ strict terminal Clippy, Python syntax and diff checks passed. This narrows the
 diagnostic question but does not clear the clean-worktree failure; rerun the
 20-case gate and package smoke on the exact next commit before calling that
 gate green. Alpha 193 remains the regression-qualified fallback.
+
+## 21 December — current critical production regression gate
+
+At pushed revision `b8d7bd53`, `tools/test_critical_regressions.sh` completed
+serially with all 20 production PTY workflows passing (0 failures). This is a
+T2 package-critical gate, not a full workspace T4 run. It includes failed
+backup exit/close, external conflict plus Scratch discard, Save All conflict,
+independent and multi-pane authoring, character and scene metadata, bulk
+outline generation, subtree conversion, active formatting, spell correction,
+repeated Write-or-Die penalties, Find/Replace, sustained typing/reopen,
+Scrivener import and publication heading/TOC. The focused key-receipt trace
+assertion also passed in the failed-backup close journey. Formatting, strict
+terminal Clippy, Python syntax and diff checks passed at this revision.
+
+The clean-worktree package-only failed-backup-close intermittency remains
+unexplained despite the current passing T2 gate. Do not call it fixed based on
+this pass. Alpha 193 remains the last package with recorded full T4 evidence;
+that T4 had two explicitly deferred recursive-Scene failures and five ignored
+tests. No new T4 or human acceptance is claimed at `b8d7bd53`.

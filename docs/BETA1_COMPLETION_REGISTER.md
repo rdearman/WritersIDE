@@ -645,3 +645,10 @@ An opt-in test-only key trace records only Esc/r/x receipt and backup-modal
 state. The focused failed-close production PTY passed 1/1 and verified that
 `x` reached the dispatcher and dismissed the modal. The clean-worktree
 intermittent remains unresolved; Alpha 193 is still the qualified fallback.
+
+At pushed revision `b8d7bd53`, the serial critical production PTY gate passed
+20/20. This protects the listed P0 backup/exit, pane identity, outline,
+formatting, proofreading, Write-or-Die, sustained editing, import and
+publication journeys at T2. The clean-worktree packaging discrepancy for the
+failed-backup close test remains an open investigation, and Alpha 193 remains
+the last revision with full T4 evidence. Human acceptance is still required.
