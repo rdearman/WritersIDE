@@ -90,6 +90,14 @@ class UatPackageStateTests(unittest.TestCase):
         self.assertIn('install -m 0644 "$CRITICAL_GATE_LOG" "$BUNDLE_STAGE/CRITICAL-REGRESSION-LOG.txt"', script)
         self.assertNotIn("19 exact production PTY author workflows", script)
 
+    def test_critical_gate_failure_is_exploratory_only_with_explicit_override(self):
+        script = pathlib.Path(__file__).with_name("package_uat.sh").read_text(encoding="utf-8")
+        self.assertIn("--allow-critical-failure", script)
+        self.assertIn('elif (( ALLOW_CRITICAL_FAILURE )); then', script)
+        self.assertIn('echo "Critical production regression gate failed (exit $CRITICAL_GATE_EXIT); refusing package publication."', script)
+        self.assertIn('CRITICAL_GATE_STATUS="failed"', script)
+        self.assertIn('CRITICAL-REGRESSION-LOG.txt', script)
+
     def test_fixture_samples_are_classified_only_when_unmodified(self):
         projects = pathlib.Path(__file__).resolve().parents[1] / "test-builds/alpha-uat-107-3b6cd83/data/projects"
         if not projects.is_dir():

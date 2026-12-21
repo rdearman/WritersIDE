@@ -13,11 +13,14 @@ PACKAGE_TIMESTAMP=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 CRITICAL_PTY_COUNT=""
 CRITICAL_VERIFICATION_TEXT="critical subset not run; exact T4 evidence supplied"
 CRITICAL_GATE_LOG=""
+ALLOW_CRITICAL_FAILURE=0
+CRITICAL_GATE_STATUS="not_run"
+CRITICAL_GATE_EXIT=""
 STATE_HELPER="$ROOT/tools/uat_package_state.py"
 
 usage() {
   cat <<'EOF'
-Usage: tools/package_uat.sh [--number N] [--commit REF] [--output-root DIR] [--diagnostic] [--regression-summary FILE] [--regression-log FILE] [--uat-checklist FILE]
+Usage: tools/package_uat.sh [--number N] [--commit REF] [--output-root DIR] [--diagnostic] [--regression-summary FILE] [--regression-log FILE] [--uat-checklist FILE] [--allow-critical-failure]
 
 Build a numbered, isolated Linux Alpha UAT bundle from a committed Git revision.
 Synthetic sample projects are freshly generated from the committed inputs in
@@ -29,6 +32,11 @@ diagnostic regression journeys.
 immutable package. Without it, the manifest accurately reports T4 as not run.
 --regression-log and --uat-checklist add exact run output and focused author
 retests to the immutable package; files must be regular non-symlink files.
+--allow-critical-failure is an explicit exploratory-UAT override: if the
+critical PTY gate runs and fails, packaging may continue, but the complete
+failure output and failed status are included in the immutable bundle. This
+does not mark the package regression-verified and cannot be used for release
+qualification.
 EOF
 }
 
@@ -41,6 +49,7 @@ while (($#)); do
     --regression-summary) REGRESSION_SUMMARY=${2:?missing T4 summary file}; shift 2 ;;
     --regression-log) REGRESSION_LOG=${2:?missing full T4 log}; shift 2 ;;
     --uat-checklist) UAT_CHECKLIST=${2:?missing supplementary UAT checklist}; shift 2 ;;
+    --allow-critical-failure) ALLOW_CRITICAL_FAILURE=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -134,16 +143,30 @@ git archive "$RESOLVED_COMMIT" | tar -x -C "$WORK/source"
 if [[ -x "$WORK/source/tools/test_critical_regressions.sh" ]]; then
   echo "Running critical production authoring regression gate..."
   CRITICAL_GATE_LOG="$WORK/CRITICAL-REGRESSION-LOG.txt"
+  set +e
   (cd "$WORK/source" && CARGO_TARGET_DIR="$WORK/cargo-target" \
     ./tools/test_critical_regressions.sh) | tee "$CRITICAL_GATE_LOG"
+  CRITICAL_GATE_EXIT=${PIPESTATUS[0]}
+  set -e
   CRITICAL_PTY_COUNT=$(sed -n 's/^Critical production regression gate: \([0-9][0-9]*\) exact PTY workflows$/\1/p' \
     "$CRITICAL_GATE_LOG" | head -n 1)
-  if [[ -z "$CRITICAL_PTY_COUNT" ]] || ! grep -Fq "Critical production regression gate passed ($CRITICAL_PTY_COUNT workflows)." "$CRITICAL_GATE_LOG"; then
-    echo "Could not verify the completed critical regression count from its output." >&2
+  if [[ -z "$CRITICAL_PTY_COUNT" ]]; then
+    echo "Could not verify that the critical regression gate started from its output." >&2
     exit 1
   fi
-  CRITICAL_VERIFICATION_TEXT="$CRITICAL_PTY_COUNT exact critical production PTY workflows passed; see CRITICAL-REGRESSION-LOG.txt"
+  if [[ "$CRITICAL_GATE_EXIT" == "0" ]] && grep -Fq "Critical production regression gate passed ($CRITICAL_PTY_COUNT workflows)." "$CRITICAL_GATE_LOG"; then
+    CRITICAL_GATE_STATUS="passed"
+    CRITICAL_VERIFICATION_TEXT="$CRITICAL_PTY_COUNT exact critical production PTY workflows passed; see CRITICAL-REGRESSION-LOG.txt"
+  elif (( ALLOW_CRITICAL_FAILURE )); then
+    CRITICAL_GATE_STATUS="failed"
+    CRITICAL_VERIFICATION_TEXT="FAILED (exit $CRITICAL_GATE_EXIT); exploratory package only; see CRITICAL-REGRESSION-LOG.txt"
+    echo "Critical production gate failed; continuing only because exploratory packaging was explicitly requested." >&2
+  else
+    echo "Critical production regression gate failed (exit $CRITICAL_GATE_EXIT); refusing package publication." >&2
+    exit 1
+  fi
 elif [[ -n "$REGRESSION_SUMMARY" ]]; then
+  CRITICAL_GATE_STATUS="superseded_by_t4"
   echo "Exact-revision full T4 evidence supplied; it supersedes the critical subset."
 else
   echo "This revision has no critical regression gate; package requires exact-revision T4 evidence." >&2
@@ -384,6 +407,7 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 - Sample source: tools/uat-fixtures/samples.json, generated using the bundled production CLI
 - Synthetic sample input SHA-256: $FIXTURE_SHA256
 - Verification: $CRITICAL_VERIFICATION_TEXT; diagnostics input-capture unit, release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
+- Critical production regression gate status: $CRITICAL_GATE_STATUS (exit ${CRITICAL_GATE_EXIT:-not-applicable}); see CRITICAL-REGRESSION-LOG.txt when present
 - Regression classification: exploratory development snapshot; a complete T4 regression is not implied unless separately recorded
 - Known limitations and outstanding regression evidence: see KNOWN-LIMITATIONS.md
 - Human acceptance: pending; see UAT-CHECKLIST.md
@@ -465,9 +489,9 @@ cat > "$BUNDLE_STAGE/VERIFICATION.md" <<EOF
 - Source revision: $RESOLVED_COMMIT
 - Build and verification time: $PACKAGE_TIMESTAMP
 - Build: \`cargo build --offline --locked --workspace --release\` from clean \`git archive\`.
-- Passed: \`tools/test_critical_regressions.sh\` ($CRITICAL_VERIFICATION_TEXT).
+- Critical production regression gate: $CRITICAL_VERIFICATION_TEXT.
 - Passed: generated sample SQLite integrity checks.
-- Passed: $CRITICAL_VERIFICATION_TEXT.
+- Package integrity/smoke verification: passed independently of the critical regression status above.
 - Passed: immutable-file SHA-256 checks before and after relocation.
 - Passed: \`tools/smoke_uat_bundle.py\` before and after relocation (launch, sample open, clean exit).
 - Passed: \`tools/regress_uat_panes.py\` before and after relocation.

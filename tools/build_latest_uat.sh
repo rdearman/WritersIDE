@@ -30,5 +30,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 git worktree add --detach "$WORKTREE" "$REVISION"
 echo "Packaging exact pushed revision $REVISION"
-(cd "$WORKTREE" && ./tools/package_uat.sh --commit "$REVISION" \
-  --output-root "$ROOT/test-builds")
+PACKAGE_ARGS=(--commit "$REVISION" --output-root "$ROOT/test-builds")
+if [[ "${WIDE_UAT_ALLOW_CRITICAL_FAILURE:-0}" == "1" ]]; then
+  PACKAGE_ARGS+=(--allow-critical-failure)
+fi
+(cd "$WORKTREE" && ./tools/package_uat.sh "${PACKAGE_ARGS[@]}")

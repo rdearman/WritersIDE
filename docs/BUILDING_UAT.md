@@ -32,6 +32,19 @@ full T4 workspace/PTY suite was not run by manual packaging. A package is an
 exploratory snapshot unless T4 evidence is separately recorded; automated
 checks do not constitute human acceptance.
 
+By default the critical production authoring gate must pass or packaging stops.
+For an exploratory snapshot when a known critical PTY remains unresolved, an
+author may explicitly allow publication while retaining the failure evidence:
+
+```sh
+WIDE_UAT_ALLOW_CRITICAL_FAILURE=1 ./tools/build_latest_uat.sh
+```
+
+The package then includes the complete `CRITICAL-REGRESSION-LOG.txt` and marks
+the gate as failed in both manifests. This override is not valid for a Beta
+release candidate, does not suppress or weaken tests, and does not label the
+revision regression-verified. Review the exact failed workflows before UAT.
+
 ## Launch the latest package
 
 ```sh
