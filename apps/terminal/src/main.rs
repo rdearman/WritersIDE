@@ -48106,7 +48106,13 @@ fn handle_interactive_key(state: &mut AppState, key: KeyEvent) -> bool {
 /// Opt-in PTY-only trace for the backup-failure choice path. It records no
 /// manuscript text or general printable keys; the trace exists to distinguish
 /// a missing terminal event from a modal-dispatch failure in a flaky test.
-fn trace_backup_choice_key(stage: &str, state: &AppState, key: KeyEvent) {
+fn trace_backup_choice_key(
+    stage: &str,
+    state: &AppState,
+    key: KeyEvent,
+    pending_transition: Option<PendingBackupTransition>,
+    transition_bypass: bool,
+) {
     if !matches!(
         key.code,
         KeyCode::Esc | KeyCode::Char('r' | 'R' | 'x' | 'X')
@@ -48121,7 +48127,7 @@ fn trace_backup_choice_key(stage: &str, state: &AppState, key: KeyEvent) {
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(
             file,
-            "{stage} code={:?} mode={:?} close_prompt={} quit_requested={}",
+            "{stage} code={:?} mode={:?} close_prompt={} quit_requested={} pending={pending_transition:?} bypass={transition_bypass}",
             key.code,
             state.mode,
             state.prompt.contains("Close Anyway"),
@@ -49096,9 +49102,14 @@ fn run(
                         && is_staged_project(s.app.project_root());
                     let previous_render_context = render_context_key(s);
                     let input_started = render_trace_path.as_ref().map(|_| Instant::now());
-                    trace_backup_choice_key("received", s, k);
+                    trace_backup_choice_key(
+                        "received",
+                        s,
+                        k,
+                        pending_backup_transition,
+                        backup_transition_bypass,
+                    );
                     let should_quit = handle_interactive_key(s, k);
-                    trace_backup_choice_key("handled", s, k);
                     if previous_mode == Some('b') {
                         match k.code {
                             KeyCode::Esc => {
@@ -49127,6 +49138,13 @@ fn run(
                             _ => {}
                         }
                     }
+                    trace_backup_choice_key(
+                        "handled",
+                        s,
+                        k,
+                        pending_backup_transition,
+                        backup_transition_bypass,
+                    );
                     if let Some(input_started) = input_started {
                         pending_key_render =
                             Some((input_started, input_started.elapsed(), format!("{k:?}")));
