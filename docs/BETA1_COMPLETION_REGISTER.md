@@ -419,13 +419,15 @@ fallback or formerly focused document; this is not human acceptance.
 3. T4 on source `970435f0` is complete but not green: the two retained recursive-Scene failures are explicitly deferred by #120; the five ignored cases are itemised in Alpha 193. Repeat T4 only for Beta release qualification and preserve all human acceptance gates.
 
 **Critical package gate extension:** `tools/test_critical_regressions.sh` now
-includes the retained Write-or-Die Kamikaze production journey in addition to
-the 11 workflows previously passed on the Alpha 193 source. The new exact PTY
-`write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_production_pty`
-passed 1/1 in 28.19 seconds, covering repeated inactivity, resumed writing,
-re-armed penalties, two consecutive challenges, and persisted challenge
-records. Draft checkpoints measured at most 6 ms. The gate now runs 12 cases;
-this focused addition is not a new full T4 result or human acceptance.
+includes Write-or-Die and the combined P0 external-conflict/Scratch-discard
+exit journey in addition to the 11 workflows previously passed on Alpha 193's
+source. The exact Write-or-Die PTY passed 1/1 in 28.19 seconds, covering
+repeated inactivity, resumed writing, re-armed penalties, two successive
+challenges and persisted records (draft checkpoints max 6 ms). The combined
+conflict/discard PTY passed 1/1 in 8.43 seconds and verifies external bytes
+remain unchanged and discarded recovery is cleared. The gate now runs 13
+cases. These focused additions do not constitute a new full T4 result or
+human acceptance.
 
 This is a living register. Update a row only with source/test/package evidence; do not infer human acceptance from automation.
 

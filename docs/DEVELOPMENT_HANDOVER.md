@@ -9458,20 +9458,19 @@ source. T4 itself remains completed but not green: 1,640 passed, 2 deferred
 recursive-Scene failures, and 5 ignored, as detailed in the package evidence.
 No human acceptance is claimed.
 
-The reusable `tools/test_critical_regressions.sh` now runs 12 exact production
+The reusable `tools/test_critical_regressions.sh` now runs 13 exact production
 PTY workflows spanning backup/exit, Save All conflict, independent and
-three-pane workspaces, bulk hierarchy, subtree conversion, active formatting,
-spell correction, repeated timed Write-or-Die inactivity and recovery,
-sustained typing/reopen, and publication heading/TOC. The added Write-or-Die
-production PTY passed 1/1 in 28.19 seconds, verified two successive challenges
-and repeated real inactivity penalties, with a maximum 6 ms draft checkpoint.
-The base gate and package/CI integration were committed and pushed in
-`c46d1dcf`; this 12th case is the new local extension. The UAT packager runs
-the gate for revisions containing the script, and CI fails the package job if
-the gate fails. The exact T4-tested source predates the base gate, so Alpha 193
-includes stronger exact-source full T4 evidence instead. The 11/11 base gate
-passed on source `970435f0`; this source's added Write-or-Die case also passes
-1/1, so all 12 gate cases have exact-source passing evidence without rerunning
-unchanged cases. Human acceptance remains pending. Next work is the
-highest-priority retained Beta 1 correction supported by current author
-evidence, without changing this regression-qualified application baseline.
+PTY workflows spanning backup/exit, combined external conflict and Scratch
+discard, Save All conflict, independent and three-pane workspaces, bulk
+hierarchy, subtree conversion, active formatting, spell correction, repeated
+timed Write-or-Die inactivity/recovery, sustained typing/reopen, and
+publication heading/TOC. The Write-or-Die journey passed 1/1 in 28.19 seconds,
+with two successive challenges and a maximum 6 ms draft checkpoint. The
+combined conflict/Scratch-discard journey passed 1/1 in 8.43 seconds and
+verified that external bytes remain unchanged and discarded recovery is
+cleared. The 11-case base gate, the two added cases, and every other case have
+exact-source passing evidence; unchanged cases were not needlessly rerun. The
+base gate/package/CI integration were committed and pushed in `c46d1dcf`; the
+two additions are in the next local increment. Alpha 193 retains exact-source
+full T4 evidence, but this later gate strengthening is not a new T4 result or
+human acceptance. Human acceptance remains pending.
