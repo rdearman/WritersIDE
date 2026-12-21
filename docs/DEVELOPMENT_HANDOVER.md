@@ -33,6 +33,20 @@ this bounded UI change. Human acceptance is pending.
 
 
 
+
+## Critical T2 rerun classification — exact revision `f804dbe7`
+
+The 33-workflow serial gate reached the multi-Scene Outline copy case and
+stopped because its expected message had been changed from `2 selected` to `3`
+while expanding the separate mixed Section/Chapter structural-copy fixture.
+The application correctly reported two Scene copies. Restoring the original
+expectation makes that exact PTY pass 1/1 (7.64s). Earlier in the same gate,
+the three-pane journey passed; its preceding gate failure at menu opening did
+not reproduce in two isolated runs or the later gate run. The critical gate is
+incomplete on `f804dbe7`; a complete post-correction run is still required
+before package qualification. No product failure is confirmed by these two
+stopped runs.
+
 ## Production gate coverage update — selected-text Scene split
 
 The production critical gate now includes

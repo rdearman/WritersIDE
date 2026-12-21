@@ -15940,15 +15940,15 @@ def main():
                 raise AssertionError("Ctrl+Space did not retain both selected Scenes")
             copy_start = len(output)
             os.write(master, b"\x03")
-            if not wait_for_screen_fragments((b"Copied 3 selected outline subtrees",), copy_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Copied 2 selected outline subtrees",), copy_start, timeout=3.0):
                 raise AssertionError("Ctrl+C did not copy both selected Scene documents")
             os.write(master, b"\x16")
-            if not wait_for_screen_fragments((b"Pasted 3 selected subtrees",), copy_start, timeout=7.0):
+            if not wait_for_screen_fragments((b"Pasted 2 selected subtrees",), copy_start, timeout=7.0):
                 raise AssertionError("Ctrl+V did not paste both selected Scene documents")
             duplicate_start = len(output)
             os.write(master, b"\x10document.duplicate-selected\r")
             if not wait_for_screen_fragments(
-                (b"Duplicated 3 selected top-level Outline item(s)",), duplicate_start, timeout=7.0
+                (b"Duplicated 2 selected top-level Outline item(s)",), duplicate_start, timeout=7.0
             ):
                 raise AssertionError(
                     "the production command palette did not duplicate both selected Scenes: "

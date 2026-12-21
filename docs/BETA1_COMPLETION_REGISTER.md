@@ -1,5 +1,15 @@
 # Beta 1 completion register
 
+## Critical gate rerun classification — 21 December 2026
+
+The first post-change gate run stopped at a transient three-pane menu-open
+failure; that journey passed twice in targeted reruns and passed in the next
+gate run. The next gate run stopped at the multi-Scene copy case because its
+expected count was accidentally changed while extending a separate structural
+copy test; the actual message correctly said two. Restoring the expectation
+made the failing PTY pass 1/1. The 33-case critical gate remains incomplete
+until rerun against the corrected expectation.
+
 ## Selected-text Scene split production coverage — 21 December 2026
 
 The existing Edit-menu production journey for splitting a Scene with selected
