@@ -481,3 +481,14 @@ The full-run log is `/tmp/wide-t4-2c19cea5.log`. Targeted corrections are
 currently uncommitted at the time of this note; after commit and push, run
 another complete serial no-fail-fast T4. Preserve and report the two deferred
 test failures unless a later author decision changes #120.
+
+### Full T4 qualification on `970435f0` — 21 December 2026
+
+Exact pushed revision `970435f0342abc20ce8c47900f181affbb50d0fd` completed the
+serial full workspace suite with `--no-fail-fast` in isolation. Log:
+`/tmp/wide-t4-970435f0.log`. Aggregate: **1,640 passed, 2 failed, 5 ignored**;
+terminal unit 838/0/4, production PTY 253/2/1 (5,335.93s). The two failures
+are retained recursive-Scene PTYs, which #120 explicitly excludes from Beta 1
+acceptance. They remain test failures, not passes or suppressed tests; all
+retained-scope test targets passed. Therefore T4 execution is complete, but the
+full gate is not green. Automated results do not imply human acceptance.

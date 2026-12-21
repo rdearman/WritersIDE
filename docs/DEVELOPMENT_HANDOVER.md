@@ -9394,3 +9394,44 @@ filter (1/1), and HTML and DOCX dialog import (1/1 each). These confirm the
 distinct terminal `Event::Paste` and WIDE clipboard paths in Linux PTY
 execution; they do not prove the author's desktop terminal translation or add
 legacy `.doc` support.
+
+## 21 December 2026 — complete serial T4 rerun on `970435f0`
+
+Full T4 completed against exact pushed revision
+`970435f0342abc20ce8c47900f181affbb50d0fd`, from isolated source
+`/tmp/wide-t4-970435f0`, with serial test execution and
+`--no-fail-fast`:
+
+```sh
+CARGO_TARGET_DIR=/tmp/wide-t4-2c19cea5-target cargo test --locked --workspace --no-fail-fast -- --test-threads=1
+```
+
+Complete log: `/tmp/wide-t4-970435f0.log`. All workspace targets ran to
+completion. Aggregate: **1,640 passed, 2 failed, 5 ignored**. Terminal unit
+tests: **838 passed, 0 failed, 4 ignored** in 628.78s. Production PTY tests:
+**253 passed, 2 failed, 1 ignored** in 5,335.93s. The full workspace gate is
+therefore completed but not green.
+
+Both remaining failures are unchanged recursive Scene tests, outside the
+controlling Beta 1 scope in #120: `nested_scene_outline_is_visible_and_collapsible_through_the_production_pty`
+and `nested_scene_subtree_removal_and_restore_work_through_a_real_pty`.
+Their recorded failure snapshots show the recursive-Scene workflow selecting a
+new child under a Scene, and a PTY helper failing to reach the Outline menu in
+that deferred workflow. They remain visible in T4 output; tests were not
+removed, skipped, weakened, or reclassified as passes. There were no failures
+in retained Beta 1 test targets. Do not describe this T4 as fully passing.
+
+The two failures from `2c19cea5` that were in retained scope are corrected:
+`inactive_research_pane_renders_its_project_items` now asserts the second
+visible issue row given the list's newest-first order; the full terminal unit
+target passes. The New Project PTY synchronizes on rendered `[ Fiction ]` and
+`[ Create ]` focus markers instead of fixed Tab sleeps; it passes in the full
+PTY run and 3/3 focused repeats. T0 checks and relevant focused regressions
+passed before this full run. Human UAT and all mandatory acceptance gates
+remain distinct and open.
+
+The pushed source and tested revision are `970435f0342abc20ce8c47900f181affbb50d0fd`.
+Untracked `.serena/`, `UAT/`, and Python `__pycache__` directories were present
+and left untouched; none were staged. Next: continue the highest-priority
+retained Beta 1 defect/requirement using current author issue evidence, while
+preserving this exact T4 result and the two deferred failures.
