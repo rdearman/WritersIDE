@@ -9687,3 +9687,16 @@ runs after this correction. This establishes the test-harness cause of that
 specific package-only failure; it does not establish human acceptance of the
 P0 failed-backup, discard, and exit workflow. Run the complete 23-workflow T2
 gate and fresh isolated package procedure on the corrective commit.
+
+## 21 December — final menu-helper regression recheck
+
+After scoping selection parsing to the actual `· actions` menu overlay (rather
+than the first `▸` elsewhere in a split-pane screen), the exact 23-workflow
+critical T2 gate passed serially at pushed revision `31810614`. This includes
+the long independent pane/reference workflow and P0 failed-backup close. The
+one failed gate attempt at `646c0eae` was caused by the helper parsing an
+Outliner row marker; the corrected helper was first exercised by the pane
+workflow, then the entire 23-case gate passed. No application behavior or
+acceptance assertion was weakened. The test-only menu command trace remains
+enabled only when the dedicated environment variable is set. Full T4 remains
+the Alpha 193 baseline; no T4 or human acceptance is claimed at `31810614`.

@@ -681,3 +681,11 @@ close PTY passed seven consecutive runs after the harness correction. The
 application's human acceptance gate for safe failed-backup/discard/exit is
 still open. Full 23-case T2 and packaging must be repeated at the corrective
 commit.
+
+**Final menu-helper recheck at `31810614`:** all 23 critical production PTYs
+passed serially. The prior run at `646c0eae` exposed that the new selection
+parser read an Outliner `▸` in a split pane; parsing is now bounded to the
+rendered menu overlay, and the long pane test plus the whole gate pass. The
+failed-backup close harness race is considered corrected with repeated
+focused and combined evidence. Human acceptance of the P0 safety behavior
+remains pending; full T4 remains the non-green Alpha 193 baseline.
