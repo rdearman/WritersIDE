@@ -16,9 +16,19 @@ Alpha UAT 193 is packaged from that exact application source at
 `test-builds/alpha-uat-193-970435f`; `test-builds/current-test` points to it.
 It contains `REGRESSION-RESULTS.md`, the full raw `REGRESSION-LOG.txt`, and a
 consolidated `UAT-CHECKLIST.md`. Package integrity and targeted launch/sample
-smokes passed. The 11-workflow gate passed on the same source when Alpha 193
-was published; it has since been extended with a timed Write-or-Die journey.
-Human acceptance remains separate and pending.
+smokes passed. The critical gate has since been extended to 19 workflows and
+passed 19/19 serially on current pushed tree `45fc4b917533836ea329a2e08aaf8e6490bf9ebe`.
+This is focused T2 evidence, not a new T4 run. Human acceptance remains
+separate and pending.
+
+The private three-book Scrivener import/compile regression on that same tree
+passed fixture checksums, left all source trees byte-identical, produced three
+EPUBCheck-clean outputs, and reported no unexplained manuscript-body changes
+after import and reopen. Import summaries retain known RTF fidelity-review
+warnings; historical-publication differences remain provisional. Private
+reports and generated projects are confined to ignored
+`reports/alpha193-full/` and `generated/alpha193-full/`; no private content is
+tracked. See the completion register for commands and limitations.
 
 The historical failure inventory and workstream coverage map are in
 `docs/BETA1_COMPLETION_REGISTER.md`. The earlier 19-failure baseline was

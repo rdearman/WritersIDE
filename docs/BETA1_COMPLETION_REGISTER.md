@@ -543,6 +543,34 @@ application source `970435f0342abc20ce8c47900f181affbb50d0fd`; the
 full raw test output, and focused consolidated human UAT checklist. Release
 build, two generated sample integrity checks, launch/sample-open/clean-exit,
 diagnostic sidebar, pane-prefix, relocation and checksum verification pass.
-The 11-workflow critical production regression gate passes on this source.
-Human acceptance is pending; T4 remains completed but not green because of the
-two deferred recursive-Scene tests and five ignored cases documented above.
+The critical production regression gate passed when the package was
+published; the gate is now 19 workflows and its full current-tree run is
+recorded below. Human acceptance is pending; T4 remains completed but not
+green because of the two deferred recursive-Scene tests and five ignored
+cases documented above.
+
+### Post-Alpha 193 verification on current pushed tree — 21 December 2026
+
+At exact current tree `45fc4b917533836ea329a2e08aaf8e6490bf9ebe` (application
+source remains the T4-qualified `970435f0342abc20ce8c47900f181affbb50d0fd`),
+`bash tools/test_critical_regressions.sh` passed all **19/19** package-critical
+production PTY author workflows, serially. This includes P0 backup/exit,
+conflict and Scratch discard, Save All conflict, independent references,
+three-pane Characters/Scene Metadata, character relationships, integrated
+outline/edit/clipboard, bulk hierarchy, B33 conversion, formatting, spelling,
+Write or Die, Find/Replace with Undo, sustained typing, Scrivener
+import/edit/reopen/DOCX compile, and publication heading/TOC output. This is a
+targeted T2 gate, not a new T4 run and not human acceptance.
+
+The existing private real-manuscript harness was also run as
+`python3 tools/real_manuscript_regression.py --phase full --book all
+--run-id alpha193-full`. Fixture SHA-256 validation passed and all three
+Scrivener source trees were fingerprint-identical before and after. The three
+generated EPUBs passed EPUBCheck. The tool reports all checked manuscript
+bodies preserved after the documented import policy and reopen, with no
+unexplained body changes; however, the imports remain marked incomplete due to
+known Scrivener RTF fidelity review warnings, and differences from historical
+EPUB references remain provisional pending source-side and author review.
+This does not establish publication fidelity or human acceptance. Private
+reports and generated projects remain only in ignored `reports/alpha193-full`
+and `generated/alpha193-full`; no fixture content or report was added to Git.
