@@ -437,3 +437,28 @@ dispositions are recorded in the handover. Recursive Scene hierarchy
 cases are explicitly excluded from Beta 1 acceptance by #120. These targeted
 rechecks do not replace a fresh T4 run, which remains reserved for Beta release
 preparation.
+
+## 21 December 2026 — complete T4 qualification status
+
+Exact revision `bc48c812eefc10af39c94c83d668862185f7165d` completed all
+workspace test targets up to the terminal PTY target under serial
+`cargo test --locked --workspace -- --test-threads=1`. The PTY target took
+5,318.34 seconds and reported 252 passed, 3 failed, 1 ignored; completed
+targets total 1,639 passed, 3 failed and 5 ignored. Cargo stopped after that
+failing target, so remaining workspace targets are not yet qualified.
+
+Failure disposition:
+
+| Historical/coverage item | Test | Finding | Classification / action |
+|---|---|---|---|
+| Clipboard and project-title paste | `full_screen_terminal_pastes_project_title_and_application_copy_emits_osc52` | Actual paste, OSC 52 emission, Save As and clean exit succeeded; assertion looked for the temporary staging path after promotion deleted it. | Harness expectation defect. Corrected to reopen the permanent destination; focused production PTY passes 1/1 (20.05s). |
+| Recursive Scene hierarchy, deferred by #120 | `nested_scene_outline_is_visible_and_collapsible_through_the_production_pty` | Nested Scene creation was not selected in the PTY flow. | Deferred-scope failure; retain test and report, no Beta 1 scope expansion. |
+| Recursive Scene hierarchy, deferred by #120 | `nested_scene_subtree_removal_and_restore_work_through_a_real_pty` | Test could not reach the expected Outline menu after its nested-Scene setup. | Deferred-scope failure; retain test and report, no Beta 1 scope expansion. |
+
+The unrestricted run log is `/tmp/wide-t4-bc48c812-unrestricted.log`; the
+earlier sandbox socket-permission failure is in
+`/tmp/wide-t4-bc48c812.log`. Neither log indicates a manuscript-integrity
+failure. The corrected harness test is not yet committed at this entry. The
+next exact-revision T4 must use `--no-fail-fast` to attempt all workspace
+targets, retain the two explicitly deferred failures, and expose any further
+failures before classification.

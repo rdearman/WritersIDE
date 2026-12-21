@@ -9329,6 +9329,36 @@ release blocker. Alpha 192 is still the latest packaged UAT; its exact revision
 and package verification are recorded above. This follow-up is not in Alpha
 192.
 
+## 21 December 2026 — first complete-workspace T4 qualification from Alpha 192 lineage
+
+Exact pushed source `bc48c812eefc10af39c94c83d668862185f7165d` was extracted
+to an isolated checkout and tested serially with
+`cargo test --locked --workspace -- --test-threads=1`. The initial sandboxed
+attempt could not bind a local synthetic HTTP test server (environment
+permission denial) and is not counted. The unrestricted rerun completed the
+terminal PTY target in 5,318.34 seconds: 252 passed, 3 failed, 1 ignored. Across
+all completed test targets, 1,639 passed, 3 failed and 5 were ignored. Cargo
+stopped at the failing PTY target, so this is not a fully completed workspace
+T4.
+
+The clipboard/title PTY failure was a stale harness path assertion: the actual
+workflow successfully bracketed-pasted the project title, emitted the expected
+OSC 52 copy payload, saved, and promoted the temporary project to the selected
+permanent parent; the assertion then looked for the deleted staging copy. The
+assertion now checks the permanent destination, and the exact production PTY
+passes 1/1 (20.05s). The other two failures,
+`nested_scene_outline_is_visible_and_collapsible_through_the_production_pty`
+and `nested_scene_subtree_removal_and_restore_work_through_a_real_pty`, cover
+recursive Scene children, which #120 excludes from Beta 1 acceptance. They are
+retained and reported as deferred-scope failures, not treated as mandatory
+Beta 1 regressions or silently removed.
+
+Next gate: commit/push the harness correction, then rerun full serial T4 with
+`--no-fail-fast` so all workspace targets are attempted despite the two known
+deferred recursive-Scene PTY failures. Record any newly exposed failures and
+classify/correct them before repeating T4 on the resulting exact revision.
+Human acceptance, including Alpha 192 UAT, remains separate and open.
+
 ## 20 December follow-up — inspection-failure exit and persistence regression
 
 The changed project-persistence test group now passes 43/43 on the current

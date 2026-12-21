@@ -11731,13 +11731,10 @@ fn full_screen_terminal_pastes_project_title_and_application_copy_emits_osc52() 
     );
 
     // New Project first creates an isolated temporary project in WIDE's
-    // managed staging directory. Save As promotes it within that directory;
-    // it does not choose the test process's HOME directory directly.
-    let project = home
-        .join("data")
-        .join("writers-ide")
-        .join("staging")
-        .join("Pasted Clipboard Novel");
+    // managed staging directory. The Save As flow above explicitly promotes
+    // it to the selected permanent parent (`home`), and removes the staged
+    // copy after the promoted project has been verified.
+    let project = home.join("Pasted Clipboard Novel");
     let app = WriterApp::open_project(&project).unwrap_or_else(|error| {
         panic!(
             "could not reopen the staged pasted-title project at {}: {error}; PTY output:\n{}\n{}",
