@@ -62,6 +62,16 @@ intermittent package failure. Do not publish Alpha 194 or describe the backup
 workflow as regression-qualified on the new revision; Alpha 193 remains the
 fallback while the package-only failure is investigated.
 
+The next packaging attempt at pushed `f3403901` again failed the same close
+override PTY (`/tmp/wide-alpha194-f3403901.log`), so no package was published.
+The failure screen still showed the backup-choice prompt after `x`. After
+that failure, five fresh serial pairs of the failed-exit-backup test followed
+by the failed-close-backup test passed (10/10, close cases 7.0–7.2 s) on the
+development test binary. This narrows the issue to an intermittent clean
+package execution condition, but does not classify it as harness or
+application. Stop repeating full package gates until a reproducer or
+instrumented event trace explains why the key is not reflected in the screen.
+
 ## Current checkpoint — Alpha 193 and regression gate
 
 Latest pushed commit is `c46d1dcf` (critical regression gate, package evidence

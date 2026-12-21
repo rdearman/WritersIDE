@@ -625,3 +625,9 @@ that operation as a demonstrated source of the delay but not explaining the
 package-only failure. Alpha 193 remains current; this backup close path is
 not considered regression-qualified for the newer revision until the clean
 package gate passes.
+
+The package gate at `f3403901` failed the same way; the exact package log is
+`/tmp/wide-alpha194-f3403901.log`. Five repeated serialized pairs of the
+failed-exit and failed-close backup PTYs passed 10/10 in the development
+tree. The discrepancy is still unclassified. Do not count these reruns as a
+clean-worktree package pass; Alpha 193 remains the current UAT package.
