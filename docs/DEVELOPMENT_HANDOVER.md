@@ -10067,3 +10067,19 @@ gate, not a pass and not yet proven to be only a harness problem. The test now
 reports sent character count, elapsed typing time, terminal tail, persisted
 manuscript, and a compact render/persistence trace if the failure recurs.
 Do not package Alpha 194 until an exact-source critical gate succeeds.
+
+## 21 December — structural cross-parent movement Undo/Redo
+
+Current source is based on `5a43c0cedcb2a1b05dab086902c2a91f05fe6b03` plus
+uncommitted cross-parent movement-history work. Structural Move Earlier/Later,
+Move To and level changes now use the persistent reorder journal for source
+and destination parent membership; this preserves the moved identity and its
+subtree and permits atomic Ctrl+Z/Ctrl+Y if no later structural operation
+conflicts. Verification: focused storage reopen/undo/redo test 1/1; production
+PTY cross-Section move plus rendered undo/redo 1/1 (9.18 s); full
+`story-storage --lib` T3 206/206; strict Clippy for story-storage, story-app
+and terminal passed. No T4 or human acceptance claimed. Collective movement
+across parent boundaries, atomic batch duplication/clipboard paste, and
+conversion undo/redo remain outstanding. Next: commit/push this increment,
+then resume collective structural operations and package at a coherent pushed
+checkpoint.

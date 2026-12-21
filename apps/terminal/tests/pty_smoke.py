@@ -13852,6 +13852,29 @@ def main():
             ):
                 raise AssertionError(f"Chapter Thirteen was not visible before Chapter Fourteen with its scene: {rows!r}")
 
+            undo_start = len(output)
+            os.write(master, b"\x1a")
+            if not wait_for_screen_fragments((b"Selected outline movement undone atomically",), undo_start, timeout=4.0):
+                raise AssertionError("Undo did not reverse the cross-parent Chapter move")
+            rows = terminal_snapshot(output, 24, 80)
+            order = {name: next((i for i, row in enumerate(rows) if name in row), None)
+                     for name in ("Part One", "Chapter Thirteen", "Part Two")}
+            if any(value is None for value in order.values()) or not (
+                order["Part One"] < order["Chapter Thirteen"] < order["Part Two"]
+            ):
+                raise AssertionError(f"Undo did not restore the Chapter to Part One: {rows!r}")
+            redo_start = len(output)
+            os.write(master, b"\x19")
+            if not wait_for_screen_fragments((b"Selected outline movement redone atomically",), redo_start, timeout=4.0):
+                raise AssertionError("Redo did not restore the cross-parent Chapter move")
+            rows = terminal_snapshot(output, 24, 80)
+            order = {name: next((i for i, row in enumerate(rows) if name in row), None)
+                     for name in ("Part Two", "Chapter Thirteen", "Chapter Fourteen")}
+            if any(value is None for value in order.values()) or not (
+                order["Part Two"] < order["Chapter Thirteen"] < order["Chapter Fourteen"]
+            ):
+                raise AssertionError(f"Redo did not restore the Chapter to Part Two: {rows!r}")
+
             # Reaching the end of a populated Section must cross into the next
             # empty Section; reversing from that empty destination must return
             # the chapter to the preceding Section without losing its subtree.

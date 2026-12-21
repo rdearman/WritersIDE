@@ -27020,7 +27020,8 @@ impl AppState {
             self.message = "No outline item in that direction".into();
             return Ok(());
         };
-        self.app.move_structural_node(node, parent, position)?;
+        self.app
+            .move_structural_node_with_history(node, parent, position)?;
         self.refresh()?;
         self.reveal_outline_ancestors(parent)?;
         self.selected = outline_rows(self)
@@ -27216,7 +27217,8 @@ impl AppState {
             return Ok(());
         };
         let position = self.app.next_structural_node_position(parent)?;
-        self.app.move_structural_node(id, parent, position)?;
+        self.app
+            .move_structural_node_with_history(id, parent, position)?;
         self.refresh()?;
         if let Some((_, included)) = selected_card {
             self.selected_card_chapter = Some((id, included));
@@ -31594,14 +31596,16 @@ impl AppState {
             .unwrap_or(true);
         let position = self.outline_destination_insertion_position(parent, Some(moving), None)?;
         match parent {
-            OutlineDestination::Book => self.app.move_structural_node(moving, None, position)?,
+            OutlineDestination::Book => self
+                .app
+                .move_structural_node_with_history(moving, None, position)?,
             OutlineDestination::Structural(parent) => {
                 self.app
-                    .move_structural_node(moving, Some(parent), position)?
+                    .move_structural_node_with_history(moving, Some(parent), position)?
             }
             OutlineDestination::Scene(parent) => self
                 .app
-                .move_structural_node_to_scene(moving, parent, position)?,
+                .move_structural_node_to_scene_with_history(moving, parent, position)?,
         }
         self.refresh()?;
         self.reveal_outline_destination(parent)?;

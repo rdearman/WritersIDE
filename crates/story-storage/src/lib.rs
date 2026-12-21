@@ -4504,8 +4504,32 @@ impl ProjectStore {
         self.move_node_to_outline_parent(id, destination, position)
     }
 
+    /// Move a structural item and journal the exact sibling-order change so
+    /// the author can undo or redo a cross-parent move as one operation.
+    pub fn move_node_with_history(
+        &mut self,
+        id: NodeId,
+        new_parent: Option<NodeId>,
+        position: u32,
+    ) -> Result<()> {
+        self.move_node_to_outline_parent_with_history(
+            id,
+            new_parent.map_or(OutlineParent::Book, OutlineParent::Structural),
+            position,
+        )
+    }
+
     pub fn move_node_to_scene(&mut self, id: NodeId, parent: SceneId, position: u32) -> Result<()> {
         self.move_node_to_outline_parent(id, OutlineParent::Scene(parent), position)
+    }
+
+    pub fn move_node_to_scene_with_history(
+        &mut self,
+        id: NodeId,
+        parent: SceneId,
+        position: u32,
+    ) -> Result<()> {
+        self.move_node_to_outline_parent_with_history(id, OutlineParent::Scene(parent), position)
     }
 
     fn move_node_to_outline_parent(
@@ -4564,6 +4588,128 @@ impl ProjectStore {
             )?;
             write_mixed_outline_order(&tx, old_parent.as_deref(), &src)?;
             write_mixed_outline_order(&tx, new_parent.as_deref(), &dst)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn move_node_to_outline_parent_with_history(
+        &mut self,
+        id: NodeId,
+        destination: OutlineParent,
+        position: u32,
+    ) -> Result<()> {
+        const ABSENT: i64 = i64::MAX;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let (old_node_parent, old_scene_parent): (Option<String>, Option<String>) = tx
+            .query_row(
+                "SELECT parent_id,parent_scene_id FROM structural_node WHERE id=?1 AND archived=0",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(id.to_string()))?;
+        let old_parent = old_scene_parent
+            .map(|parent| format!("scene:{parent}"))
+            .or(old_node_parent);
+        let new_parent = outline_parent_key(destination);
+        let moving_item = MixedOutlineItem::Structural(id.to_string());
+        let before_source = query_mixed_outline_siblings(&tx, old_parent.as_deref())?;
+        let mut after_source = before_source.clone();
+        let source_index = after_source
+            .iter()
+            .position(|item| item == &moving_item)
+            .ok_or_else(|| StorageError::NotFound(id.to_string()))?;
+        after_source.remove(source_index);
+        let same_parent = old_parent == new_parent;
+        let before_destination = if same_parent {
+            before_source.clone()
+        } else {
+            query_mixed_outline_siblings(&tx, new_parent.as_deref())?
+        };
+        let mut after_destination = if same_parent {
+            after_source.clone()
+        } else {
+            before_destination.clone()
+        };
+        if position as usize > after_destination.len() {
+            return Err(StorageError::Invalid(
+                "position beyond sibling count".into(),
+            ));
+        }
+        after_destination.insert(position as usize, moving_item.clone());
+        if same_parent && after_destination == before_source {
+            tx.commit()?;
+            return Ok(());
+        }
+
+        let operation_id = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO structural_reorder_operation(id,created_at) VALUES(?1,?2)",
+            params![operation_id.to_string(), now()],
+        )?;
+        let record_group = |parent: Option<&str>,
+                            before: &[MixedOutlineItem],
+                            after: &[MixedOutlineItem]|
+         -> Result<()> {
+            let parent_key = parent.unwrap_or("book");
+            for item in before.iter().chain(after.iter()) {
+                let (kind, item_id) = match item {
+                    MixedOutlineItem::Structural(item_id) => ("structural", item_id),
+                    MixedOutlineItem::Scene(item_id) => ("scene", item_id),
+                };
+                let before_position = before
+                    .iter()
+                    .position(|candidate| candidate == item)
+                    .map_or(ABSENT, |index| index as i64);
+                let after_position = after
+                    .iter()
+                    .position(|candidate| candidate == item)
+                    .map_or(ABSENT, |index| index as i64);
+                if before_position == ABSENT && after_position == ABSENT {
+                    continue;
+                }
+                tx.execute(
+                    "INSERT OR IGNORE INTO structural_reorder_item(operation_id,parent_key,item_kind,item_id,before_position,after_position) VALUES(?1,?2,?3,?4,?5,?6)",
+                    params![operation_id.to_string(), parent_key, kind, item_id, before_position, after_position],
+                )?;
+            }
+            Ok(())
+        };
+        record_group(
+            old_parent.as_deref(),
+            &before_source,
+            if same_parent {
+                &after_destination
+            } else {
+                &after_source
+            },
+        )?;
+        if !same_parent {
+            record_group(
+                new_parent.as_deref(),
+                &before_destination,
+                &after_destination,
+            )?;
+        }
+
+        if same_parent {
+            stage_mixed_outline_siblings(&tx, old_parent.as_deref())?;
+            write_mixed_outline_order(&tx, old_parent.as_deref(), &after_destination)?;
+        } else {
+            stage_mixed_outline_siblings(&tx, old_parent.as_deref())?;
+            let destination_staging = stage_mixed_outline_siblings(&tx, new_parent.as_deref())?;
+            let (node_parent, scene_parent) = match destination {
+                OutlineParent::Book => (None, None),
+                OutlineParent::Structural(parent) => (Some(parent.to_string()), None),
+                OutlineParent::Scene(parent) => (None, Some(parent.to_string())),
+            };
+            tx.execute(
+                "UPDATE structural_node SET parent_id=?2,parent_scene_id=?3,position=?4 WHERE id=?1",
+                params![id.to_string(), node_parent, scene_parent, destination_staging.saturating_add(1)],
+            )?;
+            write_mixed_outline_order(&tx, old_parent.as_deref(), &after_source)?;
+            write_mixed_outline_order(&tx, new_parent.as_deref(), &after_destination)?;
         }
         tx.commit()?;
         Ok(())
@@ -9618,23 +9764,46 @@ impl ProjectStore {
                 .or_default()
                 .push((kind, item, before, after));
         }
+        let mut restored_orders = Vec::new();
         for (parent_key, rows) in groups {
             let parent = if parent_key == "book" {
                 None
             } else {
                 Some(parent_key.as_str())
             };
-            let current = query_mixed_outline_siblings(&tx, parent)?;
-            if current.len() != rows.len() {
-                return Err(StorageError::RecoveryConflict(
-                    "Outline sibling membership changed since the recorded movement".into(),
-                ));
-            }
             let expected_position =
                 |row: &(String, String, i64, i64)| if redo { row.2 } else { row.3 };
             let target_position =
                 |row: &(String, String, i64, i64)| if redo { row.3 } else { row.2 };
-            let mut target = vec![None; rows.len()];
+            let current = query_mixed_outline_siblings(&tx, parent)?;
+            let expected_rows = rows
+                .iter()
+                .filter(|row| expected_position(row) != i64::MAX)
+                .count();
+            if current.len() != expected_rows {
+                return Err(StorageError::RecoveryConflict(
+                    "Outline sibling membership changed since the recorded movement".into(),
+                ));
+            }
+            let target_len = rows
+                .iter()
+                .map(target_position)
+                .filter(|position| *position != i64::MAX)
+                .max()
+                .map(|position| {
+                    usize::try_from(position)
+                        .ok()
+                        .filter(|position| *position < rows.len())
+                        .and_then(|position| position.checked_add(1))
+                        .ok_or_else(|| {
+                            StorageError::RecoveryConflict(
+                                "invalid Outline movement target position".into(),
+                            )
+                        })
+                })
+                .transpose()?
+                .unwrap_or(0);
+            let mut target = vec![None; target_len];
             for row in &rows {
                 let current_identity = match row.0.as_str() {
                     "structural" => MixedOutlineItem::Structural(row.1.clone()),
@@ -9645,22 +9814,34 @@ impl ProjectStore {
                         ));
                     }
                 };
-                let expected = usize::try_from(expected_position(row)).map_err(|_| {
-                    StorageError::RecoveryConflict("invalid Outline history position".into())
-                })?;
-                if current.get(expected) != Some(&current_identity) {
+                let expected_value = expected_position(row);
+                if expected_value != i64::MAX {
+                    let expected = usize::try_from(expected_value).map_err(|_| {
+                        StorageError::RecoveryConflict("invalid Outline history position".into())
+                    })?;
+                    if current.get(expected) != Some(&current_identity) {
+                        return Err(StorageError::RecoveryConflict(
+                            "Outline sibling order changed since the recorded movement".into(),
+                        ));
+                    }
+                } else if current.contains(&current_identity) {
                     return Err(StorageError::RecoveryConflict(
-                        "Outline sibling order changed since the recorded movement".into(),
+                        "Outline item appears in an unexpected parent since the recorded movement"
+                            .into(),
                     ));
                 }
-                let position = usize::try_from(target_position(row)).map_err(|_| {
-                    StorageError::RecoveryConflict("invalid Outline history position".into())
-                })?;
-                if position >= target.len() || target[position].replace(current_identity).is_some()
-                {
-                    return Err(StorageError::RecoveryConflict(
-                        "invalid Outline movement snapshot".into(),
-                    ));
+                let target_value = target_position(row);
+                if target_value != i64::MAX {
+                    let position = usize::try_from(target_value).map_err(|_| {
+                        StorageError::RecoveryConflict("invalid Outline history position".into())
+                    })?;
+                    if position >= target.len()
+                        || target[position].replace(current_identity).is_some()
+                    {
+                        return Err(StorageError::RecoveryConflict(
+                            "invalid Outline movement snapshot".into(),
+                        ));
+                    }
                 }
             }
             let target = target
@@ -9669,7 +9850,17 @@ impl ProjectStore {
                 .ok_or_else(|| {
                     StorageError::RecoveryConflict("incomplete Outline movement snapshot".into())
                 })?;
+            restored_orders.push((parent_key, target));
+        }
+        // Stage every affected parent before writing any restored order. This
+        // prevents a cross-parent move from colliding with the item's current
+        // unique position while it is being transferred back.
+        for (parent_key, _) in &restored_orders {
+            let parent = (parent_key != "book").then_some(parent_key.as_str());
             stage_mixed_outline_siblings(&tx, parent)?;
+        }
+        for (parent_key, target) in restored_orders {
+            let parent = (parent_key != "book").then_some(parent_key.as_str());
             write_mixed_outline_order(&tx, parent, &target)?;
         }
         tx.execute(
@@ -27828,6 +28019,86 @@ mod tests {
             reopened.latest_structural_reorder(false).unwrap(),
             Some(operation)
         );
+    }
+
+    #[test]
+    fn cross_parent_structural_move_undo_redo_restores_parent_and_sibling_order() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Cross-parent Move History");
+        let mut store = ProjectStore::create(&project, "Cross-parent Move History").unwrap();
+        let first_section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let second_section = store
+            .create_node(None, NodeKind::Section, "Part Two", 1)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(first_section), NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Opening").unwrap();
+        store
+            .move_node_with_history(chapter, Some(second_section), 0)
+            .unwrap();
+        let operation = store.latest_structural_reorder(false).unwrap().unwrap();
+        assert_eq!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .parent_id,
+            Some(second_section)
+        );
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        reopened.undo_structural_reorder(operation).unwrap();
+        let moved_back = reopened
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|node| node.id == chapter)
+            .unwrap();
+        assert_eq!(moved_back.parent_id, Some(first_section));
+        assert_eq!(moved_back.position, 0);
+        assert_eq!(
+            reopened
+                .list_scene_placement_summaries(false)
+                .unwrap()
+                .iter()
+                .find(|placement| placement.scene_id == scene)
+                .unwrap()
+                .parent_id,
+            Some(chapter)
+        );
+        reopened.redo_structural_reorder(operation).unwrap();
+        assert_eq!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .parent_id,
+            Some(second_section)
+        );
+        reopened
+            .create_node(Some(second_section), NodeKind::Chapter, "Later addition", 1)
+            .unwrap();
+        assert!(reopened.undo_structural_reorder(operation).is_err());
+        assert_eq!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .parent_id,
+            Some(second_section),
+            "conflicting changes must leave the moved subtree in place"
+        );
+        reopened.validate().unwrap();
     }
 
     #[test]

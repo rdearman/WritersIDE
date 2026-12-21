@@ -70,6 +70,19 @@ waited for the rendered initial-project saved state. The failure is classified
 as PTY startup synchronization, not a confirmed import defect. No T4 or human
 acceptance is claimed.
 
+**Cross-parent movement history increment (21 December 2026):** Structural
+Move Earlier/Later, Move To and promote/demote now journal before/after
+membership for both source and destination sibling sets. Ctrl+Z and Ctrl+Y
+restore the parent and mixed sibling ordering together; replay rejects a
+membership or position conflict atomically. A storage test verifies parent,
+descendant Scene identity and ordering across reopen/undo/redo. The production
+cross-Section PTY verifies rendered placement after the actual Shift+Down,
+Ctrl+Z and Ctrl+Y sequence; it passed 1/1 (9.18s). `story-storage` T3 passed
+206/206; strict Clippy for story-storage, story-app and terminal passed.
+Collective cross-parent movement remains outstanding. Batch duplication/copy
+paste still use per-root transactions, and conversion undo/redo remains
+outstanding. Human acceptance is pending.
+
 **Current implementation checkpoint (21 December 2026):** Selected Outline rows
 (Scenes, Chapters and Sections) move one sibling position as a group through
 Shift+Up/Down, preserving selected order and mixed sibling identities. Schema

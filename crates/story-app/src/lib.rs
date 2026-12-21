@@ -2429,6 +2429,14 @@ impl WriterApp {
     ) -> Result<()> {
         Ok(self.store.move_node(node, parent, position)?)
     }
+    pub fn move_structural_node_with_history(
+        &mut self,
+        node: NodeId,
+        parent: Option<NodeId>,
+        position: u32,
+    ) -> Result<()> {
+        Ok(self.store.move_node_with_history(node, parent, position)?)
+    }
     pub fn move_structural_node_to_scene(
         &mut self,
         node: NodeId,
@@ -2436,6 +2444,16 @@ impl WriterApp {
         position: u32,
     ) -> Result<()> {
         Ok(self.store.move_node_to_scene(node, parent, position)?)
+    }
+    pub fn move_structural_node_to_scene_with_history(
+        &mut self,
+        node: NodeId,
+        parent: SceneId,
+        position: u32,
+    ) -> Result<()> {
+        Ok(self
+            .store
+            .move_node_to_scene_with_history(node, parent, position)?)
     }
     pub fn move_outline_selection_one_position(
         &mut self,
