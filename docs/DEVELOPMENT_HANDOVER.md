@@ -16,6 +16,15 @@ added to the package-critical gate. This is current uncommitted work; it does
 not cover cross-parent collective movement or atomic Undo/Redo for
 duplication, conversion or Move To. Human acceptance remains outstanding.
 
+The base movement/history milestone is pushed as `800effe2` (full revision
+obtainable with `git rev-parse HEAD`). `story-storage` T3 passed 205/205, and
+the serial package-critical production gate passed all 31 listed journeys on
+that revision, including selected Scene movement with Ctrl+Z/Ctrl+Y and
+existing cross-parent movement. A follow-up worktree change routes ordinary
+single Scene/Chapter sibling movement through the same history operation; its
+single-Scene production PTY and the existing cross-parent movement PTY pass.
+The follow-up has not yet been committed or included in the 31-case gate.
+
 ## Current worktree increment — bulk outline Undo/Redo
 
 The Alpha 167-27 gap is now addressed in current source: the production

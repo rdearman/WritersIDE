@@ -6091,6 +6091,49 @@ fn outline_shift_down_moves_selected_scenes_as_one_group_through_the_production_
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_single_scene_movement_undo_redo_uses_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Single Outline Move");
+    let mut app = WriterApp::create_project(&project, "Single Outline Move").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let second = app.create_scene(chapter, "Scene Two", 1).unwrap();
+    let third = app.create_scene(chapter, "Scene Three", 2).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("outline-scene-single-move")
+        .output()
+        .expect("move one ungrouped Scene through the production terminal UI");
+    assert!(
+        result.status.success(),
+        "single Scene movement PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let scenes = reopened.list_scenes(false).unwrap();
+    assert_eq!(
+        scenes
+            .iter()
+            .map(|scene| scene.scene.id)
+            .collect::<Vec<_>>(),
+        [second, first, third]
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_ctrl_c_ctrl_v_copies_multiple_selected_scenes_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

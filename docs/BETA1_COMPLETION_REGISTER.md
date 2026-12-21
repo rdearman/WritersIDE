@@ -13,6 +13,13 @@ threads, including migration/back-up regressions. Current changes are
 uncommitted and not human accepted. Cross-parent collective movement and one-step history for
 duplication, conversion and explicit Move To remain outstanding.
 
+The base increment is pushed at `800effe2`. Full `story-storage` T3 passed
+205/205 and the serial 31-workflow critical production gate passed 31/31 on
+that revision. A follow-up routes ordinary single Scene/Chapter sibling moves
+through the same persistent history path; a new single-Scene Ctrl+Z/Ctrl+Y
+PTY passes, as does the existing cross-parent movement PTY. This follow-up is
+uncommitted and has not yet been rerun through the full critical gate.
+
 **Current implementation increment (21 December 2026):** Alpha 167-27's
 one-step Undo/Redo for generated bulk Chapter/Scene batches is implemented in
 the current uncommitted worktree. A schema-71 migration journals logical

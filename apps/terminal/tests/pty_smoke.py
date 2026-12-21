@@ -553,6 +553,7 @@ def main():
     editor_mouse_selection = modes == ["editor-mouse-selection"]
     outline_scene_multi_copy = modes == ["outline-scene-multi-copy-paste"]
     outline_scene_multi_move = modes == ["outline-scene-multi-move"]
+    outline_scene_single_move = modes == ["outline-scene-single-move"]
     chapter_removal = modes in (
         ["chapter-removal"],
         ["chapter-removal-target"],
@@ -15874,6 +15875,42 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after collective Scene movement")
             print("PTY collective Scene movement passed through Ctrl+Space and Shift+Down.")
+            return
+
+        if outline_scene_single_move:
+            choose_pane_view(1, "Outline")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("Switch View did not open the Outline")
+            if not move_outline_selection_to_title("Scene One"):
+                raise AssertionError("the first Scene was not visible for movement")
+            move_start = len(output)
+            os.write(master, b"\x1b[1;2B")  # Shift+Down with no multi-selection.
+            if not wait_for_screen_fragments(
+                (b"Moved Scene later among mixed outline siblings",), move_start, timeout=4.0
+            ):
+                raise AssertionError("single-row Shift+Down did not move the selected Scene")
+            undo_start = len(output)
+            os.write(master, b"\x1a")
+            if not wait_for_screen_fragments(
+                (b"Selected outline movement undone atomically",), undo_start, timeout=4.0
+            ):
+                raise AssertionError("Ctrl+Z did not undo the single-row Scene movement")
+            redo_start = len(output)
+            os.write(master, b"\x19")
+            if not wait_for_screen_fragments(
+                (b"Selected outline movement redone atomically",), redo_start, timeout=4.0
+            ):
+                raise AssertionError("Ctrl+Y did not redo the single-row Scene movement")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 6.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after single-row movement history")
+            print("PTY single-row Outline movement and Ctrl+Z/Ctrl+Y passed.")
             return
 
         if outline_scene_multi_copy:

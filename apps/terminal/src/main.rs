@@ -15419,12 +15419,10 @@ impl AppState {
             } else {
                 (current + 1 < siblings.len()).then_some(current + 1)
             };
-            if let Some(target_index) = target_index {
-                let destination_position = siblings[target_index].0;
-                self.move_scene_to_outline_destination(
-                    scene,
-                    outline_parent,
-                    destination_position,
+            if target_index.is_some() {
+                self.app.move_outline_selection_one_position(
+                    &[story_storage::OutlineItemIdentity::Scene(scene)],
+                    direction > 0,
                 )?;
                 self.refresh()?;
                 if self.workspace == Workspace::Outline {
@@ -15690,28 +15688,15 @@ impl AppState {
             .iter()
             .find(|node| node.id == chapter)
             .ok_or("scene chapter is missing from the outline")?;
-        let parent = selected.parent_id;
         let title = selected.title.clone();
-        let siblings = nodes
-            .iter()
-            .filter(|node| node.kind == "chapter" && node.parent_id == parent)
-            .collect::<Vec<_>>();
-        let index = siblings
-            .iter()
-            .position(|node| node.id == chapter)
-            .ok_or("chapter is missing from its parent")?;
-        let target = if direction < 0 {
-            index.checked_sub(1)
-        } else {
-            (index + 1 < siblings.len()).then_some(index + 1)
-        };
-        let Some(target) = target else {
+        let moved = self.app.move_outline_selection_one_position(
+            &[story_storage::OutlineItemIdentity::Structural(chapter)],
+            direction > 0,
+        )?;
+        if moved == 0 {
             self.message = "Chapter is already at this boundary · no change made".into();
             return Ok(());
-        };
-        let target_node = siblings[target];
-        self.app
-            .move_structural_node(chapter, parent, target_node.position)?;
+        }
         self.refresh()?;
         if let Some(scene) = selected_scene {
             self.select_scene_in_current_outliner(scene);
@@ -27092,11 +27077,17 @@ impl AppState {
         &mut self,
         move_down: bool,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        let Some((node, parent, position)) = self.mixed_structural_move_destination(move_down)
+        let Some((node, parent, _position)) = self.mixed_structural_move_destination(move_down)
         else {
             return Ok(false);
         };
-        self.app.move_structural_node(node, parent, position)?;
+        let moved = self.app.move_outline_selection_one_position(
+            &[story_storage::OutlineItemIdentity::Structural(node)],
+            move_down,
+        )?;
+        if moved == 0 {
+            return Ok(false);
+        }
         self.refresh()?;
         self.reveal_outline_ancestors(parent)?;
         self.selected = outline_rows(self)
