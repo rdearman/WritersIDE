@@ -9766,3 +9766,14 @@ updates are being committed separately. Human acceptance remains pending.
 
 A clean isolated `build_latest_uat.sh` attempt at pushed `544fafe4` rebuilt
 the PTY binary and passed `production_pty_requires_an_explicit_choice_when_exit_backup_fails`, then failed the close-failure PTY. `x` was received and the app entered `complete_project_close_transition`, but no transition-finished trace arrived before the existing four-second UI assertion timed out; the captured screen still showed the failure-choice modal. This is not yet classified as an app defect or harness timing defect. A focused current-tree rerun completed the same path in 560 ms total transition time (0 ms session checkpoint, 493 ms temporary start-project creation). Added opt-in stage timings around those synchronous close steps and changed this diagnostic PTY wait to 15 seconds because the isolated failure exceeded four seconds. The targeted case then passed, but that single pass does not establish the clean-worktree discrepancy is fixed. Alpha 193/current-test remains intact. Re-run the exact critical package gate before publishing a new UAT; retain the stage log on any repeat failure.
+
+A second isolated package attempt at `83c19c79` failed earlier in the same
+failed-close PTY, after Cancel Close and before the second menu overlay. The
+current terminal snapshot and output tail were blank, so the first diagnosis
+of a slow Close Anyway transition did not cover this failure. The test helper
+now includes an opt-in F10/`/` input trace in its readiness failure. A focused
+run passed (5.70 s) and showed F10 was received and handled after Cancel Close;
+this one run does not classify the isolated blank-screen episode. Keep both
+observations separate and use the next clean package gate to reproduce with
+input evidence. The P0 path is not declared stable, and no new package is
+published.

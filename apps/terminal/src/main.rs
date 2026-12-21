@@ -48134,9 +48134,10 @@ fn trace_backup_choice_key(
         key.code,
         KeyCode::Esc | KeyCode::Char('r' | 'R' | 'x' | 'X')
     );
+    let menu_key = matches!(key.code, KeyCode::F(10) | KeyCode::Char('/'));
     let quit_request =
         key.code == KeyCode::Char('q') && key.modifiers.contains(KeyModifiers::CONTROL);
-    if (!backup_choice && !quit_request)
+    if (!backup_choice && !quit_request && !menu_key)
         || (state.mode != Some('b') && !matches!(stage, "handled") && !quit_request)
     {
         return;

@@ -1395,11 +1395,18 @@ def main():
                 break
             read_for(0.05)
         else:
+            trace = (
+                open(backup_key_trace, encoding="utf-8").read()
+                if os.path.exists(backup_key_trace)
+                else "no backup/menu key trace"
+            )
             raise AssertionError(
                 f"menu overlay did not become visible before selecting {label!r}; screen: "
                 + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 + "; visible tail: "
                 + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                + "; backup/menu key trace: "
+                + repr(trace)
             )
 
         def selected_menu_item():

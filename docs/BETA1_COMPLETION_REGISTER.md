@@ -733,3 +733,11 @@ start project. Added opt-in stage tracing and a 15-second diagnostic wait; the
 focused test passed. This is unresolved intermittent behavior, not a proven
 product or harness fix. Do not publish a newer UAT until a clean package gate
 passes; Alpha 193 is preserved as fallback.
+
+A follow-up isolated package attempt after `83c19c79` failed before the second
+Close Project menu overlay: the rendered screen and PTY tail were blank after
+Cancel Close. Because F10 receipt was not captured in that attempt, the cause
+is unresolved. Test-only tracing now includes F10 and `/`; a focused rerun
+passed but does not clear the isolated failure. Keep the failed-backup close
+P0 human acceptance gate open and do not claim stable isolated packaging until
+a clean critical gate passes.
