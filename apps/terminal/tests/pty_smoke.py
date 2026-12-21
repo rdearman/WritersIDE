@@ -15940,15 +15940,15 @@ def main():
                 raise AssertionError("Ctrl+Space did not retain both selected Scenes")
             copy_start = len(output)
             os.write(master, b"\x03")
-            if not wait_for_screen_fragments((b"Copied 2 selected outline subtrees",), copy_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Copied 3 selected outline subtrees",), copy_start, timeout=3.0):
                 raise AssertionError("Ctrl+C did not copy both selected Scene documents")
             os.write(master, b"\x16")
-            if not wait_for_screen_fragments((b"Pasted 2 selected subtrees",), copy_start, timeout=7.0):
+            if not wait_for_screen_fragments((b"Pasted 3 selected subtrees",), copy_start, timeout=7.0):
                 raise AssertionError("Ctrl+V did not paste both selected Scene documents")
             duplicate_start = len(output)
             os.write(master, b"\x10document.duplicate-selected\r")
             if not wait_for_screen_fragments(
-                (b"Duplicated 2 selected top-level Outline item(s)",), duplicate_start, timeout=7.0
+                (b"Duplicated 3 selected top-level Outline item(s)",), duplicate_start, timeout=7.0
             ):
                 raise AssertionError(
                     "the production command palette did not duplicate both selected Scenes: "
@@ -15983,20 +15983,27 @@ def main():
             os.write(master, b"\x00")  # Ctrl+Space: add Part Four to the selection.
             if not wait_for_screen_fragments((b"2 selected structural item(s)",), timeout=3.0):
                 raise AssertionError("Ctrl+Space did not retain both selected subtrees")
+            os.write(master, b"\x1b[D")  # Collapse Part Four to expose the Book sibling.
+            read_for(0.25)
+            os.write(master, b"\x1b[B")  # Select the direct Book-level Chapter.
+            read_for(0.25)
+            os.write(master, b"\x00")  # Ctrl+Space: mix a Chapter with Sections.
+            if not wait_for_screen_fragments((b"3 selected structural item(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not retain the mixed structural selection")
             copy_start = len(output)
             os.write(master, b"\x03")
-            if not wait_for_screen_fragments((b"Copied 2 selected outline subtrees",), copy_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Copied 3 selected outline subtrees",), copy_start, timeout=3.0):
                 raise AssertionError("Ctrl+C did not copy both selected Outline subtrees")
             os.write(master, b"\x16")
-            if not wait_for_screen_fragments((b"Pasted 2 selected subtrees",), copy_start, timeout=7.0):
+            if not wait_for_screen_fragments((b"Pasted 3 selected subtrees",), copy_start, timeout=7.0):
                 raise AssertionError("Ctrl+V did not paste both fresh Outline subtrees")
             duplicate_start = len(output)
             os.write(master, b"\x10document.duplicate-selected\r")
             if not wait_for_screen_fragments(
-                (b"Duplicated 2 selected top-level Outline item(s)",), duplicate_start, timeout=7.0
+                (b"Duplicated 3 selected top-level Outline item(s)",), duplicate_start, timeout=7.0
             ):
                 raise AssertionError(
-                    "the Duplicate command did not duplicate both selected Section subtrees: "
+                    "the Duplicate command did not duplicate the mixed selected Section and Chapter subtrees: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             request_saved_quit()

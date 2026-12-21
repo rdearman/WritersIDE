@@ -15,6 +15,18 @@ journey passes 1/1 (12.06s); multiline synopsis clipboard journey passes 1/1
 this bounded UI change. Human acceptance is pending.
 
 
+## Latest focused regression results — 21 December 2026
+
+After `e95db920`, the production backup-failure exit, failed project-close
+choice, and combined external-conflict/Scratch-discard/quit PTYs passed 3/3.
+The bounded current UAT worktree also extends the multi-subtree Outline PTY to
+select two Sections and a direct Book Chapter together, copy/paste and
+Duplicate the three branches, then reopen and verify fresh identities and the
+Chapter's Scene prose; this exact production PTY passes 1/1 (8.62s). Formatting,
+Python syntax, diff checks and strict terminal Clippy pass. The expanded test
+is not yet committed. These are targeted results; no new T4 or human acceptance
+is claimed.
+
 ## Current implementation increment — collective Outline Duplicate
 
 The Outline Duplicate command now honours Ctrl+Space multi-selection using

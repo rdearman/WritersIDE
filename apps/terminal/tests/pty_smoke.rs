@@ -6221,6 +6221,17 @@ fn outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty(
         "Second selected branch prose.",
     )
     .unwrap();
+    let book_chapter = app.create_chapter(None, "Book-Level Chapter", 2).unwrap();
+    let book_scene = app
+        .create_scene(book_chapter, "Direct Book Scene", 0)
+        .unwrap();
+    let (_, book_scene_hash) = app.load_scene_text(book_scene).unwrap();
+    app.save_scene_text(
+        book_scene,
+        Some(&book_scene_hash),
+        "Direct Book chapter prose.",
+    )
+    .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -6243,8 +6254,8 @@ fn outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty(
     let nodes = reopened.list_structural_nodes().unwrap();
     assert_eq!(
         nodes.iter().filter(|node| node.parent_id.is_none()).count(),
-        6,
-        "Ctrl+V and Duplicate each copy both selected Section subtrees"
+        9,
+        "Ctrl+V and Duplicate each copy two Sections and one direct Book Chapter"
     );
     let duplicate = nodes
         .iter()
@@ -6256,6 +6267,24 @@ fn outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty(
         .find(|node| node.title == "Part Four (copy)")
         .expect("the second selected subtree is copied too");
     assert_ne!(second_duplicate.id, second_part);
+    let copied_book_chapter = nodes
+        .iter()
+        .find(|node| node.title == "Book-Level Chapter (copy)")
+        .expect("the selected direct Book Chapter is copied");
+    assert_ne!(copied_book_chapter.id, book_chapter);
+    let copied_book_scene = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .find(|record| record.chapter_id == Some(copied_book_chapter.id))
+        .expect("the copied Book Chapter retains its child Scene");
+    assert_eq!(
+        reopened
+            .load_scene_text(copied_book_scene.scene.id)
+            .unwrap()
+            .0,
+        "Direct Book chapter prose."
+    );
     let copied_chapter = nodes
         .iter()
         .find(|node| node.parent_id == Some(duplicate.id))
