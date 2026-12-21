@@ -705,6 +705,7 @@ struct AppState {
     // Outer None means unobserved; inner None records an observed missing file.
     session_revision: Option<Option<String>>,
     scratch_guard: Option<tempfile::TempDir>,
+    pending_close_start_screen: Option<PendingCloseStartScreen>,
     scenes: Vec<SceneRow>,
     removed_scene_rows: Vec<SceneRow>,
     scene_move_target: Option<SceneId>,
@@ -823,6 +824,12 @@ struct AppState {
     last_file_browser_directory: Option<PathBuf>,
     file_browser: Option<FileBrowserState>,
     grammar_worker: Option<GrammarBackgroundWorker>,
+}
+
+struct PendingCloseStartScreen {
+    receiver: mpsc::Receiver<Result<(WriterApp, tempfile::TempDir), String>>,
+    discarded_stage: Option<PathBuf>,
+    started: Instant,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -11725,6 +11732,7 @@ impl AppState {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -36118,41 +36126,143 @@ impl AppState {
             self,
             Some(close_session_started.elapsed()),
         );
-        let discarded_stage =
-            is_staged_project(self.app.project_root()).then(|| self.app.project_root().to_owned());
-        let _closed_scratch_guard = self.scratch_guard.take();
-        let scratch = tempfile::Builder::new()
-            .prefix("writers-ide-startup-")
-            .tempdir()?;
-        let path = scratch.path().join("Temporary Start Project");
         trace_backup_transition("close-start-project-create-start", self, None);
         let start_project_started = Instant::now();
-        let app = WriterApp::create_project(&path, "Temporary Start Project")?;
-        trace_backup_transition(
-            "close-start-project-create-finished",
-            self,
-            Some(start_project_started.elapsed()),
-        );
-        let tutorial_preferences_path = self.tutorial_preferences_path.clone();
-        let last_file_browser_directory = self.last_file_browser_directory.clone();
-        let tutorial_active = onboarding::load(&tutorial_preferences_path)
-            .ok()
-            .is_some_and(|preferences| preferences.active_tutorial.is_some());
-        let mut next = Self::new(app, self.function_bindings.clone());
-        next.temporary_project = true;
-        next.scratch_guard = Some(scratch);
-        next.recent_projects_path = self.recent_projects_path.clone();
-        next.last_file_browser_directory = last_file_browser_directory;
-        next.tutorial_preferences_path = tutorial_preferences_path;
-        next.command_bindings = self.command_bindings.clone();
-        next.context_command_bindings = self.context_command_bindings.clone();
-        next.help_panel = Some(welcome_panel(tutorial_active));
-        next.message = "Project closed · choose New Project, Open Project, Recent Projects, Import, or a tutorial".into();
-        *self = next;
-        if let Some(path) = discarded_stage.as_deref() {
-            self.cleanup_closed_temporary_project(path);
-        }
+        let discarded_stage =
+            is_staged_project(self.app.project_root()).then(|| self.app.project_root().to_owned());
+        let (sender, receiver) = mpsc::channel();
+        thread::Builder::new()
+            .name("wide-start-screen-project".into())
+            .spawn(move || {
+                let result = (|| {
+                    let scratch = tempfile::Builder::new()
+                        .prefix("writers-ide-startup-")
+                        .tempdir()
+                        .map_err(|error| error.to_string())?;
+                    let path = scratch.path().join("Temporary Start Project");
+                    let app = WriterApp::create_project(&path, "Temporary Start Project")
+                        .map_err(|error| error.to_string())?;
+                    Ok((app, scratch))
+                })();
+                let _ = sender.send(result);
+            })?;
+        self.pending_close_start_screen = Some(PendingCloseStartScreen {
+            receiver,
+            discarded_stage,
+            started: start_project_started,
+        });
+        self.help_panel = Some(HelpPanel {
+            title: "Closing Project".into(),
+            lines: vec![
+                "Preparing a clean start screen…".into(),
+                "Esc cancels closing and keeps the current project open.".into(),
+                "Ctrl+Q exits WIDE while this preparation continues.".into(),
+            ],
+            scroll: 0,
+        });
+        self.message =
+            "Project close requested · preparing the start screen in the background".into();
         Ok(())
+    }
+
+    fn poll_pending_close_start_screen(&mut self) -> bool {
+        let completion = self
+            .pending_close_start_screen
+            .as_ref()
+            .map(|pending| pending.receiver.try_recv());
+        match completion {
+            Some(Ok(Ok((app, scratch)))) => {
+                let pending = self
+                    .pending_close_start_screen
+                    .take()
+                    .expect("the completed close task remains registered");
+                trace_backup_transition(
+                    "close-start-project-create-finished",
+                    self,
+                    Some(pending.started.elapsed()),
+                );
+                let tutorial_preferences_path = self.tutorial_preferences_path.clone();
+                let last_file_browser_directory = self.last_file_browser_directory.clone();
+                let tutorial_active = onboarding::load(&tutorial_preferences_path)
+                    .ok()
+                    .is_some_and(|preferences| preferences.active_tutorial.is_some());
+                let mut next = Self::new(app, self.function_bindings.clone());
+                next.temporary_project = true;
+                next.scratch_guard = Some(scratch);
+                next.recent_projects_path = self.recent_projects_path.clone();
+                next.last_file_browser_directory = last_file_browser_directory;
+                next.tutorial_preferences_path = tutorial_preferences_path;
+                next.command_bindings = self.command_bindings.clone();
+                next.context_command_bindings = self.context_command_bindings.clone();
+                next.help_panel = Some(welcome_panel(tutorial_active));
+                next.message = "Project closed · choose New Project, Open Project, Recent Projects, Import, or a tutorial".into();
+                *self = next;
+                if let Some(path) = pending.discarded_stage.as_deref() {
+                    self.cleanup_closed_temporary_project(path);
+                }
+                true
+            }
+            Some(Ok(Err(error))) => {
+                if let Some(pending) = self.pending_close_start_screen.as_ref() {
+                    trace_backup_transition(
+                        "close-start-project-create-failed",
+                        self,
+                        Some(pending.started.elapsed()),
+                    );
+                }
+                self.pending_close_start_screen = None;
+                self.help_panel = None;
+                self.abandon_unsaved_project_changes = false;
+                self.message =
+                    format!("Project remains open; WIDE could not prepare a start screen: {error}");
+                true
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                if let Some(pending) = self.pending_close_start_screen.as_ref() {
+                    trace_backup_transition(
+                        "close-start-project-create-disconnected",
+                        self,
+                        Some(pending.started.elapsed()),
+                    );
+                }
+                self.pending_close_start_screen = None;
+                self.help_panel = None;
+                self.abandon_unsaved_project_changes = false;
+                self.message =
+                    "Project remains open; start-screen preparation ended unexpectedly".into();
+                true
+            }
+            Some(Err(mpsc::TryRecvError::Empty)) | None => false,
+        }
+    }
+
+    fn cancel_pending_project_close(&mut self) {
+        if let Some(pending) = self.pending_close_start_screen.as_ref() {
+            trace_backup_transition(
+                "close-start-project-create-cancelled",
+                self,
+                Some(pending.started.elapsed()),
+            );
+        }
+        self.pending_close_start_screen = None;
+        self.help_panel = None;
+        self.abandon_unsaved_project_changes = false;
+        self.message = "Project close cancelled · the current project remains open".into();
+    }
+
+    fn exit_while_project_close_pending(&mut self) {
+        if let Some(pending) = self.pending_close_start_screen.as_ref() {
+            trace_backup_transition(
+                "close-start-project-create-abandoned-for-exit",
+                self,
+                Some(pending.started.elapsed()),
+            );
+        }
+        self.pending_close_start_screen = None;
+        self.help_panel = None;
+        self.abandon_unsaved_project_changes = true;
+        self.quit_requested = true;
+        self.message = "Exiting WIDE; start-screen preparation was cancelled".into();
     }
 
     fn cleanup_closed_temporary_project(&mut self, path: &Path) {
@@ -48803,6 +48913,9 @@ fn run(
     let mut mouse_capture_enabled = false;
     loop {
         let initial_message = s.message.clone();
+        if s.poll_pending_close_start_screen() {
+            needs_redraw = true;
+        }
         if let Some(previous) = diagnostic_iteration.as_mut() {
             diagnostics::loop_delay(previous.elapsed());
             *previous = Instant::now();
@@ -49488,10 +49601,21 @@ fn run(
             }
         }
         s.tick_challenge()?;
+        if s.pending_close_start_screen.is_some() {
+            // The close decision has already chosen which recovery state is
+            // retained. A periodic checkpoint of the old AppState while the
+            // start screen is prepared could recreate a draft explicitly
+            // discarded moments earlier.
+            autosave_deadline = None;
+            autosave_max_deadline = None;
+            session_save_deadline = None;
+            session_save_max_deadline = None;
+        }
         // A backup worker verifies the copied files against the live project.
         // Keep scheduled writes out of that window so autosave cannot mutate
         // a manuscript or session file after the worker has copied it.
-        if automatic_backup_job.is_none()
+        if s.pending_close_start_screen.is_none()
+            && automatic_backup_job.is_none()
             && autosave_deadline.is_some_and(|deadline| Instant::now() >= deadline)
         {
             autosave_deadline = None;
@@ -49551,7 +49675,8 @@ fn run(
                 }
             }
         }
-        if automatic_backup_job.is_none()
+        if s.pending_close_start_screen.is_none()
+            && automatic_backup_job.is_none()
             && session_save_deadline.is_some_and(|deadline| Instant::now() >= deadline)
         {
             session_save_deadline = None;
@@ -69986,6 +70111,16 @@ fn handle_backup_failure_key(state: &mut AppState, key: KeyEvent) -> bool {
 }
 
 fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Error>> {
+    if s.pending_close_start_screen.is_some() {
+        match (k.code, k.modifiers) {
+            (KeyCode::Esc, _) => s.cancel_pending_project_close(),
+            (KeyCode::Char('q' | 'Q'), modifiers) if modifiers.contains(KeyModifiers::CONTROL) => {
+                s.exit_while_project_close_pending();
+            }
+            _ => {}
+        }
+        return Ok(false);
+    }
     // Backup failure choices are application-level safety controls. They must
     // remain operable even if a transient pane identity needs repair; these
     // keys cannot edit a fallback document.
@@ -78929,6 +79064,16 @@ mod tests {
         assert_eq!(state.mode, Some('z'));
         assert!(state.prompt.contains("Verifying project backup"));
         state.complete_project_close_transition().unwrap();
+        let close_deadline = Instant::now() + Duration::from_secs(10);
+        while state.pending_close_start_screen.is_some() && Instant::now() < close_deadline {
+            state.poll_pending_close_start_screen();
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            state.pending_close_start_screen.is_none(),
+            "{}",
+            state.message
+        );
         assert!(state.temporary_project);
         assert!(state.file_browser.is_none(), "{}", state.message);
         let reopened = WriterApp::open_project(destination).unwrap();
@@ -78937,6 +79082,44 @@ mod tests {
             reopened.load_scene_text(scene).unwrap().0,
             "Keep this temporary draft."
         );
+    }
+
+    #[test]
+    fn project_close_start_screen_preparation_can_be_cancelled_without_switching_projects() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Project");
+        let app = WriterApp::create_project(&project, "Project").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.complete_project_close_transition().unwrap();
+        assert!(state.pending_close_start_screen.is_some());
+
+        handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
+
+        assert!(state.pending_close_start_screen.is_none());
+        assert_eq!(state.app.project_root(), project.as_path());
+        assert!(state.message.contains("current project remains open"));
+        assert!(!state.quit_requested);
+    }
+
+    #[test]
+    fn application_can_request_exit_while_start_screen_preparation_is_pending() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Project");
+        let app = WriterApp::create_project(&project, "Project").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.complete_project_close_transition().unwrap();
+        assert!(state.pending_close_start_screen.is_some());
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+
+        assert!(state.pending_close_start_screen.is_none());
+        assert_eq!(state.app.project_root(), project.as_path());
+        assert!(state.quit_requested);
+        assert!(state.abandon_unsaved_project_changes);
     }
 
     #[test]
@@ -91386,6 +91569,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -104808,6 +104992,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -104969,6 +105154,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -105250,6 +105436,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -105415,6 +105602,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes,
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -105735,6 +105923,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -105900,6 +106089,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes,
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -108237,6 +108427,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes,
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -108619,6 +108810,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -113143,6 +113335,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes: scenes.into_iter().take(1).collect(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -113318,6 +113511,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -113545,6 +113739,7 @@ mod tests {
             project_persistence_failed: false,
             session_revision: None,
             scratch_guard: None,
+            pending_close_start_screen: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,

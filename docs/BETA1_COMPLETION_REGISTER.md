@@ -748,3 +748,14 @@ This differs from the post-Cancel blank-screen and close-transition failures.
 The test now captures process liveness/state and allows a bounded 30-second
 cold-start diagnostic window. The focused current-tree test passes, but isolated
 startup/close reliability is unresolved until a clean package gate completes.
+
+**Close-transition correction (working source after Alpha 193):** repeated
+process sampling showed the synchronous temporary-start-project creation could
+hold the terminal UI thread in I/O wait after Close Anyway. That work now runs
+in a background worker; Escape cancels while retaining the project, and Ctrl+Q
+can exit while preparation is pending. Session and manuscript checkpoints are
+suppressed during the pending transition to prevent restoring a discarded
+draft. Focused unit and three production close PTYs pass, including external
+conflict discard and a verified backup close. No full T4 or new package is
+claimed. Alpha 193 remains the T4-qualified snapshot; this correction awaits
+the serial critical package gate and human acceptance.

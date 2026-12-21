@@ -9788,3 +9788,32 @@ failure branch now records child `waitid` and `/proc` state and waits a bounded
 passed in 6.16 seconds. Do not treat that focused pass as proof about a clean
 package. A new isolated gate must run before publishing; Alpha 193 remains the
 fallback.
+
+## 21 December — close-after-backup-failure responsiveness
+
+Repeated isolated production PTYs showed variable latency after an explicit
+`Close Anyway`: the UI-thread close transition synchronously created a fresh
+SQLite-backed temporary start project. Passing runs measured about 0.6–7.7 s;
+one run exceeded the PTY's 15 s wait, with the trace stopping inside project
+creation. Process sampling also observed the terminal in Linux uninterruptible
+I/O wait during a slow run. This was an application responsiveness problem in
+the close path, not evidence that the protected project files were overwritten.
+
+The close transition now starts temporary start-screen project creation on a
+background worker. The active event loop remains responsive: Escape cancels
+the close and retains the current project; Ctrl+Q exits while the worker is
+pending. Autosave and session checkpoints are suspended during that transition
+so they cannot recreate manuscript recovery which the author just discarded.
+A completed worker replaces project state only after the start project is
+ready; worker failure leaves the current project open.
+
+Focused verification on the current working source: pending-close Escape and
+Ctrl+Q unit tests pass; the temporary-project return unit passes; production
+PTYs pass for failed-backup close with Cancel/Close Anyway, conflicted Close
+Without Saving, and a normal verified backup before close. Formatting, strict
+terminal Clippy and diff checks pass. No T4 was run and no new UAT package was
+produced. Alpha 193 remains the exact T4 baseline at
+`970435f0342abc20ce8c47900f181affbb50d0fd`; this uncommitted change is not
+part of that package or its qualification. A deliberate slow-worker production
+PTY and human acceptance of the complete save/discard/close workflow remain
+open.

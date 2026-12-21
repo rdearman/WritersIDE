@@ -8422,6 +8422,7 @@ fn production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_ov
     eprintln!("backup close transition trace: {backup_key_trace}");
     assert!(backup_key_trace.contains("close-transition-start"));
     assert!(backup_key_trace.contains("close-transition-finished"));
+    assert!(backup_key_trace.contains("close-start-project-create-finished"));
     assert!(backup_key_trace.contains("received code=Char('x')"));
     assert!(backup_key_trace.contains(
         "handled code=Char('x') modifiers=KeyModifiers(0x0) mode=None close_prompt=false"
