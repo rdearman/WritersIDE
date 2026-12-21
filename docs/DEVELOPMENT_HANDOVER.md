@@ -9748,3 +9748,16 @@ The 23-workflow gate at `bd44d3c1` includes this journey and passed; the
 reconciliation now records that evidence while keeping current author UAT
 open. The original Alpha 167 binary is unavailable, so historical reproduction
 is not claimed.
+
+## 21 December — structural regression-gate coverage
+
+Expanded the package-critical gate from 23 to 25 exact production workflows to
+include Outline subtree Ctrl+C/Ctrl+V and structural Undo/Redo. Both new
+workflows passed individually, then the complete serial 25-case gate passed
+with zero failures. The copy/paste PTY verifies fresh subtree identities,
+parentage, synopsis, Scene descendant and exact prose after reopen. The Undo /
+Redo PTY verifies the author-facing structural removal history path. This does
+not verify one-step Undo/Redo of a 25-Chapter/75-Scene bulk insertion; that
+historical 167-27 requirement remains a coverage gap. The source test code at
+`50eaa5d9` was unchanged during the gate run; the gate-script and evidence
+updates are being committed separately. Human acceptance remains pending.

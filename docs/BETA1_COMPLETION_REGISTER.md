@@ -716,3 +716,11 @@ waits for the fixture content, and verifies Ctrl+Q event receipt through an
 opt-in trace. Failed-backup close and exit tests both pass individually and in
 the combined gate. Human UAT remains required for safe exit/discard behavior;
 this automated evidence does not close that acceptance gate. No T4 was run.
+
+The critical serial production gate was expanded to 25 workflows and passed
+with zero failures. It now includes actual Outline subtree Ctrl+C/Ctrl+V and
+structural Undo/Redo in addition to the earlier 23 workflows. The workflow
+assertions verify post-reopen structure/content for copy/paste and author-facing
+removal Undo/Redo. The 25×3 bulk-generation PTY still does not prove batch
+Undo/Redo; retain that explicit historical 167-27 coverage gap. Human
+acceptance remains separate.
