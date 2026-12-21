@@ -8417,6 +8417,10 @@ fn production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_ov
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
+    let backup_key_trace = std::fs::read_to_string(home.join("backup-choice-keys.log"))
+        .expect("the PTY records only backup-choice key receipt and modal state");
+    assert!(backup_key_trace.contains("received code=Char('x')"));
+    assert!(backup_key_trace.contains("handled code=Char('x') mode=None close_prompt=false"));
     assert!(!unsafe_destination.exists());
     let reopened = WriterApp::open_project(&project).unwrap();
     assert_eq!(

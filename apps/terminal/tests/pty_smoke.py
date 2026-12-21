@@ -700,6 +700,9 @@ def main():
             "SCREENDIR": os.path.join(isolated_home, "screen"),
         }
     )
+    backup_key_trace = os.path.join(isolated_home, "backup-choice-keys.log")
+    if backup_close_failure:
+        environment["WIDE_TEST_BACKUP_KEY_TRACE"] = backup_key_trace
     render_trace = os.path.join(isolated_home, "render-latency.json")
     if latency_probe:
         environment["WIDE_RENDER_TRACE"] = render_trace
@@ -8586,7 +8589,13 @@ def main():
             os.write(master, b"x")
             if not wait_for_screen_fragments((b"Project closed",), timeout=4.0):
                 raise AssertionError(
-                    "explicit Close Anyway did not return to the start screen; screen: "
+                    "explicit Close Anyway did not return to the start screen; key trace: "
+                    + repr(
+                        open(backup_key_trace, encoding="utf-8").read()
+                        if os.path.exists(backup_key_trace)
+                        else "no key event recorded"
+                    )
+                    + "; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x11")

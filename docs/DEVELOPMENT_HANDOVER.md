@@ -9606,3 +9606,13 @@ save/reopen restoration with
 11.47s). The gate has 19 workflows. This additional case passed individually
 on the same application source; the complete 19-case sequence has not yet
 been rerun.
+
+The 20-workflow critical gate passed serially in the working tree, but clean
+worktree packaging at `316e11dc`, `f3403901`, and `bdcc63a3` intermittently
+failed the failed-backup close PTY. An opt-in test-only trace now captures only
+Esc/r/x receipt and backup modal state. Its focused workflow passed 1/1 and
+asserted `x` reached the dispatcher and dismissed the modal. Formatting,
+strict terminal Clippy, Python syntax and diff checks passed. This narrows the
+diagnostic question but does not clear the clean-worktree failure; rerun the
+20-case gate and package smoke on the exact next commit before calling that
+gate green. Alpha 193 remains the regression-qualified fallback.

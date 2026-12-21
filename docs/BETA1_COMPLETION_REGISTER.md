@@ -640,3 +640,8 @@ failed-close backup PTY pass 1/1 each; strict terminal Clippy, formatting and
 diff checks pass. This does not yet explain the package-only intermittent
 failure. Run the complete critical gate and a clean-worktree package check at
 the new commit before claiming regression qualification.
+
+An opt-in test-only key trace records only Esc/r/x receipt and backup-modal
+state. The focused failed-close production PTY passed 1/1 and verified that
+`x` reached the dispatcher and dismissed the modal. The clean-worktree
+intermittent remains unresolved; Alpha 193 is still the qualified fallback.

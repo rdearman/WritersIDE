@@ -48103,6 +48103,33 @@ fn handle_interactive_key(state: &mut AppState, key: KeyEvent) -> bool {
     handle_interactive_result(state, result)
 }
 
+/// Opt-in PTY-only trace for the backup-failure choice path. It records no
+/// manuscript text or general printable keys; the trace exists to distinguish
+/// a missing terminal event from a modal-dispatch failure in a flaky test.
+fn trace_backup_choice_key(stage: &str, state: &AppState, key: KeyEvent) {
+    if !matches!(
+        key.code,
+        KeyCode::Esc | KeyCode::Char('r' | 'R' | 'x' | 'X')
+    ) || (state.mode != Some('b') && !matches!(stage, "handled"))
+    {
+        return;
+    }
+    let Some(path) = env::var_os("WIDE_TEST_BACKUP_KEY_TRACE").map(PathBuf::from) else {
+        return;
+    };
+    use std::io::Write;
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(
+            file,
+            "{stage} code={:?} mode={:?} close_prompt={} quit_requested={}",
+            key.code,
+            state.mode,
+            state.prompt.contains("Close Anyway"),
+            state.quit_requested
+        );
+    }
+}
+
 fn handle_interactive_result(
     state: &mut AppState,
     result: Result<bool, Box<dyn std::error::Error>>,
@@ -49069,7 +49096,9 @@ fn run(
                         && is_staged_project(s.app.project_root());
                     let previous_render_context = render_context_key(s);
                     let input_started = render_trace_path.as_ref().map(|_| Instant::now());
+                    trace_backup_choice_key("received", s, k);
                     let should_quit = handle_interactive_key(s, k);
+                    trace_backup_choice_key("handled", s, k);
                     if previous_mode == Some('b') {
                         match k.code {
                             KeyCode::Esc => {
