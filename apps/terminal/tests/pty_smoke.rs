@@ -6241,6 +6241,11 @@ fn outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty(
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let nodes = reopened.list_structural_nodes().unwrap();
+    assert_eq!(
+        nodes.iter().filter(|node| node.parent_id.is_none()).count(),
+        6,
+        "Ctrl+V and Duplicate each copy both selected Section subtrees"
+    );
     let duplicate = nodes
         .iter()
         .find(|node| node.title == "Part Three (copy)")

@@ -8,8 +8,9 @@ Selecting a parent and its descendant duplicates only the parent subtree; the
 existing single-item behavior remains. A production PTY selects two Scenes,
 copies/pastes them, invokes `document.duplicate-selected` through the actual
 command palette, then saves, quits and reopens to verify all six records and
-their prose. That PTY passes 1/1 (7.83s); the structural subtree copy/paste
-PTY passes 1/1 (6.76s), strict terminal Clippy passes, and formatting/diff
+their prose. That PTY passes 1/1 (7.83s); the structural subtree journey also
+duplicates two selected Sections, then verifies six root items and copied
+descendants after reopen (1/1, 7.64s). Strict terminal Clippy passes, and formatting/diff
 checks pass. The existing multi-item duplication services still run one root
 at a time: an I/O failure after a successful root reports how many copies
 remain. Atomic batch duplication and one-step Undo/Redo remain outstanding.

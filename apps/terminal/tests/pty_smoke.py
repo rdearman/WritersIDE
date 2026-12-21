@@ -15979,6 +15979,15 @@ def main():
             os.write(master, b"\x16")
             if not wait_for_screen_fragments((b"Pasted 2 selected subtrees",), copy_start, timeout=7.0):
                 raise AssertionError("Ctrl+V did not paste both fresh Outline subtrees")
+            duplicate_start = len(output)
+            os.write(master, b"\x10document.duplicate-selected\r")
+            if not wait_for_screen_fragments(
+                (b"Duplicated 2 selected top-level Outline item(s)",), duplicate_start, timeout=7.0
+            ):
+                raise AssertionError(
+                    "the Duplicate command did not duplicate both selected Section subtrees: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             request_saved_quit()
             quit_deadline = time.monotonic() + 6.0
             finished_pid = 0
@@ -15988,7 +15997,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after outline subtree paste")
-            print("PTY multi-selection Outline copy/paste passed through Ctrl+C/Ctrl+V with both subtrees, identities, prose and hierarchy verified after reopen.")
+            print("PTY multi-selection Outline copy/paste and Duplicate passed through actual keys and palette.")
             return
 
         if bulk_recursive_outline:

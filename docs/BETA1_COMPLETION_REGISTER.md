@@ -6,9 +6,10 @@ Sections, pruning selected descendants when a selected ancestor already
 contains them. This reuses the existing subtree duplication services and
 stable identities. The production PTY selects two Scenes, performs Ctrl+C/V,
 invokes Duplicate through the command palette, then reopens and verifies six
-scenes and copied prose. Focused PTY: 1/1 (7.83s); structural subtree
-clipboard PTY: 1/1 (6.76s); strict terminal Clippy and format/diff checks
-pass. **Partial:** multiple roots still duplicate sequentially and are not
+scenes and copied prose. Focused PTY: 1/1 (7.83s); the structural subtree
+journey duplicates two selected Sections and verifies six root items and
+copied descendants after reopen (1/1, 7.64s). Strict terminal Clippy and
+format/diff checks pass. **Partial:** multiple roots still duplicate sequentially and are not
 atomic on an I/O error; batch duplication Undo/Redo remains outstanding.
 Human acceptance is open. The full critical gate has not been rerun after
 this increment.
