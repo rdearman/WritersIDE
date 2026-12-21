@@ -428,9 +428,11 @@ conflict/discard PTY passed 1/1 in 8.43 seconds and verifies external bytes
 remain unchanged and discarded recovery is cleared. The full three-pane
 outline/editor/clipboard author journey was then
 added to the gate and passed 1/1 in 124.46 seconds, including workspace
-restoration and persisted manuscript verification. The gate now runs 14
-cases. These focused additions do not constitute a new full T4 result or
-human acceptance.
+restoration and persisted manuscript verification. Repeated Find/Enter
+navigation plus save/reopen passed 1/1 in 4.51 seconds; the production
+Scrivener import/edit/reopen/DOCX compile journey passed 1/1 in 27.62 seconds
+with source fingerprint preservation. The gate now runs 16 cases. These
+focused additions do not constitute a new full T4 result or human acceptance.
 
 This is a living register. Update a row only with source/test/package evidence; do not infer human acceptance from automation.
 

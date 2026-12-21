@@ -9458,7 +9458,7 @@ source. T4 itself remains completed but not green: 1,640 passed, 2 deferred
 recursive-Scene failures, and 5 ignored, as detailed in the package evidence.
 No human acceptance is claimed.
 
-The reusable `tools/test_critical_regressions.sh` now runs 14 exact production
+The reusable `tools/test_critical_regressions.sh` now runs 16 exact production
 PTY workflows spanning backup/exit, combined external conflict and Scratch
 discard, Save All conflict, independent and three-pane workspaces, bulk
 hierarchy, subtree conversion, active formatting, spell correction, repeated
@@ -9469,9 +9469,12 @@ persisted manuscript verification. The Write-or-Die journey passed 1/1 in
 28.19 seconds, with two successive challenges and a maximum 6 ms draft
 checkpoint. The combined conflict/Scratch-discard journey passed 1/1 in 8.43
 seconds and verified unchanged external bytes and cleared discarded recovery.
-The 11-case base gate and all three additions have exact-source passing
+The 11-case base gate and all five additions have exact-source passing
 evidence; unchanged cases were not needlessly rerun. The base gate/package/CI
 integration were committed and pushed in `c46d1dcf`; the additions are in the
-current local increment. Alpha 193 retains exact-source full T4 evidence, but
-this later gate strengthening is not a new T4 result or human acceptance.
-Human acceptance remains pending.
+current local increment. It now additionally covers repeated Find/Enter
+navigation (passed 1/1 in 4.51 seconds, with save/reopen verification) and
+Scrivener import → edit → reopen → DOCX compile (passed 1/1 in 27.62 seconds,
+with the source fingerprint preserved). Alpha 193 retains exact-source full
+T4 evidence, but this later gate strengthening is not a new T4 result or human
+acceptance. Human acceptance remains pending.
