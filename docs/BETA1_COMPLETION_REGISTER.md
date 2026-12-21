@@ -414,9 +414,18 @@ The stale-focused-pane recovery guard unit test passes 1/1 at this source and
 proves the first ambiguous edit is discarded without modifying either the
 fallback or formerly focused document; this is not human acceptance.
 
-1. Continue with the highest-priority incomplete retained Beta 1 author workflow after checking current UAT comments; Alpha 166 is available for human testing, and independent work continues while that acceptance gate is open.
-2. Reconcile and verify the multi-pane authoring, character workspace, editor formatting/navigation, publication and data-safety flows against #105, #120 and #121.
-3. Keep the full T4 gate for Beta release preparation; correct material failures and preserve every human acceptance gate until explicitly accepted.
+1. Alpha 193 is available for human acceptance; its package records the complete T4 result and focused retests. Continue independent retained Beta 1 work while that gate is open.
+2. Keep P0 save/discard/backup recovery, pane/document identity, hierarchy, editor, character, proofreading and publication workflows under the exact-revision critical gate in `tools/test_critical_regressions.sh`.
+3. T4 on source `970435f0` is complete but not green: the two retained recursive-Scene failures are explicitly deferred by #120; the five ignored cases are itemised in Alpha 193. Repeat T4 only for Beta release qualification and preserve all human acceptance gates.
+
+**Critical package gate extension:** `tools/test_critical_regressions.sh` now
+includes the retained Write-or-Die Kamikaze production journey in addition to
+the 11 workflows previously passed on the Alpha 193 source. The new exact PTY
+`write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_production_pty`
+passed 1/1 in 28.19 seconds, covering repeated inactivity, resumed writing,
+re-armed penalties, two consecutive challenges, and persisted challenge
+records. Draft checkpoints measured at most 6 ms. The gate now runs 12 cases;
+this focused addition is not a new full T4 result or human acceptance.
 
 This is a living register. Update a row only with source/test/package evidence; do not infer human acceptance from automation.
 

@@ -16,8 +16,9 @@ Alpha UAT 193 is packaged from that exact application source at
 `test-builds/alpha-uat-193-970435f`; `test-builds/current-test` points to it.
 It contains `REGRESSION-RESULTS.md`, the full raw `REGRESSION-LOG.txt`, and a
 consolidated `UAT-CHECKLIST.md`. Package integrity and targeted launch/sample
-smokes passed. The 11-critical-workflow gate passes on the same source. Human
-acceptance remains separate and pending.
+smokes passed. The 11-workflow gate passed on the same source when Alpha 193
+was published; it has since been extended with a timed Write-or-Die journey.
+Human acceptance remains separate and pending.
 
 The historical failure inventory and workstream coverage map are in
 `docs/BETA1_COMPLETION_REGISTER.md`. The earlier 19-failure baseline was
@@ -9457,15 +9458,20 @@ source. T4 itself remains completed but not green: 1,640 passed, 2 deferred
 recursive-Scene failures, and 5 ignored, as detailed in the package evidence.
 No human acceptance is claimed.
 
-The reusable `tools/test_critical_regressions.sh` now runs 11 exact production
+The reusable `tools/test_critical_regressions.sh` now runs 12 exact production
 PTY workflows spanning backup/exit, Save All conflict, independent and
 three-pane workspaces, bulk hierarchy, subtree conversion, active formatting,
-spell correction, sustained typing/reopen, and publication heading/TOC. The
-UAT packager runs this gate for revisions containing the script; an exact
-revision-matched full T4 evidence record is accepted as stronger qualification
-for an older application source. CI's package job therefore fails if the
-current critical gate fails. Verification on the current application source:
-11/11 pass; Bash syntax, formatting and diff checks pass. Next: commit/push
-this gate and keep it as the required UAT package regression barrier, then
-continue retained Beta 1 defect and workflow work. Human acceptance is still
-pending.
+spell correction, repeated timed Write-or-Die inactivity and recovery,
+sustained typing/reopen, and publication heading/TOC. The added Write-or-Die
+production PTY passed 1/1 in 28.19 seconds, verified two successive challenges
+and repeated real inactivity penalties, with a maximum 6 ms draft checkpoint.
+The base gate and package/CI integration were committed and pushed in
+`c46d1dcf`; this 12th case is the new local extension. The UAT packager runs
+the gate for revisions containing the script, and CI fails the package job if
+the gate fails. The exact T4-tested source predates the base gate, so Alpha 193
+includes stronger exact-source full T4 evidence instead. The 11/11 base gate
+passed on source `970435f0`; this source's added Write-or-Die case also passes
+1/1, so all 12 gate cases have exact-source passing evidence without rerunning
+unchanged cases. Human acceptance remains pending. Next work is the
+highest-priority retained Beta 1 correction supported by current author
+evidence, without changing this regression-qualified application baseline.
