@@ -9644,3 +9644,27 @@ inclusion with descendant content preserved. Each targeted PTY passed 1/1 at
 `a82e403d`. This is regression-protection work, not a claim of human
 acceptance. The combined gate now has 23 cases and needs one full serial run at
 the commit containing this gate update.
+
+## 21 December — expanded historical Outliner regression gate
+
+At exact pushed revision `7f9bcf85`, the expanded serial production PTY gate
+`tools/test_critical_regressions.sh` passed all 23 workflows with zero
+failures. The additional Alpha 185 cases cover non-primary
+`Alt+Shift+Insert`, cross-Section `Shift+Arrow` movement, and Ctrl+Space
+container inclusion. The gate also covers P0 backup/exit, conflicts and Scratch
+discard, pane identity and three-pane workspaces, character and Scene
+Metadata, bulk outline generation, B33 conversion, formatting, Spell Check,
+Write-or-Die, Find/Replace, sustained typing/reopen, Scrivener import, and
+publication heading/TOC. Full output was observed from the command run; no
+workspace T4 was run at this checkpoint. The two deferred recursive-Scene
+failures and five ignored tests remain the recorded T4 baseline at `970435f0`.
+
+The failed-backup project-close PTY was repeated 10 times in a detached clean
+worktree at `a82e403d`; all passed. An earlier isolated run had two distinct
+intermittent failures, including one where `x` was received and the modal state
+cleared but `Project closed` was not visible within four seconds. The new trace
+records pending transition and override state; none of the 10 repeats
+reproduced the problem. The discrepancy is still classified as unresolved
+intermittent automation/application behavior, not fixed. Alpha 193 remains the
+only package with exact-source T4 evidence; human acceptance of its P0 behavior
+is pending.

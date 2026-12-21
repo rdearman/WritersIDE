@@ -660,3 +660,13 @@ Section/Chapter publication inclusion. Each production PTY passed individually
 at `a82e403d` (1/1 each, persisted outcomes checked). The updated 23-workflow
 combined gate must still be run at its committed revision before it is called
 green as a whole.
+
+**Expanded critical gate at `7f9bcf85`:** all 23 production PTY workflows
+passed serially. This added permanent coverage for the historically regressed
+non-primary Section shortcut, cross-Section Chapter movement, and structural
+Ctrl+Space inclusion. Exact-source T2 is green at this commit. Ten repeated
+clean-worktree runs of the P0 failed-backup close PTY at `a82e403d` passed,
+but earlier isolated failures remain unexplained. Do not close the P0 human
+acceptance gate or label the intermittent fully resolved. T4 remains the
+completed-but-not-green Alpha 193 baseline: 1,640 pass, 2 explicitly deferred
+recursive-Scene failures, 5 ignored.
