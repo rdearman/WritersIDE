@@ -31,10 +31,32 @@ tests=(
 )
 
 printf 'Critical production regression gate: %d exact PTY workflows\n' "${#tests[@]}"
+# Compile the PTY integration binary once, then run each named production
+# journey from that immutable executable. Reinvoking `cargo test` for every
+# case can trigger repeated package rebuilds and adds avoidable load between
+# timing-sensitive terminal workflows.
+test_binary=$(cargo test --locked -p writers-ide-terminal --test pty_smoke \
+  --no-run --message-format=json | python3 -c '
+import json, sys
+for line in sys.stdin:
+    try:
+        item = json.loads(line)
+    except json.JSONDecodeError:
+        continue
+    target = item.get("target", {})
+    if item.get("reason") == "compiler-artifact" and target.get("name") == "pty_smoke" and "test" in target.get("kind", []):
+        executable = item.get("executable")
+        if executable:
+            print(executable)
+')
+if [[ -z "$test_binary" || ! -x "$test_binary" ]]; then
+  echo 'Could not locate the compiled production PTY test binary.' >&2
+  exit 1
+fi
+
 for test_name in "${tests[@]}"; do
   printf '\n==> %s\n' "$test_name"
-  cargo test --locked -p writers-ide-terminal --test pty_smoke "$test_name" -- \
-    --exact --test-threads=1
+  "$test_binary" "$test_name" --exact --test-threads=1
 done
 
 printf '\nCritical production regression gate passed (%d workflows).\n' "${#tests[@]}"

@@ -26,20 +26,30 @@ returns a terminal-device error and is not a launch smoke result. A new
 incremental package should be built from the next coherent pushed checkpoint,
 with the same T4 evidence and the new focused test clearly separated.
 
-### Package-gate failures requiring follow-up
+### Package-gate investigation — 21 December 2026
 
-The first Alpha 194 packaging attempt stopped at the Scrivener import PTY;
-that exact test passed immediately when rerun alone (1/1, 27.90 s). The next
-package-gate attempt stopped at the failed project-close backup choice: the
-screen still showed `Close Anyway (x)` after the key was sent. That test passed
-alone (1/1, 14.90 s) and after the preceding backup-exit test (1/1, 6.99 s).
-The timing-sensitive harness now checks that the asynchronous prompt remains
-visible across another input poll before sending the override; the affected
-test passes 1/1 (7.29 s). The cause remains a prompt/readiness race hypothesis,
-not a proven application defect. Full 20-case gate is not yet verified on
-this fix. Logs are `/tmp/wide-alpha194-attempt2.log` and
-`/tmp/wide-alpha194-attempt3.log`; package publication remains blocked by the
-failed complete gate attempts, and Alpha 193 remains the current-test fallback.
+Initial package-gate runs on `6f70d8b7` failed intermittently in the Scrivener
+import and failed-backup close workflows. Each affected test passed in
+isolation; a serial 20-case run in the development tree subsequently passed.
+The existing extra prompt wait did not prevent another package-run failure.
+With diagnostics enabled, a package attempt failed earlier: the close command
+was dispatched but had no completion event before timeout, and the rendered
+File menu remained open. This is evidence of timing-sensitive production-PTY
+behavior under a clean isolated build, not proof that the earlier `x` was
+dropped or that the application is correct. Logs are
+`/tmp/wide-alpha194-attempt2.log`, `/tmp/wide-alpha194-attempt3.log`,
+`/tmp/wide-alpha194-attempt4.log`, and
+`/tmp/wide-alpha194-diagnostic-gate.log`; diagnostic JSONL is under
+`/tmp/wide-alpha194-gate-diagnostics/`.
+
+The critical runner has now been changed to compile its PTY test executable
+once and execute the 20 named serial workflows from that same binary, avoiding
+repeated Cargo rebuilds between workflows. The revised runner completed all
+20/20 workflows with zero failures; output is
+`/tmp/wide-critical-gate-once.log`. This is T2 package-critical verification,
+not T4. The fresh-worktree packaging gate still needs a successful run against
+the pushed runner revision before Alpha 194 can be published. Alpha 193 and
+`current-test` remain untouched as the verified fallback.
 
 ## Current checkpoint — Alpha 193 and regression gate
 
