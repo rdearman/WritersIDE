@@ -434,6 +434,12 @@ Scrivener import/edit/reopen/DOCX compile journey passed 1/1 in 27.62 seconds
 with source fingerprint preservation. The gate now runs 16 cases. These
 focused additions do not constitute a new full T4 result or human acceptance.
 
+**Integrated gate result:** the complete serial command
+`tools/test_critical_regressions.sh` passed 16/16 at commit `8f76ce38` with
+zero failures. Full output is `/tmp/wide-critical-gate-970435f-16.log`. The
+application source is unchanged from Alpha 193's T4-tested `970435f0`; this is
+not a new T4 result or human acceptance.
+
 This is a living register. Update a row only with source/test/package evidence; do not infer human acceptance from automation.
 
 

@@ -9471,10 +9471,16 @@ checkpoint. The combined conflict/Scratch-discard journey passed 1/1 in 8.43
 seconds and verified unchanged external bytes and cleared discarded recovery.
 The 11-case base gate and all five additions have exact-source passing
 evidence; unchanged cases were not needlessly rerun. The base gate/package/CI
-integration were committed and pushed in `c46d1dcf`; the additions are in the
-current local increment. It now additionally covers repeated Find/Enter
+integration were committed and pushed in `c46d1dcf`; the additions were pushed
+through `8f76ce38`. It also covers repeated Find/Enter
 navigation (passed 1/1 in 4.51 seconds, with save/reopen verification) and
 Scrivener import → edit → reopen → DOCX compile (passed 1/1 in 27.62 seconds,
 with the source fingerprint preserved). Alpha 193 retains exact-source full
 T4 evidence, but this later gate strengthening is not a new T4 result or human
 acceptance. Human acceptance remains pending.
+
+The complete 16-workflow critical gate passed serially at `8f76ce38`:
+`tools/test_critical_regressions.sh` (16/16, 0 failures). Full output is
+`/tmp/wide-critical-gate-970435f-16.log`. This revision changes only tests,
+package gate and records; the application source remains `970435f0`. This is
+the package-critical T2 gate, not a new T4 result and not human acceptance.
