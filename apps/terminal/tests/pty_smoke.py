@@ -18279,10 +18279,17 @@ def main():
                 read_for(0.12)
                 os.write(master, b"\r")
             else:
-                os.write(master, b"\t")
-                read_for(0.12)
-                os.write(master, b"\t")
-                read_for(0.12)
+                for focus_marker, field_name in (
+                    (b"[ Fiction ]", "Fiction book type"),
+                    (b"[ Create ]", "Create Project action"),
+                ):
+                    focus_start = len(output)
+                    os.write(master, b"\t")
+                    if not wait_for_screen_fragments((focus_marker,), focus_start, timeout=3.0):
+                        raise AssertionError(
+                            f"Tab did not visibly focus the {field_name}; screen: "
+                            + repr(terminal_snapshot(output, 24, 80))
+                        )
                 os.write(master, b"\r")
             expected_project_markers = (
                 (b"Created", b"Outline")

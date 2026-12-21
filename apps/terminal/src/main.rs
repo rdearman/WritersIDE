@@ -98312,7 +98312,10 @@ mod tests {
         assert!(rendered.contains("Issues"), "{rendered}");
         assert!(rendered.contains("Check the coastal map"), "{rendered}");
         assert!(rendered.contains("Verify tide records"), "{rendered}");
-        let selected_issue = rendered.find("Verify tide records").unwrap();
+        // Issues are rendered newest first. The pane's selection index is
+        // intentionally still 1 from the preceding Research workspace, so it
+        // selects the second visible issue (Check the coastal map).
+        let selected_issue = rendered.find("Check the coastal map").unwrap();
         assert_eq!(
             rendered[..selected_issue].matches('▸').count(),
             1,

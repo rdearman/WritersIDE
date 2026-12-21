@@ -9359,6 +9359,22 @@ deferred recursive-Scene PTY failures. Record any newly exposed failures and
 classify/correct them before repeating T4 on the resulting exact revision.
 Human acceptance, including Alpha 192 UAT, remains separate and open.
 
+The no-fail-fast rerun on `2c19cea5` completed every workspace test target.
+Aggregate: 1,638 passed, 4 failed, 5 ignored. Terminal unit target: 837 passed,
+1 failed, 4 ignored in 639.44s. Production PTY target: 252 passed, 3 failed,
+1 ignored in 5,318.22s. Two PTY failures are the same deferred recursive Scene
+tests. The unit failure was a stale assertion in
+`inactive_research_pane_renders_its_project_items`: Issues render newest first,
+and preserved selected index 1 highlights the second visible item, “Check the
+coastal map”, rather than “Verify tide records”. The assertion now checks the
+rendered second item and the focused unit passes 1/1. The fiction creation PTY
+failed once in the suite at its fixed 120ms Tab delays; its failure snapshot
+showed the title/type dialogue still open. The harness now waits for the
+actual highlighted `[ Fiction ]` and `[ Create ]` controls before Enter. This
+production workflow passes 3/3 isolated repeats (20.33s, 20.17s, 20.29s).
+Formatting, Python syntax and diff checks pass. These changes are not yet
+committed; a fresh full T4 is required after they are pushed.
+
 ## 20 December follow-up — inspection-failure exit and persistence regression
 
 The changed project-persistence test group now passes 43/43 on the current

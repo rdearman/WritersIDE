@@ -462,3 +462,22 @@ failure. The corrected harness test is not yet committed at this entry. The
 next exact-revision T4 must use `--no-fail-fast` to attempt all workspace
 targets, retain the two explicitly deferred failures, and expose any further
 failures before classification.
+
+### Completed no-fail-fast run and focused corrections
+
+The full serial no-fail-fast run on `2c19cea5` completed all workspace test
+targets: 1,638 passed, 4 failed, 5 ignored. Terminal unit tests were 837/1/4
+(pass/fail/ignored, 639.44s); production PTY tests were 252/3/1
+(5,318.22s). Failure details:
+
+| Test | Classification | Correction / evidence |
+|---|---|---|
+| `inactive_research_pane_renders_its_project_items` | Test expectation defect. The Issues list is newest-first; pane index 1 selects the second visible row, “Check the coastal map”. | Updated the rendered-row assertion; focused unit passes 1/1. |
+| `full_screen_terminal_creates_a_fiction_project_and_saves_a_scene_in_a_pty` | PTY synchronization weakness. Fixed sleeps did not establish the focus state before Enter; the suite snapshot retained the New Project dialogue. | Wait for rendered `[ Fiction ]` then `[ Create ]` before Enter; exact production PTY passes 3/3 (20.33s, 20.17s, 20.29s). |
+| `nested_scene_outline_is_visible_and_collapsible_through_the_production_pty` | Recursive Scene feature outside Beta 1 scope per #120. | Retain and report; no scope expansion. |
+| `nested_scene_subtree_removal_and_restore_work_through_a_real_pty` | Recursive Scene feature outside Beta 1 scope per #120. | Retain and report; no scope expansion. |
+
+The full-run log is `/tmp/wide-t4-2c19cea5.log`. Targeted corrections are
+currently uncommitted at the time of this note; after commit and push, run
+another complete serial no-fail-fast T4. Preserve and report the two deferred
+test failures unless a later author decision changes #120.
