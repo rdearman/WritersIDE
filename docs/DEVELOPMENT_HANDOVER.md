@@ -1,16 +1,23 @@
 # Beta 1 development handover — 21 December 2026
 
-## Current checkpoint — T4 completed on source `970435f0`
+## Current checkpoint — Alpha 193 and regression gate
 
-Latest pushed commit is `c043c5dc` (handover/register update); the exact
-application/test source qualified by T4 is parent revision
-`970435f0342abc20ce8c47900f181affbb50d0fd`. The serial full-workspace run
-completed all targets with `--no-fail-fast`: **1,640 passed, 2 failed, 5
-ignored**. Terminal unit tests were 838/0/4 and production PTYs 253/2/1.
-Both remaining failures are recursive-Scene PTYs, explicitly outside Beta 1
-scope in #120; they remain reported failures, so the full gate is completed
-but not green. Full log: `/tmp/wide-t4-970435f0.log`. Human acceptance remains
-separate and pending; Alpha 192 is still the latest UAT package.
+Latest pushed commit is `c46d1dcf` (critical regression gate, package evidence
+support, and updated handover/register). The exact application/test source
+qualified by the complete serial T4 is
+`970435f0342abc20ce8c47900f181affbb50d0fd`. All workspace targets completed
+with `--no-fail-fast`: **1,640 passed, 2 failed, 5 ignored**. Terminal unit
+tests were 838/0/4 and production PTYs 253/2/1. Both remaining failures are
+recursive-Scene PTYs, explicitly outside Beta 1 acceptance in #120; they remain
+reported failures, so T4 is complete but not green. Full log:
+`/tmp/wide-t4-970435f0.log`.
+
+Alpha UAT 193 is packaged from that exact application source at
+`test-builds/alpha-uat-193-970435f`; `test-builds/current-test` points to it.
+It contains `REGRESSION-RESULTS.md`, the full raw `REGRESSION-LOG.txt`, and a
+consolidated `UAT-CHECKLIST.md`. Package integrity and targeted launch/sample
+smokes passed. The 11-critical-workflow gate passes on the same source. Human
+acceptance remains separate and pending.
 
 The historical failure inventory and workstream coverage map are in
 `docs/BETA1_COMPLETION_REGISTER.md`. The earlier 19-failure baseline was
