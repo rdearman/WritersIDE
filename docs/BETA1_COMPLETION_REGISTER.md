@@ -425,7 +425,10 @@ source. The exact Write-or-Die PTY passed 1/1 in 28.19 seconds, covering
 repeated inactivity, resumed writing, re-armed penalties, two successive
 challenges and persisted records (draft checkpoints max 6 ms). The combined
 conflict/discard PTY passed 1/1 in 8.43 seconds and verifies external bytes
-remain unchanged and discarded recovery is cleared. The gate now runs 13
+remain unchanged and discarded recovery is cleared. The full three-pane
+outline/editor/clipboard author journey was then
+added to the gate and passed 1/1 in 124.46 seconds, including workspace
+restoration and persisted manuscript verification. The gate now runs 14
 cases. These focused additions do not constitute a new full T4 result or
 human acceptance.
 
