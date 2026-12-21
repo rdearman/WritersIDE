@@ -36108,9 +36108,16 @@ impl AppState {
                 "finish or save the active writing challenge before closing the project".into(),
             );
         }
+        trace_backup_transition("close-session-save-start", self, None);
+        let close_session_started = Instant::now();
         if !self.abandon_unsaved_project_changes {
             self.save_session()?;
         }
+        trace_backup_transition(
+            "close-session-save-finished",
+            self,
+            Some(close_session_started.elapsed()),
+        );
         let discarded_stage =
             is_staged_project(self.app.project_root()).then(|| self.app.project_root().to_owned());
         let _closed_scratch_guard = self.scratch_guard.take();
@@ -36118,7 +36125,14 @@ impl AppState {
             .prefix("writers-ide-startup-")
             .tempdir()?;
         let path = scratch.path().join("Temporary Start Project");
+        trace_backup_transition("close-start-project-create-start", self, None);
+        let start_project_started = Instant::now();
         let app = WriterApp::create_project(&path, "Temporary Start Project")?;
+        trace_backup_transition(
+            "close-start-project-create-finished",
+            self,
+            Some(start_project_started.elapsed()),
+        );
         let tutorial_preferences_path = self.tutorial_preferences_path.clone();
         let last_file_browser_directory = self.last_file_browser_directory.clone();
         let tutorial_active = onboarding::load(&tutorial_preferences_path)

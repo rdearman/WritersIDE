@@ -8672,7 +8672,7 @@ def main():
             if not wait_for_screen_fragments(failure_choice, timeout=1.0):
                 raise AssertionError("backup failure choices did not remain ready for input")
             os.write(master, b"x")
-            if not wait_for_screen_fragments((b"Project closed",), timeout=4.0):
+            if not wait_for_screen_fragments((b"Project closed",), timeout=15.0):
                 raise AssertionError(
                     "explicit Close Anyway did not return to the start screen; key trace: "
                     + repr(

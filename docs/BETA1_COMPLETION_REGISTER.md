@@ -724,3 +724,12 @@ assertions verify post-reopen structure/content for copy/paste and author-facing
 removal Undo/Redo. The 25×3 bulk-generation PTY still does not prove batch
 Undo/Redo; retain that explicit historical 167-27 coverage gap. Human
 acceptance remains separate.
+
+**Backup-close qualification follow-up:** an isolated package gate at `544fafe4`
+failed after Close Anyway reached the close transition but before its completion
+trace appeared within the prior four-second assertion. Focused current-tree
+measurement then completed in 560 ms, including 493 ms to create the temporary
+start project. Added opt-in stage tracing and a 15-second diagnostic wait; the
+focused test passed. This is unresolved intermittent behavior, not a proven
+product or harness fix. Do not publish a newer UAT until a clean package gate
+passes; Alpha 193 is preserved as fallback.

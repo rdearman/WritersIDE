@@ -9761,3 +9761,8 @@ not verify one-step Undo/Redo of a 25-Chapter/75-Scene bulk insertion; that
 historical 167-27 requirement remains a coverage gap. The source test code at
 `50eaa5d9` was unchanged during the gate run; the gate-script and evidence
 updates are being committed separately. Human acceptance remains pending.
+
+## 21 December — clean UAT package gate follow-up
+
+A clean isolated `build_latest_uat.sh` attempt at pushed `544fafe4` rebuilt
+the PTY binary and passed `production_pty_requires_an_explicit_choice_when_exit_backup_fails`, then failed the close-failure PTY. `x` was received and the app entered `complete_project_close_transition`, but no transition-finished trace arrived before the existing four-second UI assertion timed out; the captured screen still showed the failure-choice modal. This is not yet classified as an app defect or harness timing defect. A focused current-tree rerun completed the same path in 560 ms total transition time (0 ms session checkpoint, 493 ms temporary start-project creation). Added opt-in stage timings around those synchronous close steps and changed this diagnostic PTY wait to 15 seconds because the isolated failure exceeded four seconds. The targeted case then passed, but that single pass does not establish the clean-worktree discrepancy is fixed. Alpha 193/current-test remains intact. Re-run the exact critical package gate before publishing a new UAT; retain the stage log on any repeat failure.
