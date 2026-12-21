@@ -451,3 +451,26 @@ generated instruction before it can publish a bundle.
   change is in this frozen package; see `DEVELOPMENT_HANDOVER.md` in source.
 - Pane, persistence, import and publication human acceptance gates remain
   open. Automated checks do not constitute human acceptance.
+
+## Current post-Alpha 193 regression status — 21 December 2026
+
+- Alpha 193 remains the exact T4 baseline: 1,640 passed, 2 deferred
+  recursive-Scene failures, and 5 ignored. Those two failures are not counted
+  as passes; recursive Scene hierarchies are outside Beta 1 scope in #120.
+- Alpha 194 from `e6098994` is a T2 exploratory snapshot. Its gate ran 27
+  production PTY workflows and passed, but two generated summary lines
+  incorrectly said 19. The package is immutable; the handover records this
+  evidence erratum. Future package evidence derives the test count from the
+  gate output and preserves the complete critical-gate log.
+- After Alpha 194, Ctrl+Space selection of Section/Chapter containers and
+  selected-scene bulk status/planned-word workflows were added to the critical
+  gate. The 29-workflow gate passed on the latest test worktree. An earlier
+  combined run failed once in the three-pane journey and once in the planned
+  word clean-exit check; both pass in focused sequences/repetitions. The cause
+  is unclassified, and new terminal/child diagnostics are retained. See
+  `/tmp/wide-critical-29-final.log` and the development handover.
+- Atomic one-step Undo/Redo of the full 25-Chapter/75-Scene creation batch
+  remains an explicit P1 implementation and test gap (Alpha 167-27).
+- Human acceptance remains pending for backup/save/discard/quit, pane and
+  multi-select workflows; the automated regression results do not close those
+  gates. No T4 was run after the `970435f0` baseline.

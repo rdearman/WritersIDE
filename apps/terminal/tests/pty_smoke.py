@@ -1379,9 +1379,19 @@ def main():
             os.write(master, b"\x1b[C")
             following = wait_for_menu_category_change(current)
             if following is None or following == current:
+                try:
+                    child_info = os.waitid(
+                        os.P_PID, child_pid, os.WEXITED | os.WNOHANG | os.WNOWAIT
+                    )
+                    child_state = "still running" if child_info is None else (
+                        f"exited code={child_info.si_code} status={child_info.si_status}"
+                    )
+                except (ChildProcessError, OSError) as error:
+                    child_state = f"status unavailable: {error}"
                 raise AssertionError(
                     f"Right did not move the menu from {current!r}; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + f"; child: {child_state}; raw terminal tail: {bytes(output[-2400:])!r}"
                 )
             if following in visited:
                 break
@@ -17076,7 +17086,12 @@ def main():
                 timeout=3.0,
             ):
                 raise AssertionError("bulk planned-word edit did not complete")
-            request_saved_quit()
+            if not request_saved_quit():
+                raise AssertionError(
+                    "bulk planned-word workflow did not reach an exit/save decision; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + f"; raw terminal tail: {bytes(output[-2400:])!r}"
+                )
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -17084,7 +17099,21 @@ def main():
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("application did not exit cleanly after bulk planned-word edit")
+                try:
+                    child_info = os.waitid(
+                        os.P_PID, child_pid, os.WEXITED | os.WNOHANG | os.WNOWAIT
+                    ) if finished_pid == 0 else None
+                    child_state = "still running" if child_info is None else (
+                        f"exited code={child_info.si_code} status={child_info.si_status}"
+                    )
+                except (ChildProcessError, OSError) as error:
+                    child_state = f"status unavailable: {error}"
+                raise AssertionError(
+                    "application did not exit cleanly after bulk planned-word edit; "
+                    f"reaped_pid={finished_pid}, wait_status={status}, child={child_state}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + f"; raw terminal tail: {bytes(output[-2400:])!r}"
+                )
             print("PTY bulk planned-word workflow passed: selected scenes were updated through the Outline menu and saved.")
             return
 

@@ -21,11 +21,26 @@ pending.
 **Alpha 194 evidence erratum:** the bundle generator on `e6098994` had stale
 hard-coded “19” workflow counts in its manifest and verification summary,
 although the captured console run completed 27 workflows successfully. The
-package is left immutable. The packaging generator is being corrected to
-derive the count from gate output and retain `CRITICAL-REGRESSION-LOG.txt` in
-future bundles. Treat the actual 27-case result as verified from the runner
-output; use this handover for the correction rather than the stale count in
-Alpha 194’s two summary lines.
+package is left immutable. Commit `3cce84f1` corrects the packaging generator
+to derive the count from gate output and retain `CRITICAL-REGRESSION-LOG.txt`
+in future bundles; its focused test suite passed. Treat the actual 27-case
+result as verified from the runner output; use this handover for the
+correction rather than the stale count in Alpha 194’s two summary lines.
+
+Packaging evidence-generator correction is pushed as `3cce84f1`; its unit
+suite passed 17 tests with one historical package-retention test skipped.
+Worktree regression changes now add two direct container-selection/bulk-edit
+journeys to the critical gate and capture child status plus raw terminal tail
+for the intermittent planned-word exit failure. The resulting 29-workflow
+serial gate passed on the current application source (`e6098994`) and test
+tree; full output is `/tmp/wide-critical-29-final.log`. This remains T2, not
+T4. A preceding 29-case attempt failed once in the three-pane journey, and
+another failed once while the bulk planned-word workflow waited for process
+exit. The three-pane case passed alone and in the long-test pair; planned-word
+passed in an adjacent three-test sequence and five isolated repetitions. The
+failures are unclassified, so the new diagnostics are retained and no root
+cause is claimed. The 167-27 whole-batch structural Undo/Redo gap also remains
+explicitly open.
 
 The recent sustained-typing exact PTY run passed with 506 input/render samples,
 56 ms p95 and 92 ms maximum end-to-end latency; handler p95 was 5 ms, draw p95

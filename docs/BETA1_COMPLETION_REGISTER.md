@@ -814,9 +814,10 @@ remains pending.
 The Alpha 194 bundle summary accidentally retained hard-coded “19” workflow
 counts while the actual gate ran and passed 27. The package is immutable; its
 summary count is inaccurate, although the package run output recorded the
-27-case success. The tracked packaging generator is being fixed to parse the
+27-case success. Pushed correction `3cce84f1` makes the generator parse the
 actual gate count and include the complete critical gate log in future
-bundles. This does not alter Alpha 193 or its full T4 evidence.
+bundles. Its packaging-state tests pass 17/17 with one historical retired-
+package fixture skipped. This does not alter Alpha 193 or its full T4 evidence.
 
 The prior sustained typing gate failure remains a recorded intermittent event
 and was not erased by the later pass. On the successful current-source run,
@@ -824,3 +825,24 @@ instrumentation recorded 506 input/render samples (56 ms p95 and 92 ms max
 end-to-end; handler p95 5 ms, draw p95 43 ms, 11 autosaves, 45 ms max
 autosave). This is useful responsiveness evidence but not exhaustive
 large-project performance acceptance.
+
+### Additional retained Beta regression protection — 21 December 2026
+
+The current source already had production PTYs for Ctrl+Space multi-select of
+Sections/descendants and bulk editing of selected Scenes; these are now added
+to `tools/test_critical_regressions.sh` so Alpha 185's container-selection
+report (#124) is protected through visible workflow, not just unit state.
+Both additions passed individually. The complete 29-workflow serial T2 gate
+then passed on the exact worktree with log `/tmp/wide-critical-29-final.log`.
+An earlier run failed once in the three-pane workflow (empty rendered screen
+after menu navigation); that case passed alone and immediately after its
+longest predecessor. A later run failed once while the planned-word PTY waited
+for clean exit; the case passed in an adjacent three-test sequence and five
+consecutive isolated repetitions. These remain unclassified intermittent
+failures. The planned-word PTY now includes terminal-tail and child-process
+status diagnostics if it recurs. No T4 or human acceptance is claimed.
+
+The historical Alpha 167-27 gap is still outstanding: the 25 Chapter × 3
+Scene generation journey proves creation/persistence but does not prove one
+atomic Undo and Redo of the whole batch. Structural batch Undo/Redo must be
+implemented and covered before this P1 item is complete.
