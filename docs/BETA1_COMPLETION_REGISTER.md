@@ -83,6 +83,16 @@ Collective cross-parent movement remains outstanding. Batch duplication/copy
 paste still use per-root transactions, and conversion undo/redo remains
 outstanding. Human acceptance is pending.
 
+**Packaging gate setup correction (21 December 2026):** The first Alpha 195
+attempt failed before its close-backup assertions because that PTY had not
+suppressed first-run onboarding; the rendered screen was the Welcome chooser,
+not the project. Adding the lifecycle test to the existing onboarding-dismissal
+setup made the exact test pass 1/1 (6.04s). A rendered readiness check remains,
+so the workflow now fails with a useful screen snapshot if the project does
+not open. This was a test setup defect, not a reproduced close/backup
+application failure. The full critical packaging gate must still pass before
+Alpha 195 can publish.
+
 **Current implementation checkpoint (21 December 2026):** Selected Outline rows
 (Scenes, Chapters and Sections) move one sibling position as a group through
 Shift+Up/Down, preserving selected order and mixed sibling identities. Schema

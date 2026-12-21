@@ -668,6 +668,7 @@ def main():
         or dirty_find_navigation
         or desktop_paste
         or empty_scene_associations
+        or backup_close_failure
         or backup_close_cancel_pending
         or backup_exit_failure
     ):
@@ -8686,6 +8687,11 @@ def main():
             return
 
         if backup_close_failure:
+            if not wait_for_screen_fragments((b"Current Scene",), timeout=15.0):
+                raise AssertionError(
+                    "the failed-backup close workflow did not render its opened project before menu input; "
+                    "screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             failure_choice = (b"Retry Backup", b"Close Anyway", b"Cancel Close")
             os.write(master, b"\x1b[21~")  # File menu
             select_visible_menu_item("Close Project")

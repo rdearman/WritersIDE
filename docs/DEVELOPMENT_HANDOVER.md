@@ -10083,3 +10083,13 @@ across parent boundaries, atomic batch duplication/clipboard paste, and
 conversion undo/redo remain outstanding. Next: commit/push this increment,
 then resume collective structural operations and package at a coherent pushed
 checkpoint.
+
+The first Alpha 195 package attempt stopped at the failed-close-backup PTY.
+Its reconstructed screen showed the Welcome chooser, because that test mode
+was missing from the shared first-run onboarding dismissal setup. This is now
+classified as a PTY fixture setup defect: that exact case passes 1/1 (6.04 s)
+after adding the mode to onboarding setup. The helper also waits for the
+opened project before sending menu input and emits a screen snapshot if it
+does not appear. No application change was made for this failure. Packaging
+was not published on the failed attempt; rerun the critical gate on a clean
+package attempt before publishing Alpha 195.
