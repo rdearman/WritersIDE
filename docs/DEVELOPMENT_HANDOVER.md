@@ -18,6 +18,19 @@ and strict Clippy pass. This work is uncommitted and not human accepted yet.
 Other structural operations still need atomic Undo/Redo; this does not close
 the broader requirement.
 
+## Collective Outline clipboard follow-up
+
+Ctrl+C/V now captures all visible Ctrl+Space selections in the focused
+Outliner across Scene, Chapter and Section rows; selecting both a branch and
+its descendant copies only the ancestor subtree. Existing cursor-item
+fallback remains covered by a focused unit. Production PTYs exercise two
+selected Section subtrees and two selected Scenes, then reopen and verify
+fresh identities, hierarchy and exact prose. The Scene PTY passes 1/1 and the
+structural multi-selection PTY passes 1/1. The new Scene PTY was added to the
+critical regression script, but the full gate has not yet been rerun after
+this addition. Multi-item paste is sequential, not atomic; a failure reports
+the completed-copy count. Human acceptance remains pending.
+
 ## Current checkpoint — Alpha 193 baseline and Alpha 194 snapshot — 21 December 2026
 
 Alpha 193 remains the immutable full-workspace T4 baseline for exact source

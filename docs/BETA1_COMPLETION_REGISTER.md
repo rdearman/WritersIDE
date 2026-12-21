@@ -11,6 +11,19 @@ packaged or human accepted. Do not mark general atomic Undo/Redo complete:
 movement, duplication and subtree conversion remain without equivalent
 single-operation history coverage.
 
+**Collective Outline clipboard follow-up:** Ctrl+C/V now uses all visible
+pane-local Ctrl+Space selections of Scenes, Chapters and Sections, pruning a
+selected descendant when its ancestor subtree is also selected. Clipboard
+copy remains in Outline context; the normal manuscript clipboard path is
+unchanged. Production PTYs verify copying two selected Section subtrees and
+two selected Scene documents, with fresh identities, descendant content and
+exact prose checked after reopen. A focused unit preserves cursor-item
+fallback when no bulk selection exists. These focused tests pass and the
+new Scene case is included in the critical production gate. Multi-subtree
+paste uses existing per-root duplicate transactions sequentially; it reports
+a partial result if a later copy fails rather than claiming batch atomicity.
+Human acceptance remains pending.
+
 **Current regression-qualified application source:**
 `970435f0342abc20ce8c47900f181affbb50d0fd` (Alpha 193). Full serial T4 on
 that exact source completed with 1,640 passed, 2 failed and 5 ignored. Both

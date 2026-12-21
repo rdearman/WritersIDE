@@ -6028,6 +6028,61 @@ fn bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy
 
 #[cfg(target_os = "linux")]
 #[test]
+fn outline_ctrl_c_ctrl_v_copies_multiple_selected_scenes_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Outline Scene Clipboard Project");
+    let mut app = WriterApp::create_project(&project, "Outline Scene Clipboard").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let second = app.create_scene(chapter, "Scene Two", 1).unwrap();
+    for (scene, text) in [
+        (first, "First selected scene prose."),
+        (second, "Second selected scene prose."),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("outline-scene-multi-copy-paste")
+        .output()
+        .expect("copy and paste selected Scenes through the production terminal UI");
+    assert!(
+        result.status.success(),
+        "multi-Scene clipboard PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let scenes = reopened.list_scenes(false).unwrap();
+    assert_eq!(scenes.len(), 4);
+    let copied = scenes
+        .iter()
+        .filter(|scene| scene.scene.id != first && scene.scene.id != second)
+        .map(|scene| reopened.load_scene_text(scene.scene.id).unwrap().0)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        copied,
+        std::collections::BTreeSet::from([
+            "First selected scene prose.".to_owned(),
+            "Second selected scene prose.".to_owned(),
+        ])
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
@@ -6044,6 +6099,18 @@ fn outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty(
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "Prose in the copied subtree.")
         .unwrap();
+    let second_part = app.create_section("Part Four", 1).unwrap();
+    let second_chapter = app
+        .create_chapter(Some(second_part), "Chapter 8", 0)
+        .unwrap();
+    let second_scene = app.create_scene(second_chapter, "Scene 1", 0).unwrap();
+    let (_, second_hash) = app.load_scene_text(second_scene).unwrap();
+    app.save_scene_text(
+        second_scene,
+        Some(&second_hash),
+        "Second selected branch prose.",
+    )
+    .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -6069,6 +6136,11 @@ fn outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty(
         .find(|node| node.title == "Part Three (copy)")
         .expect("pasted subtree is persisted after reopen");
     assert_ne!(duplicate.id, part);
+    let second_duplicate = nodes
+        .iter()
+        .find(|node| node.title == "Part Four (copy)")
+        .expect("the second selected subtree is copied too");
+    assert_ne!(second_duplicate.id, second_part);
     let copied_chapter = nodes
         .iter()
         .find(|node| node.parent_id == Some(duplicate.id))
@@ -6085,6 +6157,24 @@ fn outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty(
     assert_eq!(
         reopened.load_scene_text(copied_scene.scene.id).unwrap().0,
         "Prose in the copied subtree."
+    );
+    let second_copied_chapter = nodes
+        .iter()
+        .find(|node| node.parent_id == Some(second_duplicate.id))
+        .expect("second copied Chapter has its new parent");
+    let second_copied_scene = reopened
+        .list_scenes(false)
+        .unwrap()
+        .into_iter()
+        .find(|candidate| candidate.chapter_id == Some(second_copied_chapter.id))
+        .expect("second selected subtree keeps its Scene");
+    assert_ne!(second_copied_scene.scene.id, second_scene);
+    assert_eq!(
+        reopened
+            .load_scene_text(second_copied_scene.scene.id)
+            .unwrap()
+            .0,
+        "Second selected branch prose."
     );
 }
 

@@ -778,7 +778,7 @@ struct AppState {
     pending_command_sequence: Option<PendingCommandSequence>,
     keybinding_manager: Option<KeybindingManagerState>,
     clipboard: String,
-    outline_clipboard: Option<OutlineClipboardItem>,
+    outline_clipboard: Option<Vec<OutlineClipboardItem>>,
     pending_terminal_clipboard: Option<String>,
     snippets: BTreeMap<String, String>,
     user_snippets: BTreeMap<String, String>,
@@ -14724,7 +14724,10 @@ impl AppState {
         &mut self,
         title: &str,
     ) -> Result<story_core::NodeId, Box<dyn std::error::Error>> {
-        let nodes = self.app.list_structural_nodes()?;
+        let nodes = self
+            .app
+            .list_structural_nodes()
+            .map_err(|error| error.to_string())?;
         let selection_workspace = self
             .focused_registered_pane()
             .map(|pane| pane.workspace)
@@ -14884,7 +14887,10 @@ impl AppState {
         &mut self,
         title: &str,
     ) -> Result<story_core::NodeId, Box<dyn std::error::Error>> {
-        let nodes = self.app.list_structural_nodes()?;
+        let nodes = self
+            .app
+            .list_structural_nodes()
+            .map_err(|error| error.to_string())?;
         let selection_workspace = self
             .focused_registered_pane()
             .map(|pane| pane.workspace)
@@ -31745,6 +31751,76 @@ impl AppState {
                 Ok(())
             }
         }
+    }
+
+    fn outline_items_for_clipboard_copy(&self) -> Result<Vec<OutlineClipboardItem>, String> {
+        let selected_nodes = self
+            .selected_structural_nodes
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let selected_scenes = self.selected_scenes.clone();
+        if selected_nodes.is_empty() && selected_scenes.is_empty() {
+            return Ok(match focused_outline_row(self) {
+                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => {
+                    vec![OutlineClipboardItem::Structural(id)]
+                }
+                Some(OutlineRow::Scene(id)) => vec![OutlineClipboardItem::Scene(id)],
+                _ => Vec::new(),
+            });
+        }
+
+        let rows = outline_rows(self);
+        let mut items = rows
+            .iter()
+            .filter_map(|row| match row {
+                OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }
+                    if selected_nodes.contains(id) =>
+                {
+                    Some(OutlineClipboardItem::Structural(*id))
+                }
+                OutlineRow::Scene(id) if selected_scenes.contains(id) => {
+                    Some(OutlineClipboardItem::Scene(*id))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if items.len() != selected_nodes.len() + selected_scenes.len() {
+            return Err("all selected outline items must be visible before copying".into());
+        }
+
+        let nodes = self
+            .app
+            .list_structural_nodes()
+            .map_err(|error| error.to_string())?;
+        let node_parents = nodes
+            .iter()
+            .map(|node| (node.id, node.parent_id))
+            .collect::<HashMap<_, _>>();
+        let mut retained = Vec::with_capacity(items.len());
+        for item in items.drain(..) {
+            let mut parent = match item {
+                OutlineClipboardItem::Structural(id) => node_parents.get(&id).copied().flatten(),
+                OutlineClipboardItem::Scene(id) => {
+                    self.app
+                        .get_scene(id)
+                        .map_err(|error| error.to_string())?
+                        .chapter_id
+                }
+            };
+            let mut nested_under_selected = false;
+            while let Some(ancestor) = parent {
+                if selected_nodes.contains(&ancestor) {
+                    nested_under_selected = true;
+                    break;
+                }
+                parent = node_parents.get(&ancestor).copied().flatten();
+            }
+            if !nested_under_selected {
+                retained.push(item);
+            }
+        }
+        Ok(retained)
     }
 
     fn duplicate_selected_outline_item(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -71203,58 +71279,103 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         && matches!(k.code, KeyCode::Char('c' | 'v'))
     {
         if k.code == KeyCode::Char('c') {
-            s.outline_clipboard = match focused_outline_row(s) {
-                Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => {
-                    Some(OutlineClipboardItem::Structural(id))
+            match s.outline_items_for_clipboard_copy() {
+                Ok(items) if !items.is_empty() => {
+                    let count = items.len();
+                    s.outline_clipboard = Some(items);
+                    s.message = if count == 1 {
+                        "Outline subtree copied · Ctrl+V pastes a new independent copy".into()
+                    } else {
+                        format!("Copied {count} selected outline subtrees · Ctrl+V pastes copies")
+                    };
                 }
-                Some(OutlineRow::Scene(id)) => Some(OutlineClipboardItem::Scene(id)),
-                _ => None,
-            };
-            s.message = if s.outline_clipboard.is_some() {
-                "Outline subtree copied · Ctrl+V pastes a new independent copy".into()
-            } else {
-                "Select a Section, Chapter or Scene to copy its outline subtree".into()
-            };
+                Ok(_) => {
+                    s.outline_clipboard = None;
+                    s.message =
+                        "Select a Section, Chapter or Scene to copy its outline subtree".into();
+                }
+                Err(error) => s.message = format!("Outline selection was not copied: {error}"),
+            }
             return Ok(false);
         }
-        let Some(source) = s.outline_clipboard else {
+        let Some(sources) = s.outline_clipboard.clone() else {
             s.message = "Copy a Section, Chapter or Scene in the Outline before pasting".into();
             return Ok(false);
         };
-        let duplicate = match source {
-            OutlineClipboardItem::Structural(id) => {
-                let title = s
-                    .app
-                    .list_structural_nodes()?
-                    .into_iter()
-                    .find(|node| node.id == id)
-                    .map(|node| node.title)
-                    .ok_or("copied outline item no longer exists")?;
-                let duplicate = s.app.duplicate_structural_node(id)?;
-                (OutlineClipboardItem::Structural(duplicate), title)
-            }
-            OutlineClipboardItem::Scene(id) => {
-                let title = s.app.get_scene(id)?.scene.title;
-                let duplicate = s.app.duplicate_scene(id)?;
-                (OutlineClipboardItem::Scene(duplicate), title)
+        let nodes = match s.app.list_structural_nodes() {
+            Ok(nodes) => nodes,
+            Err(error) => {
+                s.message = format!("Copied outline items could not be checked: {error}");
+                return Ok(false);
             }
         };
+        let mut validated_titles = Vec::with_capacity(sources.len());
+        for source in &sources {
+            let title = match source {
+                OutlineClipboardItem::Structural(id) => nodes
+                    .iter()
+                    .find(|node| node.id == *id)
+                    .map(|node| node.title.clone()),
+                OutlineClipboardItem::Scene(id) => {
+                    s.app.get_scene(*id).ok().map(|scene| scene.scene.title)
+                }
+            };
+            let Some(title) = title else {
+                s.message = "A copied outline item was removed · nothing was pasted".into();
+                return Ok(false);
+            };
+            validated_titles.push(title);
+        }
+        let mut duplicates = Vec::with_capacity(sources.len());
+        for (source, title) in sources.into_iter().zip(validated_titles) {
+            let result = match source {
+                OutlineClipboardItem::Structural(id) => s
+                    .app
+                    .duplicate_structural_node(id)
+                    .map(OutlineClipboardItem::Structural),
+                OutlineClipboardItem::Scene(id) => {
+                    s.app.duplicate_scene(id).map(OutlineClipboardItem::Scene)
+                }
+            };
+            match result {
+                Ok(copy) => duplicates.push((copy, title)),
+                Err(error) => {
+                    s.refresh()?;
+                    s.message = if duplicates.is_empty() {
+                        format!("Outline paste failed; no copies were made: {error}")
+                    } else {
+                        format!(
+                            "Outline paste stopped after {} copy/copies; those copies remain: {error}",
+                            duplicates.len()
+                        )
+                    };
+                    return Ok(false);
+                }
+            }
+        }
         s.refresh()?;
-        s.selected = outline_rows(s)
-            .iter()
-            .position(|row| match (row, duplicate.0) {
-                (
-                    OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. },
-                    OutlineClipboardItem::Structural(copy),
-                ) => *id == copy,
-                (OutlineRow::Scene(id), OutlineClipboardItem::Scene(copy)) => *id == copy,
-                _ => false,
-            })
-            .unwrap_or(s.selected);
-        s.message = format!(
-            "Pasted ‘{}’ with fresh identities · copied subtree selected",
-            duplicate.1
-        );
+        let copied_ids = duplicates.iter().map(|(item, _)| *item).collect::<Vec<_>>();
+        let rows = outline_rows(s);
+        if let Some(index) = rows.iter().position(|row| match row {
+            OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. } => {
+                copied_ids.contains(&OutlineClipboardItem::Structural(*id))
+            }
+            OutlineRow::Scene(id) => copied_ids.contains(&OutlineClipboardItem::Scene(*id)),
+            _ => false,
+        }) {
+            s.selected = index;
+        }
+        s.message = if duplicates.len() == 1 {
+            format!(
+                "Pasted ‘{}’ with a fresh identity · copied subtree selected",
+                duplicates[0].1
+            )
+        } else {
+            format!(
+                "Pasted {} selected subtrees with fresh identities · first copy selected",
+                duplicates.len()
+            )
+        };
         return Ok(false);
     }
     if s.find_panel.is_some() && is_find_panel_control_key(k) {
@@ -94269,6 +94390,24 @@ mod tests {
         assert!(reopened.scene_is_included(third).unwrap());
         assert!(reopened.content_unit_is_included(first_body).unwrap());
         assert!(reopened.content_unit_is_included(second_body).unwrap());
+    }
+
+    #[test]
+    fn outline_clipboard_uses_cursor_item_when_no_bulk_selection_exists() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.switch(Workspace::Outline);
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| matches!(row, OutlineRow::Section { id, .. } if *id == section))
+            .unwrap();
+        assert_eq!(
+            state.outline_items_for_clipboard_copy().unwrap(),
+            vec![OutlineClipboardItem::Structural(section)]
+        );
     }
 
     #[test]

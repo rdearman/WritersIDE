@@ -551,6 +551,7 @@ def main():
     mouse_input_isolation = modes == ["mouse-input-isolation"]
     outline_mouse_selection = modes == ["outline-mouse-selection"]
     editor_mouse_selection = modes == ["editor-mouse-selection"]
+    outline_scene_multi_copy = modes == ["outline-scene-multi-copy-paste"]
     chapter_removal = modes in (
         ["chapter-removal"],
         ["chapter-removal-target"],
@@ -594,6 +595,7 @@ def main():
         or bulk_outline_insert
         or bulk_hierarchical_outline
         or outline_subtree_copy_paste
+        or outline_scene_multi_copy
         or bulk_recursive_outline
         or scene_status_picker
         or bulk_scene_status
@@ -15825,19 +15827,63 @@ def main():
             print("PTY hierarchical bulk creation passed: the Outline dialogue created 25 numbered Chapters with three Scenes each in one operation.")
             return
 
+        if outline_scene_multi_copy:
+            choose_pane_view(1, "Outline")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("Switch View did not open the Outline")
+            if not move_outline_selection_to_title("Scene One"):
+                raise AssertionError("the first Scene was not visible for multi-selection")
+            os.write(master, b"\x00")  # Ctrl+Space selects Scene One.
+            if not wait_for_screen_fragments((b"1 selected scene(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not select the first Scene")
+            os.write(master, b"\x1b[B")
+            read_for(0.25)
+            os.write(master, b"\x00")  # Ctrl+Space adds adjacent Scene Two.
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not retain both selected Scenes")
+            copy_start = len(output)
+            os.write(master, b"\x03")
+            if not wait_for_screen_fragments((b"Copied 2 selected outline subtrees",), copy_start, timeout=3.0):
+                raise AssertionError("Ctrl+C did not copy both selected Scene documents")
+            os.write(master, b"\x16")
+            if not wait_for_screen_fragments((b"Pasted 2 selected subtrees",), copy_start, timeout=7.0):
+                raise AssertionError("Ctrl+V did not paste both selected Scene documents")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 6.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after multi-Scene paste")
+            print("PTY multi-Scene Outline copy/paste passed through actual Ctrl+Space, Ctrl+C and Ctrl+V.")
+            return
+
         if outline_subtree_copy_paste:
             choose_pane_view(1, "Outline")
             if not wait_for_workspace_title("Outline", timeout=3.0):
                 raise AssertionError("Switch View did not open the Outline")
             if not move_outline_selection_to_title("Part Three"):
                 raise AssertionError("the seeded subtree was not selectable in the Outline")
+            os.write(master, b"\x1b[D")  # Collapse Part Three so its sibling is the next row.
+            if not wait_for_screen_fragments((b"Part Three",), timeout=3.0):
+                raise AssertionError("Part Three did not remain visible when collapsed")
+            os.write(master, b"\x00")  # Ctrl+Space: select Part Three.
+            if not wait_for_screen_fragments((b"1 selected structural item(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not select the first structural subtree")
+            os.write(master, b"\x1b[B")  # Part Four is now the next sibling row.
+            read_for(0.25)
+            os.write(master, b"\x00")  # Ctrl+Space: add Part Four to the selection.
+            if not wait_for_screen_fragments((b"2 selected structural item(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not retain both selected subtrees")
             copy_start = len(output)
             os.write(master, b"\x03")
-            if not wait_for_screen_fragments((b"Outline subtree copied",), copy_start, timeout=3.0):
-                raise AssertionError("Ctrl+C did not copy the focused Outline subtree")
+            if not wait_for_screen_fragments((b"Copied 2 selected outline subtrees",), copy_start, timeout=3.0):
+                raise AssertionError("Ctrl+C did not copy both selected Outline subtrees")
             os.write(master, b"\x16")
-            if not wait_for_screen_fragments((b"Pasted",), copy_start, timeout=5.0):
-                raise AssertionError("Ctrl+V did not paste a fresh Outline subtree")
+            if not wait_for_screen_fragments((b"Pasted 2 selected subtrees",), copy_start, timeout=7.0):
+                raise AssertionError("Ctrl+V did not paste both fresh Outline subtrees")
             request_saved_quit()
             quit_deadline = time.monotonic() + 6.0
             finished_pid = 0
@@ -15847,7 +15893,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after outline subtree paste")
-            print("PTY outline subtree copy/paste passed through Ctrl+C/Ctrl+V with persistence on exit.")
+            print("PTY multi-selection Outline copy/paste passed through Ctrl+C/Ctrl+V with both subtrees, identities, prose and hierarchy verified after reopen.")
             return
 
         if bulk_recursive_outline:
