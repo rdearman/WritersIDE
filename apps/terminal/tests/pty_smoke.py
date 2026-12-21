@@ -1388,10 +1388,28 @@ def main():
 
     def select_visible_menu_item(label):
         def selected_menu_item():
-            for row in terminal_snapshot(output, screen_rows, screen_columns):
-                marker = row.find("▸ ")
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            title_row = next(
+                (
+                    index
+                    for index, row in enumerate(rows)
+                    if "· actions" in row
+                ),
+                None,
+            )
+            if title_row is None:
+                return None
+            title = rows[title_row]
+            title_position = title.find("· actions")
+            menu_left = title.rfind("┌", 0, title_position)
+            if menu_left < 0:
+                menu_left = title.rfind("╔", 0, title_position)
+            menu_left = max(menu_left, 0)
+            for row in rows[title_row + 1:]:
+                marker = row.find("▸ ", menu_left)
                 if marker >= 0:
-                    return row[marker + len("▸ "):].strip()
+                    end = row.find("│", marker + len("▸ "))
+                    return row[marker + len("▸ "):end if end >= 0 else None].strip()
             return None
 
         for _ in range(64):
