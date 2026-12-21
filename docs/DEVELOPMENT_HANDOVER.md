@@ -9458,7 +9458,7 @@ source. T4 itself remains completed but not green: 1,640 passed, 2 deferred
 recursive-Scene failures, and 5 ignored, as detailed in the package evidence.
 No human acceptance is claimed.
 
-The reusable `tools/test_critical_regressions.sh` now runs 16 exact production
+The reusable `tools/test_critical_regressions.sh` now runs 18 exact production
 PTY workflows spanning backup/exit, combined external conflict and Scratch
 discard, Save All conflict, independent and three-pane workspaces, bulk
 hierarchy, subtree conversion, active formatting, spell correction, repeated
@@ -9484,3 +9484,17 @@ The complete 16-workflow critical gate passed serially at `8f76ce38`:
 `/tmp/wide-critical-gate-970435f-16.log`. This revision changes only tests,
 package gate and records; the application source remains `970435f0`. This is
 the package-critical T2 gate, not a new T4 result and not human acceptance.
+
+Two retained character-workspace production journeys have since been added
+to the gate and individually passed on the same application source:
+`production_pty_character_authoring_workflow_is_discoverable_and_persistent`
+(1/1, 45.43s) and
+`character_reference_follows_scene_and_shows_directional_relationships_through_pty`
+(1/1, 13.59s). They cover empty-cast character creation, dossiers, plotline,
+directional relationship editing/matrix persistence, linked reference
+following across Scenes, and manuscript preservation. The gate now contains
+18 cases. The complete serial 18-case sequence then passed with zero failures
+in the tested tree; full output is
+`/tmp/wide-critical-gate-970435f-18.log`. This is package-critical production
+PTY qualification, not a new full T4 run or human acceptance. The application
+source remains Alpha 193's T4-qualified `970435f0`.

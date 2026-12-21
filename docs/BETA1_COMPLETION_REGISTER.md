@@ -440,6 +440,13 @@ zero failures. Full output is `/tmp/wide-critical-gate-970435f-16.log`. The
 application source is unchanged from Alpha 193's T4-tested `970435f0`; this is
 not a new T4 result or human acceptance.
 
+The package gate has since added two character workflows. Empty-cast
+character authoring/matrix/persistence passed 1/1 (45.43s), and directional
+relationship plus scene-linked reference following passed 1/1 (13.59s) on the
+same application source. The full serial 18-case sequence then passed with
+zero failures; full output is
+`/tmp/wide-critical-gate-970435f-18.log`. Human acceptance remains open.
+
 This is a living register. Update a row only with source/test/package evidence; do not infer human acceptance from automation.
 
 
