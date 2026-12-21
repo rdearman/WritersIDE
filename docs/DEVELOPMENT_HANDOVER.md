@@ -9827,4 +9827,11 @@ the critical gate. It follows finding 2 and verifies yellow highlighting moves
 to that occurrence, then verifies Escape clears the highlight and removes the
 temporary activity pane. The case passed independently (1/1, 8.75 s); the
 previous 26-case suite passed as a whole, but the expanded 27-case suite has
-not yet been rerun. No T4 or human acceptance is claimed.
+now passed as a whole at the current working revision. One initial expanded
+run failed in the multi-buffer conflict journey's five-second post-quit child
+exit assertion without saving a screen snapshot. That journey then passed
+three isolated reruns and passed in the expanded 27-case gate. The PTY now
+asserts that its save-and-quit prompt was reached and records rendered screen,
+terminal tail and child status if exit times out. The first failure remains
+unclassified; this evidence does not prove intermittent exit timing is fixed.
+No T4 or human acceptance is claimed.

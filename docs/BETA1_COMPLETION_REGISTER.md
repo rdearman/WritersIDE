@@ -772,5 +772,9 @@ second misspelling, asserts the yellow source highlight moved, dismisses Spell
 Check, and asserts the transient highlight and activity pane are gone. It
 passes 1/1 (8.75 s) on current source and is now included in
 `tools/test_critical_regressions.sh`. The 26-case gate passed at its prior
-revision; this additional case passed independently, so the expanded 27-case
-gate has not been run as a whole. No T4 or human acceptance is claimed.
+revision. The expanded 27-case gate has now passed as a whole. Its first run
+had failed at the multi-buffer conflict PTY's five-second post-quit assertion;
+the test lacked screen/status diagnostics. Three isolated reruns and the
+expanded gate passed after adding prompt and timeout diagnostics. The earlier
+failure is unclassified, so do not claim intermittent exit timing is fixed.
+No T4 or human acceptance is claimed.

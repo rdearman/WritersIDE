@@ -11660,7 +11660,12 @@ def main():
             ):
                 raise AssertionError("pane 2 did not restore its independently edited scene")
 
-            request_saved_quit()
+            if not request_saved_quit():
+                raise AssertionError(
+                    "independent-pane PTY did not reach its explicit save-and-quit choice; "
+                    f"screen={terminal_snapshot(output, screen_rows, screen_columns)!r}; "
+                    f"terminal tail={ANSI_CONTROL.sub(b'', output[-3000:])!r}"
+                )
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -11668,7 +11673,16 @@ def main():
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("application did not exit cleanly after independent pane editing")
+                if finished_pid == 0:
+                    observed_pid, observed_status = os.waitpid(child_pid, os.WNOHANG)
+                    if observed_pid == child_pid:
+                        finished_pid, status = observed_pid, observed_status
+                raise AssertionError(
+                    "application did not exit cleanly after independent pane editing; "
+                    f"reaped pid/status={finished_pid}/{status}; "
+                    f"screen={terminal_snapshot(output, screen_rows, screen_columns)!r}; "
+                    f"terminal tail={ANSI_CONTROL.sub(b'', output[-3000:])!r}"
+                )
             print(
                 "PTY independent-pane workflow passed: choose, edit, save, switch and reopen two different scenes."
                 if not split_independent_scenes_conflict
