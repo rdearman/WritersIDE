@@ -26,6 +26,21 @@ returns a terminal-device error and is not a launch smoke result. A new
 incremental package should be built from the next coherent pushed checkpoint,
 with the same T4 evidence and the new focused test clearly separated.
 
+### Package-gate failures requiring follow-up
+
+The first Alpha 194 packaging attempt stopped at the Scrivener import PTY;
+that exact test passed immediately when rerun alone (1/1, 27.90 s). The next
+package-gate attempt stopped at the failed project-close backup choice: the
+screen still showed `Close Anyway (x)` after the key was sent. That test passed
+alone (1/1, 14.90 s) and after the preceding backup-exit test (1/1, 6.99 s).
+The timing-sensitive harness now checks that the asynchronous prompt remains
+visible across another input poll before sending the override; the affected
+test passes 1/1 (7.29 s). The cause remains a prompt/readiness race hypothesis,
+not a proven application defect. Full 20-case gate is not yet verified on
+this fix. Logs are `/tmp/wide-alpha194-attempt2.log` and
+`/tmp/wide-alpha194-attempt3.log`; package publication remains blocked by the
+failed complete gate attempts, and Alpha 193 remains the current-test fallback.
+
 ## Current checkpoint — Alpha 193 and regression gate
 
 Latest pushed commit is `c46d1dcf` (critical regression gate, package evidence

@@ -8576,6 +8576,13 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments(failure_choice, timeout=5.0):
                 raise AssertionError("Close Anyway retry did not show the backup failure choice")
+            # The prompt is rendered after an asynchronous backup failure.
+            # Require it to remain present across another terminal-input poll
+            # before sending the override, so this journey tests the command
+            # rather than racing the render/event loop boundary.
+            read_for(0.25)
+            if not wait_for_screen_fragments(failure_choice, timeout=1.0):
+                raise AssertionError("backup failure choices did not remain ready for input")
             os.write(master, b"x")
             if not wait_for_screen_fragments((b"Project closed",), timeout=4.0):
                 raise AssertionError(

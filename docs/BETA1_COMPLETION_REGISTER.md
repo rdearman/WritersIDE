@@ -602,3 +602,18 @@ script now contains 20 workflows: the prior 19-case sequence passed at its
 exact tested tree, while this new test is verified individually; the entire
 20-case sequence has not yet run. No application behavior changed, T4 was not
 rerun, and author acceptance remains open.
+
+## 21 December — package-gate PTY timing follow-up
+
+Two isolated attempts to package the 20-workflow gate stopped on single
+intermittent PTYs: first the Scrivener import journey, then the failed
+project-close backup choice. The latter showed `Close Anyway (x)` still on
+screen after the PTY sent `x`; that test passed alone and in a two-test
+sequence. The harness now requires the asynchronous backup-choice prompt to
+remain rendered across another input poll before sending the override. The
+affected project-close test passes 1/1 after that change. This supports a
+prompt/readiness race hypothesis, not a proven application root cause. The
+complete package gate has not yet passed on the latest change; retain both
+failure logs under `/tmp/wide-alpha194-attempt2.log` and
+`/tmp/wide-alpha194-attempt3.log`, repeat only the full package gate needed for
+a package checkpoint, and do not count these failed attempts as passes.
