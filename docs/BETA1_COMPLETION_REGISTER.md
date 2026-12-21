@@ -574,3 +574,14 @@ EPUB references remain provisional pending source-side and author review.
 This does not establish publication fidelity or human acceptance. Private
 reports and generated projects remain only in ignored `reports/alpha193-full`
 and `generated/alpha193-full`; no fixture content or report was added to Git.
+
+The initial comparison used the default WIDE EPUB while Scrivener imports also
+store one source-format profile per compile format. The harness now compiles
+each stored profile to EPUB and records separate candidate-only comparisons;
+it does not infer which historical EPUB maps to which source format. On the
+follow-up run `alpha193-profile-full-2` at tree `6f8dabff`, all six imported
+Scrivener-profile EPUBs compiled and passed EPUBCheck. The output still carries
+profile warnings, and candidate differences remain unresolved rather than
+being declared import or renderer defects without a confirmed source-format
+mapping. Harness unit tests pass 27/27. This strengthens evidence and exposes
+the remaining fidelity question; it is not a product correction or acceptance.

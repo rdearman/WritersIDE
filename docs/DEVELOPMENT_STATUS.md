@@ -26,6 +26,14 @@ The handover and completion register record the evidence and remaining
 human-acceptance/release limitations. Latest pushed checkpoint before this
 entry: `c88d0ca6`.
 
+Follow-up import-fidelity harness work at current pre-change tree `6f8dabff`
+adds compilation of each imported Scrivener format profile. The three-book
+rerun compiled all six stored profile EPUBs; EPUBCheck passed for each. The
+historical EPUB comparison remains candidate-only and profile warnings remain
+unresolved pending verified source-format mapping. The harness's 27 tests
+pass; this adds regression evidence but does not alter the app or its UAT
+package.
+
 # 19 December 2026 — Alpha 179 packaged; pane/document context correction
 
 Alpha 179 is verified from `a9963762259d7f10b298526e42405ee6b15830d2` at

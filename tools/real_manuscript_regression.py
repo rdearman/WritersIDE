@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import copy
 import datetime as dt
 import difflib
 import hashlib
@@ -1315,6 +1316,31 @@ def compare_tokens(reference: dict, generated: dict) -> dict:
     }
 
 
+def parse_scrivener_profile_listing(output: str) -> list[dict[str, object]]:
+    """Parse the CLI's stable tabular imported-profile inventory.
+
+    Profile warnings are retained as a count only. The CLI writes warning
+    details to stderr, and the regression report does not need to duplicate
+    content-bearing diagnostic text.
+    """
+    profiles: list[dict[str, object]] = []
+    for line_number, line in enumerate(output.splitlines(), 1):
+        if not line.strip():
+            continue
+        fields = line.split("\t")
+        if len(fields) != 3 or not fields[0].strip() or not fields[1].strip():
+            raise ValueError(f"invalid Scrivener profile listing row {line_number}")
+        warning_match = re.fullmatch(r"(\d+) warning\(s\)", fields[2].strip())
+        if warning_match is None:
+            raise ValueError(f"invalid Scrivener profile warning count on row {line_number}")
+        profiles.append({
+            "source_format_id": fields[0].strip(),
+            "assembly_id": fields[1].strip(),
+            "warning_count": int(warning_match.group(1)),
+        })
+    return profiles
+
+
 def epubcheck_result(command: list[str] | None, path: pathlib.Path, *, env: dict[str, str]) -> dict:
     if command is None:
         return {"status": "unavailable", "errors": None, "warnings": None}
@@ -1434,6 +1460,8 @@ def main() -> int:
     generated_root = (root / args.generated_root).resolve() if not args.generated_root.is_absolute() else args.generated_root
     reports_root = (root / args.reports_root).resolve() if not args.reports_root.is_absolute() else args.reports_root
     run_id = args.run_id or dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    if pathlib.Path(run_id).name != run_id or run_id in {".", ".."}:
+        parser.error("--run-id must be a single directory name")
     run_generated = generated_root / run_id
     run_reports = reports_root / run_id
     run_generated.mkdir(parents=True, exist_ok=False)
@@ -1548,6 +1576,9 @@ def main() -> int:
             reference_semantics = epub_semantics(reference)
             generated_epubcheck = epubcheck_result(epubcheck, output, env=env)
             reference_epubcheck = epubcheck_result(epubcheck, reference, env=env)
+            # Keep token arrays for the subsequent source-profile candidate
+            # comparisons; compare_tokens consumes its input token fields.
+            reference_semantics_for_profiles = copy.deepcopy(reference_semantics)
             semantic_diff = compare_tokens(reference_semantics, generated_semantics)
             structure_diff = compare_publication_structure(reference_semantics, generated_semantics)
             report["compile"] = {
@@ -1570,6 +1601,66 @@ def main() -> int:
                 generated_semantics,
                 report.get("source_content_fidelity"),
             )
+
+            # A Scrivener import carries one edition profile per source compile
+            # format. Comparing only the default WIDE compile to a historical
+            # EPUB can conflate import loss with a different section layout,
+            # heading policy, inclusion set or front/back matter selection.
+            # Compile each stored profile as a candidate and report the
+            # comparison without claiming that a historical EPUB is a known
+            # match for any one source format.
+            listing = run([str(cli), "scrivener-profiles", str(project)], env=env)
+            profile_outputs = []
+            for profile_index, profile in enumerate(parse_scrivener_profile_listing(listing)):
+                source_format_id = str(profile["source_format_id"])
+                relative_output = f"exports/regression/{run_id}-{profile_index}.epub"
+                output_path = project / relative_output
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                profile_result: dict[str, object] = {
+                    "source_format_id": source_format_id,
+                    "assembly_id": profile["assembly_id"],
+                    "stored_warning_count": profile["warning_count"],
+                }
+                compiled = subprocess.run(
+                    [
+                        str(cli), "scrivener-profile-compile", str(project),
+                        source_format_id, "epub", relative_output, "--overwrite",
+                    ],
+                    env=env,
+                    text=True,
+                    capture_output=True,
+                )
+                if compiled.returncode:
+                    profile_result["status"] = "compile-failed"
+                    profile_result["failure"] = (
+                        compiled.stderr[-4000:] if compiled.stderr
+                        else compiled.stdout[-4000:] if compiled.stdout
+                        else "compiler exited without diagnostic output"
+                    )
+                    profile_outputs.append(profile_result)
+                    continue
+                profile_semantics = epub_semantics(output_path)
+                profile_check = epubcheck_result(epubcheck, output_path, env=env)
+                profile_result.update({
+                    "status": "compiled",
+                    "path": str(output_path),
+                    "bytes": output_path.stat().st_size,
+                    "sha256": hashlib.sha256(output_path.read_bytes()).hexdigest(),
+                    "epubcheck": profile_check,
+                    "reference_candidate_comparison": compare_tokens(
+                        copy.deepcopy(reference_semantics_for_profiles),
+                        copy.deepcopy(profile_semantics),
+                    ),
+                    "publication_structure_differences": compare_publication_structure(
+                        copy.deepcopy(reference_semantics),
+                        copy.deepcopy(profile_semantics),
+                    ),
+                })
+                profile_outputs.append(profile_result)
+            report["scrivener_profile_compiles"] = {
+                "comparison_status": "candidate-only; historical format mapping is unconfirmed",
+                "profiles": profile_outputs,
+            }
             if previous and book_id in previous.get("books", {}):
                 old = previous["books"][book_id].get("generated")
                 report["baseline_comparison"] = (

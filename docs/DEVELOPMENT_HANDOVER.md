@@ -30,6 +30,14 @@ reports and generated projects are confined to ignored
 `reports/alpha193-full/` and `generated/alpha193-full/`; no private content is
 tracked. See the completion register for commands and limitations.
 
+The private fidelity harness now additionally compiles every stored imported
+Scrivener output profile to EPUB instead of relying only on the default WIDE
+profile for historical-reference comparisons. On follow-up run
+`alpha193-profile-full-2`, all six profile outputs passed EPUBCheck. Their
+reference comparisons remain candidate-only because source-format mapping is
+unconfirmed; stored profile warnings remain visible. The harness unit suite
+passes 27/27. No application source or Alpha 193 package changed.
+
 The historical failure inventory and workstream coverage map are in
 `docs/BETA1_COMPLETION_REGISTER.md`. The earlier 19-failure baseline was
 followed by a complete T4 on the current source: only the two explicitly

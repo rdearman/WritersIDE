@@ -16,12 +16,27 @@ from real_manuscript_regression import (
     epubcheck_result,
     expected_import_policy_text,
     make_plan,
+    parse_scrivener_profile_listing,
     regression_acceptance,
     verify_imported_source_content,
 )
 
 
 class EpubSemanticTests(unittest.TestCase):
+    def test_scrivener_profile_listing_preserves_identity_and_warning_counts(self):
+        profiles = parse_scrivener_profile_listing(
+            "DEFAULT\tassembly-a\t0 warning(s)\n"
+            "ebook\tassembly-b\t12 warning(s)\n"
+        )
+        self.assertEqual(profiles, [
+            {"source_format_id": "DEFAULT", "assembly_id": "assembly-a", "warning_count": 0},
+            {"source_format_id": "ebook", "assembly_id": "assembly-b", "warning_count": 12},
+        ])
+
+    def test_scrivener_profile_listing_rejects_ambiguous_rows(self):
+        with self.assertRaisesRegex(ValueError, "invalid Scrivener profile listing row"):
+            parse_scrivener_profile_listing("DEFAULT\tassembly-a\t0 warning(s)\textra\n")
+
     def test_import_fidelity_classifies_unknown_source_area_by_persisted_destination(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
