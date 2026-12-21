@@ -93,6 +93,14 @@ not open. This was a test setup defect, not a reproduced close/backup
 application failure. The full critical packaging gate must still pass before
 Alpha 195 can publish.
 
+The same gate then failed a different delayed-close PTY before menu input with
+an empty terminal screen. Its focused non-debug rerun passed 1/1 (3.56s), and
+a diagnostic-mode rerun also passed. The test now waits for the opened Scene
+before interacting and records the child `/proc` state if startup remains
+blank. Treat this as an unresolved intermittent startup/PTY condition until
+the exact gate passes; do not claim the P0 close workflow or gate is qualified
+from these focused passes.
+
 **Current implementation checkpoint (21 December 2026):** Selected Outline rows
 (Scenes, Chapters and Sections) move one sibling position as a group through
 Shift+Up/Down, preserving selected order and mixed sibling identities. Schema

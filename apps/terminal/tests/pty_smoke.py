@@ -904,6 +904,19 @@ def main():
                 elif not cursor_timeout_missing:
                     os.write(master, b"\x1b[1;1R")
 
+    def child_process_state():
+        fields = []
+        for name in ("status", "wchan", "cmdline"):
+            try:
+                with open(f"/proc/{child_pid}/{name}", "rb") as process_file:
+                    value = process_file.read(4096).replace(b"\0", b" ").decode(
+                        "utf-8", errors="replace"
+                    ).strip()
+                fields.append(f"{name}={value[:1200]}")
+            except OSError as error:
+                fields.append(f"{name}=unavailable:{error}")
+        return "; ".join(fields)
+
     def wait_for(marker, start=0, timeout=5.0):
         deadline = time.monotonic() + timeout
         while (
@@ -8691,6 +8704,7 @@ def main():
                 raise AssertionError(
                     "the failed-backup close workflow did not render its opened project before menu input; "
                     "screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; child: " + child_process_state()
                 )
             failure_choice = (b"Retry Backup", b"Close Anyway", b"Cancel Close")
             os.write(master, b"\x1b[21~")  # File menu
@@ -8767,6 +8781,12 @@ def main():
             return
 
         if backup_close_cancel_pending:
+            if not wait_for_screen_fragments((b"Current Scene",), timeout=15.0):
+                raise AssertionError(
+                    "the delayed-close workflow did not render its opened project before menu input; "
+                    "screen: " + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; child: " + child_process_state()
+                )
             os.write(master, b"\x1b[21~")  # File menu
             select_visible_menu_item("Close Project")
             os.write(master, b"\r")

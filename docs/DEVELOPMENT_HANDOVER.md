@@ -10093,3 +10093,12 @@ opened project before sending menu input and emits a screen snapshot if it
 does not appear. No application change was made for this failure. Packaging
 was not published on the failed attempt; rerun the critical gate on a clean
 package attempt before publishing Alpha 195.
+
+On the subsequent packaging attempt, a different delayed-close cancellation
+PTY failed before menu input with a blank screen and no key trace. The exact
+non-debug case passed in isolation (1/1, 3.56 s), as did one diagnostic-mode
+run; this does not classify the gate failure. The test now waits for the
+opened Scene before sending input and, if it remains absent, captures the
+child's `/proc` status, wait channel and command line. Keep the failure
+unclassified pending an exact critical-gate rerun. Do not claim P0 close
+qualification based only on isolated passes.
