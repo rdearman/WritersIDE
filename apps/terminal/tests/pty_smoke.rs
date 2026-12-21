@@ -13051,11 +13051,42 @@ fn production_pty_sustained_typing_autosaves_and_reopens_exact_manuscript_text()
         .env("WIDE_RENDER_TRACE", &trace_path)
         .output()
         .expect("type continuously through the production terminal PTY");
+    let trace_diagnostic = std::fs::read(&trace_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .map(|trace| {
+            let samples = trace["samples"].as_array().cloned().unwrap_or_default();
+            let last_inputs = samples
+                .iter()
+                .rev()
+                .take(12)
+                .map(|sample| {
+                    serde_json::json!({
+                        "input": sample["input"],
+                        "input_to_render_us": sample["input_to_render_us"],
+                        "handler_us": sample["handler_us"],
+                        "draw_us": sample["draw_us"],
+                    })
+                })
+                .collect::<Vec<_>>();
+            format!(
+                "{} samples; last inputs: {}; persistence: {}",
+                samples.len(),
+                serde_json::to_string(&last_inputs).unwrap_or_default(),
+                serde_json::to_string(&trace["persistence"]).unwrap_or_default(),
+            )
+        })
+        .unwrap_or_else(|| "render trace unavailable".into());
+    let manuscript_diagnostic =
+        std::fs::read_to_string(project.join("manuscript").join(format!("{scene}.md")))
+            .unwrap_or_else(|error| format!("manuscript file unavailable: {error}"));
     assert!(
         result.status.success(),
-        "sustained typing PTY failed\nstdout:\n{}\nstderr:\n{}",
+        "sustained typing PTY failed\nstdout:\n{}\nstderr:\n{}\ntrace:\n{}\nmanaged manuscript:\n{}",
         String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
+        String::from_utf8_lossy(&result.stderr),
+        trace_diagnostic,
+        manuscript_diagnostic
     );
 
     let expected = (1..=7)

@@ -11236,8 +11236,12 @@ def main():
                 characters += 1
             if not wait_for_screen_fragments((paragraphs[-1].encode("utf-8"),), timeout=8.0):
                 raise AssertionError(
-                    "sustained terminal typing lost or failed to render the final paragraph; screen: "
+                    "sustained terminal typing lost or failed to render the final paragraph; "
+                    f"sent {characters} characters in {time.monotonic() - typing_started:.2f}s; "
+                    f"expected={paragraphs[-1]!r}; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; terminal tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-3000:]))
                 )
             typing_seconds = time.monotonic() - typing_started
             os.kill(child_pid, signal.SIGTERM)

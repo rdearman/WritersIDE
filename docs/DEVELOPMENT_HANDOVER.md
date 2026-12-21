@@ -9846,3 +9846,13 @@ and exact saved baseline before replacing the file. The combined conflict /
 Scratch test and related external-save, no-save-quit, and no-save-close PTYs
 pass individually (4/4). Re-run the clean packaging gate; Alpha 194 was not
 published and Alpha 193 remains the fallback.
+
+The next clean-package attempt at pushed `ddb5044d` passed the conflict/setup
+cases but failed the sustained-typing PTY near the end of the 490-character
+journey: the final paragraph remained visibly incomplete after its eight-second
+render wait. The same production PTY passes in isolation (three current-source
+runs total, ~29 s each). This is unresolved input/render lag under the serial
+gate, not a pass and not yet proven to be only a harness problem. The test now
+reports sent character count, elapsed typing time, terminal tail, persisted
+manuscript, and a compact render/persistence trace if the failure recurs.
+Do not package Alpha 194 until an exact-source critical gate succeeds.

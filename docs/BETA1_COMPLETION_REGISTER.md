@@ -788,3 +788,12 @@ conflict/Scratch, external-save, no-save-quit and no-save-close production
 PTYs pass individually (4/4). This is consistent with a test startup race but
 not a proven root cause; repeat the clean package gate before claiming it.
 Alpha 194 was not published; Alpha 193 remains the T4-qualified fallback.
+
+The second clean Alpha 194 gate at `ddb5044d` passed the conflict workflows,
+then failed `production_pty_sustained_typing_autosaves_and_reopens_exact_manuscript_text`:
+the final paragraph was visibly incomplete after the eight-second render wait.
+Three isolated current-source runs pass (~29 s each), so the failure remains
+unresolved under serial-gate conditions and cannot be dismissed as harness-only.
+The PTY now records sent character count, elapsed time, terminal tail, exact
+managed manuscript state and a compact render/persistence trace on failure.
+Do not publish Alpha 194 until the exact-source critical gate passes.
