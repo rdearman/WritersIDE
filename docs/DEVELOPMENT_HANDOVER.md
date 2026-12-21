@@ -32,6 +32,17 @@ journey passes 1/1 (12.06s); multiline synopsis clipboard journey passes 1/1
 this bounded UI change. Human acceptance is pending.
 
 
+
+## Production gate coverage update — selected-text Scene split
+
+The production critical gate now includes
+`production_pty_splits_a_scene_through_the_edit_menu_and_persists_both_documents`.
+This actual Edit-menu workflow uses selected prose as the next Scene title,
+removes it from prose, then verifies the resulting three Scene documents and
+exact persisted text after reopen. The focused PTY passes 1/1 (11.86s). It was
+not previously in the named critical gate. No full gate rerun has happened
+since adding it.
+
 ## Latest focused regression results — 21 December 2026
 
 After `e95db920`, the production backup-failure exit, failed project-close

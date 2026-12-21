@@ -1,5 +1,12 @@
 # Beta 1 completion register
 
+## Selected-text Scene split production coverage — 21 December 2026
+
+The existing Edit-menu production journey for splitting a Scene with selected
+text as the new Scene title passes 1/1 (11.86s), including save, quit, reopen,
+exact prose and ordering checks. It is now in `tools/test_critical_regressions.sh`;
+the complete critical gate has not yet been rerun with this addition.
+
 ## Test-only close workflow synchronization correction — 21 December 2026
 
 The full terminal unit tier on the pre-correction worktree completed 836/846
