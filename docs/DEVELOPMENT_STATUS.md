@@ -1,3 +1,31 @@
+# 21 December 2026 — Alpha 193 baseline preserved; critical regression recheck
+
+Alpha 193 remains the immutable human UAT package at
+`test-builds/alpha-uat-193-970435f`, built from exact T4 application source
+`970435f0342abc20ce8c47900f181affbb50d0fd`; `test-builds/current-test` points
+to it. Its T4 record is 1,640 passed, 2 failed (the explicitly deferred
+recursive-Scene PTYs), and 5 ignored. The two failures remain failures; T4 is
+complete but not green. The five ignored tests are described in the package
+regression results.
+
+On current tree `45fc4b917533836ea329a2e08aaf8e6490bf9ebe`, all 19 serial
+package-critical production PTY workflows passed. The private three-project
+Scrivener import/compile regression also passed fixture checksum and
+source-immutability checks; generated EPUBs passed EPUBCheck. Import reports
+remain provisional because RTF fidelity warnings and historical-publication
+differences require review. No private fixture content or reports were added
+to Git.
+
+The exact retired Alpha 89 package path is absent. Its 15 unique preference
+and diagnostic files were relocated, checksum-verified, and retained at
+`test-builds/preserved-uat-data/retired-uat-preferences-and-diagnostics/`.
+This preserves evidence without leaving a directory named as a runnable
+Alpha 89 candidate. No application code changed in this checkpoint.
+
+The handover and completion register record the evidence and remaining
+human-acceptance/release limitations. Latest pushed checkpoint before this
+entry: `c88d0ca6`.
+
 # 19 December 2026 — Alpha 179 packaged; pane/document context correction
 
 Alpha 179 is verified from `a9963762259d7f10b298526e42405ee6b15830d2` at

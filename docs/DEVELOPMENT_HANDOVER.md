@@ -213,14 +213,15 @@ Package build, integrity/checksums, startup/sample-open/clean-exit, pane
 smoke and diagnostic PTY smoke passed. Full T4 was not run. Package smoke is
 not human acceptance.
 
-**Alpha 89 path recurrence:** The active bundle path
-`test-builds/alpha-uat-89-d627096` is absent and is not in the managed-package
-registry. The only same-named directory was the preserved LibreOffice
-preference copy. It has been moved to
-`test-builds/preserved-uat-data/retired-libreoffice-preferences`; its recorded
-preference SHA-256 still matches
-`daf1ab6cc954c8a50e09c7e22c264cddb0bde6361cfbf8c6bd3af6310405cc6f`. The
-packager does not copy preserved data back into numbered package paths.
+**Alpha 89 path recurrence:** No active Alpha 89 bundle exists or is
+registered, and `test-builds/current-test` points to Alpha 193. A second
+preserved-data folder still had the old package name even though it contained
+only unique preferences and diagnostic evidence. It is now relocated to
+`test-builds/preserved-uat-data/retired-uat-preferences-and-diagnostics`;
+all 15 recorded preference/state file hashes matched both before and after
+the move. The old exact directory name no longer exists. Existing historical
+notes may still mention the retired package, but no packaging tool refers to
+or recreates it.
 
 ## 20 December follow-up — clipboard PTY project location and exit assertion
 
@@ -4646,8 +4647,9 @@ Retention is now verified: managed successful packages are exactly Alpha 108,
 109 and 110; `test-builds/current-test` points at 110. The old incomplete
 Alpha 89 bundle was inspected and removed only after its sole unique
 LibreOffice profile file was checksum-copied to
-`test-builds/preserved-uat-data/alpha-uat-89-d627096/`. Its preservation hash
-is recorded in `PRESERVED-SHA256.json`. Author-created data from Alpha 105 and
+`test-builds/preserved-uat-data/retired-uat-preferences-and-diagnostics/`.
+Its preserved file hashes are recorded in `PRESERVED-SHA256.json`.
+Author-created data from Alpha 105 and
 106 remains under `preserved-uat-data`. No package or author data was pruned
 to make room for the successful build.
 
