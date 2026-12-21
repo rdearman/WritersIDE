@@ -48156,6 +48156,24 @@ fn trace_test_menu_enter(menu: MenuState, entries: &[CommandSpec]) {
     }
 }
 
+fn trace_backup_transition(stage: &str, state: &AppState, elapsed: Option<Duration>) {
+    let Some(path) = env::var_os("WIDE_TEST_BACKUP_KEY_TRACE").map(PathBuf::from) else {
+        return;
+    };
+    use std::io::Write;
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let elapsed_us =
+            elapsed.map_or_else(|| "pending".to_owned(), |time| time.as_micros().to_string());
+        let _ = writeln!(
+            file,
+            "{stage} elapsed_us={elapsed_us} mode={:?} close_prompt={} message={}",
+            state.mode,
+            state.prompt.contains("Close Anyway"),
+            state.message.replace(['\n', '\r'], " ")
+        );
+    }
+}
+
 fn handle_interactive_result(
     state: &mut AppState,
     result: Result<bool, Box<dyn std::error::Error>>,
@@ -49217,12 +49235,19 @@ fn run(
                                 PendingBackupTransition::CloseProject
                                 | PendingBackupTransition::OpenProject,
                             ) => {
+                                let transition_started = Instant::now();
+                                trace_backup_transition("close-transition-start", s, None);
                                 if let Err(error) = s.complete_project_close_transition() {
                                     s.message = format!(
                                         "Project remains open; close/open transition failed after the explicit backup override: {error}"
                                     );
                                     needs_redraw = true;
                                 }
+                                trace_backup_transition(
+                                    "close-transition-finished",
+                                    s,
+                                    Some(transition_started.elapsed()),
+                                );
                                 continue;
                             }
                             Some(PendingBackupTransition::QuitApplication {

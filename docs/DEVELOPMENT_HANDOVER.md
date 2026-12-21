@@ -9700,3 +9700,15 @@ workflow, then the entire 23-case gate passed. No application behavior or
 acceptance assertion was weakened. The test-only menu command trace remains
 enabled only when the dedicated environment variable is set. Full T4 remains
 the Alpha 193 baseline; no T4 or human acceptance is claimed at `31810614`.
+
+**Follow-up to the close-menu helper finding:** the fresh package run at
+`f7c0bb2c` passed initial exit backup but again failed the project-close PTY
+after the author selected Close Anyway. Its trace shows `x` reached the
+backup handler, `pending=Some(CloseProject)`, and `bypass=true`; the stale
+backup prompt remained visible at timeout. Therefore the queued-menu Down race
+was a real test-harness defect and is corrected, but it was not the only
+intermittent in this journey. In a passing focused run, explicit close
+transition start→finish measured 636,531 µs. Added test-only transition start
+and finish timing; the next failing isolated run must establish whether the
+transition is reached/completed before UI redraw. Do not call the whole
+failed-close workflow stable until the package gate passes.

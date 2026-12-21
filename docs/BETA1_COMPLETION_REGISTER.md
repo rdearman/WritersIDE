@@ -689,3 +689,13 @@ rendered menu overlay, and the long pane test plus the whole gate pass. The
 failed-backup close harness race is considered corrected with repeated
 focused and combined evidence. Human acceptance of the P0 safety behavior
 remains pending; full T4 remains the non-green Alpha 193 baseline.
+
+**Backup-close follow-up:** after the menu synchronization correction, the
+fresh isolated gate at `f7c0bb2c` still intermittently failed after `x`. Trace
+shows the app received it with `pending=CloseProject` and set
+`backup_transition_bypass=true`; it does not prove that project closure and
+redraw completed. A passing focused transition measured 636,531 µs. Added
+transition start/finish tracing for the next isolated reproduction. The stale
+Down/menu dispatch defect is fixed as a test-harness race; the post-dispatch
+close/refresh discrepancy remains unclassified and the full 23-case package
+gate is not green at `f7c0bb2c`.

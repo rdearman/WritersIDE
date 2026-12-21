@@ -8419,6 +8419,9 @@ fn production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_ov
     );
     let backup_key_trace = std::fs::read_to_string(home.join("backup-choice-keys.log"))
         .expect("the PTY records only backup-choice key receipt and modal state");
+    eprintln!("backup close transition trace: {backup_key_trace}");
+    assert!(backup_key_trace.contains("close-transition-start"));
+    assert!(backup_key_trace.contains("close-transition-finished"));
     assert!(backup_key_trace.contains("received code=Char('x')"));
     assert!(backup_key_trace.contains("handled code=Char('x') mode=None close_prompt=false"));
     let backup_menu_trace = std::fs::read_to_string(home.join("backup-menu-dispatch.log"))
