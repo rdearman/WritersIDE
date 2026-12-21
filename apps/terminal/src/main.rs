@@ -76595,6 +76595,19 @@ mod tests {
         state.editor_preferences.backup_on_close = false;
     }
 
+    fn wait_for_project_close(state: &mut AppState) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while state.pending_close_start_screen.is_some() && std::time::Instant::now() < deadline {
+            state.poll_pending_close_start_screen();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(
+            state.pending_close_start_screen.is_none(),
+            "project close start-screen preparation did not complete"
+        );
+        assert!(state.temporary_project, "{}", state.message);
+    }
+
     #[test]
     fn multiline_editor_wrap_maps_cursor_to_visible_display_cells() {
         let (lines, row, column) = wrap_multiline_editor_text("abcdefghij", 9, 4);
@@ -79313,6 +79326,7 @@ mod tests {
             .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
 
+        wait_for_project_close(&mut state);
         assert!(state.temporary_project);
         assert!(state.help_panel.is_some());
         assert!(state.message.contains("Project closed"));
@@ -79364,6 +79378,7 @@ mod tests {
             KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
         )
         .unwrap();
+        wait_for_project_close(&mut state);
         assert!(state.temporary_project);
         assert!(!state.editor.dirty);
         let reopened = WriterApp::open_project(&project_path).unwrap();
@@ -79398,6 +79413,7 @@ mod tests {
         )
         .unwrap();
 
+        wait_for_project_close(&mut state);
         assert!(state.temporary_project);
         let reopened = WriterApp::open_project(&project_path).unwrap();
         assert_eq!(
@@ -106741,6 +106757,7 @@ mod tests {
             )
             .unwrap()
         );
+        wait_for_project_close(&mut state);
         assert!(state.temporary_project);
         assert!(state.message.contains("Project closed"));
         assert_eq!(
@@ -114459,7 +114476,9 @@ mod tests {
         );
         drop(resumed);
         fs::remove_dir_all(preserved).unwrap();
-        fs::remove_dir(staged_projects_root()).unwrap();
+        // Save As migration backups may remain alongside the staged project;
+        // this test's thread-scoped staging root is disposable and isolated.
+        fs::remove_dir_all(staged_projects_root()).unwrap();
     }
 
     #[test]

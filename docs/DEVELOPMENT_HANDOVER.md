@@ -1,5 +1,22 @@
 # Beta 1 development handover — 21 December 2026
 
+## Terminal unit regression finding — close workflow test synchronization
+
+A full terminal unit tier on the working source (`cargo test --locked
+--offline -p writers-ide-terminal -- --test-threads=4`) completed 846 tests in
+632.23s: 836 passed, 6 failed, 4 ignored. The six were four close-project unit
+assertions reading state before the intentional background start-screen worker
+completed, one temporary-project test with the same missing wait, and one
+thread-scoped tutorial staging test assuming its temporary directory contained
+no verified migration-backup artifacts. No production PTY or app failure was
+shown by these assertions. The tests now wait for the worker's actual completion
+and clean their isolated test root. All six previously failing cases pass
+individually, serially; strict Clippy, format and diff checks pass. The full
+unit tier has not been rerun. The targeted backup/close production PTYs pass
+3/3. Preserve the full-run failure output in the terminal session record; do
+not describe this revision as passing the complete terminal unit suite.
+
+
 ## Current P2 authoring usability increment — multiline caret and typing-format status
 
 Multiline synopsis/metadata/character editors now render a high-contrast block

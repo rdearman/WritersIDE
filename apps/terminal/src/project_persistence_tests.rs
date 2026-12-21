@@ -4,6 +4,19 @@ fn key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) -> bool {
     handle_interactive_key(state, KeyEvent::new(code, modifiers))
 }
 
+fn wait_for_project_close(state: &mut AppState) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while state.pending_close_start_screen.is_some() && std::time::Instant::now() < deadline {
+        state.poll_pending_close_start_screen();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(
+        state.pending_close_start_screen.is_none(),
+        "project close start-screen preparation did not complete"
+    );
+    assert!(state.temporary_project, "{}", state.message);
+}
+
 #[test]
 fn session_recovery_extracts_dirty_manuscript_when_its_file_is_missing() {
     let directory = tempfile::tempdir().unwrap();
@@ -1682,6 +1695,7 @@ fn temporary_project_discard_preserves_unsaved_scratch_on_close_and_quit() {
         if action == "close" {
             state.request_close_project().unwrap();
             assert!(!key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE));
+            wait_for_project_close(&mut state);
             assert!(!project.exists(), "{}", state.message);
         } else {
             state.request_quit();

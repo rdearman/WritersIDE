@@ -1,5 +1,17 @@
 # Beta 1 completion register
 
+## Test-only close workflow synchronization correction — 21 December 2026
+
+The full terminal unit tier on the pre-correction worktree completed 836/846
+passed, 6 failed, 4 ignored. Five failures were stale assertions that did not
+wait for the now-asynchronous safe project-close transition; the sixth cleanup
+assertion rejected verified migration-backup artifacts in its isolated test
+staging root. The tests now await completion and clean only their thread-scoped
+`/tmp` fixture. All six failing tests pass individually in serial reruns.
+This is targeted test-harness evidence, not a full-suite pass; the terminal
+unit suite has not been repeated. No production code was changed for this
+correction.
+
 ## Current P2 authoring usability increment — multiline caret and typing-format status
 
 Multiline synopsis/metadata/character editors now render a high-contrast block
