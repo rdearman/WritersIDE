@@ -15,7 +15,15 @@ checks pass. The existing multi-item duplication services still run one root
 at a time: an I/O failure after a successful root reports how many copies
 remain. Atomic batch duplication and one-step Undo/Redo remain outstanding.
 No human acceptance is claimed. Latest source is the pushed revision recorded
-in Git; the complete critical gate has not been rerun for this increment.
+in Git; the complete critical gate has now passed all 32 workflows. An earlier
+run reached the Scrivener import journey after the sustained-typing test but
+failed before opening File: the PTY sent Escape/F10 after a fixed 200 ms with
+no rendered startup-ready assertion. The Scrivener PTY passed isolated and
+immediately after the typing case. Its harness now waits for the rendered
+initial-project `[SAVED]` state before sending F10; the full 32/32 rerun passed.
+This is classified as a PTY startup synchronization defect, not a confirmed
+application import defect. The run was T2 only; no T4 or human acceptance is
+claimed.
 
 ## Current implementation checkpoint — collective Outline movement and history
 

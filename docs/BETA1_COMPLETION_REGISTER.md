@@ -11,8 +11,13 @@ journey duplicates two selected Sections and verifies six root items and
 copied descendants after reopen (1/1, 7.64s). Strict terminal Clippy and
 format/diff checks pass. **Partial:** multiple roots still duplicate sequentially and are not
 atomic on an I/O error; batch duplication Undo/Redo remains outstanding.
-Human acceptance is open. The full critical gate has not been rerun after
-this increment.
+Human acceptance is open. The serial production critical gate passes all
+32/32 workflows after the duplicate implementation and Scrivener PTY startup
+readiness correction. One preceding gate run failed at Scrivener menu entry;
+the isolated case and repeat full critical gate passed after the harness
+waited for the rendered initial-project saved state. The failure is classified
+as PTY startup synchronization, not a confirmed import defect. No T4 or human
+acceptance is claimed.
 
 **Current implementation checkpoint (21 December 2026):** Selected Outline rows
 (Scenes, Chapters and Sections) move one sibling position as a group through

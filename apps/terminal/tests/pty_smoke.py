@@ -9521,7 +9521,13 @@ def main():
                 "WIDE_PTY_IMPORT_TEXT", "The patient blacksmith"
             )
             os.write(master, b"\x1b")  # dismiss first-run help if present
-            read_for(0.2)
+            if not wait_for_screen_fragments(
+                (b"Project: Initial Project", b"[SAVED]"), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the initial project did not become ready before opening File > Import Scrivener; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10, File menu
             read_for(0.2)
