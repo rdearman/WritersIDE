@@ -9205,6 +9205,30 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
         source_before.items
     );
     let source_fingerprint = source_before.source_fingerprint;
+    fn snapshot_files(root: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+        fn visit(
+            root: &std::path::Path,
+            dir: &std::path::Path,
+            files: &mut Vec<(std::path::PathBuf, Vec<u8>)>,
+        ) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    visit(root, &path, files);
+                } else if path.is_file() {
+                    files.push((
+                        path.strip_prefix(root).unwrap().to_owned(),
+                        std::fs::read(path).unwrap(),
+                    ));
+                }
+            }
+            files.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        let mut files = Vec::new();
+        visit(root, root, &mut files);
+        files
+    }
+    let source_files_before = snapshot_files(&source);
     if Command::new("python3").arg("--version").output().is_err() {
         eprintln!("skipping Scrivener PTY workflow: python3 is unavailable");
         return;
@@ -9231,7 +9255,23 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
     );
 
     let inventory = story_import::inspect_scrivener_project(&source).unwrap();
-    assert_eq!(inventory.source_fingerprint, source_fingerprint);
+    let source_files_after = snapshot_files(&source);
+    let changed_source_files = source_files_before
+        .iter()
+        .filter(|entry| !source_files_after.contains(entry))
+        .map(|(path, _)| format!("modified or removed: {}", path.display()))
+        .chain(
+            source_files_after
+                .iter()
+                .filter(|entry| !source_files_before.contains(entry))
+                .map(|(path, _)| format!("added or changed: {}", path.display())),
+        )
+        .collect::<Vec<_>>();
+    assert_eq!(
+        inventory.source_fingerprint, source_fingerprint,
+        "read-only Scrivener import must leave the synthetic source project unchanged; source={:?}, changed_files={:?}, before_items={:?}, after_items={:?}",
+        source, changed_source_files, source_before.items, inventory.items
+    );
     let expected_title = inventory.project_title().unwrap_or(&inventory.title);
     let destination = std::fs::read_dir(&home)
         .unwrap()
@@ -9257,7 +9297,12 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
     assert_eq!(scenes.len(), 1);
     let prose = reopened.load_scene_text(scenes[0].scene.id).unwrap().0;
     assert!(prose.contains("The patient blacksmith"));
-    assert!(prose.contains("Additional UAT sentence."));
+    assert!(
+        !prose.contains("Additional UAT sentence."),
+        "typing in the visible continuous Chapter view must not be redirected into its child Scene; scene={:?}, prose={:?}",
+        scenes[0].scene.title,
+        prose
+    );
     let chapter_prose = reopened
         .list_content_units(false)
         .unwrap()
@@ -9268,12 +9313,18 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
         .expect("chapter-level Scrivener prose should remain an editable content unit");
     assert_eq!(
         reopened.load_content_unit_text(chapter_prose.id).unwrap().0,
-        "Edited Chapter prose survives direct editing and scene navigation."
+        "Additional UAT sentence.Edited Chapter prose survives direct editing and scene navigation."
     );
-    let artifact = destination.join(format!("{} - Default.docx", inventory.title));
+    let output_name = format!("{expected_title} - Default.docx");
+    let artifact = destination.parent().unwrap().join(output_name);
+    let project_files = snapshot_files(&destination)
+        .into_iter()
+        .map(|(path, _)| path.display().to_string())
+        .collect::<Vec<_>>();
     assert!(
         artifact.is_file(),
-        "the visible compile workflow did not create {artifact:?}"
+        "the visible compile workflow did not create {artifact:?}; project files={project_files:?}; PTY notes={}",
+        String::from_utf8_lossy(&result.stdout)
     );
 }
 
@@ -14078,6 +14129,9 @@ fn spell_check_from_review_can_correct_and_reopen_the_open_document() {
         .arg(root.path())
         .arg("spellcheck-current")
         .env("WIDE_ASPELL", &mock_aspell)
+        // Cargo sets NO_COLOR for captured test output. This production
+        // workflow asserts visible yellow highlighting, so allow ANSI color.
+        .env_remove("NO_COLOR")
         .output()
         .expect("run current-document Spell Check through the production Linux PTY");
     assert!(

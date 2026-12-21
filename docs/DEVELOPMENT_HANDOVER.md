@@ -1,6 +1,36 @@
-# Beta 1 development handover — 20 December 2026
+# Beta 1 development handover — 21 December 2026
 
-## Current T4 qualification checkpoint
+## Current T4 qualification checkpoint — revision `82eebe66`
+
+The complete serial T4 ran in an isolated checkout of exact pushed revision
+`82eebe6683eba7207cbfc35a1bcb3dccf3c467a2` using
+`cargo test --locked --workspace -- --test-threads=1`. All phases completed;
+the command exited 101 after 6,641 seconds (about 1 h 51 m). Aggregate: 1,621
+passed, 19 failed, 5 ignored, 0 measured/filtered. Terminal unit tests: 836
+passed, 0 failed, 4 ignored; production PTYs: 236 passed, 19 failed, 1
+ignored. The ignored PTY requires the private Arrowmaking fixture. Full output
+is retained at `/tmp/wide-t4-82eebe66-retry.log`. No release pass is claimed.
+
+Historical workstream crosswalk and the complete baseline inventory are in
+`docs/BETA1_COMPLETION_REGISTER.md` under “Full T4 baseline — 21 December
+2026”. Seventeen of the nineteen failed production PTYs have since passed
+focused reruns on the current worktree. The two remaining baseline failures
+exercise recursive Scene descendants, explicitly deferred for Beta 1 by #120.
+The Spell Check PTY failure was caused by Cargo's inherited `NO_COLOR=1` in
+the test child; the test now clears that variable because it asserts emitted
+yellow SGR. The exact failing workflow passes 1/1. Other test changes include
+accurate Save As interactions/paths, structural menu recognition and
+observable text/selection expectations. Two actual corrections were also
+made: empty inactive Research lists no longer panic, and imported Scrivener
+sources cannot receive the first WIDE project Save inside the source package.
+The Scrivener PTY checks the source tree byte-for-byte.
+
+Worktree corrections remain uncommitted and have not received a new T4. Run
+T0/T1 and the targeted terminal journeys, then commit the coherent correction
+set and repeat the required serial full T4 on that exact commit. Alpha 192
+remains the latest UAT package; human acceptance has not changed.
+
+## Previous T4 checkpoint — revision `99bcaddb`
 
 Full serial T4 was started in an isolated archive of pushed revision
 `99bcaddb71c1475de45a966eedd10071d4caa1fb` with
@@ -27,14 +57,15 @@ the complete T4 run at that exact pushed revision; the production PTY phase is
 still unverified.
 
 **Latest pushed application/test source:**
-`c83a9e4652d3bbb030222fca47c3c820c1d9abd5` (`origin/master`; import format
-mapping `0afce62d`).
+`82eebe6683eba7207cbfc35a1bcb3dccf3c467a2` (`origin/master`; latest T4
+source and menu/interaction test reconciliation).
 **Latest verified UAT:** Alpha 192 at `test-builds/alpha-uat-192-23b029a`,
 frozen from `23b029aeaeaa7308d72b50f327ca3eca450494dc`; `test-builds/current-test`
 points to it. Launch with `./test-builds/current-test/run.sh`. Its isolated
 release build, generated sample integrity, startup/sample-open/clean-exit,
 diagnostic sidebar, pane-prefix create/restore and checksum smokes passed.
-Full T4 was not run; human acceptance is pending.
+Full T4 failed on 19 production PTYs as detailed above; human acceptance is
+pending.
 
 ## 20 December current-source recheck (`fe15d3ff`)
 

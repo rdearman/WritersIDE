@@ -248,6 +248,18 @@ fn snapshot(state: &AppState) -> serde_json::Value {
                 "buffer": identity(&pane.source_key),
                 "workspace": format!("{:?}", pane.workspace),
                 "outline_selection": pane.selected,
+                "continuous_edit": pane.continuous_edit.is_some(),
+                "proofreading_highlight": pane.proofreading_highlight.map(|highlight| {
+                    serde_json::json!({
+                        "start_byte": highlight.start_byte,
+                        "end_byte": highlight.end_byte,
+                        "buffer_revision": highlight.buffer_revision,
+                    })
+                }),
+                "spellcheck_source_pane": pane
+                    .spelling
+                    .as_ref()
+                    .and_then(|review| review.highlighted_pane_id),
             })
         })
         .collect::<Vec<_>>();
@@ -891,5 +903,49 @@ mod tests {
         assert_eq!(metadata.category, "filesystem");
         assert_eq!(metadata.os_error_code, Some(28));
         assert!(metadata.io_kind.is_some());
+    }
+
+    #[test]
+    fn diagnostic_snapshot_preserves_pane_owned_proofreading_state_without_text() {
+        let root = tempfile::tempdir().unwrap();
+        let app = story_app::WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let pane_id = state.pane_states.focused_id();
+        let pane = state.pane_states.get_mut(pane_id).unwrap();
+        pane.source_key = "scene:00000000-0000-0000-0000-000000000001".into();
+        pane.proofreading_highlight = Some(ProofreadingHighlight {
+            start_byte: 12,
+            end_byte: 17,
+            buffer_revision: 9,
+        });
+        pane.spelling = Some(SpellCheckReview {
+            document_title: "Private manuscript title".into(),
+            origin_pane_id: pane_id,
+            highlighted_pane_id: Some(pane_id),
+            origin_workspace: Workspace::Editor,
+            scene_id: None,
+            content_unit_id: None,
+            language: "en-GB".into(),
+            spellchecker_executable: "aspell".into(),
+            source_text: "PRIVATE-MANUSCRIPT-CONTENT".into(),
+            occurrences: Vec::new(),
+            selected: 0,
+            selected_action: 0,
+            jumped_to_source: true,
+            suggestions: Vec::new(),
+            selected_suggestion: 0,
+            choosing_suggestion: false,
+            choosing_scope: false,
+            documents: Vec::new(),
+            selected_document: 0,
+        });
+
+        let rendered = snapshot(&state);
+        let serialized = rendered.to_string();
+        assert!(serialized.contains("proofreading_highlight"));
+        assert!(serialized.contains("spellcheck_source_pane"));
+        assert!(serialized.contains("continuous_edit"));
+        assert!(!serialized.contains("PRIVATE-MANUSCRIPT-CONTENT"));
+        assert!(!serialized.contains("Private manuscript title"));
     }
 }

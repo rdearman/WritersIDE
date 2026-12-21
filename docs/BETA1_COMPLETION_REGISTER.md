@@ -1,12 +1,13 @@
 # Beta 1 completion register
 
-**Current source:** `c83a9e4652d3bbb030222fca47c3c820c1d9abd5` on
+**Current source:** `82eebe6683eba7207cbfc35a1bcb3dccf3c467a2` on
 `origin/master`. **Current UAT:** Alpha 192, source
 `23b029aeaeaa7308d72b50f327ca3eca450494dc`, at
 `test-builds/alpha-uat-192-23b029a`; `test-builds/current-test` launches this
 package. Isolated release build, sample integrity, launch/sample-open/clean-
 exit, diagnostic sidebar, pane-prefix create/restore smoke and checksums pass.
-Full T4 was not run; human acceptance remains pending.
+Human acceptance remains pending. Full T4 on the current source is recorded
+below and failed in 19 production PTY cases.
 
 **20 December targeted recheck on current source:** The P0 discard-baseline
 unit, baseline-restoration PTY, failed-exit-backup choice PTY, failed-close-
@@ -16,6 +17,67 @@ bracketed-paste PTY, four importer format tests (Markdown/Org, DOCX/ODT, RTF,
 HTML/HTM), shared-dialog filter unit and rendered format-guidance unit pass.
 These are focused checks, not T4 or human acceptance. Binary `.doc` remains
 unsupported; host clipboard translation remains terminal-dependent.
+
+## Full T4 baseline — 21 December 2026
+
+The complete serial workspace + production-terminal T4 ran against exact
+committed revision `82eebe6683eba7207cbfc35a1bcb3dccf3c467a2` in an isolated
+checkout. Command: `cargo test --locked --workspace -- --test-threads=1`.
+All phases completed; the command exited 101 after 6,641 seconds of suite
+time (about 1 h 51 m). Aggregate: **1,621 passed, 19 failed, 5 ignored, 0
+measured, 0 filtered**. Terminal unit tests: 836 passed, 0 failed, 4 ignored
+(840 total). Production PTY tests: 236 passed, 19 failed, 1 ignored (256
+total). The ignored PTY requires the private Arrowmaking fixture. Full output:
+`/tmp/wide-t4-82eebe66-retry.log`. This is a completed but failed T4, not
+release qualification.
+
+### Historical coverage map
+
+This register is the durable crosswalk. `UAT_ALPHA_167_RECONCILIATION.md`
+retains the Alpha 167 finding-level references; issue #105 retains the
+historical UAT record (229 comments at this checkpoint). Representative
+automated protection and current gaps:
+
+| Area and references | Representative tests | Current qualification / gap |
+|---|---|---|
+| Project save, conflicts, discard, backup, recovery (#105, #124; #37, #38, #41, #59, #70, #79) | `project_save_from_scratch_and_discard_after_autosave_preserve_explicit_state_through_reopen`; failed-backup and external-conflict PTYs | Scratch discard/reopen and Save All external-conflict PTYs targeted-pass on the current worktree. Byte preservation across all exit/backup combinations still needs integrated qualification. |
+| Panes, buffers, focus, clipboard (#105 167-01–07/39; #76, #77, #79, #117, #124) | three-pane journey, split-independent scenes, internal clipboard/reference | Three-pane, clipboard and split-independent-scene PTYs targeted-pass. Pane numbering/layout and cross-activity combinations remain incompletely covered. |
+| Outline hierarchy/operations (#105 Alpha 108–192; #89, #109, #111, #113, #114, #120) | bulk hierarchy, movement, subtree, B33 conversion, continuous editing | Continuous-outline PTY passes after checking inspector identity instead of a non-selection tree marker. Two recursive-Scene PTYs fail but are explicitly deferred; retain and classify without expanding Beta 1. |
+| Manuscript editing and formatting (#105 128-005–009/167-37; #43, #48, #56, #58, #81, #92) | mouse selection, Find/Replace, format, split/merge, save/reopen | Mouse-selection PTY now passes. Combined formatting/state-leak workflows still need qualification. |
+| Characters and narrative entities (#105 Alpha 130–167; #121) | character profile/matrix author journey and persistence | Prior human acceptance includes relationship editing/matrix navigation; wider cast grouping, filters and activity-layout cases remain pending. |
+| Proofreading (#105 167-39/44; #33, #79, #124) | source-follow, stale-anchor, correction/reopen, Escape PTYs | Spell Check first/next finding, replacement, Escape and persistence PTY passes after clearing Cargo-inherited `NO_COLOR` from that color-asserting child. Human acceptance remains pending. |
+| Import and publication (#105 167-36; #53, #67, #73, #93, #124) | Scrivener import/edit/reopen/compile; DOCX output inspection; image/EPUB PTYs | Scrivener first-Save/edit/reopen/compile and DOCX compile PTYs targeted-pass after safe Save As location and expectation corrections. Binary `.doc` remains unsupported. |
+| Menus and discoverability (#105, #106, #108; #37, #44, #76, #77, #83) | tutorial/menu, command dispatch, rendered menu/dialogues | Tutorial and structural Synopsis PTYs pass after removing an obsolete menu-footer precondition; command palette and other workflow gaps remain. |
+
+### T4 failure inventory and focused follow-up
+
+The baseline's 19 failing production PTYs are now classified. Seventeen have
+passed their focused production rerun on the current worktree; the two
+`nested_scene_*` failures concern recursive Scene descendants explicitly
+outside Beta 1 acceptance in #120. The Spell Check failure was a test-harness
+environment defect: Cargo supplied `NO_COLOR=1`, so Crossterm correctly
+suppressed ANSI colors while the test asserted a yellow SGR. The
+`spell_check_from_review_can_correct_and_reopen_the_open_document` wrapper now
+removes that variable, and the complete production workflow passes 1/1,
+including first/next finding highlighting, replacement, Escape and persisted
+text. Renderer/frame tests also assert the pane-local highlight remains
+revision-bound and visible while the activity retains focus.
+
+Other focused follow-ups include the Research empty-list render crash (fixed
+by safe empty selection clamping), Scrivener first-Save routing away from the
+source package, and several PTY expectation corrections for menu recognition,
+Save As interactions, visible content/selection and output path. The
+Scrivener journey now snapshots every synthetic source-package file before
+and after import and verifies byte-for-byte equality. Do not classify the
+entire baseline as a test issue: these targeted runs do not rule out other
+application regressions.
+
+Seventeen of nineteen baseline failures pass individually; the two
+recursive-Scene tests are retained and classified as explicitly deferred.
+No full T4 has yet run against these worktree corrections. Exact prior full
+output remains `/tmp/wide-t4-82eebe66-retry.log`; current tests are uncommitted
+and the current-source aggregate is not qualified. Human acceptance is
+unchanged.
 
 **Additional targeted recheck on `fe15d3ff`:** Production PTYs pass for
 explicit choice after failed exit backup (1/1), project-close backup failure

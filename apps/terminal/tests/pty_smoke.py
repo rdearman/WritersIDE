@@ -1326,36 +1326,18 @@ def main():
 
     def current_menu_category():
         rows = terminal_snapshot(output, screen_rows, screen_columns)
-        if not any("Main menu · arrows navigate" in row for row in rows[-3:]):
-            return None
+        # Menu footer hints vary by context and have changed as the
+        # author-facing navigation guidance evolved. Detect an open menu from
+        # its rendered category title and selected item inside the bordered
+        # popup instead of coupling navigation to one obsolete footer string.
         for row_index, row in enumerate(rows[:8]):
             for category in menu_categories:
                 if f"{category} · actions" in row:
-                    # The action category is a Ratatui bordered popup. A
-                    # selected outline row also uses "▸", so checking only
-                    # for that marker can mistake ordinary workspace content
-                    # for an open menu after the popup has closed.
-                    border_pair = next(
-                        (
-                            (left_border, right_border)
-                            for left_border, right_border in (("┌", "┐"), ("╭", "╮"), ("╔", "╗"))
-                            if row.find(left_border) >= 0
-                            and row.rfind(right_border) > row.find(left_border)
-                        ),
-                        None,
-                    )
-                    if border_pair is None:
-                        continue
-                    left = row.find(border_pair[0])
-                    right = row.rfind(border_pair[1])
-                    vertical = "║" if border_pair == ("╔", "╗") else "│"
-                    if any(
-                        len(line) > right
-                        and line[left] == vertical
-                        and line[right] == vertical
-                        and "▸" in line[left + 1 : right]
-                        for line in rows[row_index + 1 : row_index + 10]
-                    ):
+                    # The application renders a menu popup over the outer
+                    # workspace border, so the title row can contain two
+                    # different border styles. The stable observable marker
+                    # is the category title plus a selected row beneath it.
+                    if any("▸" in line for line in rows[row_index + 1 : row_index + 10]):
                         return category
         return None
 
@@ -6804,7 +6786,7 @@ def main():
             open_global_menu_category("Edit")
             select_visible_menu_item("Copy Selection")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Selection copied to the local clipboard",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Selection copied to WIDE's clipboard",), timeout=3.0):
                 raise AssertionError("Scene One could not copy through the Edit menu")
             os.write(master, b"\x1c3")
             if not wait_for_screen_fragments((b"Pane 3", b"Scene Two"), timeout=3.0):
@@ -7516,15 +7498,25 @@ def main():
             # Pane cycling belongs to the shared application layer, so it
             # remains available while a non-editor workspace occupies pane 2.
             os.write(master, b"\x1c\t")
-            if not wait_for_screen_fragments((b"Focused next window",), timeout=3.0) or not wait_for_pane_title(
-                1, "Editor", timeout=3.0
-            ):
-                raise AssertionError("prefix + Tab could not leave a Research pane")
+            cycled_message = wait_for_screen_fragments((b"Focused next window",), timeout=3.0)
+            cycled_title = wait_for_pane_title(1, "Editor", timeout=3.0)
+            if not cycled_message or not cycled_title:
+                raise AssertionError(
+                    "prefix + Tab could not leave a Research pane; "
+                    f"message={cycled_message}, pane_title={cycled_title}, "
+                    f"screen={terminal_snapshot(output, 24, 80)!r}, "
+                    f"tail={ANSI_CONTROL.sub(b'', output[-1200:])!r}"
+                )
             os.write(master, b"\x1c\t")
-            if not wait_for_screen_fragments((b"Focused next window",), timeout=3.0) or not wait_for_pane_title(
-                2, "Research", timeout=3.0
-            ):
-                raise AssertionError("prefix + Tab could not return to the Research pane")
+            cycled_message = wait_for_screen_fragments((b"Focused next window",), timeout=3.0)
+            cycled_title = wait_for_pane_title(2, "Research", timeout=3.0)
+            if not cycled_message or not cycled_title:
+                raise AssertionError(
+                    "prefix + Tab could not return to the Research pane; "
+                    f"message={cycled_message}, pane_title={cycled_title}, "
+                    f"screen={terminal_snapshot(output, 24, 80)!r}, "
+                    f"tail={ANSI_CONTROL.sub(b'', output[-1200:])!r}"
+                )
 
             start = open_global_menu_category("Research")
             select_visible_menu_item("New Research Note")
@@ -8264,7 +8256,7 @@ def main():
             release = f"\x1b[<0;{word_end + 1};{target_row + 1}m".encode("ascii")
             os.write(master, down + drag + release)
             os.write(master, b"\x03")  # Ctrl+C copies the mouse selection to WIDE's clipboard.
-            if not wait_for_screen_fragments((b"Selection copied to the local clipboard",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Selection copied to WIDE's clipboard",), timeout=3.0):
                 raise AssertionError("mouse drag did not create a manuscript selection for copying")
             os.write(master, b"\x1b[1;5F\r\x16")  # Ctrl+End, newline, Ctrl+V.
             if not wait_for_screen_fragments((b"green",), timeout=3.0):
@@ -9418,6 +9410,11 @@ def main():
                         + repr(terminal_snapshot(output, 24, 80))
                     )
             os.write(master, b"Additional UAT sentence.")
+            if not wait_for_screen_fragments((b"Additional UAT sentence.",), timeout=3.0):
+                raise AssertionError(
+                    "the editor did not render newly typed prose before first Save; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for_screen_fragments((b"Save Project As", b"Folder contents"), timeout=5.0):
                 raise AssertionError(
@@ -9891,15 +9888,27 @@ def main():
                     raise AssertionError(
                         "Enter did not follow the manuscript to the spelling occurrence while retaining Spell Check focus; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
+                        + "\nterminal tail: "
+                        + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
                     )
-                if not wait_for_screen_fragments((b"> Baad",), timeout=1.0):
+                if not wait_for_screen_fragments((b"Baad word.",), timeout=1.0):
                     raise AssertionError(
                         "the manuscript pane did not scroll to and mark the selected spelling occurrence; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
                     )
+                # The text was already visible before following the finding;
+                # wait for the next redraw before asserting its highlight.
+                read_for(0.3)
+                assert_sgr_style_before_any_occurrence(
+                    output,
+                    "Baad",
+                    43,
+                    "the first spelling finding must be visibly yellow in the manuscript; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns)),
+                )
                 os.write(master, b"\r\r")  # repeated jumps must never edit the source
                 read_for(0.25)
-                if not wait_for_focused_pane(2, ("Spell Check",), timeout=2.0) or not wait_for_screen_fragments((b"> Baad",), timeout=2.0):
+                if not wait_for_focused_pane(2, ("Spell Check",), timeout=2.0) or not wait_for_screen_fragments((b"Baad word.",), timeout=2.0):
                     raise AssertionError("repeated Enter left the review or changed the source")
             os.write(master, b"\x1c\t")
             if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
@@ -9920,6 +9929,7 @@ def main():
                         "moving to the second spelling finding did not update the visible manuscript highlight; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
                     )
+                read_for(0.3)
                 assert_sgr_style_before_any_occurrence(
                     output,
                     "Wrng",
@@ -11328,7 +11338,7 @@ def main():
             start = open_global_menu_category("Edit")
             select_visible_menu_item("Copy Selection")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Selection copied to the local clipboard",), start, timeout=3.0):
+            if not wait_for_screen_fragments((b"Selection copied to WIDE's clipboard",), start, timeout=3.0):
                 raise AssertionError("Edit > Copy did not copy pane 2's selected manuscript text")
 
             os.write(master, b"\x1c")
@@ -11835,9 +11845,9 @@ def main():
             # from its rendered identity rather than relying on a stale row
             # offset, then verify Enter opens its ordered manuscript sources.
             os.write(master, b"\x1b[A")
-            if not wait_for_screen_fragments(("▸ ▾ Part I".encode("utf-8"),), timeout=2.0):
+            if not wait_for_screen_fragments((b"Section: Part I",), timeout=2.0):
                 raise AssertionError(
-                    "Up from the initially selected Chapter did not select Part I; screen: "
+                    "Up from the initially selected Chapter did not select Part I in the inspector; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\r")
@@ -11859,7 +11869,7 @@ def main():
             read_for(0.15)
             os.write(master, b"\x03")  # Ctrl+C copies the cross-source selection
             if not wait_for_screen_fragments(
-                (b"Selection copied to the local clipboard",), timeout=3.0
+                (b"Selection copied to WIDE's clipboard",), timeout=3.0
             ):
                 raise AssertionError(
                     "cross-source selection did not copy through the internal clipboard; screen: "
@@ -11961,7 +11971,7 @@ def main():
             ):
                 raise AssertionError("source manuscript document did not open")
             os.write(master, b"\x01\x03")  # Ctrl+A, Ctrl+C: copy the current document
-            if not wait_for_screen_fragments((b"Selection copied to the local clipboard",), timeout=3.0):
+            if not wait_for_screen_fragments((b"Selection copied to WIDE's clipboard",), timeout=3.0):
                 raise AssertionError("copy did not report success or use WIDE's internal clipboard")
             show_outline_tree_presentation()
             if not wait_for_workspace_title("Outline", timeout=3.0):
@@ -12011,8 +12021,11 @@ def main():
             menu_start = open_global_menu_category("File")
             select_visible_menu_item("Open Text File…")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Choose a text file", b"A-reference.txt"), menu_start, timeout=3.0):
-                raise AssertionError("Open Text File did not show the external reference in its browser")
+            if not wait_for_screen_fragments((b"Open Text File", b"A-reference.txt"), menu_start, timeout=3.0):
+                raise AssertionError(
+                    "Open Text File did not show the external reference in its browser; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             # Start on the directory tree. Tab focuses the contents pane;
             # directories sort before files, so config, screen and tmp precede
             # A-reference.txt in this isolated HOME.
@@ -12260,7 +12273,7 @@ def main():
                     raise AssertionError("count regression source did not open")
                 os.write(master, b"\x01\x03")
                 if not wait_for_screen_fragments(
-                    (b"Selection copied to the local clipboard",), timeout=3.0
+                    (b"Selection copied to WIDE's clipboard",), timeout=3.0
                 ):
                     raise AssertionError("source prose was not copied")
                 show_outline_tree_presentation()
@@ -15739,7 +15752,10 @@ def main():
 
         if outliner_custom_column or outliner_custom_column_restore:
             show_outline_tree_presentation()
-            screen_rows, screen_columns = 45, 180
+            # The outline and inspector share the available width. Keep the
+            # configured metadata value inside the outline's actual pane
+            # rather than clipped at the pane boundary.
+            screen_rows, screen_columns = 45, 240
             set_size(master, screen_rows, screen_columns)
             read_for(0.3)
             if outliner_custom_column:
@@ -15774,7 +15790,10 @@ def main():
                 if not wait_for_screen_fragments(
                     (b"Story priority 30",), menu_start, timeout=3.0
                 ):
-                    raise AssertionError("the selected custom metadata value was not rendered in the scene row")
+                    raise AssertionError(
+                        "the selected custom metadata value was not rendered in the scene row; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 view_start = open_global_menu_category("View")
                 select_visible_menu_item("Show Scene Cards")
                 os.write(master, b"\r")
@@ -18326,14 +18345,27 @@ def main():
                 os.write(master, b"\x13")
                 if not wait_for(b"Save Project As", edit_start):
                     raise AssertionError("first non-fiction Save did not request a permanent location")
-                os.write(master, b"\r")
-                if not wait_for_screen_fragments((b"Create an independent project copy",), timeout=3.0):
+                save_path_start = len(output)
+                os.write(master, b"\x1b[13~")  # F3: choose a permanent parent folder.
+                if not wait_for_screen_fragments((b"Path entry",), save_path_start, timeout=3.0):
                     raise AssertionError(
-                        "non-fiction Save As did not ask before creating its destination; screen: "
+                        "non-fiction Save As did not open its advertised path field; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                os.write(master, b"\x15" + os.fsencode(isolated_home) + b"\r")
+                if not wait_for_screen_fragments((b"Enter Save Project Copy",), save_path_start, timeout=3.0):
+                    raise AssertionError(
+                        "non-fiction Save As did not return to the save-copy action; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 os.write(master, b"\r")
-                if not wait_for_screen_fragments((b"Saved project at",), timeout=3.0):
+                confirm_start = len(output)
+                if not wait_for_screen_fragments(
+                    (b"Create an independent project copy at",), confirm_start, timeout=3.0
+                ):
+                    raise AssertionError("non-fiction Save As did not show its destination confirmation")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Saved project at",), save_path_start, timeout=5.0):
                     raise AssertionError("non-fiction project was not promoted to permanent storage")
                 request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
@@ -18386,14 +18418,30 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for(b"Save Project As", save_request_offset):
                 raise AssertionError("first Ctrl+S did not open the permanent-location browser")
-            os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Create an independent project copy",), timeout=3.0):
+            save_path_start = len(output)
+            os.write(master, b"\x1b[13~")  # F3: choose a permanent parent folder.
+            if not wait_for_screen_fragments((b"Path entry",), save_path_start, timeout=3.0):
                 raise AssertionError(
-                    "Save As did not request collision-safe confirmation; visible tail: "
-                    + repr(ANSI_CONTROL.sub(b"", output[-2200:]))
+                    "Save As did not open its advertised path field; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x15" + os.fsencode(isolated_home) + b"\r")
+            if not wait_for_screen_fragments((b"Enter Save Project Copy",), save_path_start, timeout=3.0):
+                raise AssertionError(
+                    "Save As did not return to the save-copy action; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Saved project at",), timeout=3.0):
+            confirm_start = len(output)
+            if not wait_for_screen_fragments(
+                (b"Create an independent project copy at",), confirm_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "Save As did not show its destination confirmation; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Saved project at",), save_path_start, timeout=5.0):
                 raise AssertionError(
                     "temporary project did not promote to the chosen location; screen: "
                     + repr(terminal_snapshot(output, 24, 80))

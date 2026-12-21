@@ -18265,6 +18265,15 @@ impl AppState {
                 return Err(error.into());
             }
         }
+        if target == ScrivenerImportTarget::Standalone {
+            // The source browser's current directory is often the inside of
+            // the `.scriv` package. Preserve the convenient first-Save flow,
+            // but direct it to the package's parent so a WIDE project cannot
+            // be created inside (and thereby modify) the external source.
+            self.last_file_browser_directory = Path::new(&inventory.source_path)
+                .parent()
+                .map(Path::to_path_buf);
+        }
         self.scrivener_import = None;
         self.selected_series_root =
             (target == ScrivenerImportTarget::Series).then_some(series_root);
@@ -51550,7 +51559,10 @@ fn draw_registered_list_pane_selected(
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
     let items = rows.into_iter().map(ListItem::new).collect::<Vec<_>>();
-    let selected = (!items.is_empty()).then_some(selected.min(items.len() - 1));
+    // An inactive workspace may legitimately have no entries (for example,
+    // a newly opened Research pane). Avoid underflow and render an empty list
+    // without inventing a selected item.
+    let selected = (!items.is_empty()).then_some(selected.min(items.len().saturating_sub(1)));
     let mut list_state = ListState::default().with_selected(selected);
     frame.render_stateful_widget(
         List::new(items)
@@ -87199,6 +87211,57 @@ mod tests {
             .find(|span| span.content.as_ref() == "Baad")
             .unwrap();
         assert_eq!(span.style.bg, Some(Color::Yellow));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spelling_review_highlight_is_visible_in_the_first_pane_frame() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let executable = root.path().join("mock-aspell");
+        fs::write(
+            &executable,
+            "#!/bin/sh\ntext=$(cat)\ncase \"$*\" in *pipe*) case \"$text\" in *Baad*) echo '& Baad 4 1: bad';; esac;; *) case \"$text\" in *Baad*) echo Baad;; esac;; esac\n",
+        )
+        .unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let text = (1..=40)
+            .map(|line| format!("A correctly spelled line {line}."))
+            .chain(std::iter::once("Baad word.".to_owned()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), &text).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let source_pane_id = state.focused_pane_id();
+        state
+            .start_spelling_review_with_engine(UnicodeInspectionScope::CurrentDocument, &executable)
+            .unwrap();
+        assert_ne!(state.focused_pane_id(), source_pane_id);
+        state.jump_to_selected_spelling_occurrence().unwrap();
+
+        let backend = ratatui::backend::TestBackend::new(100, 32);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let found = (0..buffer.area.height).any(|y| {
+            (0..buffer.area.width.saturating_sub(3)).any(|x| {
+                let matches = ["B", "a", "a", "d"]
+                    .iter()
+                    .enumerate()
+                    .all(|(offset, expected)| buffer[(x + offset as u16, y)].symbol() == *expected);
+                matches && buffer[(x, y)].bg == Color::Yellow
+            })
+        });
+        assert!(
+            found,
+            "full pane renderer must paint the first pane's followed finding yellow while Spell Check retains focus"
+        );
     }
 
     #[cfg(unix)]
