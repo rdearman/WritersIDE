@@ -83,6 +83,13 @@ class UatPackageStateTests(unittest.TestCase):
         self.assertIn("Human acceptance: pending.", block)
         self.assertIn("cat \"$WORK/source/tools/UAT_KNOWN_LIMITATIONS.md\"", block)
 
+    def test_critical_gate_manifest_uses_measured_workflow_count_and_retains_log(self):
+        script = pathlib.Path(__file__).with_name("package_uat.sh").read_text(encoding="utf-8")
+        self.assertIn("CRITICAL_PTY_COUNT=$(sed -n", script)
+        self.assertIn("Critical production regression gate passed ($CRITICAL_PTY_COUNT workflows).", script)
+        self.assertIn('install -m 0644 "$CRITICAL_GATE_LOG" "$BUNDLE_STAGE/CRITICAL-REGRESSION-LOG.txt"', script)
+        self.assertNotIn("19 exact production PTY author workflows", script)
+
     def test_fixture_samples_are_classified_only_when_unmodified(self):
         projects = pathlib.Path(__file__).resolve().parents[1] / "test-builds/alpha-uat-107-3b6cd83/data/projects"
         if not projects.is_dir():

@@ -1,30 +1,37 @@
 # Beta 1 development handover — 21 December 2026
 
-## Current post-Alpha 193 checkpoint — 21 December 2026
+## Current checkpoint — Alpha 193 baseline and Alpha 194 snapshot — 21 December 2026
 
-The exact T4-qualified application source remains
-`970435f0342abc20ce8c47900f181affbb50d0fd`; Alpha 193 remains immutable and
-`test-builds/current-test` still points to it. Latest pushed commit
-`688b6270` changes regression coverage only: it adds a production PTY journey
-for author-defined Character Enum grouping, adds it to the package-critical
-gate, and supplies `tools/ALPHA_194_UAT_CHECKLIST.md`. It does not change
-application behavior or the Alpha 193 binary.
+Alpha 193 remains the immutable full-workspace T4 baseline for exact source
+`970435f0342abc20ce8c47900f181affbb50d0fd`. Its complete evidence is in the
+package at `test-builds/alpha-uat-193-970435f`, including the raw full log and
+consolidated human checklist. T4 completed with 1,640 passed, two explicitly
+deferred recursive-Scene PTY failures under #120, and five ignored tests. It is
+not a green T4 run and human acceptance remains separate.
 
-Focused verification on the change: new custom-group PTY 1/1 (14.62 s),
-existing character create/dossier/relationship PTY 1/1 (45.37 s), and the
-character grouping unit test 1/1. Terminal all-target strict Clippy, workspace
-format check, PTY harness Python syntax, shell syntax and `git diff --check`
-pass. The critical gate now lists 20 workflows. Its prior 19-case sequence
-passed on the previous exact tree; the added 20th workflow passed individually,
-so the complete 20-case sequence has not yet run. T4 was not rerun. Human
-acceptance remains open.
+Latest pushed source is `e6098994898d6a06b94996d92df56ac5542ccea9`.
+Alpha 194 is packaged at `test-builds/alpha-uat-194-e609899` and
+`test-builds/current-test` points to it. Its clean exact-revision critical gate
+passed all 27 named production PTY workflows; package build, synthetic sample
+database integrity, checksum, launch/sample-open/clean-exit, pane regression,
+debug diagnostic, and packaged-prefix checks also passed. This is a targeted
+T2 exploratory snapshot: no T4 was run on `e6098994`, and human acceptance is
+pending.
 
-Alpha 193 checksum verification passes when run inside its package directory.
-The package’s launch/sample-open/clean-exit evidence is in its
-`VERIFICATION.md`; invoking its launcher without a terminal in this session
-returns a terminal-device error and is not a launch smoke result. A new
-incremental package should be built from the next coherent pushed checkpoint,
-with the same T4 evidence and the new focused test clearly separated.
+**Alpha 194 evidence erratum:** the bundle generator on `e6098994` had stale
+hard-coded “19” workflow counts in its manifest and verification summary,
+although the captured console run completed 27 workflows successfully. The
+package is left immutable. The packaging generator is being corrected to
+derive the count from gate output and retain `CRITICAL-REGRESSION-LOG.txt` in
+future bundles. Treat the actual 27-case result as verified from the runner
+output; use this handover for the correction rather than the stale count in
+Alpha 194’s two summary lines.
+
+The recent sustained-typing exact PTY run passed with 506 input/render samples,
+56 ms p95 and 92 ms maximum end-to-end latency; handler p95 was 5 ms, draw p95
+43 ms, and 11 autosaves had a 45 ms maximum. The earlier package-gate timeout
+remains recorded as an intermittent failure; this pass does not erase that
+history or replace a broader performance review.
 
 ### Package-gate investigation — 21 December 2026
 

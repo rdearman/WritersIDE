@@ -1,19 +1,21 @@
 # Beta 1 completion register
 
 **Current regression-qualified application source:**
-`970435f0342abc20ce8c47900f181affbb50d0fd`.
-Full serial T4 on the source completed with 1,640 passed, 2 failed and 5
-ignored. Both failures are recursive-Scene PTYs outside Beta 1 scope per #120;
-they are still failures, so T4 is complete but not green. See the dated result
-at the end of this register and `/tmp/wide-t4-970435f0.log`.
+`970435f0342abc20ce8c47900f181affbb50d0fd` (Alpha 193). Full serial T4 on
+that exact source completed with 1,640 passed, 2 failed and 5 ignored. Both
+failures are recursive-Scene PTYs outside Beta 1 scope per #120; they remain
+reported failures, so T4 is complete but not green. See the dated result and
+full log `/tmp/wide-t4-970435f0.log`.
 
-**Current UAT:** Alpha 193, exact application source
-`970435f0342abc20ce8c47900f181affbb50d0fd`, at
-`test-builds/alpha-uat-193-970435f`; `test-builds/current-test` launches this
-package. It contains `REGRESSION-RESULTS.md`, the full `REGRESSION-LOG.txt`,
-and consolidated `UAT-CHECKLIST.md`. Isolated release build, synthetic sample
-integrity, startup/sample-open/clean-exit, diagnostic sidebar, pane-prefix
-create/restore, relocation and checksums pass. Human acceptance is pending.
+**Latest UAT snapshot:** Alpha 194, source
+`e6098994898d6a06b94996d92df56ac5542ccea9`, at
+`test-builds/alpha-uat-194-e609899`; `test-builds/current-test` launches it.
+The serial critical T2 gate passed 27/27 workflows and package build, sample
+integrity, launcher, clean-exit and checksum checks passed. T4 was not run on
+this revision; human acceptance is pending. Alpha 194's generated manifest
+still says 19 where the actual gate ran 27; the package is immutable and the
+generator correction is being committed for subsequent packages. Alpha 193
+remains the exact full-T4 baseline and is also retained.
 
 **20 December targeted recheck on current source:** The P0 discard-baseline
 unit, baseline-restoration PTY, failed-exit-backup choice PTY, failed-close-
@@ -796,4 +798,29 @@ Three isolated current-source runs pass (~29 s each), so the failure remains
 unresolved under serial-gate conditions and cannot be dismissed as harness-only.
 The PTY now records sent character count, elapsed time, terminal tail, exact
 managed manuscript state and a compact render/persistence trace on failure.
-Do not publish Alpha 194 until the exact-source critical gate passes.
+
+### Alpha 194 exact-source package result and evidence correction — 21 December 2026
+
+The later clean packaging attempt completed successfully from pushed source
+`e6098994898d6a06b94996d92df56ac5542ccea9`. Its critical serial production
+gate passed **27/27** workflows, including the sustained typing journey; the
+isolated release build, two generated sample database integrity checks, bundle
+checksums, launch/sample-open/clean-exit smoke, pane restoration checks, debug
+diagnostic PTY and package-prefix recovery checks passed. Alpha 194 is at
+`test-builds/alpha-uat-194-e609899`, and `current-test` references it. It is a
+T2 exploratory snapshot; no T4 was run on this revision and human acceptance
+remains pending.
+
+The Alpha 194 bundle summary accidentally retained hard-coded “19” workflow
+counts while the actual gate ran and passed 27. The package is immutable; its
+summary count is inaccurate, although the package run output recorded the
+27-case success. The tracked packaging generator is being fixed to parse the
+actual gate count and include the complete critical gate log in future
+bundles. This does not alter Alpha 193 or its full T4 evidence.
+
+The prior sustained typing gate failure remains a recorded intermittent event
+and was not erased by the later pass. On the successful current-source run,
+instrumentation recorded 506 input/render samples (56 ms p95 and 92 ms max
+end-to-end; handler p95 5 ms, draw p95 43 ms, 11 autosaves, 45 ms max
+autosave). This is useful responsiveness evidence but not exhaustive
+large-project performance acceptance.

@@ -10,6 +10,9 @@ REGRESSION_SUMMARY=""
 REGRESSION_LOG=""
 UAT_CHECKLIST=""
 PACKAGE_TIMESTAMP=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+CRITICAL_PTY_COUNT=""
+CRITICAL_VERIFICATION_TEXT="critical subset not run; exact T4 evidence supplied"
+CRITICAL_GATE_LOG=""
 STATE_HELPER="$ROOT/tools/uat_package_state.py"
 
 usage() {
@@ -130,8 +133,16 @@ git archive "$RESOLVED_COMMIT" | tar -x -C "$WORK/source"
 
 if [[ -x "$WORK/source/tools/test_critical_regressions.sh" ]]; then
   echo "Running critical production authoring regression gate..."
+  CRITICAL_GATE_LOG="$WORK/CRITICAL-REGRESSION-LOG.txt"
   (cd "$WORK/source" && CARGO_TARGET_DIR="$WORK/cargo-target" \
-    ./tools/test_critical_regressions.sh)
+    ./tools/test_critical_regressions.sh) | tee "$CRITICAL_GATE_LOG"
+  CRITICAL_PTY_COUNT=$(sed -n 's/^Critical production regression gate: \([0-9][0-9]*\) exact PTY workflows$/\1/p' \
+    "$CRITICAL_GATE_LOG" | head -n 1)
+  if [[ -z "$CRITICAL_PTY_COUNT" ]] || ! grep -Fq "Critical production regression gate passed ($CRITICAL_PTY_COUNT workflows)." "$CRITICAL_GATE_LOG"; then
+    echo "Could not verify the completed critical regression count from its output." >&2
+    exit 1
+  fi
+  CRITICAL_VERIFICATION_TEXT="$CRITICAL_PTY_COUNT exact critical production PTY workflows passed; see CRITICAL-REGRESSION-LOG.txt"
 elif [[ -n "$REGRESSION_SUMMARY" ]]; then
   echo "Exact-revision full T4 evidence supplied; it supersedes the critical subset."
 else
@@ -152,6 +163,9 @@ if [[ -n "$REGRESSION_SUMMARY" ]]; then
 fi
 if [[ -n "$REGRESSION_LOG" ]]; then
   install -m 0644 "$REGRESSION_LOG" "$BUNDLE_STAGE/REGRESSION-LOG.txt"
+fi
+if [[ -n "$CRITICAL_GATE_LOG" ]]; then
+  install -m 0644 "$CRITICAL_GATE_LOG" "$BUNDLE_STAGE/CRITICAL-REGRESSION-LOG.txt"
 fi
 install -m 0755 "$WORK/cargo-target/release/writers-ide-terminal" "$BUNDLE_STAGE/bin/writers-ide-terminal"
 install -m 0755 "$WORK/cargo-target/release/writers-ide" "$BUNDLE_STAGE/bin/writers-ide"
@@ -369,7 +383,7 @@ cat > "$BUNDLE_STAGE/BUILD-MANIFEST.md" <<EOF
 - Isolated HOME and preferences: data/projects, preferences/
 - Sample source: tools/uat-fixtures/samples.json, generated using the bundled production CLI
 - Synthetic sample input SHA-256: $FIXTURE_SHA256
-- Verification: 19 exact critical production PTY regressions, diagnostics input-capture unit, release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
+- Verification: $CRITICAL_VERIFICATION_TEXT; diagnostics input-capture unit, release build, sample database integrity, immutable-file SHA-256, startup/clean-exit smoke, pane regression journey and debug-sidebar production PTY journey
 - Regression classification: exploratory development snapshot; a complete T4 regression is not implied unless separately recorded
 - Known limitations and outstanding regression evidence: see KNOWN-LIMITATIONS.md
 - Human acceptance: pending; see UAT-CHECKLIST.md
@@ -451,9 +465,9 @@ cat > "$BUNDLE_STAGE/VERIFICATION.md" <<EOF
 - Source revision: $RESOLVED_COMMIT
 - Build and verification time: $PACKAGE_TIMESTAMP
 - Build: \`cargo build --offline --locked --workspace --release\` from clean \`git archive\`.
-- Passed: \`tools/test_critical_regressions.sh\` (19 exact production PTY author workflows).
+- Passed: \`tools/test_critical_regressions.sh\` ($CRITICAL_VERIFICATION_TEXT).
 - Passed: generated sample SQLite integrity checks.
-- Passed: 19 critical production authoring PTYs on the exact application/test source revision.
+- Passed: $CRITICAL_VERIFICATION_TEXT.
 - Passed: immutable-file SHA-256 checks before and after relocation.
 - Passed: \`tools/smoke_uat_bundle.py\` before and after relocation (launch, sample open, clean exit).
 - Passed: \`tools/regress_uat_panes.py\` before and after relocation.
