@@ -9668,3 +9668,22 @@ reproduced the problem. The discrepancy is still classified as unresolved
 intermittent automation/application behavior, not fixed. Alpha 193 remains the
 only package with exact-source T4 evidence; human acceptance of its P0 behavior
 is pending.
+
+## 21 December — failed-backup PTY misdispatch root cause
+
+The clean-package-only failed-close failure has now been reproduced with
+rendered and dispatch evidence. The terminal screen showed `Close Project`
+selected, but the app dispatched the next File command,
+`file.import-scrivener`, opening the Scrivener picker. This was a PTY harness
+race: `select_visible_menu_item()` sent repeated Down keys based on a 120 ms
+poll window, so a delayed Down could remain queued after the requested row was
+rendered. WIDE's menu dispatched the command at its actual selected index.
+
+The shared PTY helper now sends one Down and waits for a rendered selection
+change, then waits for the target highlight to remain stable before Enter.
+Failure output includes the screen before/after Enter and the test-only menu
+command ID trace. The close-failure workflow passed seven consecutive focused
+runs after this correction. This establishes the test-harness cause of that
+specific package-only failure; it does not establish human acceptance of the
+P0 failed-backup, discard, and exit workflow. Run the complete 23-workflow T2
+gate and fresh isolated package procedure on the corrective commit.

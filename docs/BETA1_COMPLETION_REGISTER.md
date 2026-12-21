@@ -670,3 +670,14 @@ but earlier isolated failures remain unexplained. Do not close the P0 human
 acceptance gate or label the intermittent fully resolved. T4 remains the
 completed-but-not-green Alpha 193 baseline: 1,640 pass, 2 explicitly deferred
 recursive-Scene failures, 5 ignored.
+
+**P0 close-gate classification:** traced clean-worktree failure showed the PTY
+screen on `Close Project` while Enter dispatched `file.import-scrivener`.
+The cause was the shared test helper's queued Down input during a short poll
+window, not the WIDE Close Project command. The helper now waits for each
+rendered selection change and requires the target highlight to stay stable
+before Enter; diagnostics record the command ID. The focused failed-backup
+close PTY passed seven consecutive runs after the harness correction. The
+application's human acceptance gate for safe failed-backup/discard/exit is
+still open. Full 23-case T2 and packaging must be repeated at the corrective
+commit.

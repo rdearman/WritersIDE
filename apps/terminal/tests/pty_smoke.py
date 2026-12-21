@@ -701,8 +701,10 @@ def main():
         }
     )
     backup_key_trace = os.path.join(isolated_home, "backup-choice-keys.log")
+    backup_menu_trace = os.path.join(isolated_home, "backup-menu-dispatch.log")
     if backup_close_failure:
         environment["WIDE_TEST_BACKUP_KEY_TRACE"] = backup_key_trace
+        environment["WIDE_TEST_MENU_TRACE"] = backup_menu_trace
     render_trace = os.path.join(isolated_home, "render-latency.json")
     if latency_probe:
         environment["WIDE_RENDER_TRACE"] = render_trace
@@ -1385,14 +1387,45 @@ def main():
         )
 
     def select_visible_menu_item(label):
+        def selected_menu_item():
+            for row in terminal_snapshot(output, screen_rows, screen_columns):
+                marker = row.find("▸ ")
+                if marker >= 0:
+                    return row[marker + len("▸ "):].strip()
+            return None
+
         for _ in range(64):
-            if wait_for_screen_fragments((f"▸ {label}".encode("utf-8"),), timeout=0.12):
-                return
+            selected = selected_menu_item()
+            if selected is not None and label in selected:
+                # Confirm the highlight has settled before Enter. The PTY can
+                # render an intermediate selection while one earlier Down is
+                # still being consumed; that event would otherwise move the
+                # application's command index past the visible target.
+                settle_deadline = time.monotonic() + 0.45
+                while time.monotonic() < settle_deadline:
+                    read_for(0.05)
+                    following = selected_menu_item()
+                    if following != selected:
+                        break
+                else:
+                    return
+                continue
             os.write(master, b"\x1b[B")
-            # This is intentionally a rendered-state wait after one input. The
-            # menu app currently polls terminal events at about 200 ms; an
-            # untimed burst can enqueue arrows and activate the wrong command.
-            read_for(0.22)
+            # Acknowledge each navigation key from the rendered selection
+            # before sending another. A fixed sleep allowed queued Down keys to
+            # outlive the target selection and activate a different command.
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline:
+                read_for(0.05)
+                following = selected_menu_item()
+                if following is not None and following != selected:
+                    break
+            else:
+                raise AssertionError(
+                    f"menu selection did not advance after Down toward {label!r}; "
+                    f"selected was {selected!r}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
         raise AssertionError(
             f"menu did not expose selectable item {label!r}; visible tail: "
             + repr(ANSI_CONTROL.sub(b"", output[-2200:]))
@@ -8563,11 +8596,21 @@ def main():
             failure_choice = (b"Retry Backup", b"Close Anyway", b"Cancel Close")
             os.write(master, b"\x1b[21~")  # File menu
             select_visible_menu_item("Close Project")
+            menu_before_close = terminal_snapshot(output, screen_rows, screen_columns)
             os.write(master, b"\r")
             if not wait_for_screen_fragments(failure_choice, timeout=5.0):
                 raise AssertionError(
-                    "unsafe close backup did not offer Close Anyway and Cancel Close; screen: "
+                    "unsafe close backup did not offer Close Anyway and Cancel Close; "
+                    "screen before Enter: "
+                    + repr(menu_before_close)
+                    + "; screen after Enter: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; menu dispatch trace: "
+                    + repr(
+                        open(backup_menu_trace, encoding="utf-8").read()
+                        if os.path.exists(backup_menu_trace)
+                        else "no menu Enter recorded"
+                    )
                 )
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments(

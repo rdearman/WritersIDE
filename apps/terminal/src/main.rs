@@ -30772,6 +30772,9 @@ impl AppState {
             }
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let entries = self.menu_visible_entries();
+                if env::var_os("WIDE_TEST_MENU_TRACE").is_some() {
+                    trace_test_menu_enter(menu, &entries);
+                }
                 if let Some(spec) = entries.get(menu.selected).copied() {
                     if let Some(reason) = self.command_disabled_reason(spec) {
                         self.message = format!("{} unavailable: {reason}", spec.label);
@@ -48132,6 +48135,23 @@ fn trace_backup_choice_key(
             state.mode,
             state.prompt.contains("Close Anyway"),
             state.quit_requested
+        );
+    }
+}
+
+fn trace_test_menu_enter(menu: MenuState, entries: &[CommandSpec]) {
+    let Some(path) = env::var_os("WIDE_TEST_MENU_TRACE").map(PathBuf::from) else {
+        return;
+    };
+    let command_id = entries
+        .get(menu.selected)
+        .map_or("<no-command>", |spec| spec.id);
+    use std::io::Write;
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(
+            file,
+            "enter menu_index={} selected={} command={command_id}",
+            menu.top, menu.selected
         );
     }
 }

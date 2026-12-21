@@ -8421,6 +8421,15 @@ fn production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_ov
         .expect("the PTY records only backup-choice key receipt and modal state");
     assert!(backup_key_trace.contains("received code=Char('x')"));
     assert!(backup_key_trace.contains("handled code=Char('x') mode=None close_prompt=false"));
+    let backup_menu_trace = std::fs::read_to_string(home.join("backup-menu-dispatch.log"))
+        .expect("the PTY records the command selected when Enter is dispatched");
+    assert_eq!(
+        backup_menu_trace
+            .matches("command=file.close-project")
+            .count(),
+        2,
+        "both visible Close Project menu selections must dispatch that command: {backup_menu_trace}"
+    );
     assert!(!unsafe_destination.exists());
     let reopened = WriterApp::open_project(&project).unwrap();
     assert_eq!(
