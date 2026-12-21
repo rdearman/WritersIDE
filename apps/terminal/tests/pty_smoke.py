@@ -1387,6 +1387,19 @@ def main():
         )
 
     def select_visible_menu_item(label):
+        menu_deadline = time.monotonic() + 3.0
+        while time.monotonic() < menu_deadline:
+            if any("· actions" in row for row in terminal_snapshot(output, screen_rows, screen_columns)):
+                break
+            read_for(0.05)
+        else:
+            raise AssertionError(
+                f"menu overlay did not become visible before selecting {label!r}; screen: "
+                + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                + "; visible tail: "
+                + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+            )
+
         def selected_menu_item():
             rows = terminal_snapshot(output, screen_rows, screen_columns)
             title_row = next(

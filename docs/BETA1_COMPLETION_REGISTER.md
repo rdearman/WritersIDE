@@ -699,3 +699,9 @@ transition start/finish tracing for the next isolated reproduction. The stale
 Down/menu dispatch defect is fixed as a test-harness race; the post-dispatch
 close/refresh discrepancy remains unclassified and the full 23-case package
 gate is not green at `f7c0bb2c`.
+
+The menu-selection helper also waits for the rendered `· actions` overlay
+before sending Down, addressing a second harness race observed after cancelling
+a backup prompt. The focused failed-backup close case passed with this change;
+its transition trace recorded a 628 ms completion. This diagnostic correction
+requires repeat and full critical-gate verification before package publication.

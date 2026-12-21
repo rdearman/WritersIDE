@@ -9712,3 +9712,11 @@ transition start→finish measured 636,531 µs. Added test-only transition start
 and finish timing; the next failing isolated run must establish whether the
 transition is reached/completed before UI redraw. Do not call the whole
 failed-close workflow stable until the package gate passes.
+
+The menu helper now also waits for the `· actions` overlay to appear before
+sending navigation input. A clean-worktree repeat had reached the helper
+immediately after Escape while the terminal screen was still blank; sending
+Down before menu readiness could disturb the next workflow. This was another
+harness synchronization gap. The focused failed-backup close PTY passed once
+with the readiness wait and recorded a completed 628 ms transition. Repeat
+serially and rerun the complete critical gate before the next package attempt.
