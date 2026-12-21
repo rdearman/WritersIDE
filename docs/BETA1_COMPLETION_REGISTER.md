@@ -8,7 +8,14 @@ gate run. The next gate run stopped at the multi-Scene copy case because its
 expected count was accidentally changed while extending a separate structural
 copy test; the actual message correctly said two. Restoring the expectation
 made the failing PTY pass 1/1. The 33-case critical gate remains incomplete
-until rerun against the corrected expectation.
+until rerun against the corrected expectation. On `4421aa257b4b15dc2d1861140dc8ba0d864abae2`,
+the next serial run passed the first nine workflows, then the Character
+Reference workflow failed before its product assertions: the shared PTY menu
+helper did not observe any rendered menu after sending Ctrl+/. The exact
+workflow passed in an immediate isolated rerun (1/1, 14.53s). This is an
+intermittent gate failure, not a confirmed Character Reference defect; the
+complete 33-case gate remains unqualified on this revision. Full output is
+`/tmp/wide-critical-4421aa25.log`.
 
 ## Selected-text Scene split production coverage — 21 December 2026
 
@@ -321,7 +328,7 @@ human acceptance and full T4 remain pending. #124's Alt+Shift+Insert, cross-pare
 Shift+Arrow, Ctrl+Space multi-selection and hierarchy-ownership indentation
 findings remain open.
 
-**Alpha 167-09 custom dossier values (Alpha 185; human retest pending):** The Character profile now renders applicable custom metadata names and typed values inline near the profile instructions, including unset values. In narrow panes the summary is omitted to preserve the existing compact layout; the existing Custom Metadata field remains the edit/manage route. A focused unit verifies Gender and a persisted Enum value in the profile projection. The production three-pane Character + Scene Metadata + manuscript PTY creates and assigns `company=House Orin`, verifies it in the visible Character pane, and continues through save/reopen assertions; the existing compact four-pane case also passes. Alpha 185 packages the correction. Human acceptance and full T4 remain open.
+**Alpha 167-09 dossier values / #121 Gender (working increment after `4421aa25`; human retest pending):** The existing shared typed Gender metadata field is now an editable first-class Character profile row near the top of the inspector. Custom metadata values render inside their editable dossier row at all pane widths. Focused unit coverage passes; production Character and three-pane author journeys pass with exact reopened goals, company metadata and scene association. One character PTY group's stale field-count expectation was updated to assert the new visible content, then the affected workflow passed 1/1. Strict terminal Clippy, format and diff checks pass. Full critical gate/T4 and human acceptance remain open.
 
 **Alpha 167-11/12 shared multiline field editor (Alpha 184; human retest pending):** Synopsis, long metadata and character dossier fields now share visible Shift+Arrow selection and field-scoped Ctrl+Z/Ctrl+Y text history. The production Character PTY verifies multiline copy/cut, undo/redo, replacement, and saved/reopened final dossier text; a unit verifies highlighted selection and field-history isolation. The adjacent synopsis paragraph/save test passes. Targeted only; T4 and author acceptance remain open.
 

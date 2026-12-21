@@ -128,8 +128,8 @@ def create_character(name):
     wait("Create a character record")
     send(name.encode() + b"\r")
     wait(name)
-    wait("Custom metadata: 1 field(s)")  # optional Gender defaults to Unspecified
-    wait("Gender=Unspecified")  # typed dossier metadata is visible inline
+    wait("Gender: Unspecified")  # first-class dossier attribute is directly visible
+    wait("Custom metadata: Gender=Unspecified")  # typed field values remain visible inline
 
 
 def save_and_quit():
@@ -171,7 +171,7 @@ try:
     send(b"\x1b[B\r")
     wait("Character role")
     send(b"\r")  # Major
-    send(b"\x1b[B" * 2 + b"\r")  # Goals
+    send(b"\x1b[B" * 4 + b"\r")  # Goals
     wait("Goals")
     goal = "Find the lost atlas " + "across the moonlit harbour " * 3
     send(goal.encode())
@@ -195,7 +195,7 @@ try:
     create_character("Orin Hale")
     # Edit the second character's dossier through the same Tab/arrow/Enter UI.
     send(b"\t")
-    send(b"\x1b[B" * 8 + b"\r")  # Notes
+    send(b"\x1b[B" * 10 + b"\r")  # Notes
     wait("Notes")
     send(b"Keeps the harbour")
     send(b"\r")

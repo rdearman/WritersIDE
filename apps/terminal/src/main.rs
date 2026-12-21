@@ -1788,6 +1788,7 @@ struct CharacterChoicePicker {
 enum CharacterChoiceField {
     Role,
     PrimaryPlotline,
+    Gender,
 }
 
 const MENU_CATEGORIES: [&str; 14] = [
@@ -33336,23 +33337,27 @@ impl AppState {
             self.open_character_choice_picker(character, CharacterChoiceField::Role)?;
             return Ok(());
         }
-        if field == 7 {
+        if field == 9 {
             self.open_character_choice_picker(character, CharacterChoiceField::PrimaryPlotline)?;
             return Ok(());
         }
-        if field == 9 {
+        if field == 2 {
+            self.open_character_choice_picker(character, CharacterChoiceField::Gender)?;
+            return Ok(());
+        }
+        if field == 3 {
             self.open_outline_item_custom_metadata_picker();
             return Ok(());
         }
         let record = self.app.get_character(character)?;
         let (label, value) = match field {
             0 => ("Preferred name", record.preferred_name),
-            2 => ("Public mask", record.public_mask),
-            3 => ("Goals", record.goals),
-            4 => ("Motivations", record.motivations),
-            5 => ("Vulnerability / leverage", record.vulnerability),
-            6 => ("Moral boundary", record.moral_boundary),
-            8 => ("Notes", record.notes),
+            4 => ("Public mask", record.public_mask),
+            5 => ("Goals", record.goals),
+            6 => ("Motivations", record.motivations),
+            7 => ("Vulnerability / leverage", record.vulnerability),
+            8 => ("Moral boundary", record.moral_boundary),
+            10 => ("Notes", record.notes),
             _ => {
                 self.message = "Select a character profile field".into();
                 return Ok(());
@@ -33425,12 +33430,12 @@ impl AppState {
             let character = character_to_restore.expect("profile path has a selected character");
             let field = match field {
                 0 => "preferred_name",
-                2 => "public_mask",
-                3 => "goals",
-                4 => "motivations",
-                5 => "vulnerability",
-                6 => "moral_boundary",
-                8 => "notes",
+                4 => "public_mask",
+                5 => "goals",
+                6 => "motivations",
+                7 => "vulnerability",
+                8 => "moral_boundary",
+                10 => "notes",
                 _ => return Ok(()),
             };
             self.app.set_character_field(character, field, value)?;
@@ -33466,6 +33471,26 @@ impl AppState {
                         .map(|plotline| (plotline.name, Some(plotline.id.to_string()))),
                 )
                 .collect(),
+            CharacterChoiceField::Gender => {
+                self.app.ensure_standard_character_gender_field()?;
+                let definition = self
+                    .app
+                    .custom_field_definitions_for_owner(
+                        story_core::CustomFieldOwnerKind::Character,
+                    )?
+                    .into_iter()
+                    .find(|definition| definition.name.eq_ignore_ascii_case("Gender"))
+                    .ok_or("the standard Character Gender field is unavailable")?;
+                let mut choices = Vec::new();
+                for value in std::iter::once("Unspecified".to_owned()).chain(definition.enum_values)
+                {
+                    if !choices.iter().any(|(label, _)| label == &value) {
+                        choices.push((value.clone(), Some(value)));
+                    }
+                }
+                choices.push(("Clear value".to_owned(), None));
+                choices
+            }
         };
         let selected = match field {
             CharacterChoiceField::Role => {
@@ -33486,6 +33511,18 @@ impl AppState {
                     })
                     .unwrap_or(0)
             }
+            CharacterChoiceField::Gender => self
+                .app
+                .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character))?
+                .into_iter()
+                .find(|(definition, _)| definition.name.eq_ignore_ascii_case("Gender"))
+                .and_then(|(_, value)| match value {
+                    Some(story_core::FieldValue::Enum(value)) => choices
+                        .iter()
+                        .position(|(_, choice)| choice.as_deref() == Some(value.as_str())),
+                    _ => Some(choices.len().saturating_sub(1)),
+                })
+                .unwrap_or(0),
         };
         self.character_choice_picker = Some(CharacterChoicePicker {
             character,
@@ -33500,6 +33537,10 @@ impl AppState {
             CharacterChoiceField::PrimaryPlotline => {
                 "Primary plotline · ↑/↓ choose · Enter applies · Esc cancels".into()
             }
+            CharacterChoiceField::Gender => {
+                "Gender · choose a configured category or Clear value · Enter applies · Esc cancels"
+                    .into()
+            }
         };
         Ok(())
     }
@@ -33512,22 +33553,48 @@ impl AppState {
             self.message = "No character choice selected".into();
             return Ok(());
         };
-        let field = match picker.field {
-            CharacterChoiceField::Role => "role",
-            CharacterChoiceField::PrimaryPlotline => "primary_plotline_id",
-        };
-        self.app.set_character_field(
-            picker.character,
-            field,
-            value.as_deref().unwrap_or("none"),
-        )?;
+        match picker.field {
+            CharacterChoiceField::Role => self.app.set_character_field(
+                picker.character,
+                "role",
+                value.as_deref().unwrap_or("none"),
+            )?,
+            CharacterChoiceField::PrimaryPlotline => self.app.set_character_field(
+                picker.character,
+                "primary_plotline_id",
+                value.as_deref().unwrap_or("none"),
+            )?,
+            CharacterChoiceField::Gender => {
+                let definition = self
+                    .app
+                    .custom_field_definitions_for_owner(
+                        story_core::CustomFieldOwnerKind::Character,
+                    )?
+                    .into_iter()
+                    .find(|definition| definition.name.eq_ignore_ascii_case("Gender"))
+                    .ok_or("the standard Character Gender field is unavailable")?;
+                if let Some(value) = value {
+                    self.app.set_custom_field_for_owner(
+                        story_core::CustomFieldOwner::Character(picker.character),
+                        definition.id,
+                        &story_core::FieldValue::Enum(value),
+                    )?;
+                } else {
+                    self.app.clear_custom_field_for_owner(
+                        story_core::CustomFieldOwner::Character(picker.character),
+                        definition.id,
+                    )?;
+                }
+            }
+        }
         self.refresh()?;
         self.restore_character_selection(picker.character);
         if let Some(pane) = self.focused_registered_pane_mut() {
             pane.outline_detail_focused = true;
             pane.outline_detail_field = match picker.field {
                 CharacterChoiceField::Role => 1,
-                CharacterChoiceField::PrimaryPlotline => 7,
+                CharacterChoiceField::PrimaryPlotline => 9,
+                CharacterChoiceField::Gender => 2,
             };
         }
         self.message = format!(
@@ -33535,6 +33602,7 @@ impl AppState {
             match picker.field {
                 CharacterChoiceField::Role => "role",
                 CharacterChoiceField::PrimaryPlotline => "primary plotline",
+                CharacterChoiceField::Gender => "gender",
             }
         );
         Ok(())
@@ -51890,16 +51958,64 @@ fn draw_character_workspace_pane(
         pane.selected,
         pane.outline_detail_focused,
         pane.outline_detail_field,
-        columns[1].width >= 45,
+        true,
+    );
+    let detail_block = Block::default()
+        .title("Character profile")
+        .borders(Borders::ALL);
+    let detail_inner = detail_block.inner(columns[1]);
+    let detail_scroll = character_profile_scroll_offset(
+        &detail,
+        pane.outline_detail_field,
+        detail_inner.height as usize,
+        detail_inner.width,
     );
     frame.render_widget(
-        Paragraph::new(detail).wrap(Wrap { trim: false }).block(
-            Block::default()
-                .title("Character profile")
-                .borders(Borders::ALL),
-        ),
+        Paragraph::new(detail)
+            .wrap(Wrap { trim: false })
+            .scroll((detail_scroll, 0))
+            .block(detail_block),
         columns[1],
     );
+}
+
+fn character_profile_scroll_offset(
+    detail: &str,
+    selected_field: usize,
+    visible_lines: usize,
+    width: u16,
+) -> u16 {
+    const FIELD_LABELS: [&str; 11] = [
+        "Preferred name:",
+        "Role:",
+        "Gender:",
+        "Custom metadata:",
+        "Public mask:",
+        "Goals:",
+        "Motivations:",
+        "Vulnerability / leverage:",
+        "Moral boundary:",
+        "Primary plotline:",
+        "Notes:",
+    ];
+    let Some(label) = FIELD_LABELS.get(selected_field) else {
+        return 0;
+    };
+    let lines = detail.lines().collect::<Vec<_>>();
+    let Some(target) = lines
+        .iter()
+        .rposition(|line| line.trim_start_matches(['›', ' ']).starts_with(label))
+    else {
+        return 0;
+    };
+    let line_width = usize::from(width.max(1));
+    let preceding_rows = lines[..target]
+        .iter()
+        .map(|line| UnicodeWidthStr::width(*line).max(1).div_ceil(line_width))
+        .sum::<usize>();
+    preceding_rows
+        .saturating_sub(visible_lines.saturating_sub(1))
+        .min(u16::MAX as usize) as u16
 }
 
 fn draw_character_scenes_pane(
@@ -54130,12 +54246,29 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 } else {
                     s.workspace.title().to_owned()
                 };
+                let detail_scroll = if s.workspace == Workspace::Characters {
+                    s.focused_registered_pane()
+                        .map(|pane| {
+                            character_profile_scroll_offset(
+                                &detail,
+                                pane.outline_detail_field,
+                                body[1].height.saturating_sub(2) as usize,
+                                body[1].width.saturating_sub(2),
+                            )
+                        })
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
                 f.render_widget(
-                    Paragraph::new(detail).wrap(Wrap { trim: false }).block(
-                        Block::default()
-                            .title(detail_panel_title(s))
-                            .borders(panel_borders),
-                    ),
+                    Paragraph::new(detail)
+                        .scroll((detail_scroll, 0))
+                        .wrap(Wrap { trim: false })
+                        .block(
+                            Block::default()
+                                .title(detail_panel_title(s))
+                                .borders(panel_borders),
+                        ),
                     body[1],
                 );
             }
@@ -55569,6 +55702,7 @@ fn draw_character_choice_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     let title = match picker.field {
         CharacterChoiceField::Role => " Character role · Enter select · Esc cancel ",
         CharacterChoiceField::PrimaryPlotline => " Primary plotline · Enter select · Esc cancel ",
+        CharacterChoiceField::Gender => " Character gender · Enter select · Esc cancel ",
     };
     let block = Block::default()
         .title(title)
@@ -69290,6 +69424,20 @@ fn character_workspace_detail_for_pane(
         })
         .map(|scene| scene.scene.title)
         .collect::<Vec<_>>();
+    let gender = s
+        .app
+        .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character.id))
+        .ok()
+        .and_then(|fields| {
+            fields
+                .into_iter()
+                .find(|(definition, _)| definition.name.eq_ignore_ascii_case("Gender"))
+                .and_then(|(_, value)| match value {
+                    Some(story_core::FieldValue::Enum(value)) => Some(value),
+                    _ => None,
+                })
+        })
+        .unwrap_or_else(|| "Unspecified".to_owned());
     let field = |index: usize, label: &str, value: &str| {
         format!(
             "{}{}: {}",
@@ -69319,53 +69467,41 @@ fn character_workspace_detail_for_pane(
                 .join(" · ")
         })
         .unwrap_or_else(|_| "Unavailable".to_owned());
-    let custom_fields_line = if show_custom_values {
-        format!("\nCustom metadata: {custom_fields}")
-    } else {
-        String::new()
-    };
     format!(
-        "{} · {}\n\nProfile · Tab to focus fields · ↑/↓ select · Enter edit · Esc return{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{} directional relationship(s)\nAssociated scenes: {}\n\nCharacters menu: New Character · Edit Selected Character · Character Relationship Matrix · Browse Scenes",
+        "{} · {}\n\nProfile · Tab to focus fields · ↑/↓ select · Enter edit · Esc return\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{} directional relationship(s)\nAssociated scenes: {}\n\nCharacters menu: New Character · Edit Selected Character · Character Relationship Matrix · Browse Scenes",
         character.preferred_name,
         character_role_label(&character.id, &s.app),
-        custom_fields_line,
         field(0, "Preferred name", &character.preferred_name),
         field(
             1,
             "Role",
             character_role_label(&character.id, &s.app).as_str()
         ),
-        field(2, "Public mask", empty_as_dash(&character.public_mask)),
-        field(3, "Goals", empty_as_dash(&character.goals)),
-        field(4, "Motivations", empty_as_dash(&character.motivations)),
+        field(2, "Gender", &gender),
         field(
-            5,
+            3,
+            "Custom metadata",
+            if show_custom_values {
+                &custom_fields
+            } else {
+                "Enter to view or edit"
+            },
+        ),
+        field(4, "Public mask", empty_as_dash(&character.public_mask)),
+        field(5, "Goals", empty_as_dash(&character.goals)),
+        field(6, "Motivations", empty_as_dash(&character.motivations)),
+        field(
+            7,
             "Vulnerability / leverage",
             empty_as_dash(&character.vulnerability)
         ),
         field(
-            6,
+            8,
             "Moral boundary",
             empty_as_dash(&character.moral_boundary)
         ),
-        field(7, "Primary plotline", &plotline),
-        field(8, "Notes", empty_as_dash(&character.notes)),
-        field(
-            9,
-            "Custom metadata",
-            &s.app
-                .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(
-                    character.id
-                ))
-                .map(|fields| {
-                    if fields.is_empty() {
-                        "None · Enter to add".to_owned()
-                    } else {
-                        format!("{} field(s) · Enter to edit", fields.len())
-                    }
-                })
-                .unwrap_or_else(|_| "Unavailable".to_owned()),
-        ),
+        field(9, "Primary plotline", &plotline),
+        field(10, "Notes", empty_as_dash(&character.notes)),
         relations.len(),
         if scenes.is_empty() {
             "None".into()
@@ -72210,6 +72346,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.refresh()?;
                     if let Some(character) = character_to_restore {
                         s.restore_character_selection(character);
+                        if let Some(pane) = s.focused_registered_pane_mut() {
+                            pane.outline_detail_focused = true;
+                            pane.outline_detail_field = 3;
+                        }
                     }
                     s.message = format!("{} saved", definition.name);
                 }
@@ -76139,7 +76279,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 let count = if pane.source_key == "workspace:character-matrix" {
                     6
                 } else {
-                    10
+                    11
                 };
                 pane.outline_detail_field =
                     pane.outline_detail_field.saturating_sub(1).min(count - 1);
@@ -76154,7 +76294,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 let count = if pane.source_key == "workspace:character-matrix" {
                     6
                 } else {
-                    10
+                    11
                 };
                 pane.outline_detail_field = (pane.outline_detail_field + 1).min(count - 1);
             }
@@ -98361,7 +98501,7 @@ mod tests {
         let pane = state.focused_registered_pane_mut().unwrap();
         pane.selected = selected;
         pane.outline_detail_focused = true;
-        pane.outline_detail_field = 9;
+        pane.outline_detail_field = 3;
         state.selected = selected;
         assert_eq!(
             state.selected_custom_metadata_owner(),
@@ -98408,12 +98548,72 @@ mod tests {
         )
         .unwrap();
         let detail = character_workspace_detail(&state, state.selected);
-        assert!(detail.contains("Custom metadata: 2 field(s)"), "{detail}");
+        assert!(
+            detail.contains("Custom metadata: Gender=Unspecified · company=House Orin"),
+            "custom dossier values should be visible in the editable field row: {detail}"
+        );
         assert!(
             detail.contains("Custom metadata: Gender=Unspecified"),
             "{detail}"
         );
+        assert!(detail.contains("Gender: Unspecified"), "{detail}");
         assert!(detail.contains("company=House Orin"), "{detail}");
+        let focused_detail = character_workspace_detail_for_pane(
+            &state,
+            state.focused_registered_pane().unwrap(),
+            state.selected,
+            true,
+            2,
+            true,
+        );
+        let gender_line = focused_detail
+            .lines()
+            .position(|line| line.starts_with("› Gender: Unspecified"))
+            .expect("Gender should be a selected profile row");
+        assert!(
+            gender_line < 8,
+            "Gender should be visible near the top of the profile"
+        );
+        assert_eq!(
+            character_profile_scroll_offset(&focused_detail, 2, 8, 45),
+            0,
+            "a visible Gender row should not need scrolling"
+        );
+        assert!(
+            focused_detail
+                .lines()
+                .any(|line| line == "› Gender: Unspecified")
+        );
+        state
+            .focused_registered_pane_mut()
+            .unwrap()
+            .outline_detail_field = 2;
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.character_choice_picker.as_ref().unwrap().field,
+            CharacterChoiceField::Gender
+        );
+        assert_eq!(
+            state
+                .character_choice_picker
+                .as_ref()
+                .unwrap()
+                .choices
+                .iter()
+                .map(|(label, _)| label.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Unspecified", "Clear value"]
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(character_workspace_detail(&state, state.selected).contains("Gender: Unspecified"));
         let values = state
             .app
             .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character))

@@ -1,5 +1,29 @@
 # Beta 1 development handover — 21 December 2026
 
+## Character dossier usability increment — working tree after `4421aa25`
+
+The Character profile now exposes the existing shared typed Gender field as a
+directly editable dossier row, near the top of the inspector. Character custom
+metadata values remain visible in the dossier at all pane widths, and choosing
+a custom Enum value returns the inspector to that field. The active Character
+detail uses the same pane-local viewport calculation as its inactive-pane
+projection; narrower profiles can reveal the selected row without losing the
+other panes.
+
+Focused verification: the Character profile/shared metadata unit passes 1/1;
+the production three-pane Character/Scene Metadata author journey passed,
+including exact reopened goals, company metadata and scene association. The
+production Character author journey passed 1/1 after updating its expected
+field order. A 12-case Character PTY group had 11 pass and one test-only
+expectation still using the former `Custom metadata: 1 field(s)` summary; the
+updated journey then passed in isolation. Strict terminal Clippy, formatting
+and diff checks pass. The 33-workflow critical gate and full T4 remain
+unqualified; human acceptance remains open.
+
+Next: check the latest #105/#120 acceptance text and implement the selected
+Outliner collective operations and atomic structural undo/redo. Commit this
+Character increment before beginning that work.
+
 ## Terminal unit regression finding — close workflow test synchronization
 
 A full terminal unit tier on the working source (`cargo test --locked
@@ -34,7 +58,19 @@ this bounded UI change. Human acceptance is pending.
 
 
 
-## Critical T2 rerun classification — exact revision `f804dbe7`
+## Critical T2 rerun classification — exact revision `4421aa257b4b15dc2d1861140dc8ba0d864abae2`
+
+The 33-workflow serial critical gate was rerun after correcting the Scene
+copy test's expected count. Its first nine workflows passed, then the
+Character Reference PTY failed before opening the View menu: the shared
+`open_global_menu_category` helper sent Ctrl+/ but did not observe a rendered
+menu within three seconds. The exact Character Reference workflow passed
+immediately in isolation (1/1, 14.53s), including the relationship and linked
+scene assertions. This intermittent run is not a confirmed application
+failure and does not establish a complete gate pass. Full run output is
+`/tmp/wide-critical-4421aa25.log`.
+
+## Earlier critical T2 rerun classification — exact revision `f804dbe7`
 
 The 33-workflow serial gate reached the multi-Scene Outline copy case and
 stopped because its expected message had been changed from `2 selected` to `3`

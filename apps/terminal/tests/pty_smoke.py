@@ -6375,7 +6375,11 @@ def main():
                     )
             if not wait_for_pane_fragments(1, ("THREE-PANE-RETURN-POINT",), timeout=2.0):
                 raise AssertionError("reopened manuscript pane lost its return-point prose")
-            if not wait_for_pane_fragments(2, ("Neris Vale", "Keep the archive safe"), timeout=2.0):
+            if not wait_for_pane_fragments(
+                2,
+                ("Neris Vale", "Gender: Unspecified", "company=", "House Orin"),
+                timeout=2.0,
+            ):
                 raise AssertionError(
                     "reopened Characters pane lost the saved dossier; pane: "
                     + repr(current_pane_text(2))
@@ -6572,7 +6576,7 @@ def main():
                 raise AssertionError("the role field did not open its choice dialogue")
             os.write(master, b"\r")
             read_for(0.25)
-            os.write(master, b"\x1b[B" * 2 + b"\r")
+            os.write(master, b"\x1b[B" * 4 + b"\r")
             if not wait_for_screen_fragments((b"Goals",), timeout=3.0):
                 raise AssertionError("the Goals field was not available through the inspector")
             os.write(master, b"Keep the archive safe")
@@ -6588,14 +6592,35 @@ def main():
             # store and field dialogue as the Outliner. Select its custom
             # metadata row, assign a categorical value, and verify it is
             # immediately visible before leaving the pane.
-            os.write(master, b"\x1b[B" * 6 + b"\r")
+            # From Goals, move directly to the first-class Gender row.
+            os.write(master, b"\x1b[A" * 3 + b"\r")
+            if not wait_for_screen_fragments(
+                (b"Character gender", b"Unspecified", b"Clear value"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "the direct Gender dossier row did not open its typed choice dialogue; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Character gender set to Unspecified",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "direct Gender editing did not return to the selected Character dossier; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_fragments(2, ("› Gender: Unspecified",), timeout=3.0):
+                raise AssertionError(
+                    "the active Gender dossier field was not visible after saving; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[B\r")
             if not wait_for_screen_fragments((b"Custom Metadata", b"company:"), timeout=3.0):
                 raise AssertionError(
                     "the character profile did not open its custom metadata fields; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            # The standard optional Gender field is the first shared custom
-            # metadata entry; move to the project-defined company field.
+            # Gender uses the first shared definition; choose the project-defined company field.
             os.write(master, b"\x1b[B")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
@@ -6689,7 +6714,11 @@ def main():
             os.write(master, b"\x1c1")
             if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
                 raise AssertionError("pane focus did not return to the manuscript editor")
-            if not wait_for_pane_fragments(2, ("Neris Vale", "Keep the archive safe"), timeout=3.0):
+            if not wait_for_pane_fragments(
+                2,
+                ("Neris Vale", "Gender: Unspecified", "company=", "House Orin"),
+                timeout=3.0,
+            ):
                 raise AssertionError(
                     "unfocused Characters pane stopped rendering its selected dossier; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
