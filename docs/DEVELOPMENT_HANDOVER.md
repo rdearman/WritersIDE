@@ -9740,3 +9740,11 @@ journeys. No full workspace T4 was run. This is T2 evidence, not human
 acceptance; Alpha 193 remains the exact-source T4 baseline (1,640 passed, 2
 explicitly deferred recursive-Scene failures, 5 ignored). Continue tracking
 safe failed-backup exit/close as a human acceptance item.
+
+A historical UAT status audit found that `UAT_ALPHA_167_RECONCILIATION.md`
+still labelled 167-08 unresolved even though the current character PTY already
+edits and reopens Preferred Name independently from canonical Character Name.
+The 23-workflow gate at `bd44d3c1` includes this journey and passed; the
+reconciliation now records that evidence while keeping current author UAT
+open. The original Alpha 167 binary is unavailable, so historical reproduction
+is not claimed.
