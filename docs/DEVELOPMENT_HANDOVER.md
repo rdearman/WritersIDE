@@ -1,5 +1,23 @@
 # Beta 1 development handover — 21 December 2026
 
+## Current worktree increment — bulk outline Undo/Redo
+
+The Alpha 167-27 gap is now addressed in current source: the production
+25-Chapter × 3-Scene Outline operation is one Undo and one Redo, with
+persisted structural history. Undo validates that generated scenes retain
+their initial text and placement, and refuses if new prose or child content
+was added; this avoids archiving author work. Schema 71 stores the operation
+history and schema-70 upgrades get a verified pre-upgrade backup.
+
+Verification: storage T3 `cargo test --locked -p story-storage --
+--test-threads=4` passed 202/202 before the final extra-child refusal guard;
+focused tests for that guard, migration backup, prose protection and
+undo/reopen/redo pass after it. The actual production PTY for bulk creation
+plus Ctrl+Z/Ctrl+Y passes 1/1. `cargo fmt --all -- --check`, `git diff --check`
+and strict Clippy pass. This work is uncommitted and not human accepted yet.
+Other structural operations still need atomic Undo/Redo; this does not close
+the broader requirement.
+
 ## Current checkpoint — Alpha 193 baseline and Alpha 194 snapshot — 21 December 2026
 
 Alpha 193 remains the immutable full-workspace T4 baseline for exact source

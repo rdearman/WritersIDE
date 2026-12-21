@@ -29951,6 +29951,12 @@ impl AppState {
                         .latest_structural_removal(false)
                         .ok()
                         .flatten()
+                        .is_none()
+                    && self
+                        .app
+                        .latest_structural_batch_creation(false)
+                        .ok()
+                        .flatten()
                         .is_none() =>
             {
                 return Some("There is no edit or structural change to undo");
@@ -29962,6 +29968,12 @@ impl AppState {
                     && self
                         .app
                         .latest_structural_removal(true)
+                        .ok()
+                        .flatten()
+                        .is_none()
+                    && self
+                        .app
+                        .latest_structural_batch_creation(true)
                         .ok()
                         .flatten()
                         .is_none()
@@ -47945,6 +47957,21 @@ impl AppState {
                     self.message = format!("Scene merge could not be undone safely: {error}")
                 }
             }
+        } else if let Ok(Some((batch_id, root_id))) =
+            self.app.latest_structural_batch_creation(false)
+        {
+            match self.app.undo_structural_batch_creation(batch_id) {
+                Ok(restored) if restored == root_id => {
+                    self.removed_structural_nodes_list = false;
+                    self.workspace = Workspace::Outline;
+                    let _ = self.refresh();
+                    self.message = "Generated Chapter and Scene batch undone atomically".into();
+                }
+                Ok(_) => self.message = "Structural batch undo restored an unexpected item".into(),
+                Err(error) => {
+                    self.message = format!("Structural batch undo needs attention: {error}")
+                }
+            }
         } else if let Ok(Some((removal_id, root_id))) = self.app.latest_structural_removal(false) {
             match self.app.restore_structural_subtree(removal_id) {
                 Ok(restored) if restored == root_id => {
@@ -48030,6 +48057,21 @@ impl AppState {
                 Ok(None) => self.message = "No Scene merge is available to redo".into(),
                 Err(error) => {
                     self.message = format!("Scene merge could not be redone safely: {error}")
+                }
+            }
+        } else if let Ok(Some((batch_id, root_id))) =
+            self.app.latest_structural_batch_creation(true)
+        {
+            match self.app.redo_structural_batch_creation(batch_id) {
+                Ok(restored) if restored == root_id => {
+                    self.removed_structural_nodes_list = false;
+                    self.workspace = Workspace::Outline;
+                    let _ = self.refresh();
+                    self.message = "Generated Chapter and Scene batch redone atomically".into();
+                }
+                Ok(_) => self.message = "Structural batch redo restored an unexpected item".into(),
+                Err(error) => {
+                    self.message = format!("Structural batch redo needs attention: {error}")
                 }
             }
         } else if let Ok(Some((removal_id, _root_id))) = self.app.latest_structural_removal(true) {

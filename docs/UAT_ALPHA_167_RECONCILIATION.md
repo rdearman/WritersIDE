@@ -4,6 +4,13 @@
 **Scope:** retained Beta 1 requirements in #120 and linked work; no requirement is downgraded by this triage.  
 **Status vocabulary:** *UAT failed* is the author's observation on Alpha 167; *automated only* means later source/tests do not yet amount to author acceptance; *partial* records a usable part alongside a failure; *accepted* is limited to the explicit human pass noted below.
 
+**21 December follow-up:** the 167-27 batch-generation Undo/Redo gap is
+corrected in current worktree source. One Ctrl+Z removes a whole 25×3
+generation and one Ctrl+Y restores the same identities/order, including across
+project reopen. Undo refuses if generated prose or additional child content
+has been added. See the updated row and completion register for test evidence;
+human acceptance is still pending.
+
 ## Alpha 185 follow-up — current source correction, human retest pending
 
 Alpha 185's #124 report confirms a common activity-lifecycle issue: Spell
@@ -55,7 +62,7 @@ ordinary conflict or backup checks. The correction is not yet human accepted.
 | 167-24 | P2 | Tutorial status displaced challenge controls/status. | **Usability failure; unresolved.** Activity-specific mode, target, timer, grace, penalty and exit instructions take precedence. |
 | 167-25 | P1 | Escape/End Challenge did not return to workspace; File → Quit did work. | **UAT failure, corrected classification:** workspace return lifecycle, not application quit. Provide safe Save/Discard/Continue and preserve prior workspace. |
 | 167-26 | P2 | Destination setup was confusing and showed no destination despite an open manuscript. | **Requirement clarification:** exactly Current Manuscript or Scratch; no scene picker. Protect pre-existing prose and keep recovery actions. Human acceptance open. |
-| 167-27 | P1 | Bulk 25×3 creation worked but structural Undo was absent. | **Partial automated protection; bulk undo still outstanding.** `structural_undo_and_redo_work_from_outline_in_a_real_pty` exercises production Outline undo/redo and passed in the 25-workflow critical gate on exact application/test source `50eaa5d9`. `bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy_five_scenes` verifies the 25×3 operation and persisted hierarchy, but does not undo the batch. Add a production workflow proving one Undo removes the entire batch and Redo restores it without ID/order/content loss. Human acceptance remains open. |
+| 167-27 | P1 | Bulk 25×3 creation worked but structural Undo was absent. | **Batch Undo/Redo implemented and automated; human acceptance pending.** Storage journals one generated Chapter/Scene batch as a logical structural history entry. A production PTY creates 25 Chapters × 3 Scenes from the Outline dialogue, presses Ctrl+Z once, then Ctrl+Y once, checks visible completion, and saves/quits. Storage tests verify IDs/order survive undo, close/reopen and redo; separate safety tests refuse undo after generated prose changes or an author adds a Scene, leaving all content intact. The full affected storage crate passed 202 tests before the final defensive extra-child guard; that guard and both batch-history paths pass focused tests. The production PTY passes 1/1. Human acceptance remains open. |
 | 167-28 | P1 | Ctrl+Space selected Scenes but not Chapters/Sections. | **Automated correction verified; human retest pending.** `selected_outline_containers_toggle_all_descendant_content_through_the_production_pty` selects mixed Section and Chapter containers with Ctrl+Space, toggles their inclusion, saves/reopens and verifies each container's own prose plus all descendant Scenes remain persisted but excluded. It passed the 25-workflow gate on exact application/test source `50eaa5d9`. Extend only if author UAT identifies remaining selection/collective-command gaps. |
 | 167-29 | P2 | Outline menu had too many entries. | **Usability failure; unresolved.** Rationalise as a flat menu with unified selection dialogues where appropriate; explicit rejection of nested menus; retain commands/shortcuts. |
 | 167-30 | P1 | Outline Ctrl+C/Ctrl+V did not copy/paste selected or cursor Chapter subtree. | **Automated correction verified; human retest pending.** `outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty` uses actual Ctrl+C/Ctrl+V in the Outline and verifies fresh identities, parentage, synopsis, descendant Scene and exact prose after reopen. It passed the 25-workflow gate on exact application/test source `50eaa5d9`. Verify cursor fallback, multi-selection and clipboard separation during UAT. |

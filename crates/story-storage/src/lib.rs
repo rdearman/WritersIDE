@@ -93,6 +93,7 @@ const MIGRATION_67: &str = include_str!("../migrations/0067_scene_subtree_recove
 const MIGRATION_68: &str = include_str!("../migrations/0068_character_workspace.sql");
 const MIGRATION_69: &str = include_str!("../migrations/0069_active_root_structural_order.sql");
 const MIGRATION_70: &str = include_str!("../migrations/0070_character_custom_metadata.sql");
+const MIGRATION_71: &str = include_str!("../migrations/0071_structural_batch_creation_history.sql");
 
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -2419,6 +2420,7 @@ impl ProjectStore {
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_60}\nINSERT INTO schema_migrations(version,applied_at) VALUES(60,'{}');\nCOMMIT;", now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_61}\nINSERT INTO schema_migrations(version,applied_at) VALUES(61,'{}');\n{MIGRATION_62}\nINSERT INTO schema_migrations(version,applied_at) VALUES(62,'{}');\n{MIGRATION_63}\nINSERT INTO schema_migrations(version,applied_at) VALUES(63,'{}');\n{MIGRATION_64}\nINSERT INTO schema_migrations(version,applied_at) VALUES(64,'{}');\n{MIGRATION_65}\nINSERT INTO schema_migrations(version,applied_at) VALUES(65,'{}');\n{MIGRATION_66}\nINSERT INTO schema_migrations(version,applied_at) VALUES(66,'{}');\n{MIGRATION_67}\nINSERT INTO schema_migrations(version,applied_at) VALUES(67,'{}');\n{MIGRATION_68}\nINSERT INTO schema_migrations(version,applied_at) VALUES(68,'{}');\n{MIGRATION_69}\nINSERT INTO schema_migrations(version,applied_at) VALUES(69,'{}');\nCOMMIT;", now(), now(), now(), now(), now(), now(), now(), now(), now()))?;
         conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_70}\nINSERT INTO schema_migrations(version,applied_at) VALUES(70,'{}');\nCOMMIT;", now()))?;
+        conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_71}\nINSERT INTO schema_migrations(version,applied_at) VALUES(71,'{}');\nCOMMIT;", now()))?;
         let now = now();
         conn.execute("INSERT INTO project(singleton,id,title,author,genre,synopsis,target_words,story_epoch_label,story_calendar_id,created_at,updated_at,book_type,template_id,language_code,word_count_policy,word_budget_mode) VALUES(1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13,?14)",params![cfg.id.to_string(),cfg.title,cfg.author,cfg.genre,cfg.synopsis,cfg.target_words,cfg.story_epoch_label,cfg.story_calendar_id,now,cfg.book_type.as_str(),cfg.template_id,project.language_code,project.word_count_policy.as_str(),if cfg.target_words.is_some() { "manual" } else { "unallocated" }])?;
         let observed_database_version =
@@ -2447,7 +2449,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..70).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..71).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -2493,7 +2495,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 70 {
+        if version > 71 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2774,6 +2776,10 @@ impl ProjectStore {
         }
         if current_version == 69 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_70}\nINSERT INTO schema_migrations(version,applied_at) VALUES(70,'{}');\nCOMMIT;", now()))?;
+            current_version = 70;
+        }
+        if current_version == 70 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_71}\nINSERT INTO schema_migrations(version,applied_at) VALUES(71,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -3938,6 +3944,31 @@ impl ProjectStore {
                         }
                     }
                     path_index += 1;
+                }
+            }
+            // Keep the entire user-visible generation as one persistent
+            // structural history entry. Undo/Redo can then act atomically on
+            // the 25×3 workflow instead of exposing 100 individual steps.
+            let batch_id = Uuid::new_v4();
+            tx.execute(
+                "INSERT INTO structural_batch_creation(id,root_node_id,created_at) VALUES(?1,?2,?3)",
+                params![batch_id.to_string(), chapter_ids[0].to_string(), now()],
+            )?;
+            for (chapter_index, chapter_id) in chapter_ids.iter().enumerate() {
+                let node_position: i64 = tx.query_row(
+                    "SELECT position FROM structural_node WHERE id=?1",
+                    [chapter_id.to_string()],
+                    |row| row.get(0),
+                )?;
+                tx.execute(
+                    "INSERT INTO structural_batch_creation_node(batch_id,node_id,parent_id,position) VALUES(?1,?2,?3,?4)",
+                    params![batch_id.to_string(), chapter_id.to_string(), parent_id, node_position],
+                )?;
+                for (scene_index, scene_id) in scene_ids[chapter_index].iter().enumerate() {
+                    tx.execute(
+                        "INSERT INTO structural_batch_creation_scene(batch_id,scene_id,chapter_id,position,initial_sha256) VALUES(?1,?2,?3,?4,?5)",
+                        params![batch_id.to_string(), scene_id.to_string(), chapter_id.to_string(), scene_index as i64, hash],
+                    )?;
                 }
             }
             tx.commit()?;
@@ -9319,6 +9350,294 @@ impl ProjectStore {
                 Ok((removal, NodeId(root)))
             })
             .transpose()
+    }
+
+    /// Return the newest structural batch creation when it is the latest
+    /// structural history entry. `undone` selects the state expected by Undo
+    /// or Redo. Creation batches are one logical operation, even when they
+    /// contain many Chapters and Scenes.
+    pub fn latest_structural_batch_creation(&self, undone: bool) -> Result<Option<(Uuid, NodeId)>> {
+        let record: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT batch.id,batch.root_node_id FROM structural_batch_creation batch
+             JOIN structural_history_order history
+               ON history.operation_kind='batch_creation' AND history.operation_id=batch.id
+             WHERE (batch.undone_at IS NOT NULL)=?1
+               AND history.sequence=(SELECT MAX(sequence) FROM structural_history_order)
+             ORDER BY batch.rowid DESC LIMIT 1",
+                [undone],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        record
+            .map(|(id, root)| {
+                let id = Uuid::parse_str(&id)
+                    .map_err(|error| StorageError::Invalid(error.to_string()))?;
+                let root = Uuid::parse_str(&root)
+                    .map_err(|error| StorageError::Invalid(error.to_string()))?;
+                Ok((id, NodeId(root)))
+            })
+            .transpose()
+    }
+
+    /// Atomically undo one complete generated Chapter/Scene batch. Refuse to
+    /// archive the generated structure if its prose or placement changed
+    /// after creation; the author can then keep the edits instead of losing
+    /// them behind a successful Undo.
+    pub fn undo_structural_batch_creation(&mut self, id: Uuid) -> Result<NodeId> {
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let (root, undone): (String, Option<String>) = tx
+            .query_row(
+                "SELECT root_node_id,undone_at FROM structural_batch_creation WHERE id=?1",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(format!("structural batch {id}")))?;
+        if undone.is_some() {
+            return Err(StorageError::Invalid(
+                "this structural batch is already undone".into(),
+            ));
+        }
+        let newest: Option<(String, String)> = tx
+            .query_row(
+                "SELECT operation_kind,operation_id FROM structural_history_order ORDER BY sequence DESC LIMIT 1",
+                [], |row| Ok((row.get(0)?,row.get(1)?)),
+            )
+            .optional()?;
+        if newest.as_ref() != Some(&("batch_creation".to_owned(), id.to_string())) {
+            return Err(StorageError::Invalid(
+                "a newer structural operation prevents undoing this batch".into(),
+            ));
+        }
+        let nodes: Vec<(String, Option<String>, i64, bool)> = {
+            let mut statement = tx.prepare(
+                "SELECT history.node_id,history.parent_id,history.position,node.archived
+                 FROM structural_batch_creation_node history JOIN structural_node node ON node.id=history.node_id
+                 WHERE history.batch_id=?1 ORDER BY history.position DESC,history.node_id",
+            )?;
+            statement
+                .query_map([id.to_string()], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        let scenes: Vec<(String, String, i64, String, String, bool)> = {
+            let mut statement = tx.prepare(
+                "SELECT history.scene_id,history.chapter_id,history.position,history.initial_sha256,content.sha256,scene.archived
+                 FROM structural_batch_creation_scene history
+                 JOIN scene ON scene.id=history.scene_id JOIN scene_content content ON content.scene_id=scene.id
+                 WHERE history.batch_id=?1 ORDER BY history.chapter_id,history.position",
+            )?;
+            statement
+                .query_map([id.to_string()], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                })?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        if nodes.is_empty() {
+            return Err(StorageError::Invalid(
+                "structural batch history is incomplete".into(),
+            ));
+        }
+        for (node, parent, position, archived) in &nodes {
+            let current: (Option<String>, i64) = tx.query_row(
+                "SELECT parent_id,position FROM structural_node WHERE id=?1",
+                [node],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            if *archived || current != (parent.clone(), *position) {
+                return Err(StorageError::RecoveryConflict(format!(
+                    "generated Chapter {node} has moved or changed; batch was not undone"
+                )));
+            }
+        }
+        for (scene, chapter, position, initial, current_hash, archived) in &scenes {
+            let current: (String, i64) = tx.query_row(
+                "SELECT chapter_id,position FROM scene_placement WHERE scene_id=?1",
+                [scene],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            if *archived || current != (chapter.clone(), *position) || initial != current_hash {
+                return Err(StorageError::RecoveryConflict(format!(
+                    "generated Scene {scene} has changed; batch was not undone"
+                )));
+            }
+        }
+        let has_unjournaled_structure: bool = tx.query_row(
+            "SELECT EXISTS(
+                 SELECT 1 FROM structural_node child
+                  WHERE child.archived=0 AND (
+                    child.parent_id IN (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1)
+                    OR child.parent_scene_id IN (SELECT scene_id FROM structural_batch_creation_scene WHERE batch_id=?1)
+                  )
+               ) OR EXISTS(
+                 SELECT 1 FROM scene_placement placement JOIN scene child ON child.id=placement.scene_id
+                  WHERE child.archived=0 AND (
+                    placement.chapter_id IN (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1)
+                    OR placement.parent_scene_id IN (SELECT scene_id FROM structural_batch_creation_scene WHERE batch_id=?1)
+                  ) AND placement.scene_id NOT IN (SELECT scene_id FROM structural_batch_creation_scene WHERE batch_id=?1)
+               ) OR EXISTS(
+                 SELECT 1 FROM content_unit unit
+                  WHERE unit.archived=0 AND unit.parent_node_id IN (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1)
+               )",
+            [id.to_string()],
+            |row| row.get(0),
+        )?;
+        if has_unjournaled_structure {
+            return Err(StorageError::RecoveryConflict(
+                "generated Chapters now contain manuscript items outside the original batch; nothing was undone".into(),
+            ));
+        }
+        let parent: Option<String> = tx.query_row(
+            "SELECT parent_id FROM structural_node WHERE id=?1",
+            [&root],
+            |row| row.get(0),
+        )?;
+        let parent_budget = word_budget_owner_for_parent_id(&tx, parent.as_deref())?;
+        for (scene, ..) in &scenes {
+            tx.execute(
+                "UPDATE scene SET status_before_archive=status,status='archived',archived=1,updated_at=?2 WHERE id=?1",
+                params![scene, now()],
+            )?;
+        }
+        for (node, ..) in &nodes {
+            tx.execute(
+                "UPDATE structural_node SET archived=1,updated_at=?2 WHERE id=?1",
+                params![node, now()],
+            )?;
+        }
+        tx.execute(
+            "UPDATE structural_batch_creation SET undone_at=?2 WHERE id=?1",
+            params![id.to_string(), now()],
+        )?;
+        recalculate_word_budget_tree(&tx, parent_budget)?;
+        tx.commit()?;
+        Uuid::parse_str(&root)
+            .map(NodeId)
+            .map_err(|error| StorageError::Invalid(error.to_string()))
+    }
+
+    /// Redo a complete generated Chapter/Scene batch after checking that its
+    /// original positions and content are still available.
+    pub fn redo_structural_batch_creation(&mut self, id: Uuid) -> Result<NodeId> {
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let (root, undone): (String, Option<String>) = tx
+            .query_row(
+                "SELECT root_node_id,undone_at FROM structural_batch_creation WHERE id=?1",
+                [id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(format!("structural batch {id}")))?;
+        if undone.is_none() {
+            return Err(StorageError::Invalid(
+                "this structural batch has not been undone".into(),
+            ));
+        }
+        let newest: Option<(String, String)> = tx
+            .query_row(
+                "SELECT operation_kind,operation_id FROM structural_history_order ORDER BY sequence DESC LIMIT 1",
+                [], |row| Ok((row.get(0)?,row.get(1)?)),
+            )
+            .optional()?;
+        if newest.as_ref() != Some(&("batch_creation".to_owned(), id.to_string())) {
+            return Err(StorageError::Invalid(
+                "a newer structural operation prevents redoing this batch".into(),
+            ));
+        }
+        let nodes: Vec<(String, Option<String>, i64)> = {
+            let mut statement = tx.prepare("SELECT node_id,parent_id,position FROM structural_batch_creation_node WHERE batch_id=?1 ORDER BY position,node_id")?;
+            statement
+                .query_map([id.to_string()], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        let scenes: Vec<(String, String, i64, String)> = {
+            let mut statement = tx.prepare("SELECT history.scene_id,history.chapter_id,history.position,history.initial_sha256 FROM structural_batch_creation_scene history WHERE history.batch_id=?1 ORDER BY history.chapter_id,history.position")?;
+            statement
+                .query_map([id.to_string()], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        for (node, parent, position) in &nodes {
+            let (archived, actual_parent, actual_position): (bool, Option<String>, i64) = tx
+                .query_row(
+                    "SELECT archived,parent_id,position FROM structural_node WHERE id=?1",
+                    [node],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )?;
+            let occupied: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_node WHERE archived=0 AND parent_id IS ?1 AND position=?2 AND id!=?3)",
+                params![parent, position, node], |row| row.get(0),
+            )?;
+            if !archived || actual_parent != *parent || actual_position != *position || occupied {
+                return Err(StorageError::RecoveryConflict(format!(
+                    "generated Chapter {node} position is no longer available for Redo"
+                )));
+            }
+        }
+        for (scene, chapter, position, initial) in &scenes {
+            let (archived, current_hash, actual_chapter, actual_position): (bool,String,String,i64) = tx.query_row(
+                "SELECT scene.archived,content.sha256,placement.chapter_id,placement.position FROM scene JOIN scene_content content ON content.scene_id=scene.id JOIN scene_placement placement ON placement.scene_id=scene.id WHERE scene.id=?1",
+                [scene], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+            )?;
+            if !archived
+                || current_hash != *initial
+                || actual_chapter != *chapter
+                || actual_position != *position
+            {
+                return Err(StorageError::RecoveryConflict(format!(
+                    "generated Scene {scene} changed while its batch was undone"
+                )));
+            }
+            let occupied: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id WHERE placement.chapter_id=?1 AND placement.position=?2 AND scene.archived=0 AND scene.id!=?3)",
+                params![chapter, position, scene], |row| row.get(0),
+            )?;
+            if occupied {
+                return Err(StorageError::RecoveryConflict(format!(
+                    "generated Scene {scene} position is no longer available for Redo"
+                )));
+            }
+        }
+        let parent: Option<String> = tx.query_row(
+            "SELECT parent_id FROM structural_node WHERE id=?1",
+            [&root],
+            |row| row.get(0),
+        )?;
+        let parent_budget = word_budget_owner_for_parent_id(&tx, parent.as_deref())?;
+        for (node, ..) in &nodes {
+            tx.execute(
+                "UPDATE structural_node SET archived=0,updated_at=?2 WHERE id=?1",
+                params![node, now()],
+            )?;
+        }
+        for (scene, ..) in &scenes {
+            tx.execute(
+                "UPDATE scene SET archived=0,status=COALESCE(status_before_archive,'planned'),status_before_archive=NULL,updated_at=?2 WHERE id=?1",
+                params![scene, now()],
+            )?;
+        }
+        tx.execute(
+            "UPDATE structural_batch_creation SET undone_at=NULL WHERE id=?1",
+            [id.to_string()],
+        )?;
+        recalculate_word_budget_tree(&tx, parent_budget)?;
+        tx.commit()?;
+        Uuid::parse_str(&root)
+            .map(NodeId)
+            .map_err(|error| StorageError::Invalid(error.to_string()))
     }
 
     /// Reapply a previously restored structural removal. The saved applied
@@ -18888,7 +19207,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            70
+            71
         );
     }
 
@@ -19507,7 +19826,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 70);
+        assert_eq!(version, 71);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -19566,7 +19885,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 70);
+        assert_eq!(schema_version, 71);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -20677,6 +20996,133 @@ mod tests {
     }
 
     #[test]
+    fn generated_chapter_scene_batch_undoes_and_redoes_atomically_after_reopen() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let chapter_titles = (1..=25)
+            .map(|number| format!("Chapter {number}"))
+            .collect::<Vec<_>>();
+        let scene_titles = (1..=25)
+            .map(|_| (1..=3).map(|number| format!("Scene {number}")).collect())
+            .collect::<Vec<Vec<String>>>();
+        let created = store
+            .create_chapters_with_scenes_batch(None, &chapter_titles, &scene_titles, 0)
+            .unwrap();
+        let original_nodes = created.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+        let original_scenes = created
+            .iter()
+            .flat_map(|(_, scenes)| scenes.iter().copied())
+            .collect::<Vec<_>>();
+        let (operation, root) = store
+            .latest_structural_batch_creation(false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(root, original_nodes[0]);
+
+        store.undo_structural_batch_creation(operation).unwrap();
+        assert!(store.list_structural_nodes().unwrap().is_empty());
+        assert!(store.list_scenes(false).unwrap().is_empty());
+        assert_eq!(
+            store.latest_structural_batch_creation(true).unwrap(),
+            Some((operation, root))
+        );
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        assert!(reopened.list_structural_nodes().unwrap().is_empty());
+        assert!(reopened.list_scenes(false).unwrap().is_empty());
+        reopened.redo_structural_batch_creation(operation).unwrap();
+        assert_eq!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .map(|node| node.id)
+                .collect::<Vec<_>>(),
+            original_nodes
+        );
+        assert_eq!(
+            reopened
+                .list_scenes(false)
+                .unwrap()
+                .iter()
+                .map(|scene| scene.scene.id)
+                .collect::<Vec<_>>(),
+            original_scenes
+        );
+        reopened.validate().unwrap();
+    }
+
+    #[test]
+    fn generated_batch_undo_refuses_to_archive_scene_prose_written_after_creation() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let created = store
+            .create_chapters_with_scenes_batch(
+                None,
+                &["Chapter 1".into(), "Chapter 2".into()],
+                &[vec!["Scene 1".into()], vec!["Scene 1".into()]],
+                0,
+            )
+            .unwrap();
+        let edited_scene = created[0].1[0];
+        let (_, hash) = store.load_text(edited_scene).unwrap();
+        store
+            .save_text(
+                edited_scene,
+                Some(&hash),
+                "Author prose after generation.\n",
+            )
+            .unwrap();
+        let operation = store
+            .latest_structural_batch_creation(false)
+            .unwrap()
+            .unwrap()
+            .0;
+        assert!(store.undo_structural_batch_creation(operation).is_err());
+        assert_eq!(store.list_structural_nodes().unwrap().len(), 2);
+        assert_eq!(store.list_scenes(false).unwrap().len(), 2);
+        assert_eq!(
+            store.load_text(edited_scene).unwrap().0,
+            "Author prose after generation.\n"
+        );
+    }
+
+    #[test]
+    fn generated_batch_undo_refuses_to_archive_a_scene_added_after_creation() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let created = store
+            .create_chapters_with_scenes_batch(
+                None,
+                &["Chapter 1".into(), "Chapter 2".into()],
+                &[vec!["Generated 1".into()], vec!["Generated 2".into()]],
+                0,
+            )
+            .unwrap();
+        store
+            .create_scene(created[0].0, 1, "Author-added Scene")
+            .unwrap();
+        let operation = store
+            .latest_structural_batch_creation(false)
+            .unwrap()
+            .unwrap()
+            .0;
+        assert!(store.undo_structural_batch_creation(operation).is_err());
+        assert_eq!(store.list_structural_nodes().unwrap().len(), 2);
+        let scenes = store.list_scenes(false).unwrap();
+        assert_eq!(scenes.len(), 3);
+        assert!(
+            scenes
+                .iter()
+                .any(|scene| scene.scene.title == "Author-added Scene")
+        );
+    }
+
+    #[test]
     fn book_root_bulk_insertion_reuses_positions_held_by_archived_items() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book Root Position Reuse");
@@ -20738,7 +21184,7 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
                    WHERE parent_id IS NULL AND parent_scene_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version IN (69,70);",
+                 DELETE FROM schema_migrations WHERE version IN (69,70,71);",
             )
             .unwrap();
         drop(database);
@@ -20766,8 +21212,39 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            70
+            71
         );
+    }
+
+    #[test]
+    fn migration_71_creates_verified_pre_upgrade_backup_from_schema_70() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Schema 70 Batch Undo");
+        drop(ProjectStore::create(&project, "Schema 70 Batch Undo").unwrap());
+
+        Connection::open(project.join("story.db"))
+            .unwrap()
+            .execute("DELETE FROM schema_migrations WHERE version=71", [])
+            .unwrap();
+
+        let upgraded = ProjectStore::open(&project).unwrap();
+        let backup_path = upgraded
+            .pre_upgrade_backup_path()
+            .expect("schema upgrade must publish a verified pre-upgrade backup");
+        let backup = Connection::open(backup_path.join("story.db")).unwrap();
+        let backup_version: i64 = backup
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(backup_version, 70);
+        let upgraded_version: i64 = upgraded
+            .conn
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(upgraded_version, 71);
     }
 
     #[test]
@@ -20828,7 +21305,7 @@ mod tests {
                  INSERT INTO custom_field_owner_value SELECT owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value_v70;
                  DROP TABLE custom_field_owner_value_v70;
                  DROP TABLE custom_field_applicability_v70;
-                 DELETE FROM schema_migrations WHERE version=70;
+                 DELETE FROM schema_migrations WHERE version IN (70,71);
                  COMMIT;
                  PRAGMA foreign_keys=ON;",
             )
@@ -21334,7 +21811,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 70);
+        assert_eq!(version, 71);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -21691,7 +22168,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 70);
+        assert_eq!(schema_version, 71);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -21758,7 +22235,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 70);
+        assert_eq!(schema_version, 71);
         let tables: i64 = store
             .conn
             .query_row(
@@ -24058,7 +24535,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 70))
+            .map(|version| assert_eq!(version, 71))
             .unwrap();
     }
 
@@ -24480,7 +24957,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 70);
+        assert_eq!(version, 71);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -26997,7 +27474,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 70);
+        assert_eq!(version, 71);
     }
 
     #[test]
@@ -28291,7 +28768,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 70);
+        assert_eq!(version, 71);
     }
 
     #[test]
@@ -29199,7 +29676,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 70);
+        assert_eq!(version, 71);
     }
 
     #[test]

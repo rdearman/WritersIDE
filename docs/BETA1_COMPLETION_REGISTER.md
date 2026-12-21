@@ -1,5 +1,16 @@
 # Beta 1 completion register
 
+**Current implementation increment (21 December 2026):** Alpha 167-27's
+one-step Undo/Redo for generated bulk Chapter/Scene batches is implemented in
+the current uncommitted worktree. A schema-71 migration journals logical
+batch history and creates a verified project backup when upgrading schema 70.
+Storage T3 passed 202/202 before the last additional-child safety guard;
+focused tests for that guard, migration backup, prose protection and the real
+25×3 Ctrl+Z/Ctrl+Y production PTY pass. This increment is not yet committed,
+packaged or human accepted. Do not mark general atomic Undo/Redo complete:
+movement, duplication and subtree conversion remain without equivalent
+single-operation history coverage.
+
 **Current regression-qualified application source:**
 `970435f0342abc20ce8c47900f181affbb50d0fd` (Alpha 193). Full serial T4 on
 that exact source completed with 1,640 passed, 2 failed and 5 ignored. Both
@@ -842,7 +853,14 @@ consecutive isolated repetitions. These remain unclassified intermittent
 failures. The planned-word PTY now includes terminal-tail and child-process
 status diagnostics if it recurs. No T4 or human acceptance is claimed.
 
-The historical Alpha 167-27 gap is still outstanding: the 25 Chapter × 3
-Scene generation journey proves creation/persistence but does not prove one
-atomic Undo and Redo of the whole batch. Structural batch Undo/Redo must be
-implemented and covered before this P1 item is complete.
+**Alpha 167-27 follow-up:** one Ctrl+Z now undoes the 25 Chapter × 3 Scene
+generation as a single structural operation; one Ctrl+Y restores it. Storage
+history persists across reopen and reuses stable identities. Undo refuses
+atomically if generated prose or additional child content has been authored,
+so it cannot hide that content. Verification: the affected storage crate
+passed 202 tests, focused safety tests pass for changed prose and an added
+Scene, and the production PTY `bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy_five_scenes`
+passes 1/1 through the actual Outline dialogue and Ctrl+Z/Ctrl+Y. Formatting,
+diff checks and strict Clippy pass. This is automated evidence only; human
+acceptance is pending. Atomic Undo/Redo for other structural operations
+(duplication, movement and subtree conversion) remains outstanding.

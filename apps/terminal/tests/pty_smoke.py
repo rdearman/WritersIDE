@@ -15791,6 +15791,28 @@ def main():
                     "25 chapter / 75 scene generation did not complete atomically; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            undo_start = len(output)
+            os.write(master, b"\x1a")  # Ctrl+Z: one undo for the whole generation.
+            if not wait_for_screen_fragments(
+                (b"Generated Chapter and Scene batch undone atomically",),
+                undo_start,
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "one Undo did not remove the complete generated batch; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            redo_start = len(output)
+            os.write(master, b"\x19")  # Ctrl+Y: restore the complete batch.
+            if not wait_for_screen_fragments(
+                (b"Generated Chapter and Scene batch redone atomically",),
+                redo_start,
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "one Redo did not restore the complete generated batch; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             request_saved_quit()
             quit_deadline = time.monotonic() + 8.0
             finished_pid = 0

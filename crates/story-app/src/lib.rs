@@ -2101,6 +2101,18 @@ impl WriterApp {
     pub fn redo_structural_removal(&mut self, id: uuid::Uuid) -> Result<NodeId> {
         Ok(self.store.redo_structural_removal(id)?)
     }
+    pub fn latest_structural_batch_creation(
+        &self,
+        undone: bool,
+    ) -> Result<Option<(uuid::Uuid, NodeId)>> {
+        Ok(self.store.latest_structural_batch_creation(undone)?)
+    }
+    pub fn undo_structural_batch_creation(&mut self, id: uuid::Uuid) -> Result<NodeId> {
+        Ok(self.store.undo_structural_batch_creation(id)?)
+    }
+    pub fn redo_structural_batch_creation(&mut self, id: uuid::Uuid) -> Result<NodeId> {
+        Ok(self.store.redo_structural_batch_creation(id)?)
+    }
 
     pub fn create_project_with_metadata(path: impl AsRef<Path>, project: &Project) -> Result<Self> {
         Ok(Self {
