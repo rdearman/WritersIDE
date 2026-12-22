@@ -1,6 +1,6 @@
 # Beta 1 development handover — 22 December 2026
 
-## Scrivener collection and non-interactive import — current workstream
+## Scrivener collection and non-interactive import — pushed `aa7d8e24`
 
 The common front-matter mapping correction and one-command importer are
 implemented locally and have focused verification. Compile-selected direct
@@ -36,8 +36,9 @@ import/edit/save/reopen/DOCX PTY 1/1; legacy Files/Docs import/save/reopen PTY
 Save-Copy confirmation, then the immediate isolated rerun passed; that
 intermittent project-promotion behavior remains unclassified and is not
 claimed fixed. Full T4 and human UAT are not claimed. The source collection
-remains read-only and uncommitted. Next: finish formatting/Clippy, commit and
-push this increment, update #53, then package from the exact pushed revision.
+remained read-only and uncommitted. The correction is pushed as
+`aa7d8e24e7f48cc81aac5ee9da87b26ac04a44ce`. Update #53 and package this exact
+revision; retain the unexplained first Save-Copy PTY failure as a follow-up.
 
 ## Current pushed revision — 22 December 2026 10:52 UTC
 

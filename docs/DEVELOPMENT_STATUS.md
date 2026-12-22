@@ -1,6 +1,6 @@
 # 22 December 2026 — Alpha UAT 202 packaged; exploratory gate failed
 
-## Scrivener import correction — local checkpoint, 22 December 2026
+## Scrivener import correction — pushed `aa7d8e24`, 22 December 2026
 
 Modern front-matter import now handles direct matter documents and nested
 containers without assigning descendants to a flat WIDE matter unit. The
@@ -20,8 +20,9 @@ The private-data-free per-project report is local at
 human acceptance is claimed. The first legacy PTY attempt transiently failed
 at Save-Copy confirmation and passed on immediate rerun; cause is unverified.
 
-Changes are not yet committed/pushed at this status entry. Next: finalize
-targeted checks, push, update #53 and package the exact pushed revision.
+Exact pushed source is `aa7d8e24e7f48cc81aac5ee9da87b26ac04a44ce`. Next: update
+#53 and package this exact revision. Full T4 remains outstanding and Alpha 202
+still records a failed critical close/backup gate.
 
 ## Current source follow-up — pushed `134e13bc`
 
