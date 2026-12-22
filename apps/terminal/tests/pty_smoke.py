@@ -1507,7 +1507,26 @@ def main():
             + repr(terminal_snapshot(output, screen_rows, screen_columns))
         )
 
+    def wait_for_application_ready_for_navigation():
+        """Do not send menu keys until the production PTY has rendered state."""
+        marker = wait_for_any_screen_fragment(
+            (b"Welcome to Writer's IDE", b"Project:"), timeout=10.0
+        )
+        if marker is None:
+            raise AssertionError(
+                "the production terminal did not render Welcome or project status before menu input; "
+                + repr(terminal_snapshot(output, screen_rows, screen_columns))
+            )
+        if marker == b"Welcome to Writer's IDE":
+            os.write(master, b"\x1b")
+            if not wait_for_any_screen_fragment((b"Project:",), timeout=5.0):
+                raise AssertionError(
+                    "dismissing Welcome did not render project status before menu input; "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
     def open_outline_menu():
+        wait_for_application_ready_for_navigation()
         start = len(output)
         if current_menu_category() is None:
             os.write(master, b"\x1f")  # Ctrl+/; avoid ESC-prefixed function-key ambiguity.
@@ -1525,6 +1544,7 @@ def main():
 
     def open_global_menu_category(name):
         """Open a global category without assuming the Outline menu is present."""
+        wait_for_application_ready_for_navigation()
         start = len(output)
         if current_menu_category() is None:
             os.write(master, b"\x1f")  # Ctrl+/ standard global menu route.

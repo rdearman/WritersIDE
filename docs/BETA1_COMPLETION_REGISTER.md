@@ -1102,3 +1102,13 @@ Undo/Redo and cross-parent collective movement remain outstanding.
 
 **Critical-gate startup readiness correction (22 December 2026):** The first
 Alpha 197 gate stopped in `production_pty_independent_pane_buffers_external_reference_and_focus_workflow` before its first key: the reconstructed terminal screen was blank and the test attempted to open View after only a 250 ms sleep. The exact workflow reproduced this 26-second startup race in isolation. The harness now waits for a rendered Welcome or project status before sending input, then waits for Editor or opens Outline with visible-state checks. The same exact production workflow passed after this correction (1/1, 146.03 s). This establishes a PTY startup-synchronization defect, not an application pane regression. The complete critical gate and package verification must still pass on the corrected pushed revision; the failed Alpha 197 attempt published nothing.
+
+
+**Critical-gate shared PTY startup readiness (22 December 2026):** The corrected
+external-reference journey passed, but the next workflow failed at the same
+pre-input blank screen in `open_outline_menu`. This confirms the defect was a
+shared harness startup race, not limited to one workflow. Both Outline/global menu
+helpers now wait for rendered Welcome/project status and dismiss Welcome before
+Ctrl+/; the same collective Scene movement PTY that failed at startup now passes
+1/1 (6.93 s). No menu operation or product assertion was weakened. The critical
+gate must still be rerun against a pushed revision before packaging.
