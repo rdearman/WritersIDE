@@ -1,6 +1,6 @@
 # Beta 1 development handover — 22 December 2026
 
-## Alpha 199 / basic story chronology checkpoint — source dee3a007 (pushed)
+## Historical Alpha 199 / basic story chronology checkpoint — source dee3a007
 
 The current worktree adds Gregorian calendar mapping to the existing signed
 scene `StoryTime` axis, preserving the existing scene/event model and default
@@ -29,7 +29,20 @@ integrity, startup/sample-open/clean-exit, pane, diagnostic, relocation and
 checksums passed. The critical 33-workflow gate failed on its second case
 (`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`): the packaged run dispatched `file.close-project` but did not render the expected backup failure choices. The child was in kernel D-state during one earlier gate attempt; this case passed twice in isolated reruns. The failure remains intermittent/unclassified and P0; see the preserved package log and issue #124. Full T4 was not run and human acceptance is pending. The package is exploratory only.
 
-## Alpha 200 candidate work — chronology workflow and backup-gate diagnosis
+## Alpha 200 — exploratory chronology UAT package, critical gate failed
+
+Package `test-builds/alpha-uat-200-46e8898`; `test-builds/current-test`
+points to it. Exact source is pushed commit
+`46e8898fecca2f8c60d14eb59119f745ea2a07b8`. Build, sample database
+integrity, launch/sample-open/clean-exit, diagnostic PTY, pane smoke, prefix
+regression, relocation and SHA-256 checks passed. The 34-workflow serial
+critical gate failed at workflow 1,
+`production_pty_requires_an_explicit_choice_when_exit_backup_fails`, with
+`explicit Exit Anyway did not finish cleanly`; details are retained in the
+package log. Full T4 was not run. Human acceptance is pending. This is an
+exploratory package, not a regression-qualified candidate.
+
+## Alpha 200 implementation and gate investigation
 
 The production chronology journey was expanded to seed a 1958 flashback,
 Wednesday at 18:00, an overnight scene, a post-deadline scene and an undated
@@ -55,14 +68,14 @@ timeout. `/proc/pressure/io` reported `avg10 4.91`, `avg60 23.13`, and
 The exact close-backup PTY still passes isolated runs, but the staged gate is
 incomplete and this P0 remains unclassified; the author's existing-project
 backup-conflict report has not been reproduced by this disposable-project
-scenario. Alpha 200 may publish only as an exploratory candidate with the
+scenario. Alpha 200 was published only as an exploratory candidate with the
 failed gate log included. No full T4 was run and no human acceptance is
 claimed.
 
 ## Historical Alpha 198 package — exploratory, critical gate incomplete
 
-`test-builds/alpha-uat-198-2e59bfe` is the current package and
-`test-builds/current-test` points to it. Exact source:
+`test-builds/alpha-uat-198-2e59bfe` was the package at that historical
+checkpoint. Exact source:
 `2e59bfe44556865c20245decbaba2d0923668dcb`. Packaging ran the 33-workflow
 serial critical PTY gate in a clean archive; it passed the first 9 workflows
 then failed `character_reference_follows_scene_and_shows_directional_relationships_through_pty`

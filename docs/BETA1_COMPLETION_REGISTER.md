@@ -3,7 +3,7 @@
 ## Basic story chronology increment — 22 December 2026
 
 Implementation is pushed in `c26243a8`; the expanded production PTY
-acceptance journey is the current uncommitted test change. The existing
+acceptance journey is committed in `64fee934`. The existing
 signed `StoryTime` scene model remains authoritative;
 `StoryCalendarOrigin` maps Gregorian date/time values to its fictional ticks.
 Date-only input is represented as a bounded whole-day interval, not midnight.
@@ -32,9 +32,11 @@ post-deadline scene and an undated scene alongside the Wednesday scene. It
 checks chronological rendering order, 39 hours remaining, an expired deadline,
 and unchanged manuscript ordering after save/reopen. This expanded PTY passes
 1/1. A full three-pane/unsaved-prose reference workflow and human acceptance
-remain open. Alpha UAT 199 predates the expanded PTY and includes the original
-chronology checklist. Human acceptance is pending; implementation and
-automated verification are separate from it.
+remain open. Alpha UAT 200 packages the expanded PTY from exact source
+`46e8898fecca2f8c60d14eb59119f745ea2a07b8`; package smoke checks passed but
+the critical gate failed at its first exit-backup workflow, and full T4 was
+not run. See its manifest, log and checklist. Human acceptance is pending;
+implementation and automated verification are separate from it.
 
 ## Alpha UAT 198 regression checkpoint — 22 December 2026
 

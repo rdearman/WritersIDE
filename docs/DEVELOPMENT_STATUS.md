@@ -1,25 +1,27 @@
-# 22 December 2026 — Alpha UAT 200 chronology and regression follow-up
+# 22 December 2026 — Alpha UAT 200 delivered; exploratory gate failed
 
-Alpha 200 has not yet published. Source/test checkpoint `64fee934` is pushed;
-it extends the real-terminal chronology journey to verify flashback, overnight,
-undated and post-deadline scenes, chronological order, the 39-hour clock and
-unchanged manuscript ordering. That PTY passes 1/1; story-core calendar tests
-pass 2/2 and story-app chronology persistence/restore passes 1/1.
+Alpha 200 is published at `test-builds/alpha-uat-200-46e8898`; source commit
+`46e8898fecca2f8c60d14eb59119f745ea2a07b8`, and `test-builds/current-test`
+points to it. It extends the real-terminal chronology journey to verify
+flashback, overnight, undated and post-deadline scenes, chronological order,
+the 39-hour clock and unchanged manuscript ordering. That PTY passes 1/1;
+story-core calendar tests pass 2/2 and story-app chronology persistence/restore
+passes 1/1.
 
 The first clean package critical gate passed 4/33 and stopped at the
 multi-buffer Save All/conflict exit while its visible exit backup was still
 running. The exact workflow passed alone (21.68s); its five-second wait is now
 45 seconds for this conflict variant only, with explicit failure-dialogue
-assertions retained. The targeted rerun passes 1/1 (21.95s). A second clean
-gate attempt stopped at workflow 2 before input: the app child was in Linux
-`D` state at `jbd2_log_wait_commit`; `/proc/pressure/io` was elevated
-(`avg10=4.91`, `avg60=23.13`). The exact backup-close workflow has four
-consecutive local passes, but the staged gate is still incomplete. This is
-environment/load-correlated evidence, not proof that the author's existing-
-project backup conflict is resolved. No T4 was run. Alpha 199 remains
-`current-test` until a new package verifies; if the critical gate fails again,
-an exploratory Alpha 200 may publish with the exact log and limitations.
-Human acceptance remains pending.
+assertions retained. The targeted rerun passes 1/1 (21.95s). A later clean gate
+attempt stopped before workflow 2 input with the app child in Linux `D` state
+at `jbd2_log_wait_commit`; `/proc/pressure/io` was elevated (`avg10=4.91`,
+`avg60=23.13`). The allowed exploratory package gate failed at workflow 1 with
+`explicit Exit Anyway did not finish cleanly`; exact output is in the package.
+Package release build, sample DB integrity, startup/sample-open/clean-exit,
+diagnostic, pane and prefix smokes, relocation and checksums passed. The exact
+backup-close PTY has four consecutive local passes, but the staged gate is not
+green. This does not prove the author's existing-project backup conflict is
+resolved. Full T4 was not run; human acceptance remains pending.
 
 # Historical 22 December 2026 — Alpha UAT 198
 
