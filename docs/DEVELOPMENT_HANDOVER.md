@@ -1,34 +1,32 @@
 # Beta 1 development handover — 22 December 2026
 
-## Current implementation increment — structural duplicate Undo/Redo
+## Current implementation increment — grouped structural duplicate Undo/Redo
 
-The current worktree after pushed `50afada9` extends persistent structural
-history so a single duplicated Section/Chapter subtree can be undone and
-redone as one operation. The duplicate and its history snapshots are written
-in the same database transaction. History covers descendant structural rows,
-Scenes, and structural prose units. It records content hashes and placements;
-undo refuses to hide content edited after the duplicate. Schema migration 73
-adds prose-unit history and still creates a verified pre-upgrade backup for an
-existing schema-72 project.
+The current working source after pushed `165d30e8` extends the `50afada9`
+single-subtree work. When a selected multi-copy contains only Section/Chapter structural roots, persistent history
+for the copies is grouped into one guarded Undo/Redo operation. The copied
+branches retain their separate stable IDs, Scenes and prose files. Undo
+refuses to hide edited prose or changed descendants; Redo restores the same
+identities. Schema migration 73 adds prose-unit history and still creates a
+verified pre-upgrade backup for schema-72 projects.
 
-Verification: `cargo test --locked -p story-storage` passed 208/208 in 221.05
-seconds. The production PTY duplicates a populated Section including a
-Chapter prose unit, then uses actual Ctrl+Z and Ctrl+Y, saves/quits/reopens,
-and checks both copied and original manuscript content (1/1). The production
-25×3 Chapter/Scene generation + one-step Undo/Redo journey passes (1/1).
-Schema-73 backup migration passes; strict Clippy on storage, app and terminal,
-format, diff and PTY Python syntax checks pass. An initial storage run exposed
-two stale migration-fixture expectations and a pre-upgrade backup bound that
-excluded schema 73; these were corrected and the full storage suite reran
-green. Full critical gate and T4 have not been run after this source change;
-human acceptance is pending.
+Verification on `165d30e8`: storage test
+`selected_structural_duplicates_share_one_undo_and_redo_operation` passes
+1/1; the injected later-copy-failure app test passes 1/1; and the production
+mixed Section/Chapter/Section copy/paste + Duplicate + Ctrl+Z/Ctrl+Y +
+save/reopen PTY passes 1/1. Strict Clippy for `story-storage`, `story-app`
+and terminal passes. The prior `50afada9` storage suite passed 208/208 in
+221.05 seconds and the single-branch PTY passed 1/1. No complete storage suite,
+critical gate or T4 has been run after `165d30e8`; human acceptance remains
+pending. The grouped-history changes are still uncommitted.
 
-This is partial structural-duplication history: top-level multi-selection
-still creates a separate history step per root, and structural copies rooted
-under Scenes are not journalled by this path. Atomic one-step history for
-mixed multi-selection and conversion remains outstanding. Alpha 197 predates
-this change. The exact working-tree changes are not yet committed at this
-handover entry.
+Limitations: copy creation still uses per-root transactions with recoverable
+rollback if a later copy fails; grouped history applies only when all selected
+items are structural roots. Multi-selected Scene roots and mixed Scene /
+structural selections do not share one Undo step. Structural copies rooted
+under Scenes are not journalled by this path. Atomic Undo/Redo for type
+conversion and explicit Move To remains outstanding. Alpha 197 predates these
+changes; no UAT package or critical gate exists for `165d30e8` yet.
 
 ## Current package and verification status — 22 December 2026
 

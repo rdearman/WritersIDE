@@ -1,20 +1,21 @@
-# 22 December 2026 — structural subtree Undo/Redo increment
+# 22 December 2026 — grouped structural duplication Undo/Redo
 
-Current worktree after `50afada9` adds persistent history for one structural
-subtree duplicate, covering copied Section/Chapter rows, Scenes and their
-structural prose units. The copy and journal are in the same SQLite
-transaction. Undo/Redo preserves identities and refuses after copied prose or
-placement changes. Migration 73 adds copied prose-unit snapshots and verified
-schema-72 upgrade backup coverage.
+The current working source after pushed `165d30e8` adds one-step guarded
+Undo/Redo for a multi-selection made entirely of structural roots. Copied Section/Chapter rows, descendant Scenes
+and owned prose documents are grouped; Undo/Redo preserves identities and
+refuses after copied prose or placement changes. The base single-subtree
+history and schema-73 copied prose snapshots are in `50afada9`.
 
-Verification: storage T3 passed 208/208 (221.05 seconds); production Outline
-PTY for populated subtree duplicate → Ctrl+Z → Ctrl+Y → save/reopen passed
-1/1; 25×3 batch-generation Undo/Redo PTY passed 1/1; strict affected-crate
-Clippy, formatting, diff and test-harness syntax checks passed. Human
-acceptance is pending. Multi-root duplicate remains one history step per
-root, and Scene-rooted structural branches are not journalled by this path.
-No critical gate, T4 or package has run on this working revision; Alpha 197
+Verification on `165d30e8`: grouped structural-history storage test, injected
+later-copy-failure app test, and actual mixed Section/Chapter/Section Outline
+copy/paste + Duplicate + single Ctrl+Z/Ctrl+Y + save/reopen PTY each pass 1/1;
+strict affected-crate Clippy passes. Base storage T3 passed 208/208 before
+the group follow-up. Human acceptance is pending. Multi-selected Scenes and
+mixed Scene/structural selections still do not share one Undo step; copy
+creation uses per-root transactions with recoverable rollback. No critical
+gate, T4 or package has run on the grouped-history working source; Alpha 197
 remains the latest package and its critical-gate limitation still applies.
+The grouped-history change is not yet committed.
 
 The first full storage run after the migration exposed stale migration fixture
 expectations and a backup-bound bug excluding schema 73. Both causes were

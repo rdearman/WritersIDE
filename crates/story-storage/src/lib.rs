@@ -9793,6 +9793,114 @@ impl ProjectStore {
             .transpose()
     }
 
+    /// Combine freshly created structural copies into one guarded Undo/Redo
+    /// operation. The individual copies are already committed because each
+    /// copy also writes managed manuscript files; this transaction changes
+    /// only their history records. Callers must preflight all source content
+    /// before creating any copy.
+    pub fn merge_structural_batch_creation_history(&mut self, batches: &[Uuid]) -> Result<Uuid> {
+        if batches.len() < 2 {
+            return Err(StorageError::Invalid(
+                "at least two structural copies are required to group history".into(),
+            ));
+        }
+        let survivor = *batches
+            .last()
+            .ok_or_else(|| StorageError::Invalid("structural history is empty".into()))?;
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let newest: Option<(String, String)> = tx
+            .query_row(
+                "SELECT operation_kind,operation_id FROM structural_history_order ORDER BY sequence DESC LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if newest.as_ref() != Some(&("batch_creation".to_owned(), survivor.to_string())) {
+            return Err(StorageError::RecoveryConflict(
+                "another structural change prevents grouping the copied Outline items".into(),
+            ));
+        }
+        let mut unique = std::collections::HashSet::new();
+        let mut history_sequences = Vec::with_capacity(batches.len());
+        for batch in batches {
+            if !unique.insert(*batch) {
+                return Err(StorageError::Invalid(
+                    "structural copy history contains a duplicate batch".into(),
+                ));
+            }
+            let active: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM structural_batch_creation WHERE id=?1 AND undone_at IS NULL)",
+                [batch.to_string()],
+                |row| row.get(0),
+            )?;
+            if !active {
+                return Err(StorageError::RecoveryConflict(
+                    "one of the copied Outline items no longer has active creation history".into(),
+                ));
+            }
+            let sequence: i64 = tx.query_row(
+                "SELECT sequence FROM structural_history_order WHERE operation_kind='batch_creation' AND operation_id=?1",
+                [batch.to_string()],
+                |row| row.get(0),
+            )?;
+            history_sequences.push(sequence);
+        }
+        if history_sequences
+            .windows(2)
+            .any(|pair| pair[0].checked_add(1) != Some(pair[1]))
+        {
+            return Err(StorageError::RecoveryConflict(
+                "another structural operation separates these Outline copies".into(),
+            ));
+        }
+        for batch in batches.iter().take(batches.len() - 1) {
+            tx.execute(
+                "INSERT INTO structural_batch_creation_node(batch_id,node_id,parent_id,position)
+                 SELECT ?1,node_id,parent_id,position FROM structural_batch_creation_node WHERE batch_id=?2",
+                params![survivor.to_string(), batch.to_string()],
+            )?;
+            tx.execute(
+                "INSERT INTO structural_batch_creation_scene(batch_id,scene_id,chapter_id,position,initial_sha256)
+                 SELECT ?1,scene_id,chapter_id,position,initial_sha256 FROM structural_batch_creation_scene WHERE batch_id=?2",
+                params![survivor.to_string(), batch.to_string()],
+            )?;
+            tx.execute(
+                "INSERT INTO structural_batch_creation_content_unit(batch_id,content_unit_id,parent_node_id,position,initial_sha256)
+                 SELECT ?1,content_unit_id,parent_node_id,position,initial_sha256 FROM structural_batch_creation_content_unit WHERE batch_id=?2",
+                params![survivor.to_string(), batch.to_string()],
+            )?;
+        }
+        // Earlier copies may have shifted when later copies were inserted
+        // beside their source. Store their actual final root positions.
+        tx.execute(
+            "UPDATE structural_batch_creation_node
+             SET parent_id=(SELECT parent_id FROM structural_node WHERE id=node_id),
+                 position=(SELECT position FROM structural_node WHERE id=node_id)
+             WHERE batch_id=?1",
+            [survivor.to_string()],
+        )?;
+        for batch in batches.iter().take(batches.len() - 1) {
+            tx.execute(
+                "DELETE FROM structural_batch_creation_content_unit WHERE batch_id=?1",
+                [batch.to_string()],
+            )?;
+            tx.execute(
+                "DELETE FROM structural_batch_creation_scene WHERE batch_id=?1",
+                [batch.to_string()],
+            )?;
+            tx.execute(
+                "DELETE FROM structural_batch_creation_node WHERE batch_id=?1",
+                [batch.to_string()],
+            )?;
+            tx.execute(
+                "DELETE FROM structural_batch_creation WHERE id=?1",
+                [batch.to_string()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(survivor)
+    }
+
     /// Return the newest collective Outline movement when it is the latest
     /// structural history entry. `undone` selects the state used by Redo.
     pub fn latest_structural_reorder(&self, undone: bool) -> Result<Option<Uuid>> {
@@ -10026,7 +10134,9 @@ impl ProjectStore {
         let nodes: Vec<(String, Option<String>, i64, bool)> = {
             let mut statement = tx.prepare(
                 "WITH RECURSIVE copied_depth(node_id,depth) AS (
-                    SELECT ?2,0
+                    SELECT root.node_id,0 FROM structural_batch_creation_node root
+                    WHERE root.batch_id=?1 AND (root.parent_id IS NULL OR root.parent_id NOT IN
+                        (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1))
                     UNION ALL
                     SELECT child.id,copied_depth.depth+1 FROM structural_node child
                     JOIN copied_depth ON child.parent_id=copied_depth.node_id
@@ -10040,7 +10150,7 @@ impl ProjectStore {
                  ORDER BY copied_depth.depth DESC,history.position DESC,history.node_id",
             )?;
             statement
-                .query_map(params![id.to_string(), root], |row| {
+                .query_map([id.to_string()], |row| {
                     Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
                 })?
                 .collect::<std::result::Result<_, _>>()?
@@ -10152,12 +10262,20 @@ impl ProjectStore {
                 "generated Chapters now contain manuscript items outside the original batch; nothing was undone".into(),
             ));
         }
-        let parent: Option<String> = tx.query_row(
-            "SELECT parent_id FROM structural_node WHERE id=?1",
-            [&root],
-            |row| row.get(0),
-        )?;
-        let parent_budget = word_budget_owner_for_parent_id(&tx, parent.as_deref())?;
+        let parents: Vec<Option<String>> = {
+            let mut statement = tx.prepare(
+                "SELECT DISTINCT parent_id FROM structural_batch_creation_node
+                 WHERE batch_id=?1 AND (parent_id IS NULL OR parent_id NOT IN
+                    (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1))",
+            )?;
+            statement
+                .query_map([id.to_string()], |row| row.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        let parent_budgets = parents
+            .iter()
+            .map(|parent| word_budget_owner_for_parent_id(&tx, parent.as_deref()))
+            .collect::<Result<Vec<_>>>()?;
         for (scene, ..) in &scenes {
             tx.execute(
                 "UPDATE scene SET status_before_archive=status,status='archived',archived=1,updated_at=?2 WHERE id=?1",
@@ -10180,7 +10298,9 @@ impl ProjectStore {
             "UPDATE structural_batch_creation SET undone_at=?2 WHERE id=?1",
             params![id.to_string(), now()],
         )?;
-        recalculate_word_budget_tree(&tx, parent_budget)?;
+        for parent_budget in parent_budgets {
+            recalculate_word_budget_tree(&tx, parent_budget)?;
+        }
         tx.commit()?;
         Uuid::parse_str(&root)
             .map(NodeId)
@@ -10218,7 +10338,9 @@ impl ProjectStore {
         let nodes: Vec<(String, Option<String>, i64)> = {
             let mut statement = tx.prepare(
                 "WITH RECURSIVE copied_depth(node_id,depth) AS (
-                    SELECT ?2,0
+                    SELECT root.node_id,0 FROM structural_batch_creation_node root
+                    WHERE root.batch_id=?1 AND (root.parent_id IS NULL OR root.parent_id NOT IN
+                        (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1))
                     UNION ALL
                     SELECT child.id,copied_depth.depth+1 FROM structural_node child
                     JOIN copied_depth ON child.parent_id=copied_depth.node_id
@@ -10231,7 +10353,7 @@ impl ProjectStore {
                  ORDER BY copied_depth.depth,history.position,history.node_id",
             )?;
             statement
-                .query_map(params![id.to_string(), root], |row| {
+                .query_map([id.to_string()], |row| {
                     Ok((row.get(0)?, row.get(1)?, row.get(2)?))
                 })?
                 .collect::<std::result::Result<_, _>>()?
@@ -10322,12 +10444,20 @@ impl ProjectStore {
                 )));
             }
         }
-        let parent: Option<String> = tx.query_row(
-            "SELECT parent_id FROM structural_node WHERE id=?1",
-            [&root],
-            |row| row.get(0),
-        )?;
-        let parent_budget = word_budget_owner_for_parent_id(&tx, parent.as_deref())?;
+        let parents: Vec<Option<String>> = {
+            let mut statement = tx.prepare(
+                "SELECT DISTINCT parent_id FROM structural_batch_creation_node
+                 WHERE batch_id=?1 AND (parent_id IS NULL OR parent_id NOT IN
+                    (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1))",
+            )?;
+            statement
+                .query_map([id.to_string()], |row| row.get(0))?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        let parent_budgets = parents
+            .iter()
+            .map(|parent| word_budget_owner_for_parent_id(&tx, parent.as_deref()))
+            .collect::<Result<Vec<_>>>()?;
         for (node, ..) in &nodes {
             tx.execute(
                 "UPDATE structural_node SET archived=0,updated_at=?2 WHERE id=?1",
@@ -10350,7 +10480,9 @@ impl ProjectStore {
             "UPDATE structural_batch_creation SET undone_at=NULL WHERE id=?1",
             [id.to_string()],
         )?;
-        recalculate_word_budget_tree(&tx, parent_budget)?;
+        for parent_budget in parent_budgets {
+            recalculate_word_budget_tree(&tx, parent_budget)?;
+        }
         tx.commit()?;
         Uuid::parse_str(&root)
             .map(NodeId)
@@ -26686,6 +26818,83 @@ mod tests {
             reopened.load_content_unit_text(copied_body.id).unwrap().0,
             "Author changes after duplication.\n",
             "undo must refuse instead of hiding manuscript edits made after copying"
+        );
+        reopened.validate().unwrap();
+    }
+
+    #[test]
+    fn selected_structural_duplicates_share_one_undo_and_redo_operation() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Grouped Outline Copies");
+        let mut store = ProjectStore::create(&project, "Grouped Outline Copies").unwrap();
+        let left = store
+            .create_node(None, NodeKind::Section, "Left", 0)
+            .unwrap();
+        let right = store
+            .create_node(None, NodeKind::Section, "Right", 1)
+            .unwrap();
+        let left_scene = store.create_scene(left, 0, "Left Scene").unwrap();
+        let right_scene = store.create_scene(right, 0, "Right Scene").unwrap();
+        for (scene, text) in [
+            (left_scene, "Left branch text."),
+            (right_scene, "Right branch text."),
+        ] {
+            let (_, hash) = store.load_text(scene).unwrap();
+            store.save_text(scene, Some(&hash), text).unwrap();
+        }
+
+        // Copy the later sibling first, then insert before it. The grouped
+        // history must refresh the first copy's shifted root position.
+        let copied_right = store.duplicate_structural_node(right).unwrap();
+        let right_batch = store
+            .latest_structural_batch_creation(false)
+            .unwrap()
+            .unwrap()
+            .0;
+        let copied_left = store.duplicate_structural_node(left).unwrap();
+        let left_batch = store
+            .latest_structural_batch_creation(false)
+            .unwrap()
+            .unwrap()
+            .0;
+        let grouped = store
+            .merge_structural_batch_creation_history(&[right_batch, left_batch])
+            .unwrap();
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened.undo_structural_batch_creation(grouped).unwrap(),
+            copied_left,
+            "one history operation represents both selected roots"
+        );
+        let active = reopened.list_structural_nodes().unwrap();
+        assert!(!active.iter().any(|node| node.id == copied_left));
+        assert!(!active.iter().any(|node| node.id == copied_right));
+        assert_eq!(
+            reopened.redo_structural_batch_creation(grouped).unwrap(),
+            copied_left
+        );
+        let active = reopened.list_structural_nodes().unwrap();
+        assert!(active.iter().any(|node| node.id == copied_left));
+        assert!(active.iter().any(|node| node.id == copied_right));
+        assert_eq!(
+            reopened
+                .list_scenes(false)
+                .unwrap()
+                .into_iter()
+                .filter(|scene| scene.scene.title == "Left Scene")
+                .count(),
+            2
+        );
+        assert_eq!(
+            reopened
+                .list_scenes(false)
+                .unwrap()
+                .into_iter()
+                .filter(|scene| scene.scene.title == "Right Scene")
+                .count(),
+            2
         );
         reopened.validate().unwrap();
     }

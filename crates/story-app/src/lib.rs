@@ -2564,6 +2564,11 @@ impl WriterApp {
         }
 
         let mut copies = Vec::with_capacity(items.len());
+        let group_structural_history = items.len() > 1
+            && items
+                .iter()
+                .all(|item| matches!(item, story_storage::OutlineItemIdentity::Structural(_)));
+        let mut structural_history = Vec::with_capacity(items.len());
         for item in items {
             let result = match item {
                 story_storage::OutlineItemIdentity::Structural(id) => self
@@ -2578,7 +2583,46 @@ impl WriterApp {
                     .map_err(AppError::from),
             };
             match result {
-                Ok(copy) => copies.push(copy),
+                Ok(copy) => {
+                    if group_structural_history {
+                        match self.store.latest_structural_batch_creation(false) {
+                            Ok(Some((history, root)))
+                                if copy == story_storage::OutlineItemIdentity::Structural(root) =>
+                            {
+                                structural_history.push(history);
+                            }
+                            Ok(_) => {}
+                            Err(error) => {
+                                copies.push(copy);
+                                let rollback_errors = copies
+                                    .iter()
+                                    .rev()
+                                    .filter_map(|copy| match copy {
+                                        story_storage::OutlineItemIdentity::Structural(id) => {
+                                            self.store.archive_structural_subtree(*id).err().map(
+                                                |rollback_error| {
+                                                    format!("{copy:?}: {rollback_error}")
+                                                },
+                                            )
+                                        }
+                                        story_storage::OutlineItemIdentity::Scene(_) => None,
+                                    })
+                                    .collect::<Vec<_>>();
+                                return if rollback_errors.is_empty() {
+                                    Err(AppError::Domain(format!(
+                                        "Outline items were copied, but creation history could not be read; copies were moved to recoverable Removed Documents: {error}"
+                                    )))
+                                } else {
+                                    Err(AppError::Domain(format!(
+                                        "Outline copy history could not be read ({error}); rollback was incomplete for {}. The copies remain recoverable and were not deleted.",
+                                        rollback_errors.join(", ")
+                                    )))
+                                };
+                            }
+                        }
+                    }
+                    copies.push(copy);
+                }
                 Err(error) => {
                     let mut rollback_errors = Vec::new();
                     for copy in copies.iter().rev() {
@@ -2606,6 +2650,31 @@ impl WriterApp {
                     };
                 }
             }
+        }
+        if group_structural_history
+            && structural_history.len() == copies.len()
+            && let Err(error) = self
+                .store
+                .merge_structural_batch_creation_history(&structural_history)
+        {
+            let mut rollback_errors = Vec::new();
+            for copy in copies.iter().rev() {
+                if let story_storage::OutlineItemIdentity::Structural(id) = copy
+                    && let Err(rollback_error) = self.store.archive_structural_subtree(*id)
+                {
+                    rollback_errors.push(format!("{copy:?}: {rollback_error}"));
+                }
+            }
+            return if rollback_errors.is_empty() {
+                Err(AppError::Domain(format!(
+                    "Outline items were duplicated but their Undo history could not be grouped; the copies were moved to recoverable Removed Documents: {error}"
+                )))
+            } else {
+                Err(AppError::Domain(format!(
+                    "Outline history grouping failed ({error}); rollback was incomplete for {}. The copies remain recoverable and were not deleted.",
+                    rollback_errors.join(", ")
+                )))
+            };
         }
         Ok(copies)
     }

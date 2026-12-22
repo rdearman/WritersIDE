@@ -27,6 +27,24 @@ step; atomic one-step history for a mixed multi-selection and Scene-root
 duplication remain incomplete. This source is after Alpha 197; no package or
 T4 qualification yet.
 
+**Selected structural multi-duplicate follow-up (working source after
+`165d30e8`):** when a
+multi-selection consists entirely of structural roots, duplicate histories
+are combined into one guarded structural creation. A single Ctrl+Z retires
+all copied roots, descendants, Scenes and prose documents; Ctrl+Y restores the
+same identities. The history merge refreshes root positions after sibling
+insertion and recalculates affected parent budgets. Storage test
+`selected_structural_duplicates_share_one_undo_and_redo_operation` passes;
+the production mixed Section/Chapter/Section Ctrl+C/V + Duplicate + one
+Ctrl+Z/Ctrl+Y + save/reopen workflow passes 1/1. The injected later-copy
+failure application test also passes, confirming earlier copies remain
+recoverable. Strict affected-crate Clippy passes. Copy creation still uses
+per-root transactions with recoverable rollback if a later copy fails;
+grouped history applies only to all-structural selections. Multi-selected
+Scene roots and mixed Scene/structural selections do not share one Undo step.
+Human acceptance and full critical/T4 qualification remain open; this follow-up
+has not yet been committed or packaged.
+
 ## Alpha UAT 197 — exploratory package; critical gate incomplete — 22 December 2026
 
 Alpha 197 packages exact pushed revision `5e7100b28f776705dc59685d6f052be4dcdbed26`
@@ -127,9 +145,11 @@ invokes Duplicate through the command palette, then reopens and verifies six
 scenes and copied prose. Focused PTY: 1/1 (7.83s); the structural subtree
 journey duplicates two selected Sections and verifies six root items and
 copied descendants after reopen (1/1, 7.64s). Strict terminal Clippy and
-format/diff checks pass. **Partial:** multiple roots still duplicate sequentially and are not
-atomic on an I/O error; batch duplication Undo/Redo remains outstanding.
-Human acceptance is open. The serial production critical gate passes all
+format/diff checks pass. **Partial at that checkpoint:** multiple roots still
+duplicated sequentially and were not atomic on an I/O error; batch
+duplication Undo/Redo was outstanding. The later working-source follow-up above
+groups history for all-structural selections. Human acceptance is open. The
+serial production critical gate passes all
 32/32 workflows after the duplicate implementation and Scrivener PTY startup
 readiness correction. One preceding gate run failed at Scrivener menu entry;
 the isolated case and repeat full critical gate passed after the harness

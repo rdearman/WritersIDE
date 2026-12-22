@@ -16141,6 +16141,23 @@ def main():
                     "the Duplicate command did not duplicate the mixed selected Section and Chapter subtrees: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            undo_start = len(output)
+            os.write(master, b"\x1a")
+            if not wait_for_screen_fragments(
+                (b"Structural creation undone atomically",), undo_start, timeout=5.0
+            ):
+                raise AssertionError(
+                    "one Ctrl+Z did not undo all three copied structural roots: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            redo_start = len(output)
+            os.write(master, b"\x19")
+            if not wait_for_screen_fragments(
+                (b"Structural creation redone atomically",), redo_start, timeout=5.0
+            ):
+                raise AssertionError(
+                    "one Ctrl+Y did not restore all three copied structural roots"
+                )
             request_saved_quit()
             quit_deadline = time.monotonic() + 6.0
             finished_pid = 0
