@@ -58,11 +58,11 @@ The full top-level collection pass used this CLI and disposable destinations:
 24 of 26 imported; the other two directories contain no `.scrivx` manifest or
 files and cannot be inspected/imported. All 24 inspectable sources had equal
 pre/post importer fingerprints. Normalized manuscript word-token estimates
-matched for all 24 imports. A private-data-free per-project metrics/diagnostic
-report is at `/tmp/WIDE_Scrivener_collection_import_2026-12-22_final.json`;
-it contains no manuscript text, metadata values, item identities, private
-source paths, or fingerprints. The reported collection has 11 revision-2.0
-projects, 13 revision-1.x projects, and two incomplete no-manifest folders.
+matched for all 24 imports. The anonymous per-project metrics report is checked
+in at `docs/SCRIVENER_COLLECTION_IMPORT_RESULTS_2026-12-22.md`. It omits
+project names, manuscript text, metadata values, item identities, private
+source paths and fingerprints. The collection has 11 revision-2.0 projects,
+13 revision-1.x projects, and two incomplete no-manifest folders.
 
 Verification on the current source: `story-import` 52/52; CLI Scrivener
 integration tests 7/7; production modern direct+nested front-matter
