@@ -29,6 +29,17 @@ be cancelled by WIDE; this residual environmental risk needs human/host
 verification. The package critical gate and its result must be recorded
 separately from full T4 qualification.
 
+**Alpha 207 package result:** exact source `0f17523ce6b792c5f7de64027bd451b370b782c7`,
+`test-builds/alpha-uat-207-0f17523`; `current-test` points to it. The serial
+35-workflow critical gate failed at workflow 7 (`production_pty_independent_pane_buffers_external_reference_and_focus_workflow`,
+“Close Buffer and Pane left its pane visible”). Workflows 1–6 passed,
+including the three backup P0 workflows; the failure is outside this bounded
+P0 correction and was not changed. Package publication used the explicit
+exploratory-failure override and retains `CRITICAL-REGRESSION-LOG.txt`.
+Release build, sample database integrity, launch/sample-open/clean-exit,
+diagnostic/prefix smoke, relocation and package checksums passed. Full T4 not
+run; P0 human acceptance remains open.
+
 ## Scene Metadata chronology edit dispatch — current correction
 
 Scene Metadata's chronology prompt previously used the same internal mode

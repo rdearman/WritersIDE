@@ -1,6 +1,6 @@
 # Beta 1 development handover — 22 December 2026
 
-## P0 backup/exit checkpoint — pending package
+## Current checkpoint — Alpha UAT 207
 
 The Alpha 206 gate failure combined a Linux kernel `D`-state wait at
 `jbd2_log_wait_commit` with an application shutdown path that still invoked
@@ -15,21 +15,33 @@ responsive. Retry is withheld until the active worker completes to avoid
 overlapping backup writers. A stalled-worker PTY verifies the prompt, cancel,
 re-prompt, explicit exit, and preservation/reopen of saved manuscript content.
 
-Focused evidence on the current worktree: stalled-worker exit PTY 1/1;
-failed-exit-backup choice PTY 1/1; failed-close backup Cancel/override PTY
-1/1; verified whole-project backup before normal exit PTY 1/1. Formatting,
-Python syntax and `git diff --check` pass. These tests do not reproduce a
-kernel D-state; the residual risk is that Linux cannot forcibly release a
-thread already blocked in uninterruptible filesystem I/O. Human acceptance
-remains required. No full T4 was run. Alpha 207 will be packaged from the
-exact pushed revision using the standard critical/package smoke gate.
+Focused evidence on pushed source `0f17523ce6b792c5f7de64027bd451b370b782c7`:
+stalled-worker exit PTY 1/1; failed-exit-backup choice PTY 1/1; failed-close
+backup Cancel/override PTY 1/1; verified whole-project backup before normal
+exit PTY 1/1. Formatting, strict terminal Clippy, Python syntax and diff checks
+pass. Alpha 207 is at `test-builds/alpha-uat-207-0f17523`, and
+`test-builds/current-test` points to it; launch with
+`cd test-builds/current-test && ./run.sh`. Release build, two sample DB
+integrity checks, startup/sample-open/clean-exit smoke, diagnostic and prefix
+smokes, relocation and SHA-256 checks passed. The 35-workflow package critical
+gate failed at workflow 7, `production_pty_independent_pane_buffers_external_reference_and_focus_workflow`,
+with `Close Buffer and Pane left its pane visible`. Workflows 1–6 passed,
+including all three backup P0 workflows. The package was published with the
+explicit exploratory-failure override; see its complete immutable log. This
+is not a full T4 pass or release candidate. Human acceptance remains open.
+
+Residual limitation: tests exercise a delayed background backup, not a thread
+already blocked in Linux kernel D-state. WIDE cannot interrupt that kernel
+wait. The application now bounds how long a transition waits before offering
+the explicit choices, but the host/filesystem may still keep its blocked
+worker/process in D state until I/O returns. Keep the original diagnostics
+when reporting such a wait.
 
 ## Current UAT checkpoint — Alpha 206 (previous)
 
-Alpha 206 is published at `test-builds/alpha-uat-206-85b8f0b` from exact
-pushed revision `85b8f0bb73bfa8d4cca89401425dfae388fdb1ec`;
-`test-builds/current-test/run.sh` targets it. Run it with
-`cd test-builds/current-test && ./run.sh`. The release build, sample database
+Alpha 206 was published at `test-builds/alpha-uat-206-85b8f0b` from exact
+pushed revision `85b8f0bb73bfa8d4cca89401425dfae388fdb1ec`; it was the
+`current-test` target until Alpha 207 superseded it. The release build, sample database
 integrity, launch/sample-open/clean-exit, diagnostic sidebar, pane and prefix
 smokes, relocation, and package checksums passed. The critical production gate
 is **failed**: `production_pty_requires_an_explicit_choice_when_exit_backup_fails`

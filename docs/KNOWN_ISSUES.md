@@ -19,6 +19,12 @@ fixture does not simulate kernel D-state. WIDE cannot cancel an operation
 already blocked in uninterruptible kernel I/O, so the residual host/filesystem
 risk remains. Human acceptance is open; no full T4 was run.
 
+Alpha 207's 35-workflow package gate passed its first six cases, including all
+three backup/exit P0 workflows, then failed at workflow 7 because the pane
+buffer journey reported that “Close Buffer and Pane left its pane visible.”
+The package carries the complete log and was published only as exploratory
+UAT. This separate pane failure was not addressed in the bounded P0 work.
+
 **20 December #124 clipboard follow-up:** Ctrl+C/X/V in a focused multiline
 Synopsis/custom field now target that field's selection, while manuscript
 clipboard commands retain their normal routing. The focused unit and a
