@@ -170,6 +170,75 @@ fn synthetic_scrivener_preview_then_atomic_both_mode_import() {
 }
 
 #[test]
+fn scrivener_import_cli_uses_default_plan_and_refuses_existing_destination() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("One-command.scriv");
+    let scene_dir = source.join("Files/Data/scene-1");
+    fs::create_dir_all(&scene_dir).unwrap();
+    fs::write(
+        source.join("One-command.scrivx"),
+        r#"<ScrivenerProject Version="2.0"><Binder>
+          <BinderItem UUID="draft" Type="DraftFolder"><Title>Manuscript</Title><Children>
+            <BinderItem UUID="chapter-1" Type="Text"><Title>Chapter One</Title><Children>
+              <BinderItem UUID="scene-1" Type="Text"><Title> </Title><Children/></BinderItem>
+            </Children></BinderItem>
+          </Children></BinderItem>
+        </Binder></ScrivenerProject>"#,
+    )
+    .unwrap();
+    fs::write(scene_dir.join("content.rtf"), r"{\rtf1 Opening prose.}").unwrap();
+    let executable = env!("CARGO_BIN_EXE_writers-ide");
+    let destination = temp.path().join("Imported Once");
+
+    let imported = Command::new(executable)
+        .args([
+            "import-scrivener",
+            source.to_str().unwrap(),
+            destination.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+    assert!(destination.join("project.toml").is_file());
+    assert!(destination.join("story.db").is_file());
+    let reopened = story_app::WriterApp::open_project(&destination).unwrap();
+    let scenes = reopened.list_scenes(false).unwrap();
+    assert_eq!(scenes.len(), 1);
+    assert_eq!(scenes[0].scene.title, "Untitled item 1");
+    assert!(
+        reopened
+            .load_scene_text(scenes[0].scene.id)
+            .unwrap()
+            .0
+            .contains("Opening prose.")
+    );
+    let import_report =
+        fs::read_to_string(destination.join("exports/scrivener-import-report.json")).unwrap();
+    assert!(import_report.contains("generated placeholder"));
+
+    let marker = destination.join("author-data.txt");
+    fs::write(&marker, "preserve existing destination").unwrap();
+    let refused = Command::new(executable)
+        .args([
+            "import-scrivener",
+            source.to_str().unwrap(),
+            destination.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("requires a new project directory"));
+    assert_eq!(
+        fs::read_to_string(marker).unwrap(),
+        "preserve existing destination"
+    );
+}
+
+#[test]
 fn real_scrivener_314_fixture_import_preserves_text_order_and_source() {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/scrivener-starter/test.scriv");
@@ -288,12 +357,9 @@ fn real_scrivener_25_fixture_is_reported_without_claiming_content_support() {
             .iter()
             .all(|item| item.content_markdown.is_none())
     );
-    assert!(
-        inventory
-            .unsupported
-            .iter()
-            .any(|warning| warning.contains("revision 1.0"))
-    );
+    assert!(inventory.warnings.iter().any(|warning| {
+        warning.contains("Legacy Scrivener Files/Docs") && warning.contains("revision 1.0")
+    }));
 }
 
 #[test]

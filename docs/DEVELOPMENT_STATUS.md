@@ -1,5 +1,28 @@
 # 22 December 2026 — Alpha UAT 202 packaged; exploratory gate failed
 
+## Scrivener import correction — local checkpoint, 22 December 2026
+
+Modern front-matter import now handles direct matter documents and nested
+containers without assigning descendants to a flat WIDE matter unit. The
+non-interactive `writers-ide import-scrivener <source> <new-destination>`
+command runs a resolved default mapping immediately; ambiguous mapping is a
+diagnosed nonzero exit and pre-existing destinations remain untouched. Blank
+source titles receive an explicit generated title proposal and warning.
+
+Focused evidence: `story-import` 52/52; CLI Scrivener integration 7/7;
+production modern import/edit/save/reopen/DOCX PTY 1/1; production legacy
+Files/Docs import/save/reopen PTY 1/1 on isolated rerun. A full isolated CLI
+pass over the 26 supplied top-level folders imported 24; two contain no
+manifest or project files. All 24 inspectable sources retained their
+fingerprints and their mapped, normalized word-token counts matched on import.
+The private-data-free per-project report is local at
+`/tmp/WIDE_Scrivener_collection_import_2026-12-22_final.json`. No full T4 or
+human acceptance is claimed. The first legacy PTY attempt transiently failed
+at Save-Copy confirmation and passed on immediate rerun; cause is unverified.
+
+Changes are not yet committed/pushed at this status entry. Next: finalize
+targeted checks, push, update #53 and package the exact pushed revision.
+
 ## Current source follow-up — pushed `134e13bc`
 
 The chronology production PTY additionally verifies Escape cancellation leaves

@@ -910,11 +910,22 @@ impl ScrivenerImportPlan {
                 ScrivenerDestinationKind::Section
             }
         };
+        let has_children = |item: &ScrivenerBinderItem| {
+            children_by_parent.contains_key(item.source_document_id.as_str())
+        };
         let default_kind = |item: &ScrivenerBinderItem| {
             if item.area == "trash" {
                 return ScrivenerDestinationKind::Skip;
             }
-            if let Some(kind) = matter_roles.get(item.source_document_id.as_str()) {
+            // Scrivener compile settings may designate a folder/container as
+            // default front/back matter. WIDE's matter destination is a flat
+            // content unit and cannot own imported descendants. Keep such a
+            // source item as a normal Section/Chapter so its hierarchy and
+            // every child remain importable; only leaf documents can become
+            // standalone matter content units.
+            if !has_children(item)
+                && let Some(kind) = matter_roles.get(item.source_document_id.as_str())
+            {
                 return *kind;
             }
             if matter_container_ids.contains(item.source_document_id.as_str()) {
@@ -935,7 +946,9 @@ impl ScrivenerImportPlan {
                 .as_deref()
                 .and_then(|parent| item_by_id.get(parent).copied())
                 .map(|parent| {
-                    if let Some(kind) = matter_roles.get(parent.source_document_id.as_str()) {
+                    if !has_children(parent)
+                        && let Some(kind) = matter_roles.get(parent.source_document_id.as_str())
+                    {
                         *kind
                     } else if matter_container_ids.contains(parent.source_document_id.as_str()) {
                         ScrivenerDestinationKind::Section
@@ -968,10 +981,15 @@ impl ScrivenerImportPlan {
             .iter()
             .map(|item| {
                 let destination_kind = default_kind(item);
+                let title_override = item
+                    .title
+                    .trim()
+                    .is_empty()
+                    .then(|| format!("Untitled item {}", item.position + 1));
                 ScrivenerMappingDecision {
                     source_document_id: item.source_document_id.clone(),
                     destination_kind,
-                    title_override: None,
+                    title_override,
                     include_in_import: destination_kind != ScrivenerDestinationKind::Skip,
                 }
             })
@@ -985,6 +1003,11 @@ impl ScrivenerImportPlan {
     ) -> Result<ScrivenerImportPreview, ImportError> {
         inventory.validate()?;
         let mut source_ids = BTreeSet::new();
+        let decisions = self
+            .decisions
+            .iter()
+            .map(|decision| (decision.source_document_id.as_str(), decision))
+            .collect::<BTreeMap<_, _>>();
         let mut preview = ScrivenerImportPreview {
             total_items: inventory.items.len(),
             manuscript_items: 0,
@@ -1042,6 +1065,51 @@ impl ScrivenerImportPlan {
                     .push(item.source_document_id.clone());
             }
             preview.unsupported.extend(item.unsupported.iter().cloned());
+        }
+        if let Some(settings) = &inventory.compile_settings {
+            let item_by_id = inventory
+                .items
+                .iter()
+                .map(|item| (item.source_document_id.as_str(), item))
+                .collect::<BTreeMap<_, _>>();
+            for format in &settings.formats {
+                for (enabled, id, role) in [
+                    (
+                        format.add_default_front_matter,
+                        format.default_front_matter_id.as_deref(),
+                        "front matter",
+                    ),
+                    (
+                        format.add_default_back_matter,
+                        format.default_back_matter_id.as_deref(),
+                        "back matter",
+                    ),
+                ] {
+                    if enabled != Some(true) {
+                        continue;
+                    }
+                    let Some(id) = id else { continue };
+                    let Some(item) = item_by_id.get(id) else {
+                        continue;
+                    };
+                    if decisions.get(id).is_some_and(|decision| {
+                        matches!(
+                            decision.destination_kind,
+                            ScrivenerDestinationKind::Section | ScrivenerDestinationKind::Chapter
+                        )
+                    }) && inventory
+                        .items
+                        .iter()
+                        .any(|child| child.parent_source_id.as_deref() == Some(id))
+                    {
+                        preview.unsupported.push(format!(
+                            "Scrivener format '{}' selects the nested {role} container '{}'; its descendants were retained in the manuscript outline because a WIDE matter block cannot contain child items. Review publication placement for this source path",
+                            format.source_format_id,
+                            scrivener_binder_item_path(inventory, item)
+                        ));
+                    }
+                }
+            }
         }
         preview.unresolved_source_ids.sort();
         preview.unresolved_source_ids.dedup();
@@ -1124,6 +1192,28 @@ impl ScrivenerImportPlan {
         }
         Ok(())
     }
+}
+
+fn scrivener_binder_item_path(
+    inventory: &ScrivenerProjectInventory,
+    item: &ScrivenerBinderItem,
+) -> String {
+    let items = inventory
+        .items
+        .iter()
+        .map(|candidate| (candidate.source_document_id.as_str(), candidate))
+        .collect::<BTreeMap<_, _>>();
+    let mut names = vec![item.title.as_str()];
+    let mut parent = item.parent_source_id.as_deref();
+    while let Some(id) = parent {
+        let Some(parent_item) = items.get(id) else {
+            break;
+        };
+        names.push(parent_item.title.as_str());
+        parent = parent_item.parent_source_id.as_deref();
+    }
+    names.reverse();
+    names.join(" / ")
 }
 
 impl ScrivenerProjectInventory {
@@ -2850,6 +2940,15 @@ fn classify_scrivener_area(title: &str, type_code: Option<&str>, inherited: &str
         "research".into()
     } else if label.contains("trash") || label.contains("recycle") {
         "trash".into()
+    } else if label.contains("front matter")
+        || label.contains("frontmatter")
+        || label.contains("back matter")
+        || label.contains("backmatter")
+    {
+        // Scrivener commonly stores publication matter in top-level folders
+        // outside Draft and Research. Treat these as manuscript containers so
+        // nested publication documents retain a compatible outline parent.
+        "manuscript".into()
     } else if label.contains("draft") || label.contains("manuscript") {
         "manuscript".into()
     } else {
@@ -2904,6 +3003,12 @@ fn collect_scrivener_item(
         .map(|(_, value)| value.clone())
         .filter(|value| !value.is_empty());
     let mut unsupported = Vec::new();
+    if title.trim().is_empty() {
+        unsupported.push(format!(
+            "A Scrivener binder item has no title; a generated placeholder is proposed for outline position {}",
+            this_position + 1
+        ));
+    }
     let mut synopsis = None;
     let mut notes_markdown = None;
     let mut content_markdown = None;
@@ -5923,6 +6028,45 @@ This is an addition to the old file.}"#;
     }
 
     #[test]
+    fn untitled_scrivener_binder_items_receive_visible_reviewable_placeholders() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Untitled.scriv");
+        std::fs::create_dir_all(project.join("Files/Data/blank-scene")).unwrap();
+        std::fs::write(
+            project.join("Untitled.scrivx"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+            <ScrivenerProject Version="2.0"><Binder>
+              <BinderItem UUID="draft" Type="DraftFolder"><Title>Manuscript</Title><Children>
+                <BinderItem UUID="blank-scene" Type="Text"><Title>  </Title><Children/></BinderItem>
+              </Children></BinderItem>
+            </Binder></ScrivenerProject>"#,
+        )
+        .unwrap();
+        std::fs::write(
+            project.join("Files/Data/blank-scene/content.rtf"),
+            r"{\rtf1\ansi Prose from a binder item without a title.}",
+        )
+        .unwrap();
+
+        let inventory = inspect_scrivener_project(&project).unwrap();
+        let scene = inventory
+            .items
+            .iter()
+            .find(|item| item.source_document_id == "blank-scene")
+            .unwrap();
+        assert!(scene.title.is_empty());
+        assert!(scene.content_markdown.as_deref().unwrap().contains("Prose"));
+        assert!(scene.unsupported.iter().any(|warning| {
+            warning.contains("has no title") && warning.contains("placeholder")
+        }));
+        let plan = ScrivenerImportPlan::proposed(&inventory);
+        assert_eq!(
+            plan.decisions[1].title_override.as_deref(),
+            Some("Untitled item 1")
+        );
+    }
+
+    #[test]
     fn format_selected_front_and_back_matter_receive_typed_import_destinations() {
         let make_item = |id: &str, parent: Option<&str>| ScrivenerBinderItem {
             source_document_id: id.into(),
@@ -6060,6 +6204,104 @@ This is an addition to the old file.}"#;
             ScrivenerDestinationKind::Unmapped,
             "conflicting format roles must require an explicit import decision"
         );
+    }
+
+    #[test]
+    fn direct_and_nested_scrivener_front_matter_containers_keep_valid_hierarchy() {
+        let item = |id: &str, parent: Option<&str>, kind: &str| {
+            let title = match id {
+                "direct-title" => "Direct Title Page",
+                "front-matter" => "Front Matter",
+                "nested-front-matter" => "Front Matter",
+                "manuscript-format" => "Manuscript Format",
+                _ => id,
+            };
+            ScrivenerBinderItem {
+                source_document_id: id.into(),
+                parent_source_id: parent.map(str::to_owned),
+                position: 0,
+                title: title.into(),
+                type_code: Some(kind.into()),
+                area: if matches!(id, "direct-title" | "nested-title") {
+                    "manuscript".into()
+                } else {
+                    classify_scrivener_area(title, Some(kind), "unknown")
+                },
+                include_in_compile: Some(true),
+                section_type_id: None,
+                synopsis: None,
+                notes_markdown: None,
+                content_markdown: Some(format!("prose:{id}")),
+                embedded_assets: Vec::new(),
+                fields: BTreeMap::new(),
+                unsupported: Vec::new(),
+            }
+        };
+        let inventory = ScrivenerProjectInventory {
+            source_path: "synthetic-front-matter.scriv".into(),
+            source_fingerprint: "synthetic".into(),
+            title: "Synthetic Front Matter".into(),
+            format_version: Some("2.0".into()),
+            creator: None,
+            project_metadata: BTreeMap::new(),
+            compile_settings: Some(ScrivenerCompileSettings {
+                formats: vec![
+                    ScrivenerCompileFormatSettings {
+                        source_format_id: "direct".into(),
+                        default_front_matter_id: Some("direct-title".into()),
+                        add_default_front_matter: Some(true),
+                        ..ScrivenerCompileFormatSettings::default()
+                    },
+                    ScrivenerCompileFormatSettings {
+                        source_format_id: "nested".into(),
+                        default_front_matter_id: Some("manuscript-format".into()),
+                        add_default_front_matter: Some(true),
+                        ..ScrivenerCompileFormatSettings::default()
+                    },
+                ],
+                ..ScrivenerCompileSettings::default()
+            }),
+            section_types: BTreeMap::new(),
+            level_types: BTreeMap::new(),
+            status_labels: BTreeMap::new(),
+            items: vec![
+                item("draft", None, "DraftFolder"),
+                item("front-matter", Some("draft"), "Folder"),
+                item("direct-title", Some("front-matter"), "Text"),
+                item("nested-front-matter", Some("draft"), "Folder"),
+                item("manuscript-format", Some("nested-front-matter"), "Folder"),
+                item("nested-title", Some("manuscript-format"), "Text"),
+            ],
+            warnings: Vec::new(),
+            unsupported: Vec::new(),
+        };
+
+        let plan = ScrivenerImportPlan::proposed(&inventory);
+        let mapped = plan
+            .decisions
+            .iter()
+            .map(|decision| {
+                (
+                    decision.source_document_id.as_str(),
+                    decision.destination_kind,
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(
+            mapped["direct-title"],
+            ScrivenerDestinationKind::FrontMatter
+        );
+        assert_eq!(
+            mapped["manuscript-format"],
+            ScrivenerDestinationKind::Chapter
+        );
+        assert_eq!(mapped["nested-title"], ScrivenerDestinationKind::Scene);
+        plan.validate_for_import(&inventory).unwrap();
+        let preview = plan.preview(&inventory).unwrap();
+        assert!(preview.unsupported.iter().any(|warning| {
+            warning.contains("nested front matter container")
+                && warning.contains("Front Matter / Manuscript Format")
+        }));
     }
 
     #[test]

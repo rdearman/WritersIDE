@@ -9726,12 +9726,7 @@ def main():
                 # project would miss the affected lifecycle path.
                 # Direct chapter prose is opened from the chapter row; the
                 # outliner does not expose the storage-only ChapterBody node.
-                if not move_outline_selection_to_manuscript_root():
-                    raise AssertionError("could not navigate to the top of the imported outline")
-                if not move_outline_selection_until(
-                    lambda row: "Chapter One" in row,
-                    "down",
-                ):
+                if not move_outline_selection_to_title("Chapter One"):
                     raise AssertionError(
                         "outline did not expose the chapter that owns direct prose; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
@@ -9841,12 +9836,7 @@ def main():
             if direct_prose_workflow:
                 # After first Save, revisit both persisted documents and
                 # verify the staged autosave survived promotion.
-                if not move_outline_selection_to_manuscript_root():
-                    raise AssertionError("could not navigate to the top of the saved outline")
-                if not move_outline_selection_until(
-                    lambda row: "Chapter One" in row,
-                    "down",
-                ):
+                if not move_outline_selection_to_title("Chapter One"):
                     raise AssertionError("saved outline lost its chapter with direct prose")
                 output_before_direct_edit = len(output)
                 os.write(master, b"\r")

@@ -2595,7 +2595,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 story_import::ScrivenerImportPlan::proposed(&inventory)
             };
             let preview = plan.preview(&inventory)?;
-            if mapping_path.is_none() || !preview.unresolved_source_ids.is_empty() {
+            if !preview.unresolved_source_ids.is_empty() {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
@@ -2603,13 +2603,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         "plan": plan,
                         "preview": preview,
                         "compile_presentation_proposals": scrivener_compile_presentation_proposals(&inventory, &plan),
-                        "action": "review the plan, set each selected binder item's destination_kind, save it as JSON, and rerun import-scrivener",
+                        "action": "review the plan, set each selected binder item's destination_kind, save it as JSON, and rerun import-scrivener <source> <new-project-directory> <mapping.json>",
                         "compatibility": "experimental; tested against a small licensed Scrivener for Mac 3.1.4 fixture and a local Scrivener for Windows 3.1.1.0 project; broad product/version/platform coverage is unverified"
                     }))?
                 );
-                if mapping_path.is_some() {
-                    return Err("Scrivener import plan still contains unmapped binder items".into());
-                }
+                return Err(format!(
+                    "Scrivener import requires destination mappings for {} binder item(s); see the JSON plan above",
+                    preview.unresolved_source_ids.len()
+                )
+                .into());
             } else {
                 let parent = destination
                     .parent()

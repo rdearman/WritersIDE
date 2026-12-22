@@ -68,6 +68,18 @@ To open an existing WIDE project directly, pass its project directory:
 cargo run -p writers-ide-terminal -- /path/to/your/project
 ```
 
+Scrivener projects can be imported without opening the terminal interface:
+
+```sh
+cargo run -p writers-ide -- import-scrivener \
+  /path/to/source.scriv /path/to/new-wide-project
+```
+
+The destination must not already exist. If the proposed binder mapping is
+unresolved, WIDE prints a JSON plan and exits with an error so you can review
+the mapping and rerun with a mapping JSON file. `inspect-scrivener` prints the
+inventory and proposed plan without importing.
+
 This is a source-tree development route, not a packaged installer. See the
 [getting-started guide](docs/GETTING_STARTED.md) for the first-project
 workflow, the [author guide](docs/AUTHOR_GUIDE.md) for common writing tasks,

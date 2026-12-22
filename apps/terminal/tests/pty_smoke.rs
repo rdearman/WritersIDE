@@ -9602,6 +9602,8 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
     std::fs::create_dir_all(files.join("scene-id")).unwrap();
     std::fs::create_dir_all(files.join("chapter-id")).unwrap();
     std::fs::create_dir_all(files.join("research-id")).unwrap();
+    std::fs::create_dir_all(files.join("direct-title-id")).unwrap();
+    std::fs::create_dir_all(files.join("nested-title-id")).unwrap();
     std::fs::create_dir_all(source.join("Settings")).unwrap();
     std::fs::write(
         source.join("0 Import.scrivx"),
@@ -9613,6 +9615,14 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
                 <BinderItem UUID="scene-id" Type="Text"><Title>Opening Scene</Title><Children/></BinderItem>
               </Children></BinderItem>
             </Children></BinderItem>
+            <BinderItem UUID="direct-front-id" Type="Folder"><Title>Front Matter</Title><Children>
+              <BinderItem UUID="direct-title-id" Type="Text"><Title>Direct Title Page</Title><Children/></BinderItem>
+            </Children></BinderItem>
+            <BinderItem UUID="nested-front-id" Type="Folder"><Title>Nested Front Matter</Title><Children>
+              <BinderItem UUID="manuscript-format-id" Type="Folder"><Title>Manuscript Format</Title><Children>
+                <BinderItem UUID="nested-title-id" Type="Text"><Title>Nested Title Page</Title><Children/></BinderItem>
+              </Children></BinderItem>
+            </Children></BinderItem>
           </Children></BinderItem>
           <BinderItem UUID="research-folder-id" Type="ResearchFolder"><Title>Research</Title><Children>
             <BinderItem UUID="research-id" Type="Text"><Title>Private Note</Title><Children/></BinderItem>
@@ -9622,7 +9632,11 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
     .unwrap();
     std::fs::write(
         source.join("Settings/compile.xml"),
-        r#"<CompileSettings><FormatSettings><Format ID="DEFAULT"/></FormatSettings></CompileSettings>"#,
+        r#"<CompileSettings><FormatSettings>
+          <Format ID="direct"><FrontAndBackMatter><DefaultFrontMatter Add="Yes">direct-title-id</DefaultFrontMatter></FrontAndBackMatter></Format>
+          <Format ID="nested"><FrontAndBackMatter><DefaultFrontMatter Add="Yes">manuscript-format-id</DefaultFrontMatter></FrontAndBackMatter></Format>
+          <Format ID="DEFAULT"/>
+        </FormatSettings></CompileSettings>"#,
     )
     .unwrap();
     std::fs::write(
@@ -9641,6 +9655,16 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
     std::fs::write(
         files.join("research-id/content.rtf"),
         r"{\rtf1\ansi PRIVATE RESEARCH MUST NOT BE PUBLISHED.}",
+    )
+    .unwrap();
+    std::fs::write(
+        files.join("direct-title-id/content.rtf"),
+        r"{\rtf1\ansi Direct title content remains available.}",
+    )
+    .unwrap();
+    std::fs::write(
+        files.join("nested-title-id/content.rtf"),
+        r"{\rtf1\ansi Nested title content remains available.}",
     )
     .unwrap();
 
@@ -9748,8 +9772,12 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
         );
     }
     let scenes = reopened.list_scenes(false).unwrap();
-    assert_eq!(scenes.len(), 1);
-    let prose = reopened.load_scene_text(scenes[0].scene.id).unwrap().0;
+    assert_eq!(scenes.len(), 2);
+    let opening_scene = scenes
+        .iter()
+        .find(|scene| scene.scene.title == "Opening Scene")
+        .expect("original manuscript scene should remain present");
+    let prose = reopened.load_scene_text(opening_scene.scene.id).unwrap().0;
     assert!(prose.contains("The patient blacksmith"));
     assert!(
         !prose.contains("Additional UAT sentence."),
@@ -9769,15 +9797,48 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
         reopened.load_content_unit_text(chapter_prose.id).unwrap().0,
         "Additional UAT sentence.Edited Chapter prose survives direct editing and scene navigation."
     );
-    let output_name = format!("{expected_title} - Default.docx");
-    let artifact = destination.parent().unwrap().join(output_name);
+    let nested_title_scene = scenes
+        .iter()
+        .find(|scene| scene.scene.title == "Nested Title Page")
+        .expect("nested front matter title document should remain a scene");
+    assert!(
+        reopened
+            .load_scene_text(nested_title_scene.scene.id)
+            .unwrap()
+            .0
+            .contains("Nested title content remains available")
+    );
+    let direct_title = reopened
+        .list_content_units(false)
+        .unwrap()
+        .into_iter()
+        .find(|unit| unit.title == "Direct Title Page")
+        .expect("direct front-matter document should remain an imported content unit");
+    assert!(
+        reopened
+            .load_content_unit_text(direct_title.id)
+            .unwrap()
+            .0
+            .contains("Direct title content remains available")
+    );
+    let artifacts = std::fs::read_dir(destination.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("docx"))
+        })
+        .collect::<Vec<_>>();
     let project_files = snapshot_files(&destination)
         .into_iter()
         .map(|(path, _)| path.display().to_string())
         .collect::<Vec<_>>();
     assert!(
-        artifact.is_file(),
-        "the visible compile workflow did not create {artifact:?}; project files={project_files:?}; PTY notes={}",
+        !artifacts.is_empty(),
+        "the visible compile workflow reported success but created no DOCX in the selected output directory; artifacts={artifacts:?}; project files={project_files:?}; PTY notes={}",
         String::from_utf8_lossy(&result.stdout)
     );
 }

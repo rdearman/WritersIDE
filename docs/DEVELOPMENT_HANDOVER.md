@@ -1,5 +1,44 @@
 # Beta 1 development handover — 22 December 2026
 
+## Scrivener collection and non-interactive import — current workstream
+
+The common front-matter mapping correction and one-command importer are
+implemented locally and have focused verification. Compile-selected direct
+front-matter leaves remain WIDE matter content units. Nested front/back matter
+containers remain Sections/Chapters so their descendants and prose retain a
+valid hierarchy; the import preview warns that the source compile placement
+needs publication review. The three reported projects (`TimeMachine2`, `The
+Perfect Crime (screenplay)`, and `Note-Taking.2nd.Edition`) imported through
+the production CLI after this shared correction.
+
+`writers-ide import-scrivener <source.scriv> <new-project-directory>` now
+imports immediately when the proposed mapping is resolved. Ambiguous plans
+print JSON diagnostics and return failure for an explicit mapping review;
+existing destinations are rejected before changes. The existing optional
+mapping file and interactive import service remain the same shared path.
+Empty source titles remain unchanged in the inventory and receive a visible,
+position-based proposed title override with an import warning.
+
+The full top-level collection pass used this CLI and disposable destinations:
+24 of 26 imported; the other two directories contain no `.scrivx` manifest or
+files and cannot be inspected/imported. All 24 inspectable sources had equal
+pre/post importer fingerprints. Normalized manuscript word-token estimates
+matched for all 24 imports. A private-data-free per-project metrics/diagnostic
+report is at `/tmp/WIDE_Scrivener_collection_import_2026-12-22_final.json`;
+it contains no manuscript text, metadata values, item identities, private
+source paths, or fingerprints. The reported collection has 11 revision-2.0
+projects, 13 revision-1.x projects, and two incomplete no-manifest folders.
+
+Verification on the current source: `story-import` 52/52; CLI Scrivener
+integration tests 7/7; production modern direct+nested front-matter
+import/edit/save/reopen/DOCX PTY 1/1; legacy Files/Docs import/save/reopen PTY
+1/1 on isolated rerun. The first legacy PTY attempt failed during the
+Save-Copy confirmation, then the immediate isolated rerun passed; that
+intermittent project-promotion behavior remains unclassified and is not
+claimed fixed. Full T4 and human UAT are not claimed. The source collection
+remains read-only and uncommitted. Next: finish formatting/Clippy, commit and
+push this increment, update #53, then package from the exact pushed revision.
+
 ## Current pushed revision — 22 December 2026 10:52 UTC
 
 `70e0f9a9c252e25fab26761f1ddc2798d6d95dee` is pushed to `origin/master`;
