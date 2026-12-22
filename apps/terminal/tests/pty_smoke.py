@@ -556,6 +556,7 @@ def main():
     editor_mouse_selection = modes == ["editor-mouse-selection"]
     outline_scene_multi_copy = modes == ["outline-scene-multi-copy-paste"]
     outline_scene_multi_move = modes == ["outline-scene-multi-move"]
+    outline_chapter_cross_parent_block = modes == ["outline-chapter-cross-parent-block"]
     outline_scene_single_move = modes == ["outline-scene-single-move"]
     chapter_removal = modes in (
         ["chapter-removal"],
@@ -16057,6 +16058,58 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after collective Scene movement")
             print("PTY collective Scene movement passed through Ctrl+Space and Shift+Down.")
+            return
+
+        if outline_chapter_cross_parent_block:
+            choose_pane_view(1, "Outline")
+            if not wait_for_workspace_title("Outline", timeout=3.0):
+                raise AssertionError("Switch View did not open the Outline")
+            if not move_outline_selection_to_title("Chapter Two"):
+                raise AssertionError("the first Chapter in the move block was not visible")
+            os.write(master, b"\x1b[D")  # Collapse Chapter Two so Down reaches its sibling.
+            read_for(0.1)
+            os.write(master, b"\x00")  # Ctrl+Space selects Chapter Two.
+            if not wait_for_screen_fragments((b"1 selected structural item(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not select the first Chapter")
+            os.write(master, b"\x1b[B")
+            read_for(0.25)
+            os.write(master, b"\x00")  # Ctrl+Space adds adjacent Chapter Three.
+            if not wait_for_screen_fragments((b"2 selected structural item(s)",), timeout=3.0):
+                raise AssertionError(
+                    "Ctrl+Space did not retain both selected Chapters; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            move_start = len(output)
+            os.write(master, b"\x1b[1;2B")  # Shift+Down moves the block across the Part boundary.
+            if not wait_for_screen_fragments(
+                (b"Moved 2 selected outline item(s) later",), move_start, timeout=4.0
+            ):
+                raise AssertionError(
+                    "Shift+Down did not move the selected Chapter block into the adjacent Part: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            undo_start = len(output)
+            os.write(master, b"\x1a")
+            if not wait_for_screen_fragments(
+                (b"Selected outline movement undone atomically",), undo_start, timeout=4.0
+            ):
+                raise AssertionError("Ctrl+Z did not atomically restore the Chapter block")
+            redo_start = len(output)
+            os.write(master, b"\x19")
+            if not wait_for_screen_fragments(
+                (b"Selected outline movement redone atomically",), redo_start, timeout=4.0
+            ):
+                raise AssertionError("Ctrl+Y did not atomically reapply the Chapter block")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 6.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after collective Chapter movement")
+            print("PTY selected Chapter block crossed its Part boundary with atomic Undo/Redo.")
             return
 
         if outline_scene_single_move:

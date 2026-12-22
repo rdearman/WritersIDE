@@ -6091,6 +6091,84 @@ fn outline_shift_down_moves_selected_scenes_as_one_group_through_the_production_
 
 #[cfg(target_os = "linux")]
 #[test]
+fn selected_chapter_block_moves_across_section_boundary_with_undo_redo_through_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Collective Chapter Boundary Move");
+    let mut app = WriterApp::create_project(&project, "Collective Chapter Boundary Move").unwrap();
+    let first_section = app.create_section("Part One", 0).unwrap();
+    let second_section = app.create_section("Part Two", 1).unwrap();
+    app.create_chapter(Some(first_section), "Chapter One", 0)
+        .unwrap();
+    let first = app
+        .create_chapter(Some(first_section), "Chapter Two", 1)
+        .unwrap();
+    let second = app
+        .create_chapter(Some(first_section), "Chapter Three", 2)
+        .unwrap();
+    let destination = app
+        .create_chapter(Some(second_section), "Chapter Four", 0)
+        .unwrap();
+    let scene = app.create_scene(first, "Child Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Child prose stays attached.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("outline-chapter-cross-parent-block")
+        .output()
+        .expect("move selected Chapters across a Part boundary through the production terminal UI");
+    assert!(
+        result.status.success(),
+        "collective cross-parent Chapter movement PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    for moved in [first, second] {
+        assert_eq!(
+            nodes
+                .iter()
+                .find(|node| node.id == moved)
+                .unwrap()
+                .parent_id,
+            Some(second_section),
+            "both selected Chapters must cross together into the adjacent Part"
+        );
+    }
+    assert_eq!(
+        nodes
+            .iter()
+            .find(|node| node.id == destination)
+            .unwrap()
+            .parent_id,
+        Some(second_section),
+        "pre-existing destination content must remain in its original parent"
+    );
+    assert_eq!(
+        reopened.get_scene(scene).unwrap().chapter_id,
+        Some(first),
+        "the moved Chapter's descendant identity and parentage must remain intact"
+    );
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Child prose stays attached."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn outline_single_scene_movement_undo_redo_uses_the_production_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

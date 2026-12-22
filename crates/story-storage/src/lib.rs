@@ -97,13 +97,15 @@ const MIGRATION_71: &str = include_str!("../migrations/0071_structural_batch_cre
 const MIGRATION_72: &str = include_str!("../migrations/0072_structural_reorder_history.sql");
 const MIGRATION_73: &str =
     include_str!("../migrations/0073_structural_batch_content_unit_history.sql");
+const MIGRATION_74: &str =
+    include_str!("../migrations/0074_structural_reorder_partial_position_indexes.sql");
 
 // New projects have no historical state to protect between migrations. Apply
 // their schema bootstrap as one SQLite transaction so the author does not pay
 // for dozens of separate durable commits when creating or closing into a clean
 // start screen. Existing projects still use the versioned migration path in
 // `open`, where each upgrade retains its backup and recovery guarantees.
-const FRESH_SCHEMA_MIGRATIONS: [&str; 73] = [
+const FRESH_SCHEMA_MIGRATIONS: [&str; 74] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -177,6 +179,7 @@ const FRESH_SCHEMA_MIGRATIONS: [&str; 73] = [
     MIGRATION_71,
     MIGRATION_72,
     MIGRATION_73,
+    MIGRATION_74,
 ];
 
 fn initialize_fresh_schema(conn: &mut Connection) -> Result<()> {
@@ -2560,7 +2563,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 73 {
+        if version > 74 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2853,6 +2856,10 @@ impl ProjectStore {
         }
         if current_version == 72 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_73}\nINSERT INTO schema_migrations(version,applied_at) VALUES(73,'{}');\nCOMMIT;", now()))?;
+            current_version = 73;
+        }
+        if current_version == 73 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_74}\nINSERT INTO schema_migrations(version,applied_at) VALUES(74,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -4829,51 +4836,230 @@ impl ProjectStore {
 
         let mut moved = 0usize;
         let mut reorder_snapshots = Vec::new();
-        for (parent, selected) in groups {
-            let mut siblings = query_mixed_outline_siblings(&tx, parent.as_deref())?;
+        let mut crossed_parent = false;
+
+        // A contiguous selected block at a parent's edge moves as one unit
+        // into the adjacent valid structural container. This keeps the
+        // keyboard operation consistent with single-item cross-parent
+        // movement while preserving selected order and subtree identity.
+        if groups.len() == 1 {
+            let (parent, selected) = groups.iter().next().expect("one selection group");
+            let siblings = query_mixed_outline_siblings(&tx, parent.as_deref())?;
             if selected.iter().any(|item| !siblings.contains(item)) {
                 return Err(StorageError::RecoveryConflict(
                     "selected Outline items changed parent during movement".into(),
                 ));
             }
-            let before = siblings.clone();
-            let original_positions = selected
+            let selected_set = selected.clone();
+            let ordered_selection = siblings
+                .iter()
+                .filter(|item| selected_set.contains(*item))
+                .cloned()
+                .collect::<Vec<_>>();
+            let positions = ordered_selection
                 .iter()
                 .filter_map(|item| siblings.iter().position(|sibling| sibling == item))
                 .collect::<Vec<_>>();
-            if move_down {
-                for index in (0..siblings.len().saturating_sub(1)).rev() {
-                    if selected.contains(&siblings[index])
-                        && !selected.contains(&siblings[index + 1])
-                    {
-                        siblings.swap(index, index + 1);
-                    }
-                }
+            let contiguous = positions
+                .windows(2)
+                .all(|pair| pair[1] == pair[0].saturating_add(1));
+            let touches_edge = if move_down {
+                positions
+                    .last()
+                    .is_some_and(|position| *position + 1 == siblings.len())
             } else {
-                for index in 1..siblings.len() {
-                    if selected.contains(&siblings[index])
-                        && !selected.contains(&siblings[index - 1])
-                    {
-                        siblings.swap(index, index - 1);
+                positions.first() == Some(&0)
+            };
+
+            if contiguous && touches_edge && !ordered_selection.is_empty() {
+                let container_siblings = if let Some(parent_key) = parent.as_deref() {
+                    if parent_key.starts_with("scene:") {
+                        Vec::new()
+                    } else {
+                        let (grand_node, grand_scene): (Option<String>, Option<String>) = tx
+                            .query_row(
+                                "SELECT parent_id,parent_scene_id FROM structural_node WHERE id=?1 AND archived=0",
+                                [parent_key],
+                                |row| Ok((row.get(0)?, row.get(1)?)),
+                            )
+                            .optional()?
+                            .ok_or_else(|| StorageError::NotFound(parent_key.to_owned()))?;
+                        let grandparent = grand_scene
+                            .map(|scene| format!("scene:{scene}"))
+                            .or(grand_node);
+                        query_mixed_outline_siblings(&tx, grandparent.as_deref())?
+                    }
+                } else {
+                    siblings.clone()
+                };
+                let adjacent = if let Some(parent_key) = parent.as_deref() {
+                    if parent_key.starts_with("scene:") {
+                        None
+                    } else {
+                        let current_parent = MixedOutlineItem::Structural(parent_key.to_owned());
+                        container_siblings
+                            .iter()
+                            .position(|item| item == &current_parent)
+                            .and_then(|position| {
+                                if move_down {
+                                    container_siblings
+                                        .iter()
+                                        .skip(position + 1)
+                                        .find_map(|item| match item {
+                                            MixedOutlineItem::Structural(id) => Some(id.clone()),
+                                            MixedOutlineItem::Scene(_) => None,
+                                        })
+                                } else {
+                                    container_siblings[..position]
+                                        .iter()
+                                        .rev()
+                                        .find_map(|item| match item {
+                                            MixedOutlineItem::Structural(id) => Some(id.clone()),
+                                            MixedOutlineItem::Scene(_) => None,
+                                        })
+                                }
+                            })
+                    }
+                } else if move_down {
+                    positions.last().and_then(|position| {
+                        siblings
+                            .iter()
+                            .skip(position + 1)
+                            .find_map(|item| match item {
+                                MixedOutlineItem::Structural(id) => Some(id.clone()),
+                                MixedOutlineItem::Scene(_) => None,
+                            })
+                    })
+                } else {
+                    positions.first().and_then(|position| {
+                        siblings[..*position]
+                            .iter()
+                            .rev()
+                            .find_map(|item| match item {
+                                MixedOutlineItem::Structural(id) => Some(id.clone()),
+                                MixedOutlineItem::Scene(_) => None,
+                            })
+                    })
+                };
+
+                if let Some(destination_id) = adjacent {
+                    let destination_kind: String = tx.query_row(
+                        "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+                        [&destination_id],
+                        |row| row.get(0),
+                    )?;
+                    let mut valid = true;
+                    for item in &ordered_selection {
+                        let item_kind = match item {
+                            MixedOutlineItem::Scene(_) => "scene".to_owned(),
+                            MixedOutlineItem::Structural(id) => tx.query_row(
+                                "SELECT kind FROM structural_node WHERE id=?1 AND archived=0",
+                                [id],
+                                |row| row.get(0),
+                            )?,
+                        };
+                        valid &= match destination_kind.as_str() {
+                            "section" | "group" => true,
+                            "chapter" => item_kind == "scene",
+                            _ => false,
+                        };
+                    }
+                    if valid {
+                        let source_before = siblings;
+                        let source_after = source_before
+                            .iter()
+                            .filter(|item| !selected_set.contains(*item))
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        let destination_parent = Some(destination_id);
+                        let destination_before =
+                            query_mixed_outline_siblings(&tx, destination_parent.as_deref())?;
+                        let mut destination_after = destination_before.clone();
+                        let insertion = if move_down {
+                            0
+                        } else {
+                            destination_after.len()
+                        };
+                        destination_after.splice(insertion..insertion, ordered_selection.clone());
+
+                        stage_mixed_outline_siblings(&tx, parent.as_deref())?;
+                        stage_mixed_outline_siblings(&tx, destination_parent.as_deref())?;
+                        write_mixed_outline_order(&tx, parent.as_deref(), &source_after)?;
+                        write_mixed_outline_order(
+                            &tx,
+                            destination_parent.as_deref(),
+                            &destination_after,
+                        )?;
+                        moved = ordered_selection.len();
+                        reorder_snapshots.push((parent.clone(), source_before, source_after));
+                        reorder_snapshots.push((
+                            destination_parent,
+                            destination_before,
+                            destination_after,
+                        ));
+                        crossed_parent = true;
                     }
                 }
             }
-            let new_positions = selected
-                .iter()
-                .filter_map(|item| siblings.iter().position(|sibling| sibling == item))
-                .collect::<Vec<_>>();
-            moved += original_positions
-                .iter()
-                .zip(&new_positions)
-                .filter(|(before, after)| before != after)
-                .count();
-            if original_positions != new_positions {
-                stage_mixed_outline_siblings(&tx, parent.as_deref())?;
-                write_mixed_outline_order(&tx, parent.as_deref(), &siblings)?;
-                reorder_snapshots.push((parent, before, siblings));
+        }
+
+        if !crossed_parent {
+            for (parent, selected) in groups {
+                let mut siblings = query_mixed_outline_siblings(&tx, parent.as_deref())?;
+                if selected.iter().any(|item| !siblings.contains(item)) {
+                    return Err(StorageError::RecoveryConflict(
+                        "selected Outline items changed parent during movement".into(),
+                    ));
+                }
+                let before = siblings.clone();
+                let original_positions = selected
+                    .iter()
+                    .filter_map(|item| siblings.iter().position(|sibling| sibling == item))
+                    .collect::<Vec<_>>();
+                if move_down {
+                    for index in (0..siblings.len().saturating_sub(1)).rev() {
+                        if selected.contains(&siblings[index])
+                            && !selected.contains(&siblings[index + 1])
+                        {
+                            siblings.swap(index, index + 1);
+                        }
+                    }
+                } else {
+                    for index in 1..siblings.len() {
+                        if selected.contains(&siblings[index])
+                            && !selected.contains(&siblings[index - 1])
+                        {
+                            siblings.swap(index, index - 1);
+                        }
+                    }
+                }
+                let new_positions = selected
+                    .iter()
+                    .filter_map(|item| siblings.iter().position(|sibling| sibling == item))
+                    .collect::<Vec<_>>();
+                moved += original_positions
+                    .iter()
+                    .zip(&new_positions)
+                    .filter(|(before, after)| before != after)
+                    .count();
+                if original_positions != new_positions {
+                    stage_mixed_outline_siblings(&tx, parent.as_deref())?;
+                    write_mixed_outline_order(&tx, parent.as_deref(), &siblings)?;
+                    reorder_snapshots.push((parent, before, siblings));
+                }
             }
         }
         if moved > 0 {
+            if crossed_parent {
+                let mut owners = Vec::new();
+                for (parent, _, _) in &reorder_snapshots {
+                    let owner = word_budget_owner_for_parent_id(&tx, parent.as_deref())?;
+                    if !owners.contains(&owner) {
+                        recalculate_word_budget_tree(&tx, owner)?;
+                        owners.push(owner);
+                    }
+                }
+            }
             let operation_id = Uuid::new_v4();
             tx.execute(
                 "INSERT INTO structural_reorder_operation(id,created_at) VALUES(?1,?2)",
@@ -4881,22 +5067,31 @@ impl ProjectStore {
             )?;
             for (parent, before, after) in reorder_snapshots {
                 let parent_key = parent.unwrap_or_else(|| "book".to_owned());
-                for (position, item) in before.iter().enumerate() {
-                    let (kind, id) = match item {
+                let mut items = before.clone();
+                for item in &after {
+                    if !items.contains(item) {
+                        items.push(item.clone());
+                    }
+                }
+                for item in items {
+                    let (kind, id) = match &item {
                         MixedOutlineItem::Structural(id) => ("structural", id),
                         MixedOutlineItem::Scene(id) => ("scene", id),
                     };
+                    let before_position = before
+                        .iter()
+                        .position(|candidate| candidate == &item)
+                        .map_or(i64::MAX, |position| position as i64);
                     let after_position = after
                         .iter()
-                        .position(|candidate| candidate == item)
-                        .ok_or_else(|| {
-                            StorageError::RecoveryConflict(
-                                "outline item disappeared while recording movement".into(),
-                            )
-                        })?;
+                        .position(|candidate| candidate == &item)
+                        .map_or(i64::MAX, |position| position as i64);
+                    if before_position == i64::MAX && after_position == i64::MAX {
+                        continue;
+                    }
                     tx.execute(
                         "INSERT INTO structural_reorder_item(operation_id,parent_key,item_kind,item_id,before_position,after_position) VALUES(?1,?2,?3,?4,?5,?6)",
-                        params![operation_id.to_string(), parent_key, kind, id, position as i64, after_position as i64],
+                        params![operation_id.to_string(), parent_key, kind, id, before_position, after_position],
                     )?;
                 }
             }
@@ -10089,9 +10284,18 @@ impl ProjectStore {
             let parent = (parent_key != "book").then_some(parent_key.as_str());
             stage_mixed_outline_siblings(&tx, parent)?;
         }
-        for (parent_key, target) in restored_orders {
+        for (parent_key, target) in &restored_orders {
             let parent = (parent_key != "book").then_some(parent_key.as_str());
-            write_mixed_outline_order(&tx, parent, &target)?;
+            write_mixed_outline_order(&tx, parent, target)?;
+        }
+        let mut budget_owners = Vec::new();
+        for (parent_key, _) in &restored_orders {
+            let parent = (parent_key != "book").then_some(parent_key.as_str());
+            let owner = word_budget_owner_for_parent_id(&tx, parent)?;
+            if !budget_owners.contains(&owner) {
+                recalculate_word_budget_tree(&tx, owner)?;
+                budget_owners.push(owner);
+            }
         }
         tx.execute(
             "UPDATE structural_reorder_operation SET undone_at=?2 WHERE id=?1",
@@ -20087,7 +20291,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            73
+            74
         );
     }
 
@@ -20706,7 +20910,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 73);
+        assert_eq!(version, 74);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -20765,7 +20969,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 73);
+        assert_eq!(schema_version, 74);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -22065,7 +22269,7 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
                    WHERE parent_id IS NULL AND parent_scene_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73);",
+                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74);",
             )
             .unwrap();
         drop(database);
@@ -22093,7 +22297,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            73
+            74
         );
     }
 
@@ -22106,7 +22310,10 @@ mod tests {
         let database = Connection::open(project.join("story.db")).unwrap();
         remove_reorder_history_schema_for_legacy_fixture(&database);
         database
-            .execute("DELETE FROM schema_migrations WHERE version IN (72,73)", [])
+            .execute(
+                "DELETE FROM schema_migrations WHERE version IN (72,73,74)",
+                [],
+            )
             .unwrap();
         drop(database);
 
@@ -22127,7 +22334,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 73);
+        assert_eq!(upgraded_version, 74);
     }
 
     #[test]
@@ -22138,7 +22345,7 @@ mod tests {
 
         let database = Connection::open(project.join("story.db")).unwrap();
         database
-            .execute("DELETE FROM schema_migrations WHERE version=73", [])
+            .execute("DELETE FROM schema_migrations WHERE version IN (73,74)", [])
             .unwrap();
         drop(database);
 
@@ -22159,7 +22366,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 73);
+        assert_eq!(upgraded_version, 74);
         let table_exists: bool = upgraded
             .conn
             .query_row(
@@ -22233,7 +22440,7 @@ mod tests {
                  INSERT INTO custom_field_owner_value SELECT owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value_v70;
                  DROP TABLE custom_field_owner_value_v70;
                  DROP TABLE custom_field_applicability_v70;
-                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73);
+                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74);
                  COMMIT;
                  PRAGMA foreign_keys=ON;",
             )
@@ -22739,7 +22946,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 73);
+        assert_eq!(version, 74);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -23097,7 +23304,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 73);
+        assert_eq!(schema_version, 74);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -23165,7 +23372,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 73);
+        assert_eq!(schema_version, 74);
         let tables: i64 = store
             .conn
             .query_row(
@@ -25465,7 +25672,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 73))
+            .map(|version| assert_eq!(version, 74))
             .unwrap();
     }
 
@@ -25887,7 +26094,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 73);
+        assert_eq!(version, 74);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -28627,6 +28834,130 @@ mod tests {
     }
 
     #[test]
+    fn collective_outline_move_crosses_section_boundary_as_undoable_block() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Collective Cross Parent Move");
+        let mut store = ProjectStore::create(&project, "Collective Cross Parent Move").unwrap();
+        let first_section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let second_section = store
+            .create_node(None, NodeKind::Section, "Part Two", 1)
+            .unwrap();
+        let remaining = store
+            .create_node(Some(first_section), NodeKind::Chapter, "Chapter Before", 0)
+            .unwrap();
+        let first = store
+            .create_node(Some(first_section), NodeKind::Chapter, "Chapter A", 1)
+            .unwrap();
+        let second = store
+            .create_node(Some(first_section), NodeKind::Chapter, "Chapter B", 2)
+            .unwrap();
+        let existing = store
+            .create_node(Some(second_section), NodeKind::Chapter, "Chapter C", 0)
+            .unwrap();
+        let scene = store.create_scene(first, 0, "A scene").unwrap();
+        store
+            .set_word_budget_target(WordBudgetOwner::Section(first_section), Some(10_000))
+            .unwrap();
+        store
+            .set_word_budget_target(WordBudgetOwner::Section(second_section), Some(12_000))
+            .unwrap();
+        store
+            .set_word_budget_target(WordBudgetOwner::Chapter(first), Some(1_500))
+            .unwrap();
+
+        assert_eq!(
+            store
+                .move_outline_selection_one_position(
+                    &[
+                        OutlineItemIdentity::Structural(first),
+                        OutlineItemIdentity::Structural(second),
+                    ],
+                    true,
+                )
+                .unwrap(),
+            2,
+            "a contiguous selected Chapter block at a Section boundary moves as one operation"
+        );
+        let order = |store: &ProjectStore, parent| {
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .filter(|node| node.parent_id == Some(parent) && !node.archived)
+                .map(|node| node.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order(&store, first_section), vec![remaining]);
+        assert_eq!(
+            order(&store, second_section),
+            vec![first, second, existing],
+            "selected Chapter order is preserved before existing destination children"
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Chapter(first))
+                .unwrap()
+                .target_words,
+            Some(1_500),
+            "manual child allocations remain unchanged after movement"
+        );
+        assert_eq!(
+            store
+                .word_budget_allocation(WordBudgetOwner::Chapter(second))
+                .unwrap()
+                .target_words,
+            Some(5_250),
+            "calculated allocations rebalance against the destination parent target"
+        );
+        assert_eq!(
+            store
+                .list_scene_placement_summaries(false)
+                .unwrap()
+                .into_iter()
+                .find(|placement| placement.scene_id == scene)
+                .unwrap()
+                .parent_id,
+            Some(first),
+            "descendant Scene identity and parentage remain intact"
+        );
+        let operation = store.latest_structural_reorder(false).unwrap().unwrap();
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        reopened.undo_structural_reorder(operation).unwrap();
+        assert_eq!(
+            order(&reopened, first_section),
+            vec![remaining, first, second],
+            "one Undo restores both roots to the original Section"
+        );
+        assert_eq!(
+            reopened
+                .word_budget_allocation(WordBudgetOwner::Chapter(second))
+                .unwrap()
+                .target_words,
+            Some(4_250),
+            "Undo restores calculated allocations under the original parent budget"
+        );
+        assert_eq!(order(&reopened, second_section), vec![existing]);
+        reopened.redo_structural_reorder(operation).unwrap();
+        assert_eq!(order(&reopened, first_section), vec![remaining]);
+        assert_eq!(
+            order(&reopened, second_section),
+            vec![first, second, existing]
+        );
+        assert_eq!(
+            reopened
+                .word_budget_allocation(WordBudgetOwner::Chapter(second))
+                .unwrap()
+                .target_words,
+            Some(5_250),
+            "Redo recalculates the destination budget without overwriting manual targets"
+        );
+    }
+
+    #[test]
     fn cross_parent_structural_move_undo_redo_restores_parent_and_sibling_order() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Cross-parent Move History");
@@ -28830,7 +29161,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 73);
+        assert_eq!(version, 74);
     }
 
     #[test]
@@ -30124,7 +30455,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 73);
+        assert_eq!(version, 74);
     }
 
     #[test]
@@ -31032,7 +31363,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 73);
+        assert_eq!(version, 74);
     }
 
     #[test]

@@ -27200,7 +27200,7 @@ impl AppState {
                 "Selected outline items are already at that sibling boundary".into()
             } else {
                 format!(
-                    "Moved {moved} selected outline item(s) {} within their parent outlines",
+                    "Moved {moved} selected outline item(s) {} · selection retained",
                     if move_down { "later" } else { "earlier" }
                 )
             };
