@@ -112493,6 +112493,7 @@ mod tests {
     fn analytics_custom_metadata_reports_applicable_owner_denominators() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let book = app.get_project().unwrap().id;
         let section = app.create_section("Part One", 0).unwrap();
         let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
@@ -112508,10 +112509,17 @@ mod tests {
                 reference_kind: None,
             },
             &[
+                story_core::CustomFieldOwnerKind::Book,
                 story_core::CustomFieldOwnerKind::Section,
                 story_core::CustomFieldOwnerKind::Chapter,
                 story_core::CustomFieldOwnerKind::Scene,
             ],
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Book(book),
+            field,
+            &story_core::FieldValue::Text("Novel metadata".into()),
         )
         .unwrap();
         app.set_custom_field_for_owner(
@@ -112529,6 +112537,15 @@ mod tests {
         let mut state = AppState::new(app, default_bindings());
         state.refresh().unwrap();
         let rows = analytics_structural_custom_metadata_rows(&state);
+        assert!(
+            rows.iter()
+                .any(|row| row == "Narrative Function · Book · set 1/1 · unset 0/1"),
+            "Book denominator should include the applicable Book root: {rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|row| { row == "  Narrative Function · Book · Novel metadata · 1/1" })
+        );
         assert!(
             rows.iter()
                 .any(|row| row == "Narrative Function · Section · set 1/1 · unset 0/1"),
