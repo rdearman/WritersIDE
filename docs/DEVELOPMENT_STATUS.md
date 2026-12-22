@@ -1,4 +1,13 @@
-# 22 December 2026 — Alpha UAT 202 packaged; exploratory gate failed
+# 22 December 2026 — Alpha UAT 203 packaged; exploratory gate failed
+
+Latest source: `a680152ec01662f5ca9400064cdc3b2872d207cd`. Alpha 203 at
+`test-builds/alpha-uat-203-a680152`; `test-builds/current-test` points there.
+Release build, generated sample integrity, launch/sample-open/clean-exit,
+diagnostic, pane/prefix, relocation and checksums passed. Critical 34-journey
+gate stopped at workflow 2 because the app child entered Linux `D` state at
+`jbd2_log_wait_commit` before project render; workflow 1 passed. Full T4 was
+not run and human acceptance remains pending. The failed gate output is
+retained in the immutable package.
 
 ## Scrivener import correction — pushed `aa7d8e24`, 22 December 2026
 

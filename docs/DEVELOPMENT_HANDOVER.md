@@ -2,6 +2,17 @@
 
 ## Scrivener collection and non-interactive import — pushed `aa7d8e24`
 
+Latest pushed source revision is `a680152ec01662f5ca9400064cdc3b2872d207cd`;
+it adds the focused acceptance checklist. Alpha UAT 203 is published at
+`test-builds/alpha-uat-203-a680152`, and `test-builds/current-test` launches
+it. The release build, sample database checks, launch/sample-open/clean-exit,
+diagnostic and pane/prefix smoke checks, relocation checks, and package
+checksums passed. The 34-workflow critical production gate stopped at workflow
+2: the terminal child was in Linux uninterruptible `D` state at
+`jbd2_log_wait_commit` before project render. Workflow 1 passed. The gate
+failure is in the immutable package log. Full T4 and human acceptance are not
+claimed.
+
 The common front-matter mapping correction and one-command importer are
 implemented locally and have focused verification. Compile-selected direct
 front-matter leaves remain WIDE matter content units. Nested front/back matter
