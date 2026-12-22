@@ -24,7 +24,9 @@ workflow passed in isolation (1/1, 73.08 s). Character authoring, category
 grouping and directional-reference cases then passed serially (3/3). This
 sequence-sensitive failure remains unclassified; do not call the critical gate
 green or infer a product correction. The remaining workflows and full T4 are
-still outstanding.
+still outstanding. A later targeted rerun of the external-reference and
+three-pane pair passed both (186.75 s and 57.76 s); the prior grouped failure
+is not reproduced in that pair, but its cause remains unresolved.
 
 ## B33 direct conversion Undo/Redo — current increment
 

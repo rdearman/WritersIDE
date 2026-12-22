@@ -36,7 +36,10 @@ and directional character-reference workflows subsequently passed serially
 (51.26 s, 13.21 s, and 17.79 s). This repeats the previously observed
 sequence-sensitive menu/navigation failure without establishing whether the
 cause is application responsiveness or PTY synchronization. No product fix
-is claimed. The remaining critical workflows and full T4 remain unqualified.
+is claimed. A second targeted two-test sequence of external-reference then
+three-pane workspace passed 2/2 (186.75 s and 57.76 s); its captured output is
+`/tmp/wide-alpha208-pane-sequence-2.log`. This pass does not explain the prior
+failure. The remaining critical workflows and full T4 remain unqualified.
 
 For B33 acceptance, test direct Scene→Chapter→Scene and Scene→Section→Scene
 through Outline → Change Outline Type, using Ctrl+Z and Ctrl+Y after every
