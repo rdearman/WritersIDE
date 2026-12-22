@@ -2255,6 +2255,11 @@ impl From<&EditorPreferences> for EditorDisplay {
 struct SessionSnapshot {
     #[serde(default)]
     project_id: Option<story_core::ProjectId>,
+    /// Shared file-browser location for author dialogs. A missing or stale
+    /// directory is ignored during restoration and each dialog uses its
+    /// normal starting location.
+    #[serde(default)]
+    last_file_browser_directory: Option<String>,
     #[serde(default)]
     #[serde(alias = "scratch_recovery")]
     buffer_recovery: Vec<pane_registry::RecoveryBuffer>,
@@ -12744,6 +12749,12 @@ impl AppState {
         }
         let snapshot = SessionSnapshot {
             project_id: Some(self.app.get_project()?.id),
+            last_file_browser_directory: self
+                .last_file_browser_directory
+                .as_deref()
+                .filter(|directory| directory.is_dir())
+                .and_then(|directory| directory.canonicalize().ok())
+                .map(|directory| directory.to_string_lossy().into_owned()),
             buffer_recovery,
             workspace: session_workspace.title().to_owned(),
             selected_scene: self.active_scene().map(|id| id.to_string()),
@@ -12981,6 +12992,11 @@ impl AppState {
             return Ok(());
         };
         self.session_revision = Some(Some(revision));
+        self.last_file_browser_directory = snapshot
+            .last_file_browser_directory
+            .as_deref()
+            .and_then(|directory| fs::canonicalize(directory).ok())
+            .filter(|directory| directory.is_dir());
         self.refresh()?;
         self.editor
             .restore_transient_recovery(std::mem::take(&mut snapshot.buffer_recovery));
@@ -16126,7 +16142,15 @@ impl AppState {
 
     fn retain_file_browser(&mut self, browser: FileBrowserState) {
         if browser.current_dir.is_dir() {
-            self.last_file_browser_directory = Some(browser.current_dir.clone());
+            let directory = browser.current_dir.clone();
+            if self.last_file_browser_directory.as_ref() != Some(&directory) {
+                self.last_file_browser_directory = Some(directory);
+                if let Err(error) = self.save_session() {
+                    self.message = format!(
+                        "File dialog location could not be remembered for the next session: {error}"
+                    );
+                }
+            }
         }
         self.file_browser = Some(browser);
     }
@@ -118206,6 +118230,24 @@ mod tests {
             state.last_file_browser_directory.as_deref(),
             Some(directory.path()),
             "the successful open should remember the shared file-browser directory"
+        );
+        state.save_session().unwrap();
+        let saved_session: SessionSnapshot =
+            serde_json::from_slice(&fs::read(state.session_path()).unwrap()).unwrap();
+        assert_eq!(
+            saved_session.last_file_browser_directory.as_deref(),
+            Some(directory.path().to_str().unwrap()),
+            "the shared file-browser directory should persist in the project session"
+        );
+        let mut reopened_state = AppState::new(
+            WriterApp::open_project(state.app.project_root()).unwrap(),
+            default_bindings(),
+        );
+        reopened_state.restore_session().unwrap();
+        assert_eq!(
+            reopened_state.last_file_browser_directory.as_deref(),
+            Some(directory.path()),
+            "file browser dialogs should retain the last directory after reopening WIDE"
         );
         state
             .start_file_browser(FileBrowserPurpose::OpenTextFile)

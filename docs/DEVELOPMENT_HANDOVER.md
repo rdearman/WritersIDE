@@ -1,5 +1,14 @@
 # Beta 1 development handover — 21 December 2026
 
+## Current pushed checkpoint — 22 December 2026
+
+`09a6bbfd` corrects the approved new-profile heading defaults; the next
+checkpoint also persists the shared file-dialog directory in the project
+session and safely ignores stale paths. The file-dialog production state/reopen
+regression and image-insertion PTY pass. See the completion register for the
+heading test evidence. Human acceptance remains open; neither increment is
+included in Alpha 193 or Alpha 195.
+
 ## 22 December — publication profile defaults
 
 New publication profiles now default to hidden Section headings, visible

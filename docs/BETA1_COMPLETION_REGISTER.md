@@ -12,6 +12,15 @@ heading/TOC PTY passed. Human acceptance is pending. Alpha 193 remains the
 immutable T4 baseline at `970435f0342abc20ce8c47900f181affbb50d0fd`; this
 correction is later source and is not included in that package.
 
+## File-dialog location persistence — 22 December 2026
+
+The shared last-used file-dialog directory now persists in the project session
+snapshot and is restored only when the saved path still resolves to a
+directory. Navigation changes checkpoint the session; stale paths fall back to
+the dialog's normal starting directory. The production state/reopen regression
+passes, along with the image-insertion production PTY. Strict terminal Clippy,
+format and diff checks pass. Human retest remains open.
+
 ## Critical gate rerun classification — 21 December 2026
 
 The first post-change gate run stopped at a transient three-pane menu-open
