@@ -1,29 +1,24 @@
-# Beta 1 development handover — 21 December 2026
+# Beta 1 development handover — 22 December 2026
 
-## Latest package and exact-source regression evidence — 22 December 2026
+## Current package and verification status — 22 December 2026
 
-Alpha UAT 196 is at `test-builds/alpha-uat-196-bc2195b`, source
-`bc2195bde0c01957237a81e755c83f7982417979`; launch with
-`./test-builds/current-test/run.sh`. The serial critical production gate
-passed 33/33 in both a direct run and the package run. The isolated release
-build, fresh sample integrity, launch/sample-open/clean-exit, diagnostics,
-pane regression and checksums passed. Full T4 was not run on this revision.
-Human acceptance is pending.
+Alpha UAT 197 is at `test-builds/alpha-uat-197-5e7100b`, built from pushed
+source `5e7100b28f776705dc59685d6f052be4dcdbed26`; launch with
+`./test-builds/current-test/run.sh`. The package contains the fresh-project
+SQLite bootstrap optimization. Package release build, sample integrity,
+launch/sample-open/clean-exit, diagnostics, pane checks, prefix regressions,
+relocation and checksums passed. Its 33-workflow critical gate did not
+complete: workflow 1 passed; workflow 2 stopped before terminal interaction
+with a blank screen while the child waited in `jbd2_log_wait_commit` and the
+PTY readiness bound expired. The same exact workflow passes twice in the warm
+local build. Treat this as unresolved I/O/load-sensitive evidence; neither
+the critical gate nor T4 is passed on Alpha 197. Human acceptance is pending.
 
-The 33-workflow gate initially stopped twice at distinct three-pane/exit
-checks; each exact workflow passed on immediate isolated rerun and the next
-full critical gate passed. A final 33/33 package gate passed as well. This is
-recorded as intermittent timing-sensitive gate evidence, not a proven
-application regression or a reason to weaken those assertions.
+Previous exact-source 33/33 evidence applies to Alpha 196 only. The package
+record and full failure diagnostic are in Alpha 197's manifest and
+`CRITICAL-REGRESSION-LOG.txt`.
 
-The supplementary `--uat-checklist` argument was found to be overwritten by
-the later generated checklist. The wrapper has been reordered and a unit test
-added. Alpha 196's generated broad checklist is present, but the specific
-publication-default and file-dialog retest addendum is absent; do not claim
-that packaging-script fix is delivered until a subsequent verified package
-includes it.
-
-## Current pushed checkpoint — 22 December 2026
+## Earlier 22 December implementation notes
 
 `09a6bbfd` corrects the approved new-profile heading defaults; the next
 checkpoint also persists the shared file-dialog directory in the project

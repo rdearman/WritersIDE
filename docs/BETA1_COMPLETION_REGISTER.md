@@ -1,25 +1,24 @@
 # Beta 1 completion register
 
-## Alpha UAT 196 — exact-source critical regression checkpoint — 22 December 2026
+## Alpha UAT 197 — exploratory package; critical gate incomplete — 22 December 2026
 
-Alpha UAT 196 packages `bc2195bde0c01957237a81e755c83f7982417979` at
-`test-builds/alpha-uat-196-bc2195b`; `test-builds/current-test` points to it.
-The exact-source serial critical production gate passed 33/33 twice (one
-direct run and the packaging run). Isolated offline release build, generated
-sample database integrity, startup/sample-open/clean-exit, diagnostics, pane
-regression and SHA-256 checks passed. Full T4 was not rerun; T4 evidence from
-Alpha 193 applies only to its older exact revision and is preserved in this
-register.
+Alpha 197 packages exact pushed revision `5e7100b28f776705dc59685d6f052be4dcdbed26`
+at `test-builds/alpha-uat-197-5e7100b`; `test-builds/current-test` points to it.
+Fresh-project schema bootstrap now applies migrations 1–72 and their version
+records in one SQLite transaction. The affected `story-storage` T3 passed
+206/206; strict Clippy, formatting and diff checks passed; the exact failed-
+backup close PTY passed twice in the warm local build. The 33-workflow critical
+gate ran workflow 1 successfully and stopped on workflow 2 before input: the
+terminal process was in `D` state waiting in `jbd2_log_wait_commit`, with a
+blank screen at the 15-second readiness bound. This is unresolved I/O/load-
+sensitive evidence, not a full critical-gate or T4 pass. The failure log is
+included in the bundle. Release build, sample integrity, launch/sample-open/
+clean-exit, diagnostic, pane and prefix smoke, relocation and checksums passed.
+Human acceptance is pending.
 
-The package revealed that `package_uat.sh --uat-checklist` appended the
-supplementary checklist before regenerating and replacing the checklist,
-silently omitting the supplied section. The generated 77-item checklist is
-present in Alpha 196, but its intended short, current-focused addendum is not.
-The packaging script now appends supplementary text after generating the
-default checklist, with a regression test for this ordering. This fix is
-post-Alpha-196 and needs a fresh package before claiming the checklist-path
-correction is delivered to the author.
-
+Alpha 196 remains the previous 33/33 critical-gate checkpoint; its result
+applies only to its exact older source. The packaging checklist append fix is
+included in Alpha 197's generated checklist path.
 ## Publication default correction — 22 December 2026
 
 New publication profiles now hide Section and Scene headings while showing
