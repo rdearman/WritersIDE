@@ -2645,7 +2645,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     &serde_json::to_vec_pretty(&report)?,
                 )?;
                 drop(app);
-                fs::rename(&staging_project, &destination)?;
+                story_storage::publish_project_directory(&staging_project, &destination)?;
                 println!("Imported Scrivener project into {}", destination.display());
             }
         }

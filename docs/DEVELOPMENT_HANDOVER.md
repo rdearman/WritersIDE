@@ -14,7 +14,7 @@ failure is in the immutable package log. Full T4 and human acceptance are not
 claimed.
 
 The common front-matter mapping correction and one-command importer are
-implemented locally and have focused verification. Compile-selected direct
+implemented and packaged. Compile-selected direct
 front-matter leaves remain WIDE matter content units. Nested front/back matter
 containers remain Sections/Chapters so their descendants and prose retain a
 valid hierarchy; the import preview warns that the source compile placement
@@ -25,8 +25,10 @@ the production CLI after this shared correction.
 `writers-ide import-scrivener <source.scriv> <new-project-directory>` now
 imports immediately when the proposed mapping is resolved. Ambiguous plans
 print JSON diagnostics and return failure for an explicit mapping review;
-existing destinations are rejected before changes. The existing optional
-mapping file and interactive import service remain the same shared path.
+existing destinations are rejected before changes. Final publication now
+uses the storage layer's no-replace directory publisher, so a destination
+created during import is not replaced on Linux. The existing optional mapping
+file and interactive import service remain the same shared path.
 Empty source titles remain unchanged in the inventory and receive a visible,
 position-based proposed title override with an import warning.
 
@@ -46,10 +48,13 @@ import/edit/save/reopen/DOCX PTY 1/1; legacy Files/Docs import/save/reopen PTY
 1/1 on isolated rerun. The first legacy PTY attempt failed during the
 Save-Copy confirmation, then the immediate isolated rerun passed; that
 intermittent project-promotion behavior remains unclassified and is not
-claimed fixed. Full T4 and human UAT are not claimed. The source collection
-remained read-only and uncommitted. The correction is pushed as
-`aa7d8e24e7f48cc81aac5ee9da87b26ac04a44ce`. Update #53 and package this exact
-revision; retain the unexplained first Save-Copy PTY failure as a follow-up.
+claimed fixed. The CLI suite remains 7/7 after adopting no-replace
+publication, and the shared storage publisher's concurrent-destination test
+passes 1/1. Full T4 and human UAT are not claimed. The source collection
+remained read-only and uncommitted. The importer correction is pushed as
+`aa7d8e24e7f48cc81aac5ee9da87b26ac04a44ce`; Alpha 203 packages it, and #53
+has the implementation and collection results. Retain the unexplained first
+Save-Copy PTY failure as a follow-up.
 
 ## Current pushed revision — 22 December 2026 10:52 UTC
 
@@ -90,14 +95,17 @@ gate or T4 result is established for `302d5d6c`.
 
 ## Current implementation focus
 
-Continue with retained Beta 1 authoring work after legacy import and
-collective Chapter movement. Next recheck the recent #105/#124 UAT reports,
-especially project close/backup and manuscript/pane regressions. Maintain the
-open project-close backup P0. Do not claim latest package qualification from
-these focused passes; use the critical production gate at the next suitable
-UAT checkpoint and do not run routine full T4.
+Continue with retained Beta 1 authoring work after Scrivener import and
+collective Chapter movement. B33 was rechecked on current source `4bd42f76`:
+the populated subtree production round trip passes (1/1, 21.58 s), direct
+identity-preserving conversion passes (1/1, 11.04 s), and the storage
+identity/prose/association test passes (1/1, 0.55 s). Human B33 acceptance
+and full T4 remain open. Continue to prioritize the #124 project-close
+backup P0 and other retained authoring gaps. Do not claim latest package
+qualification from these focused passes; use the critical production gate at
+the next suitable UAT checkpoint and do not run routine full T4.
 
-## Current UAT checkpoint — Alpha 202
+## Previous UAT checkpoint — Alpha 202 (superseded by Alpha 203)
 
 Alpha 202 is published at `test-builds/alpha-uat-202-3916b89`, exact source
 `3916b89604af87efe1aa83a916ae745054d37aaf`; `test-builds/current-test/run.sh`
