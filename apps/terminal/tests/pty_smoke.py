@@ -14556,6 +14556,22 @@ def main():
             return
 
         if convert_outline_scene_round_trip:
+            def verify_direct_conversion_undo_redo(undo_target, redo_target):
+                start = len(output)
+                os.write(master, b"\x1a")
+                if not wait_for_screen_fragments((b"Outline type conversion undone atomically",), start, timeout=4.0):
+                    raise AssertionError("Ctrl+Z did not reverse the direct Scene/type conversion")
+                undo_screen = "\n".join(terminal_snapshot(output, 24, 80))
+                if undo_target.decode() not in undo_screen:
+                    raise AssertionError("Undo did not visibly restore the original outline item type: " + repr(undo_screen))
+                start = len(output)
+                os.write(master, b"\x19")
+                if not wait_for_screen_fragments((b"Outline type conversion redone atomically",), start, timeout=4.0):
+                    raise AssertionError("Ctrl+Y did not replay the direct Scene/type conversion")
+                redo_screen = "\n".join(terminal_snapshot(output, 24, 80))
+                if redo_target.decode() not in redo_screen:
+                    raise AssertionError("Redo did not visibly restore the converted outline item type: " + repr(redo_screen))
+
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
@@ -14573,6 +14589,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Converted", b"Scene to Convert", b"Chapter"), start, timeout=3.0):
                 raise AssertionError("the Scene did not convert to a Chapter")
+            verify_direct_conversion_undo_redo(b"Scene", b"Chapter")
 
             start = open_outline_menu()
             select_visible_menu_item("Change Outline Type…")
@@ -14586,6 +14603,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Converted", b"Scene to Convert", b"Scene"), start, timeout=3.0):
                 raise AssertionError("the Chapter did not convert back to its Scene identity")
+            verify_direct_conversion_undo_redo(b"Chapter", b"Scene")
 
             start = open_outline_menu()
             select_visible_menu_item("Change Outline Type…")
@@ -14597,6 +14615,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Converted", b"Scene to Convert", b"Section"), start, timeout=3.0):
                 raise AssertionError("the Scene did not convert to a Section")
+            verify_direct_conversion_undo_redo(b"Scene", b"Section")
 
             start = open_outline_menu()
             select_visible_menu_item("Change Outline Type…")
@@ -14610,6 +14629,7 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Converted", b"Scene to Convert", b"Scene"), start, timeout=3.0):
                 raise AssertionError("the Section did not convert back to its Scene identity")
+            verify_direct_conversion_undo_redo(b"Section", b"Scene")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

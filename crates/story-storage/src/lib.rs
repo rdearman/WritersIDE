@@ -100,13 +100,14 @@ const MIGRATION_73: &str =
 const MIGRATION_74: &str =
     include_str!("../migrations/0074_structural_reorder_partial_position_indexes.sql");
 const MIGRATION_75: &str = include_str!("../migrations/0075_structural_conversion_history.sql");
+const MIGRATION_76: &str = include_str!("../migrations/0076_direct_conversion_history.sql");
 
 // New projects have no historical state to protect between migrations. Apply
 // their schema bootstrap as one SQLite transaction so the author does not pay
 // for dozens of separate durable commits when creating or closing into a clean
 // start screen. Existing projects still use the versioned migration path in
 // `open`, where each upgrade retains its backup and recovery guarantees.
-const FRESH_SCHEMA_MIGRATIONS: [&str; 75] = [
+const FRESH_SCHEMA_MIGRATIONS: [&str; 76] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -182,6 +183,7 @@ const FRESH_SCHEMA_MIGRATIONS: [&str; 75] = [
     MIGRATION_73,
     MIGRATION_74,
     MIGRATION_75,
+    MIGRATION_76,
 ];
 
 fn initialize_fresh_schema(conn: &mut Connection) -> Result<()> {
@@ -1843,6 +1845,59 @@ fn convert_leaf_structural_items_to_scenes(
 
 type StructuralConversionOutlineItem = (String, String, String, i64);
 
+fn structural_conversion_scope_items(
+    tx: &rusqlite::Transaction<'_>,
+    parent: Option<NodeId>,
+) -> Result<Vec<StructuralConversionOutlineItem>> {
+    let mut statement = tx.prepare(
+        "SELECT item_kind,item_id,kind,position FROM (
+           SELECT 'structural' AS item_kind,id AS item_id,kind,position
+             FROM structural_node WHERE parent_id IS ?1 AND archived=0
+           UNION ALL
+           SELECT 'scene' AS item_kind,placement.scene_id AS item_id,'scene' AS kind,placement.position
+             FROM scene_placement placement JOIN scene ON scene.id=placement.scene_id
+            WHERE placement.chapter_id IS ?1 AND placement.parent_scene_id IS NULL AND scene.archived=0
+         ) ORDER BY position,item_kind,item_id",
+    )?;
+    Ok(statement
+        .query_map([parent.map(|id| id.to_string())], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<std::result::Result<_, _>>()?)
+}
+
+struct DirectConversionRecord<'a> {
+    operation_id: Uuid,
+    root: NodeId,
+    source: &'a str,
+    target: &'a str,
+    parent: Option<NodeId>,
+    before: Vec<StructuralConversionOutlineItem>,
+    source_unplaced_position: Option<i64>,
+}
+
+fn record_direct_conversion(
+    tx: &rusqlite::Transaction<'_>,
+    record: DirectConversionRecord<'_>,
+) -> Result<()> {
+    tx.execute(
+        "INSERT INTO structural_conversion_operation(id,root_node_id,source_kind,target_kind,scope_parent_id,source_unplaced_position,created_at)
+         VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        params![record.operation_id.to_string(), record.root.to_string(), record.source, record.target, record.parent.map(|id| id.to_string()), record.source_unplaced_position, now()],
+    )?;
+    let after = structural_conversion_scope_items(tx, record.parent)?;
+    for (side, items) in [("before", record.before), ("after", after)] {
+        for (item_kind, item_id, kind, position) in items {
+            tx.execute(
+                "INSERT INTO structural_conversion_outline_item(operation_id,side,item_kind,item_id,kind,position)
+                 VALUES(?1,?2,?3,?4,?5,?6)",
+                params![record.operation_id.to_string(), side, item_kind, item_id, kind, position],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn structural_conversion_outline_items(
     tx: &rusqlite::Transaction<'_>,
     parent: NodeId,
@@ -1888,6 +1943,53 @@ fn validate_structural_conversion_outline_state(
         )));
     }
     Ok(())
+}
+
+fn validate_direct_conversion_outline_state(
+    tx: &rusqlite::Transaction<'_>,
+    operation_id: Uuid,
+    side: &str,
+    parent: Option<NodeId>,
+) -> Result<()> {
+    let expected: Vec<StructuralConversionOutlineItem> = {
+        let mut statement = tx.prepare(
+            "SELECT item_kind,item_id,kind,position FROM structural_conversion_outline_item
+             WHERE operation_id=?1 AND side=?2 ORDER BY position,item_kind,item_id",
+        )?;
+        statement
+            .query_map(params![operation_id.to_string(), side], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
+            .collect::<std::result::Result<_, _>>()?
+    };
+    let actual = structural_conversion_scope_items(tx, parent)?;
+    if actual != expected {
+        return Err(StorageError::RecoveryConflict(format!(
+            "the {side} Outline siblings changed after this direct type conversion; no undo or redo was applied"
+        )));
+    }
+    Ok(())
+}
+
+fn direct_conversion_saved_position(
+    tx: &rusqlite::Transaction<'_>,
+    operation_id: Uuid,
+    side: &str,
+    item_kind: &str,
+    item_id: NodeId,
+) -> Result<i64> {
+    tx.query_row(
+        "SELECT position FROM structural_conversion_outline_item
+         WHERE operation_id=?1 AND side=?2 AND item_kind=?3 AND item_id=?4",
+        params![
+            operation_id.to_string(),
+            side,
+            item_kind,
+            item_id.to_string()
+        ],
+        |row| row.get(0),
+    )
+    .map_err(StorageError::from)
 }
 
 /// Convert direct Scenes to structural Chapters when a Chapter becomes a
@@ -2568,7 +2670,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..75).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..76).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -2614,7 +2716,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 75 {
+        if version > 76 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2915,6 +3017,10 @@ impl ProjectStore {
         }
         if current_version == 74 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_75}\nINSERT INTO schema_migrations(version,applied_at) VALUES(75,'{}');\nCOMMIT;", now()))?;
+            current_version = 75;
+        }
+        if current_version == 75 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_76}\nINSERT INTO schema_migrations(version,applied_at) VALUES(76,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -4386,7 +4492,21 @@ impl ProjectStore {
                     .map_err(|error| StorageError::Invalid(error.to_string()))
             })
             .transpose()?;
+        let operation_id = Uuid::new_v4();
+        let before_outline = structural_conversion_scope_items(&tx, parent)?;
         convert_leaf_structural_items_to_scenes(&tx, parent, &kind, Some(id), &self.root)?;
+        record_direct_conversion(
+            &tx,
+            DirectConversionRecord {
+                operation_id,
+                root: id,
+                source: &kind,
+                target: "scene",
+                parent,
+                before: before_outline,
+                source_unplaced_position: None,
+            },
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -4437,6 +4557,19 @@ impl ProjectStore {
                     .map_err(|error| StorageError::Invalid(error.to_string()))
             })
             .transpose()?;
+        let target_name = target.as_str();
+        let operation_id = Uuid::new_v4();
+        let before_outline = structural_conversion_scope_items(&tx, parent)?;
+        let source_unplaced_position: Option<i64> = if position.is_none() {
+            tx.query_row(
+                "SELECT position FROM unplaced_scene_order WHERE scene_id=?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()?
+        } else {
+            None
+        };
         if position.is_none() {
             let next_root_position: i64 = tx.query_row(
                 "SELECT COALESCE(MAX(position),-1)+1 FROM (
@@ -4460,6 +4593,10 @@ impl ProjectStore {
                     params![id.to_string(), next_root_position],
                 )?;
             }
+            tx.execute(
+                "DELETE FROM unplaced_scene_order WHERE scene_id=?1",
+                [id.to_string()],
+            )?;
         }
         if target == NodeKind::Chapter
             && let Some(parent) = parent
@@ -4474,6 +4611,18 @@ impl ProjectStore {
             }
         }
         convert_direct_scenes_to_structural_children(&tx, parent, target, Some(id), &self.root)?;
+        record_direct_conversion(
+            &tx,
+            DirectConversionRecord {
+                operation_id,
+                root: NodeId(id.0),
+                source: "scene",
+                target: target_name,
+                parent,
+                before: before_outline,
+                source_unplaced_position,
+            },
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -4662,12 +4811,28 @@ impl ProjectStore {
     pub fn undo_structural_conversion(&mut self, id: Uuid) -> Result<NodeId> {
         let project_root = self.root.clone();
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        let (root, source, target, undone): (String, String, String, Option<String>) = tx
+        let (root, source, target, scope_parent, source_unplaced_position, undone): (
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+        ) = tx
             .query_row(
-                "SELECT root_node_id,source_kind,target_kind,undone_at
+                "SELECT root_node_id,source_kind,target_kind,scope_parent_id,source_unplaced_position,undone_at
                  FROM structural_conversion_operation WHERE id=?1",
                 [id.to_string()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
             )
             .optional()?
             .ok_or_else(|| StorageError::NotFound(format!("structural conversion {id}")))?;
@@ -4691,6 +4856,68 @@ impl ProjectStore {
         let root_id = NodeId(
             Uuid::parse_str(&root).map_err(|error| StorageError::Invalid(error.to_string()))?,
         );
+        if source == "scene" || target == "scene" {
+            let parent = scope_parent
+                .map(|value| {
+                    Uuid::parse_str(&value)
+                        .map(NodeId)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))
+                })
+                .transpose()?;
+            validate_direct_conversion_outline_state(&tx, id, "after", parent)?;
+            match (source.as_str(), target.as_str()) {
+                ("scene", "section" | "chapter") => {
+                    let kind = if target == "section" {
+                        NodeKind::Section
+                    } else {
+                        NodeKind::Chapter
+                    };
+                    convert_leaf_structural_items_to_scenes(
+                        &tx,
+                        parent,
+                        kind.as_str(),
+                        Some(root_id),
+                        &project_root,
+                    )?;
+                    if let Some(unplaced_position) = source_unplaced_position {
+                        tx.execute(
+                            "DELETE FROM scene_placement WHERE scene_id=?1",
+                            [root_id.to_string()],
+                        )?;
+                        tx.execute(
+                            "INSERT INTO unplaced_scene_order(scene_id,position) VALUES(?1,?2)",
+                            params![root_id.to_string(), unplaced_position],
+                        )?;
+                    }
+                }
+                ("section" | "chapter", "scene") => {
+                    let kind = if source == "section" {
+                        NodeKind::Section
+                    } else {
+                        NodeKind::Chapter
+                    };
+                    convert_direct_scenes_to_structural_children(
+                        &tx,
+                        parent,
+                        kind,
+                        Some(SceneId(root_id.0)),
+                        &project_root,
+                    )?;
+                }
+                _ => {
+                    return Err(StorageError::Invalid(format!(
+                        "invalid direct conversion history {source} to {target}"
+                    )));
+                }
+            }
+            validate_direct_conversion_outline_state(&tx, id, "before", parent)?;
+            tx.execute(
+                "UPDATE structural_conversion_operation SET undone_at=?2 WHERE id=?1",
+                params![id.to_string(), now()],
+            )?;
+            tx.commit()?;
+            return Ok(root_id);
+        }
         validate_structural_conversion_outline_state(&tx, id, "after", root_id)?;
         let source_kind = match source.as_str() {
             "group" => NodeKind::Group,
@@ -4751,12 +4978,28 @@ impl ProjectStore {
     pub fn redo_structural_conversion(&mut self, id: Uuid) -> Result<NodeId> {
         let project_root = self.root.clone();
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        let (root, _source, target, undone): (String, String, String, Option<String>) = tx
+        let (root, source, target, scope_parent, source_unplaced_position, undone): (
+            String,
+            String,
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+        ) = tx
             .query_row(
-                "SELECT root_node_id,source_kind,target_kind,undone_at
+                "SELECT root_node_id,source_kind,target_kind,scope_parent_id,source_unplaced_position,undone_at
                  FROM structural_conversion_operation WHERE id=?1",
                 [id.to_string()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
             )
             .optional()?
             .ok_or_else(|| StorageError::NotFound(format!("structural conversion {id}")))?;
@@ -4780,6 +5023,76 @@ impl ProjectStore {
         let root_id = NodeId(
             Uuid::parse_str(&root).map_err(|error| StorageError::Invalid(error.to_string()))?,
         );
+        if source == "scene" || target == "scene" {
+            let parent = scope_parent
+                .map(|value| {
+                    Uuid::parse_str(&value)
+                        .map(NodeId)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))
+                })
+                .transpose()?;
+            validate_direct_conversion_outline_state(&tx, id, "before", parent)?;
+            match (source.as_str(), target.as_str()) {
+                ("scene", "section" | "chapter") => {
+                    let kind = if target == "section" {
+                        NodeKind::Section
+                    } else {
+                        NodeKind::Chapter
+                    };
+                    if source_unplaced_position.is_some() {
+                        let position = direct_conversion_saved_position(
+                            &tx,
+                            id,
+                            "after",
+                            "structural",
+                            root_id,
+                        )?;
+                        tx.execute(
+                            "INSERT INTO scene_placement(scene_id,chapter_id,parent_scene_id,position)
+                             VALUES(?1,?2,NULL,?3)",
+                            params![root_id.to_string(), parent.map(|parent| parent.to_string()), position],
+                        )?;
+                        tx.execute(
+                            "DELETE FROM unplaced_scene_order WHERE scene_id=?1",
+                            [root_id.to_string()],
+                        )?;
+                    }
+                    convert_direct_scenes_to_structural_children(
+                        &tx,
+                        parent,
+                        kind,
+                        Some(SceneId(root_id.0)),
+                        &project_root,
+                    )?;
+                }
+                ("section" | "chapter", "scene") => {
+                    let kind = if source == "section" {
+                        NodeKind::Section
+                    } else {
+                        NodeKind::Chapter
+                    };
+                    convert_leaf_structural_items_to_scenes(
+                        &tx,
+                        parent,
+                        kind.as_str(),
+                        Some(root_id),
+                        &project_root,
+                    )?;
+                }
+                _ => {
+                    return Err(StorageError::Invalid(format!(
+                        "invalid direct conversion history {source} to {target}"
+                    )));
+                }
+            }
+            validate_direct_conversion_outline_state(&tx, id, "after", parent)?;
+            tx.execute(
+                "UPDATE structural_conversion_operation SET undone_at=NULL WHERE id=?1",
+                [id.to_string()],
+            )?;
+            tx.commit()?;
+            return Ok(root_id);
+        }
         validate_structural_conversion_outline_state(&tx, id, "before", root_id)?;
         let target_kind = match target.as_str() {
             "group" => NodeKind::Group,
@@ -20563,7 +20876,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            75
+            76
         );
     }
 
@@ -21182,7 +21495,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 75);
+        assert_eq!(version, 76);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -21241,7 +21554,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 75);
+        assert_eq!(schema_version, 76);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -22541,7 +22854,7 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
                    WHERE parent_id IS NULL AND parent_scene_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74,75);",
+                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74,75,76);",
             )
             .unwrap();
         drop(database);
@@ -22569,7 +22882,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            75
+            76
         );
     }
 
@@ -22583,7 +22896,7 @@ mod tests {
         remove_reorder_history_schema_for_legacy_fixture(&database);
         database
             .execute(
-                "DELETE FROM schema_migrations WHERE version IN (72,73,74,75)",
+                "DELETE FROM schema_migrations WHERE version IN (72,73,74,75,76)",
                 [],
             )
             .unwrap();
@@ -22606,7 +22919,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 75);
+        assert_eq!(upgraded_version, 76);
     }
 
     #[test]
@@ -22622,7 +22935,7 @@ mod tests {
                  DROP TABLE structural_conversion_outline_item;
                  DROP TABLE structural_conversion_preserved_scene;
                  DROP TABLE structural_conversion_operation;
-                 DELETE FROM schema_migrations WHERE version IN (73,74,75);",
+                 DELETE FROM schema_migrations WHERE version IN (73,74,75,76);",
             )
             .unwrap();
         drop(database);
@@ -22644,7 +22957,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 75);
+        assert_eq!(upgraded_version, 76);
         let table_exists: bool = upgraded
             .conn
             .query_row(
@@ -22660,7 +22973,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_75_creates_verified_backup_before_conversion_history_upgrade() {
+    fn migrations_75_and_76_create_verified_backup_before_conversion_history_upgrade() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Schema 74 Conversion History");
         drop(ProjectStore::create(&project, "Schema 74 Conversion History").unwrap());
@@ -22671,7 +22984,7 @@ mod tests {
                  DROP TABLE structural_conversion_outline_item;
                  DROP TABLE structural_conversion_preserved_scene;
                  DROP TABLE structural_conversion_operation;
-                 DELETE FROM schema_migrations WHERE version=75;",
+                 DELETE FROM schema_migrations WHERE version IN (75,76);",
             )
             .unwrap();
         drop(database);
@@ -22693,12 +23006,31 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 75);
+        assert_eq!(upgraded_version, 76);
         assert!(
             upgraded
                 .conn
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='structural_conversion_operation')",
+                    [],
+                    |row| row.get::<_, bool>(0),
+                )
+                .unwrap()
+        );
+        let conversion_schema: String = upgraded
+            .conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='structural_conversion_operation'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(conversion_schema.contains("'scene'"));
+        assert!(
+            upgraded
+                .conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='structural_history_order_conversion_insert')",
                     [],
                     |row| row.get::<_, bool>(0),
                 )
@@ -22765,7 +23097,7 @@ mod tests {
                  INSERT INTO custom_field_owner_value SELECT owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value_v70;
                  DROP TABLE custom_field_owner_value_v70;
                  DROP TABLE custom_field_applicability_v70;
-                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74,75);
+                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74,75,76);
                  COMMIT;
                  PRAGMA foreign_keys=ON;",
             )
@@ -23220,6 +23552,184 @@ mod tests {
     }
 
     #[test]
+    fn direct_scene_structural_conversions_undo_redo_preserve_identity_and_prose() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let scene = store.create_scene(section, 0, "Scene One").unwrap();
+        let original = "Scene prose survives both conversions.\n";
+        let initial_hash = store.load_text(scene).unwrap().1;
+        store
+            .save_text(scene, Some(&initial_hash), original)
+            .unwrap();
+
+        store
+            .convert_scene_to_structural_node(scene, NodeKind::Chapter)
+            .unwrap();
+        let (scene_to_chapter, root) = store.latest_structural_conversion(false).unwrap().unwrap();
+        assert_eq!(root, NodeId(scene.0));
+        assert_eq!(store.load_text(scene).unwrap().0, original);
+        assert_eq!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .find(|node| node.id == NodeId(scene.0))
+                .unwrap()
+                .kind,
+            "chapter"
+        );
+        store.undo_structural_conversion(scene_to_chapter).unwrap();
+        assert_eq!(store.get_scene(scene).unwrap().scene.title, "Scene One");
+        assert_eq!(store.load_text(scene).unwrap().0, original);
+        store.redo_structural_conversion(scene_to_chapter).unwrap();
+        assert_eq!(store.load_text(scene).unwrap().0, original);
+
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter Two", 1)
+            .unwrap();
+        let chapter_body = store
+            .create_content_unit(
+                ContentUnitKind::ChapterBody,
+                "Chapter Two",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let chapter_text = "Container prose also survives conversion.\n";
+        let chapter_hash = store.load_content_unit_text(chapter_body).unwrap().1;
+        store
+            .save_content_unit_text(chapter_body, Some(&chapter_hash), chapter_text)
+            .unwrap();
+        store.convert_structural_node_to_scene(chapter).unwrap();
+        let (chapter_to_scene, root) = store.latest_structural_conversion(false).unwrap().unwrap();
+        assert_eq!(root, chapter);
+        assert_eq!(store.load_text(SceneId(chapter.0)).unwrap().0, chapter_text);
+        store.undo_structural_conversion(chapter_to_scene).unwrap();
+        assert_eq!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .find(|node| node.id == chapter)
+                .unwrap()
+                .kind,
+            "chapter"
+        );
+        let restored_body = store
+            .list_content_units(false)
+            .unwrap()
+            .into_iter()
+            .find(|unit| {
+                unit.parent_id == Some(chapter) && unit.kind == ContentUnitKind::ChapterBody
+            })
+            .expect("Undo restores the Chapter's prose document");
+        assert_eq!(
+            store.load_content_unit_text(restored_body.id).unwrap().0,
+            chapter_text
+        );
+        store.redo_structural_conversion(chapter_to_scene).unwrap();
+        assert_eq!(store.load_text(SceneId(chapter.0)).unwrap().0, chapter_text);
+        store.validate().unwrap();
+        drop(store);
+
+        let reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(reopened.load_text(scene).unwrap().0, original);
+        assert_eq!(
+            reopened.load_text(SceneId(chapter.0)).unwrap().0,
+            chapter_text
+        );
+        reopened.validate().unwrap();
+    }
+
+    #[test]
+    fn direct_conversion_undo_refuses_changed_siblings_without_partial_mutation() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Book"), "Book").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let scene = store.create_scene(section, 0, "Scene One").unwrap();
+        let sibling = store.create_scene(section, 1, "Scene Two").unwrap();
+        store
+            .convert_scene_to_structural_node(scene, NodeKind::Chapter)
+            .unwrap();
+        let (operation, _) = store.latest_structural_conversion(false).unwrap().unwrap();
+
+        store
+            .conn
+            .execute(
+                "UPDATE scene_placement SET position=7 WHERE scene_id=?1",
+                [sibling.to_string()],
+            )
+            .unwrap();
+        assert!(store.undo_structural_conversion(operation).is_err());
+        assert!(
+            !store
+                .list_scenes(false)
+                .unwrap()
+                .iter()
+                .any(|record| record.scene.id == scene)
+        );
+        assert!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| node.id == NodeId(scene.0) && node.kind == "chapter")
+        );
+        assert_eq!(store.get_scene(sibling).unwrap().position, Some(7));
+    }
+
+    #[test]
+    fn converting_unplaced_scene_undo_redo_restores_unplaced_order() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Book");
+        let mut store = ProjectStore::create(&project, "Book").unwrap();
+        let first = store.create_unplaced_scene("Draft One").unwrap();
+        let converted = store.create_unplaced_scene("Draft Two").unwrap();
+        let last = store.create_unplaced_scene("Draft Three").unwrap();
+        assert_eq!(
+            store.list_unplaced_scene_ids(false).unwrap(),
+            vec![first, converted, last]
+        );
+
+        store
+            .convert_scene_to_structural_node(converted, NodeKind::Chapter)
+            .unwrap();
+        let (operation, _) = store.latest_structural_conversion(false).unwrap().unwrap();
+        assert_eq!(
+            store.list_unplaced_scene_ids(false).unwrap(),
+            vec![first, last]
+        );
+
+        store.undo_structural_conversion(operation).unwrap();
+        assert_eq!(
+            store.list_unplaced_scene_ids(false).unwrap(),
+            vec![first, converted, last]
+        );
+        assert_eq!(store.get_scene(converted).unwrap().scene.title, "Draft Two");
+
+        store.redo_structural_conversion(operation).unwrap();
+        assert_eq!(
+            store.list_unplaced_scene_ids(false).unwrap(),
+            vec![first, last]
+        );
+        assert!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .any(|node| node.id == NodeId(converted.0) && node.kind == "chapter")
+        );
+        store.validate().unwrap();
+    }
+
+    #[test]
     fn section_to_chapter_rejects_incompatible_chapter_child_without_partial_changes() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Book");
@@ -23396,7 +23906,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 75);
+        assert_eq!(version, 76);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -23754,7 +24264,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 75);
+        assert_eq!(schema_version, 76);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -23822,7 +24332,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 75);
+        assert_eq!(schema_version, 76);
         let tables: i64 = store
             .conn
             .query_row(
@@ -26122,7 +26632,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 75))
+            .map(|version| assert_eq!(version, 76))
             .unwrap();
     }
 
@@ -26544,7 +27054,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 75);
+        assert_eq!(version, 76);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -29611,7 +30121,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 75);
+        assert_eq!(version, 76);
     }
 
     #[test]
@@ -30905,7 +31415,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 75);
+        assert_eq!(version, 76);
     }
 
     #[test]
@@ -31813,7 +32323,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 75);
+        assert_eq!(version, 76);
     }
 
     #[test]

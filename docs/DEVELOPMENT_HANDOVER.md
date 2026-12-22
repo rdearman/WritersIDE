@@ -1,5 +1,20 @@
 # Beta 1 development handover — 22 December 2026
 
+## Current implementation — B33 direct conversion history
+
+After `929a90b2`, the active worktree adds schema 76 and transactional
+Undo/Redo history for direct Scene↔Section/Chapter conversion. The journal
+records mixed siblings and preserves an unplaced Scene's exact unplaced order
+through Undo/Redo. Replay checks identity, type and order atomically. The
+complete `story-storage --lib` T3 suite passes 216/216 (four threads, 211.77
+seconds), including unplaced-scene recovery and migration-backup tests.
+Production PTY
+`scene_chapter_conversion_round_trip_is_discoverable_and_persists_in_production_pty`
+passes 1/1 (24.83 seconds), exercising direct Scene↔Chapter and Scene↔Section
+in both directions through the Outline dialogue and actual Ctrl+Z/Ctrl+Y.
+Formatting and diff checks pass. This increment is not yet committed or
+packaged; human B33 acceptance and T4 remain open.
+
 ## Follow-up verification — current source after Alpha 207
 
 The two complete `story-app` failures were invalid expectations in compile
@@ -9,8 +24,8 @@ conflict-preservation and journal-removal assertions remain unchanged; only
 the unrelated backup-notice assertions were corrected. Focused tests pass
 2/2, then the full `story-app` library suite passed 100/100 (four test
 threads, 93.19 seconds). This is an affected-crate result, not T4. The
-correction is in the current worktree after `e0d1607e`; it is not yet
-committed or packaged at this handover point.
+correction is committed as `929a90b2` and pushed, but not included in Alpha
+207.
 
 ## Current checkpoint — Alpha UAT 207
 
