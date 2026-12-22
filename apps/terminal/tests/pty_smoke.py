@@ -272,7 +272,8 @@ def main():
     backup_close = modes == ["backup-close"]
     backup_close_failure = modes == ["backup-close-failure"]
     backup_close_cancel_pending = modes == ["backup-close-cancel-pending"]
-    backup_exit_failure = modes == ["backup-exit-failure"]
+    backup_exit_failure = modes in (["backup-exit-failure"], ["backup-exit-stalled"])
+    backup_exit_stalled = modes == ["backup-exit-stalled"]
     restore_backup = modes == ["restore-backup"]
     authoring_audit = modes == ["authoring-audit"]
     cross_document_clipboard = modes == ["cross-document-clipboard"]
@@ -718,6 +719,9 @@ def main():
     backup_menu_trace = os.path.join(isolated_home, "backup-menu-dispatch.log")
     if backup_close_failure or backup_close_cancel_pending or backup_exit_failure:
         environment["WIDE_TEST_BACKUP_KEY_TRACE"] = backup_key_trace
+    if backup_exit_stalled:
+        environment["WIDE_TEST_BACKUP_WORKER_DELAY_MS"] = "3000"
+        environment["WIDE_TEST_BACKUP_TRANSITION_TIMEOUT_MS"] = "50"
     if backup_close_failure:
         environment["WIDE_TEST_MENU_TRACE"] = backup_menu_trace
     if backup_close_cancel_pending:
@@ -8881,8 +8885,13 @@ def main():
             return
 
         if backup_exit_failure:
+            expected_draft = (
+                b"The saved draft remains intact."
+                if backup_exit_stalled
+                else b"The failed backup must not damage this draft."
+            )
             if not wait_for_screen_fragments(
-                (b"The failed backup must not damage this draft.",), timeout=30.0
+                (expected_draft,), timeout=30.0
             ):
                 try:
                     child_exit = os.waitid(
@@ -8908,6 +8917,43 @@ def main():
                 )
             initial_failure_start = len(output)
             os.write(master, b"\x11")  # Ctrl+Q
+            if backup_exit_stalled:
+                if not wait_for_screen_fragments(
+                    (b"Backup is still running",), initial_failure_start, timeout=5.0
+                ):
+                    raise AssertionError(
+                        "backup timeout did not expose an explicit safe-exit choice; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                cancel_start = len(output)
+                os.write(master, b"\x1b")
+                if not wait_for_screen_fragments(
+                    (b"Exit cancelled; the backup continues in the background",),
+                    cancel_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError("Escape did not cancel the pending exit while the backup continued")
+                second_stall_start = len(output)
+                os.write(master, b"\x11")
+                if not wait_for_screen_fragments(
+                    (b"Backup is still running",), second_stall_start, timeout=3.0
+                ):
+                    raise AssertionError("a repeated exit did not offer the stalled-backup choice")
+                os.write(master, b"x")
+                deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError(
+                        "explicit exit waited for a stalled backup worker; "
+                        f"child={child_process_state()}, "
+                        f"screen={terminal_snapshot(output, screen_rows, screen_columns)!r}"
+                    )
+                print("PTY stalled-backup exit passed: Escape kept the project open and responsive, a repeated exit offered the explicit choice, and Exit Anyway completed without waiting for the background backup.")
+                return
             if not wait_for_screen_fragments(
                 (b"Retry Backup (r)", b"Exit Anyway (x)", b"Cancel Exit (Esc)"),
                 initial_failure_start,

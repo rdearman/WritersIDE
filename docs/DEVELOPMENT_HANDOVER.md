@@ -1,28 +1,65 @@
 # Beta 1 development handover — 22 December 2026
 
-## Current UAT checkpoint — Alpha 205
+## P0 backup/exit checkpoint — pending package
 
-Alpha 205 is published at `test-builds/alpha-uat-205-9a1f1d2` from exact
-pushed revision `9a1f1d28a33d132489e13a4631ac8510be0cfa66`;
-`test-builds/current-test/run.sh` targets it. The package's release build,
-sample database integrity, launch/sample-open/clean-exit, diagnostic sidebar,
-pane and prefix smoke, relocation, and checksums passed. The 34-workflow
-critical production gate is **failed**, not complete: workflow 1 passed;
-workflow 2 (`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`)
-failed before the project rendered, with a blank PTY screen and the child in
-Linux `D` state at `jbd2_log_wait_commit`. This reproduces an I/O wait observed
-in the earlier package gate; it does not establish that the P0 close/backup
-workflow is corrected. Full T4 was not run; human acceptance is pending.
+The Alpha 206 gate failure combined a Linux kernel `D`-state wait at
+`jbd2_log_wait_commit` with an application shutdown path that still invoked
+the optional Git snapshot after the author explicitly chose Exit Anyway
+without a verified backup. The kernel wait is environmental/filesystem-level
+evidence; it has not been reproduced after this correction, and WIDE cannot
+cancel a thread blocked in uninterruptible kernel I/O. The application path
+has been corrected: the explicit no-backup exit skips all optional project
+snapshot I/O, and a backup transition taking over 30 seconds now presents
+Cancel or an explicit continue-without-backup action while keeping the UI
+responsive. Retry is withheld until the active worker completes to avoid
+overlapping backup writers. A stalled-worker PTY verifies the prompt, cancel,
+re-prompt, explicit exit, and preservation/reopen of saved manuscript content.
 
-The CLI now prints the import status, source/provenance counts, up to five
-preview warning and unsupported-item diagnostics, and the detailed report
-path. `incomplete` imports explicitly require review. `cargo test --offline
--p writers-ide --test scrivener_import` passes 7/7; strict CLI Clippy, fmt,
-and diff checks pass. The anonymized 26-folder collection results are in
+Focused evidence on the current worktree: stalled-worker exit PTY 1/1;
+failed-exit-backup choice PTY 1/1; failed-close backup Cancel/override PTY
+1/1; verified whole-project backup before normal exit PTY 1/1. Formatting,
+Python syntax and `git diff --check` pass. These tests do not reproduce a
+kernel D-state; the residual risk is that Linux cannot forcibly release a
+thread already blocked in uninterruptible filesystem I/O. Human acceptance
+remains required. No full T4 was run. Alpha 207 will be packaged from the
+exact pushed revision using the standard critical/package smoke gate.
+
+## Current UAT checkpoint — Alpha 206 (previous)
+
+Alpha 206 is published at `test-builds/alpha-uat-206-85b8f0b` from exact
+pushed revision `85b8f0bb73bfa8d4cca89401425dfae388fdb1ec`;
+`test-builds/current-test/run.sh` targets it. Run it with
+`cd test-builds/current-test && ./run.sh`. The release build, sample database
+integrity, launch/sample-open/clean-exit, diagnostic sidebar, pane and prefix
+smokes, relocation, and package checksums passed. The critical production gate
+is **failed**: `production_pty_requires_an_explicit_choice_when_exit_backup_fails`
+failed after the explicit Exit Anyway choice; the application remained in
+Linux `D` state waiting at `jbd2_log_wait_commit`. The P0 close/backup/exit
+defect is unresolved. Full T4 was not run and is not claimed; human acceptance
+is pending. The package is exploratory only.
+
+The first Alpha 206 packaging attempt stopped on a PTY harness `select()`
+negative-timeout race. The test helper now clamps its computed wait to zero;
+`cargo test --offline -p writers-ide-terminal --test diagnostics
+shell_debug_sidebar_preserves_navigation_and_private_input -- --exact --nocapture`
+passed 1/1 in 57.58 seconds, and the packaged production diagnostics journey
+then passed. This was a harness correction, not an application correction.
+
+The non-interactive importer is included in Alpha 206. From the package root,
+run `./bin/writers-ide import-scrivener <source.scriv> <new-project-directory>`
+for the default plan; an optional mapping JSON and title/book-type flags are
+also supported. It calls the same `WriterApp` import service used by the
+interactive flow, refuses an existing destination, and returns failure for
+an unresolved mapping. The CLI prints import status, source/provenance counts,
+up to five warning and unsupported-item diagnostics, and the report path.
+`incomplete` imports explicitly require review; exit success does not certify
+fidelity. `cargo test --offline -p writers-ide --test scrivener_import` passes
+7/7; strict CLI Clippy, fmt, and diff checks passed on the prior CLI increment.
+The anonymized 26-folder collection results are in
 `docs/SCRIVENER_COLLECTION_IMPORT_RESULTS_2026-12-22.md`; 24 projects imported
 with matching normalized manuscript word counts and unchanged fingerprints,
 while two folders had no project manifest. Broad fidelity and author review
-remain open. Alpha 205 is exploratory.
+remain open. Alpha 206 is exploratory.
 
 ## Scrivener collection and non-interactive import — pushed `aa7d8e24`
 

@@ -1,5 +1,24 @@
 # Alpha 129 bounded UAT findings (14 December 2026)
 
+## P0 backup/exit reliability — 22 December 2026
+
+Alpha 206's critical gate observed a terminal in Linux `D` state at
+`jbd2_log_wait_commit` after an explicit Exit Anyway choice. This is evidence
+of an uninterruptible filesystem/kernel I/O wait, but it is not proof that
+the kernel alone caused the hang. Source inspection found an application
+aggravation: explicit no-backup exit still performed an optional Git exit
+snapshot. The corrected path skips optional project snapshot I/O after the
+author explicitly chooses to exit without a verified backup.
+
+Required backup work remains on a worker. After 30 seconds without completion,
+the UI exposes Cancel and an explicit continue-without-backup action; it does
+not offer Retry while a worker is active. Targeted PTYs pass for a delayed
+worker (including cancel, re-prompt and exit), failed exit backup, failed
+project-close backup, and successful verified backup. The delayed worker
+fixture does not simulate kernel D-state. WIDE cannot cancel an operation
+already blocked in uninterruptible kernel I/O, so the residual host/filesystem
+risk remains. Human acceptance is open; no full T4 was run.
+
 **20 December #124 clipboard follow-up:** Ctrl+C/X/V in a focused multiline
 Synopsis/custom field now target that field's selection, while manuscript
 clipboard commands retain their normal routing. The focused unit and a

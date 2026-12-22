@@ -9,6 +9,7 @@ cd "$ROOT"
 # seams that have repeatedly regressed in human UAT.
 tests=(
   production_pty_requires_an_explicit_choice_when_exit_backup_fails
+  production_pty_can_explicitly_exit_while_backup_worker_is_stalled
   production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override
   production_pty_can_cancel_close_while_start_screen_creation_is_slow
   production_pty_conflict_and_scratch_discard_quit_clears_recovery_without_overwriting

@@ -8829,6 +8829,11 @@ fn production_pty_requires_an_explicit_choice_when_exit_backup_fails() {
     drop(app);
     std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
     std::fs::write(
+        project.join(".writers-ide/git-snapshot.toml"),
+        "snapshot_on_exit = true\n",
+    )
+    .unwrap();
+    std::fs::write(
         project.join(".writers-ide/editor-preferences.toml"),
         format!(
             "[editor]\nbackup_destination = {:?}\n",
@@ -8854,6 +8859,10 @@ fn production_pty_requires_an_explicit_choice_when_exit_backup_fails() {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
+    assert!(
+        !project.join(".git").exists(),
+        "explicit Exit Anyway must not start an optional project Git snapshot"
+    );
     let backup_key_trace = std::fs::read_to_string(home.join("backup-choice-keys.log"))
         .expect("the PTY records Ctrl+Q receipt and the resulting backup-choice state");
     assert!(
@@ -8866,6 +8875,66 @@ fn production_pty_requires_an_explicit_choice_when_exit_backup_fails() {
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
         "The failed backup must not damage this draft."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn production_pty_can_explicitly_exit_while_backup_worker_is_stalled() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Stalled Backup Exit Project");
+    let home = root.path().join("isolated-home");
+    let backup_destination = root.path().join("backups");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut app = WriterApp::create_project(&project, "Stalled Backup Exit Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The saved draft remains intact.")
+        .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        format!(
+            "[editor]\nbackup_destination = {:?}\n",
+            backup_destination.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join(".writers-ide/git-snapshot.toml"),
+        "snapshot_on_exit = true\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("backup-exit-stalled")
+        .output()
+        .expect("run stalled backup exit through the Linux PTY");
+    assert!(
+        result.status.success(),
+        "stalled backup exit PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        !project.join(".git").exists(),
+        "the explicit no-backup exit must not start an optional Git snapshot"
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The saved draft remains intact."
     );
 }
 

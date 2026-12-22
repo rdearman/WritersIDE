@@ -550,6 +550,30 @@ fn backup_transition_progress_prompt(transition: PendingBackupTransition) -> &'s
     }
 }
 
+fn backup_transition_stalled_prompt(transition: PendingBackupTransition) -> &'static str {
+    match transition {
+        PendingBackupTransition::CloseProject => {
+            "Backup is still running · Close Anyway (x) · Cancel Close (Esc)"
+        }
+        PendingBackupTransition::OpenProject => {
+            "Backup is still running · Open Anyway (x) · Cancel Open (Esc)"
+        }
+        PendingBackupTransition::QuitApplication { .. } => {
+            "Backup is still running · Exit Anyway (x) · Cancel Exit (Esc)"
+        }
+    }
+}
+
+fn backup_transition_wait_limit() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Ok(milliseconds) = env::var("WIDE_TEST_BACKUP_TRANSITION_TIMEOUT_MS")
+        && let Ok(milliseconds) = milliseconds.parse::<u64>()
+    {
+        return Duration::from_millis(milliseconds);
+    }
+    Duration::from_secs(30)
+}
+
 #[derive(Clone, Debug)]
 struct UnicodePasteReview {
     source_text: String,
@@ -49443,6 +49467,8 @@ fn run(
     let mut automatic_backup_interval_minutes = s.editor_preferences.backup_interval_minutes;
     let mut automatic_backups_enabled = s.editor_preferences.automatic_backups;
     let mut automatic_backup_job: Option<Receiver<backup_policy::BackupWorkerCompletion>> = None;
+    let mut automatic_backup_started: Option<Instant> = None;
+    let mut backup_transition_timeout_shown = false;
     let mut automatic_backup_retry_at: Option<Instant> = None;
     let mut signal_shutdown_error: Option<String> = None;
     let mut last_author_activity = Instant::now();
@@ -49556,6 +49582,8 @@ fn run(
             });
         if let Some(completed_backup) = completed_backup {
             automatic_backup_job = None;
+            automatic_backup_started = None;
+            backup_transition_timeout_shown = false;
             let completed_transition = backup_job_transition.take();
             let backup_policy::BackupWorkerCompletion {
                 state_file,
@@ -49653,6 +49681,18 @@ fn run(
             }
             needs_redraw = true;
         }
+        if automatic_backup_job.is_some()
+            && !backup_transition_timeout_shown
+            && let Some(transition) = pending_backup_transition
+            && automatic_backup_started
+                .is_some_and(|started| started.elapsed() >= backup_transition_wait_limit())
+        {
+            s.mode = Some('b');
+            s.prompt = backup_transition_stalled_prompt(transition).into();
+            s.message = "No verified backup is available yet. The background operation remains active; cancel the transition or explicitly continue without its backup.".into();
+            backup_transition_timeout_shown = true;
+            needs_redraw = true;
+        }
         if backup_transition_ready {
             backup_transition_ready = false;
             if let Some(transition) = pending_backup_transition.take() {
@@ -49744,6 +49784,12 @@ fn run(
                     let retention = s.editor_preferences.backup_retention;
                     let (sender, receiver) = mpsc::channel();
                     thread::spawn(move || {
+                        #[cfg(debug_assertions)]
+                        if let Ok(delay) = env::var("WIDE_TEST_BACKUP_WORKER_DELAY_MS")
+                            && let Ok(delay) = delay.parse::<u64>()
+                        {
+                            thread::sleep(Duration::from_millis(delay));
+                        }
                         let result = backup_policy::run_backup_task(
                             &project_root,
                             &destination_dir,
@@ -49758,6 +49804,8 @@ fn run(
                         });
                     });
                     automatic_backup_job = Some(receiver);
+                    automatic_backup_started = Some(Instant::now());
+                    backup_transition_timeout_shown = false;
                     s.message = if transition.is_some() {
                         "Verifying a whole-project backup before transition…".into()
                     } else {
@@ -49825,6 +49873,7 @@ fn run(
                         match k.code {
                             KeyCode::Esc => {
                                 pending_backup_transition = None;
+                                backup_transition_timeout_shown = false;
                                 if s.pending_project_open.take().is_some() {
                                     s.message =
                                         "Project switch cancelled; the current project remains open"
@@ -50239,15 +50288,22 @@ fn run(
         }
     }
     diagnostics::lifecycle("shutdown_initiated", "ok");
-    let snapshot_exit_started = render_trace_path.as_ref().map(|_| Instant::now());
-    diagnostics::observe("shutdown-git-snapshot", || {
-        s.app.git_auto_snapshot_on_exit()
-    })?;
-    if let Some(started) = snapshot_exit_started {
-        persistence_samples.push(serde_json::json!({
-            "operation": "exit_snapshot",
-            "duration_us": started.elapsed().as_micros(),
-        }));
+    // An explicit Exit Anyway decision after a required backup failure is a
+    // deliberate choice to leave the project as-is and terminate without
+    // further project I/O. In particular, do not start the optional Git exit
+    // snapshot here: it writes into the same project and could block shutdown
+    // on the filesystem condition that prevented the requested backup.
+    if !s.abandon_unsaved_project_changes {
+        let snapshot_exit_started = render_trace_path.as_ref().map(|_| Instant::now());
+        diagnostics::observe("shutdown-git-snapshot", || {
+            s.app.git_auto_snapshot_on_exit()
+        })?;
+        if let Some(started) = snapshot_exit_started {
+            persistence_samples.push(serde_json::json!({
+                "operation": "exit_snapshot",
+                "duration_us": started.elapsed().as_micros(),
+            }));
+        }
     }
     if let Some(path) = render_trace_path {
         fs::write(
@@ -70925,6 +70981,26 @@ fn handle_window_prefix_key(
 }
 
 fn handle_backup_failure_key(state: &mut AppState, key: KeyEvent) -> bool {
+    if state.prompt.starts_with("Backup is still running")
+        && !matches!(key.code, KeyCode::Char('x' | 'X'))
+    {
+        if key.code == KeyCode::Esc {
+            let opening_project = state.prompt.contains("Open Anyway");
+            let closing_project = state.prompt.contains("Close Anyway");
+            state.mode = None;
+            state.prompt.clear();
+            state.message = if opening_project {
+                "Project open cancelled; the backup continues in the background".into()
+            } else if closing_project {
+                "Project close cancelled; the backup continues in the background".into()
+            } else {
+                "Exit cancelled; the backup continues in the background".into()
+            };
+        }
+        // The worker has not completed, so Retry is not offered and cannot
+        // start a second writer against the same project/destination.
+        return false;
+    }
     if state.prompt.starts_with("Creating required") {
         if key.code == KeyCode::Esc {
             let opening_project = state.prompt.contains("project-switch");
