@@ -18168,9 +18168,29 @@ def main():
                 "1960-07-13 18:00 | 1960-07-14 02:00",
                 "Updated story-time bounds",
             )
+            # Timeline order is independent of the manuscript's stored order:
+            # the 1958 flashback precedes Wednesday, then the overnight and
+            # post-deadline scenes; the undated scene remains last.
+            ordered_times = (
+                b"1958-04-02 10:00",
+                b"1960-07-13 18:00",
+                b"1960-07-14 22:00",
+                b"1960-07-15 10:00",
+                b"undated",
+            )
             screen = "\n".join(terminal_snapshot(output, 24, 80))
-            if "1960-07-13 18:00" not in screen or "remaining 39h 0m" not in screen:
-                raise AssertionError("Timeline did not render the calendar scene and 39-hour story clock: " + repr(screen))
+            rendered_order = [screen.find(marker.decode("utf-8")) for marker in ordered_times]
+            if any(index < 0 for index in rendered_order) or rendered_order != sorted(rendered_order):
+                raise AssertionError("Timeline did not render flashback, dated scenes and undated scene in chronological order: " + repr(screen))
+            # The selected timeline item supplies the fictional clock. The
+            # story origin is Monday 09:00, so Wednesday 18:00 is 57 hours
+            # elapsed and 39 hours before Friday 09:00.
+            os.write(master, b"\x1b[B")
+            if not wait_for_screen_fragments((b"remaining 39h 0m",), timeout=3.0):
+                raise AssertionError("Wednesday timeline selection did not show 39 hours remaining: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\x1b[B\x1b[B")
+            if not wait_for_screen_fragments((b"expired 1h 0m ago",), timeout=3.0):
+                raise AssertionError("the post-deadline scene was not identified as expired: " + repr(terminal_snapshot(output, 24, 80)))
             os.write(master, b"\x13")  # Ctrl+S persists project data.
             read_for(0.5)
             request_saved_quit()

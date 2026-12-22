@@ -15562,6 +15562,30 @@ fn production_pty_story_clock_edits_calendar_chronology_and_reopens() {
     let mut app = WriterApp::create_project(&project, "Historical Story Clock").unwrap();
     let chapter = app.create_chapter(None, "Four Days", 0).unwrap();
     let scene = app.create_scene(chapter, "Wednesday Station", 0).unwrap();
+    let flashback = app.create_scene(chapter, "1958 Flashback", 1).unwrap();
+    let overnight = app.create_scene(chapter, "Overnight Journey", 2).unwrap();
+    let after_deadline = app.create_scene(chapter, "After Deadline", 3).unwrap();
+    let undated = app.create_scene(chapter, "Undated Scene", 4).unwrap();
+    let calendar = story_core::StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap();
+    let chronology = [
+        (flashback, "1958-04-02 10:00", "1958-04-02 11:00"),
+        (overnight, "1960-07-14 22:00", "1960-07-15 06:00"),
+        (after_deadline, "1960-07-15 10:00", "1960-07-15 11:00"),
+    ];
+    for (id, start, end) in chronology {
+        app.update_scene_story_time(
+            id,
+            calendar.parse_time(start).unwrap(),
+            calendar.parse_time(end).unwrap(),
+        )
+        .unwrap();
+    }
+    // Deliberately leave the final scene undated and put the manuscript's
+    // first scene in a different position from its chronological order.
+    assert_eq!(
+        app.get_scene(undated).unwrap().scene.start_time.nominal,
+        None
+    );
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -15605,6 +15629,46 @@ fn production_pty_story_clock_edits_calendar_chronology_and_reopens() {
             .unwrap()
             .parse_time("1960-07-14 02:00")
             .unwrap()
+    );
+    let scenes = reopened.list_scenes(false).unwrap();
+    assert_eq!(
+        scenes
+            .iter()
+            .map(|scene| scene.scene.title.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Wednesday Station",
+            "1958 Flashback",
+            "Overnight Journey",
+            "After Deadline",
+            "Undated Scene"
+        ],
+        "saving chronology must not reorder manuscript placement"
+    );
+    assert_eq!(
+        reopened.get_scene(overnight).unwrap().scene.start_time,
+        preferences
+            .calendar_origin
+            .unwrap()
+            .parse_time("1960-07-14 22:00")
+            .unwrap()
+    );
+    assert_eq!(
+        reopened.get_scene(after_deadline).unwrap().scene.start_time,
+        preferences
+            .calendar_origin
+            .unwrap()
+            .parse_time("1960-07-15 10:00")
+            .unwrap()
+    );
+    assert_eq!(
+        reopened
+            .get_scene(undated)
+            .unwrap()
+            .scene
+            .start_time
+            .nominal,
+        None
     );
 }
 

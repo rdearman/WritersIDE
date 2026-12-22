@@ -2,8 +2,9 @@
 
 ## Basic story chronology increment — 22 December 2026
 
-Implementation is in the current uncommitted worktree pending its coherent
-commit. The existing signed `StoryTime` scene model remains authoritative;
+Implementation is pushed in `c26243a8`; the expanded production PTY
+acceptance journey is the current uncommitted test change. The existing
+signed `StoryTime` scene model remains authoritative;
 `StoryCalendarOrigin` maps Gregorian date/time values to its fictional ticks.
 Date-only input is represented as a bounded whole-day interval, not midnight.
 The existing Timeline keeps chronological ordering separate from manuscript
@@ -16,7 +17,7 @@ the Analysis menu. Per-book story origin and named deadline configuration is
 saved in the existing chronology project file; backup/restore carries it.
 Chronology remains disabled by default and disabling it preserves all values.
 
-Focused evidence on this worktree: story-core calendar unit tests 2/2;
+Focused evidence: story-core calendar unit tests 2/2;
 story-app chronology save/reopen/relocation/backup-restore test 1/1; terminal
 story-clock + Outliner-column test 1/1; existing Timeline ordering test 1/1;
 existing optional chronology test 1/1; production terminal UI PTY
@@ -26,8 +27,14 @@ affected crates, formatting, Python syntax and diff checks pass. No T4 was run.
 The production journey verifies the historical origin, named Friday deadline,
 Wednesday 18:00 scene, overnight duration, displayed 39 hours remaining,
 explicit save/quit/reopen and persisted scene/calendar data. The larger
-multi-pane acceptance scenario including flashback, undated and post-deadline
-scenes remains for expanded PTY/human verification. Alpha UAT 199 packages this increment from `dee3a007d2e7834c36e73989e58f95dc6138529b` and includes a focused author checklist. Human acceptance is pending; implementation and automated verification are separate from it.
+expanded production PTY now creates a 1958 flashback, an overnight scene, a
+post-deadline scene and an undated scene alongside the Wednesday scene. It
+checks chronological rendering order, 39 hours remaining, an expired deadline,
+and unchanged manuscript ordering after save/reopen. This expanded PTY passes
+1/1. A full three-pane/unsaved-prose reference workflow and human acceptance
+remain open. Alpha UAT 199 predates the expanded PTY and includes the original
+chronology checklist. Human acceptance is pending; implementation and
+automated verification are separate from it.
 
 ## Alpha UAT 198 regression checkpoint — 22 December 2026
 
