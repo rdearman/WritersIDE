@@ -10194,3 +10194,12 @@ the PTY out of the expected workspace. Added that mode to the existing
 onboarding setup; the exact production test now passes 1/1 (8.12 s). Alpha 195
 remains immutable with its original failure log; this correction will be in a
 later package after the next coherent implementation checkpoint.
+
+
+## Current increment — collective Outline duplication (22 December 2026)
+
+The Outline Duplicate and Ctrl+C/Ctrl+V paths now share `WriterApp::duplicate_outline_items`. It rejects stale/duplicate source identities and loads every Scene and structural prose file in all selected subtrees before mutation. If a later storage operation fails after a prior root was copied, it archives completed copies into recoverable Removed Documents; it reports that recovery disposition rather than claiming deletion or atomic rollback. A failed archive lists the affected copy identities.
+
+Verification on the current worktree: `cargo test -p story-app outline_batch_duplication_archives_earlier_copies_if_a_later_copy_fails -- --nocapture` passed (1/1); `cargo test -p writers-ide-terminal --test pty_smoke outline_ctrl_c_ctrl_v_copies_a_structural_subtree_through_the_production_pty -- --exact --nocapture` passed (1/1, 8.93 s); the production Duplicate subtree PTY passed (1/1, 9.94 s); the full story-app T3 passes 100/100; strict Clippy for story-app and terminal, format and diff checks pass. The first full crate run exposed three outdated assertions (approved hidden Scene heading and verified schema-72 backup notice); corrected expectations now verify the retained backup directory and the exact approved rendering. The two production PTYs pass 1/1 each. This is targeted verification, not T4 or human acceptance.
+
+Next: complete affected-crate checks, review batch rollback/recovery semantics and exercise mixed Scene/structural selections; then commit and push this increment. Alpha 196 remains the latest published package; its manifest is targeted evidence on `bc2195b`, not T4 on the later packaging-tool commit `2891c515`.

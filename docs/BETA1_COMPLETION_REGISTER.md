@@ -1076,3 +1076,25 @@ the PTY out of the expected workspace. Added that mode to the existing
 onboarding setup; the exact production test now passes 1/1 (8.12 s). Alpha 195
 remains immutable with its original failure log; this correction will be in a
 later package after the next coherent implementation checkpoint.
+
+
+**Collective Outline duplication failure containment (22 December 2026):**
+Duplicate and Ctrl+C/Ctrl+V now use one application-level multi-root operation.
+It checks that each selected identity is active and pre-reads every Scene and
+structural prose document in the selected subtrees before creating a copy. If
+a later storage operation still fails after an earlier root copied, completed
+copies are moved to recoverable Removed Documents; they are not deleted and no
+partial copy remains active in the Outline. A story-app failure-injection test
+forces the second Scene copy to fail and verifies both original sources remain
+byte-identical, the active outline contains only the originals, and the first
+copy remains recoverable. The real production subtree copy/paste and Duplicate
+PTYs both pass (1/1 each); strict Clippy and format/diff checks pass. This is
+story-app T3 now passes 100/100; focused PTY copy/paste and Duplicate each pass
+1/1. The initial crate run surfaced three stale assertions: one expected the
+old visible Scene heading, and two expected no notice despite a verified schema
+72 pre-upgrade backup. Tests now assert the approved hidden-heading default and
+that the relocated verified backup still exists. Strict Clippy, format and diff
+checks pass. No T4 or human acceptance. Residual limitation: compensating rollback is recoverable rather than a single SQLite/filesystem
+transaction; if archival itself fails, the error names the copies that remain
+recoverable and does not claim the operation was atomic. Batch duplication
+Undo/Redo and cross-parent collective movement remain outstanding.

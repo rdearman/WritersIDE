@@ -4935,6 +4935,7 @@ name = "story-app"
 version = "0.1.0"
 dependencies = [
  "quick-xml",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",

@@ -2467,6 +2467,148 @@ impl WriterApp {
     pub fn duplicate_structural_node(&mut self, node: NodeId) -> Result<NodeId> {
         Ok(self.store.duplicate_structural_node(node)?)
     }
+    /// Duplicate a set of independent Outline roots as one author operation.
+    ///
+    /// Source documents are loaded before the first copy is written, so stale
+    /// or unreadable source content cannot leave a partial result. If a later
+    /// copy still fails (for example, because storage rejects a write), copies
+    /// already created by this call are moved to recoverable Removed Documents
+    /// before the error is returned. Existing author content is never removed.
+    pub fn duplicate_outline_items(
+        &mut self,
+        items: &[story_storage::OutlineItemIdentity],
+    ) -> Result<Vec<story_storage::OutlineItemIdentity>> {
+        if items.is_empty() {
+            return Err(AppError::Domain(
+                "select at least one Outline item to duplicate".into(),
+            ));
+        }
+        let all_nodes = self.store.list_structural_nodes()?;
+        let all_scenes = self.store.list_scene_placement_summaries(false)?;
+        let all_units = self.store.list_content_units(false)?;
+        let mut unique = std::collections::HashSet::new();
+        for item in items {
+            if !unique.insert(*item) {
+                return Err(AppError::Domain(
+                    "the same Outline item was selected more than once".into(),
+                ));
+            }
+            match item {
+                story_storage::OutlineItemIdentity::Structural(id) => {
+                    if !all_nodes.iter().any(|node| node.id == *id) {
+                        return Err(AppError::Domain(format!(
+                            "selected structural item {id} no longer exists; nothing was duplicated"
+                        )));
+                    }
+                }
+                story_storage::OutlineItemIdentity::Scene(id) => {
+                    self.store.get_scene(*id)?;
+                }
+            }
+        }
+
+        // Preflight every selected subtree's stored text before any mutation.
+        // This catches missing/corrupt managed manuscript files across later
+        // selections before the first copy is created.
+        let mut node_ids = std::collections::HashSet::<NodeId>::new();
+        let mut scene_ids = std::collections::HashSet::<SceneId>::new();
+        for item in items {
+            match item {
+                story_storage::OutlineItemIdentity::Structural(root) => {
+                    node_ids.insert(*root);
+                }
+                story_storage::OutlineItemIdentity::Scene(root) => {
+                    scene_ids.insert(*root);
+                }
+            }
+        }
+        loop {
+            let before_nodes = node_ids.len();
+            let before_scenes = scene_ids.len();
+            for node in &all_nodes {
+                if node
+                    .parent_id
+                    .is_some_and(|parent| node_ids.contains(&parent))
+                    || node
+                        .parent_scene_id
+                        .is_some_and(|parent| scene_ids.contains(&parent))
+                {
+                    node_ids.insert(node.id);
+                }
+            }
+            for scene in &all_scenes {
+                if scene
+                    .parent_id
+                    .is_some_and(|parent| node_ids.contains(&parent))
+                    || scene
+                        .parent_scene_id
+                        .is_some_and(|parent| scene_ids.contains(&parent))
+                {
+                    scene_ids.insert(scene.scene_id);
+                }
+            }
+            if node_ids.len() == before_nodes && scene_ids.len() == before_scenes {
+                break;
+            }
+        }
+        for id in &scene_ids {
+            self.store.load_text(*id)?;
+        }
+        for unit in &all_units {
+            if unit
+                .parent_id
+                .is_some_and(|parent| node_ids.contains(&parent))
+            {
+                self.store.load_content_unit_text(unit.id)?;
+            }
+        }
+
+        let mut copies = Vec::with_capacity(items.len());
+        for item in items {
+            let result = match item {
+                story_storage::OutlineItemIdentity::Structural(id) => self
+                    .store
+                    .duplicate_structural_node(*id)
+                    .map(story_storage::OutlineItemIdentity::Structural)
+                    .map_err(AppError::from),
+                story_storage::OutlineItemIdentity::Scene(id) => self
+                    .store
+                    .duplicate_scene(*id)
+                    .map(story_storage::OutlineItemIdentity::Scene)
+                    .map_err(AppError::from),
+            };
+            match result {
+                Ok(copy) => copies.push(copy),
+                Err(error) => {
+                    let mut rollback_errors = Vec::new();
+                    for copy in copies.iter().rev() {
+                        let rollback = match copy {
+                            story_storage::OutlineItemIdentity::Structural(id) => {
+                                self.store.archive_structural_subtree(*id).map(|_| ())
+                            }
+                            story_storage::OutlineItemIdentity::Scene(id) => {
+                                self.store.archive_scene(*id)
+                            }
+                        };
+                        if let Err(rollback_error) = rollback {
+                            rollback_errors.push(format!("{copy:?}: {rollback_error}"));
+                        }
+                    }
+                    return if rollback_errors.is_empty() {
+                        Err(AppError::Domain(format!(
+                            "Outline duplication failed and earlier copies were moved to recoverable Removed Documents: {error}"
+                        )))
+                    } else {
+                        Err(AppError::Domain(format!(
+                            "Outline duplication failed ({error}); rollback was incomplete for {}. The copies remain recoverable and were not deleted.",
+                            rollback_errors.join(", ")
+                        )))
+                    };
+                }
+            }
+        }
+        Ok(copies)
+    }
     pub fn create_scene(&mut self, chapter: NodeId, title: &str, position: u32) -> Result<SceneId> {
         Ok(self.store.create_scene(chapter, position, title)?)
     }
@@ -11173,6 +11315,58 @@ unexpected_prose = "must not be silently discarded"
     }
 
     #[test]
+    fn outline_batch_duplication_archives_earlier_copies_if_a_later_copy_fails() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Batch Duplicate");
+        let mut app = WriterApp::create_project(&project, "Batch Duplicate").unwrap();
+        let first = app.create_book_scene("First", 0).unwrap();
+        let second = app.create_book_scene("Second", 1).unwrap();
+        for (scene, text) in [(first, "First source."), (second, "Second source.")] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), text).unwrap();
+        }
+
+        // Fail only the second copy after the first has committed. This models
+        // a storage constraint/write failure that survives source preflight.
+        let connection = rusqlite::Connection::open(project.join("story.db")).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TRIGGER reject_second_scene_copy BEFORE INSERT ON scene
+                 WHEN NEW.title='Second (copy)' BEGIN
+                   SELECT RAISE(ABORT,'injected later-copy failure');
+                 END;",
+            )
+            .unwrap();
+        drop(connection);
+
+        let error = app
+            .duplicate_outline_items(&[
+                story_storage::OutlineItemIdentity::Scene(first),
+                story_storage::OutlineItemIdentity::Scene(second),
+            ])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("recoverable Removed Documents"), "{error}");
+        let active = app.store.list_scenes(false).unwrap();
+        assert_eq!(active.len(), 2, "no partial duplicate remains active");
+        assert!(active.iter().any(|record| record.scene.id == first));
+        assert!(active.iter().any(|record| record.scene.id == second));
+        assert_eq!(app.load_scene_text(first).unwrap().0, "First source.");
+        assert_eq!(app.load_scene_text(second).unwrap().0, "Second source.");
+
+        let archived = app.store.list_scenes(true).unwrap();
+        let rollback_copy = archived
+            .iter()
+            .find(|record| record.scene.title == "First (copy)")
+            .expect("compensated copy remains recoverable");
+        assert!(rollback_copy.scene.archived);
+        assert_eq!(
+            app.load_scene_text(rollback_copy.scene.id).unwrap().0,
+            "First source."
+        );
+    }
+
+    #[test]
     fn git_restore_preview_is_read_only_and_in_place_restore_recovers_project_state() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
@@ -11284,7 +11478,10 @@ unexpected_prose = "must not be silently discarded"
         assert!(markdown.contains("::: {lang=fr-FR}"));
         assert!(markdown.contains("::: {lang=ko-KR}"));
         assert!(markdown.contains("## Opening"));
-        assert!(markdown.contains("### Arrival"));
+        assert!(
+            !markdown.contains("### Arrival"),
+            "the approved default hides Scene headings without removing Scene prose"
+        );
         assert!(markdown.contains("Élodie [arrives]"));
         assert!(markdown.contains("[arrives]{lang=it-IT}"));
         assert_eq!(artifact.source_map.len(), 2);
@@ -13622,7 +13819,16 @@ unexpected_prose = "must not be silently discarded"
             b"previous epub"
         );
         assert!(!relocated.join("exports/book.epub.source-map.json").exists());
-        assert_eq!(reopened.compile_recovery_notice(), None);
+        let notice = reopened.compile_recovery_notice().unwrap();
+        assert!(notice.contains("pre-upgrade backup"), "{notice}");
+        let backup = notice
+            .rsplit_once(" at ")
+            .map(|(_, path)| Path::new(path))
+            .expect("upgrade notice records backup location");
+        assert!(
+            backup.is_dir(),
+            "verified migration backup remains available"
+        );
         assert!(!compile_publication_journal_path(&relocated).exists());
         assert!(
             fs::read_dir(relocated.join("exports"))
@@ -13657,7 +13863,16 @@ unexpected_prose = "must not be silently discarded"
         drop(app);
         let reopened = WriterApp::open_project(&project).unwrap();
         assert_eq!(fs::read(&output).unwrap(), b"committed");
-        assert_eq!(reopened.compile_recovery_notice(), None);
+        let notice = reopened.compile_recovery_notice().unwrap();
+        assert!(notice.contains("pre-upgrade backup"), "{notice}");
+        let backup = notice
+            .rsplit_once(" at ")
+            .map(|(_, path)| Path::new(path))
+            .expect("upgrade notice records backup location");
+        assert!(
+            backup.is_dir(),
+            "verified migration backup remains available"
+        );
         assert!(!compile_publication_journal_path(&project).exists());
         drop(reopened);
 

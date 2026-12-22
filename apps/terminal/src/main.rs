@@ -31932,34 +31932,46 @@ impl AppState {
                 };
                 titles.push(title);
             }
-            let mut copies = Vec::with_capacity(sources.len());
-            for (source, title) in sources.into_iter().zip(titles) {
-                let result = match source {
-                    OutlineClipboardItem::Structural(id) => self
-                        .app
-                        .duplicate_structural_node(id)
-                        .map(OutlineClipboardItem::Structural),
-                    OutlineClipboardItem::Scene(id) => self
-                        .app
-                        .duplicate_scene(id)
-                        .map(OutlineClipboardItem::Scene),
-                };
-                match result {
-                    Ok(copy) => copies.push((copy, title)),
-                    Err(error) => {
-                        self.refresh()?;
-                        self.message = if copies.is_empty() {
-                            format!("Outline duplication failed: {error}")
-                        } else {
-                            format!(
-                                "Outline duplication stopped after {} copy/copies; those copies remain: {error}",
-                                copies.len()
-                            )
-                        };
-                        return Ok(());
+            let identities = sources
+                .iter()
+                .map(|source| match source {
+                    OutlineClipboardItem::Structural(id) => {
+                        story_storage::OutlineItemIdentity::Structural(*id)
                     }
-                }
+                    OutlineClipboardItem::Scene(id) => {
+                        story_storage::OutlineItemIdentity::Scene(*id)
+                    }
+                })
+                .collect::<Vec<_>>();
+            if let Err(error) = self.save_all_dirty_buffers() {
+                self.message = format!(
+                    "Outline duplication cancelled because pending manuscript edits could not be saved: {error}"
+                );
+                return Ok(());
             }
+            let copied = match self.app.duplicate_outline_items(&identities) {
+                Ok(copied) => copied,
+                Err(error) => {
+                    self.refresh()?;
+                    self.message = format!("Outline duplication did not complete: {error}");
+                    return Ok(());
+                }
+            };
+            let copies = copied
+                .into_iter()
+                .zip(titles)
+                .map(|(copy, title)| {
+                    let copy = match copy {
+                        story_storage::OutlineItemIdentity::Structural(id) => {
+                            OutlineClipboardItem::Structural(id)
+                        }
+                        story_storage::OutlineItemIdentity::Scene(id) => {
+                            OutlineClipboardItem::Scene(id)
+                        }
+                    };
+                    (copy, title)
+                })
+                .collect::<Vec<_>>();
             self.refresh()?;
             let copied_ids = copies.iter().map(|(item, _)| *item).collect::<Vec<_>>();
             if let Some(index) = outline_rows(self).iter().position(|row| match row {
@@ -71680,33 +71692,44 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             };
             validated_titles.push(title);
         }
-        let mut duplicates = Vec::with_capacity(sources.len());
-        for (source, title) in sources.into_iter().zip(validated_titles) {
-            let result = match source {
-                OutlineClipboardItem::Structural(id) => s
-                    .app
-                    .duplicate_structural_node(id)
-                    .map(OutlineClipboardItem::Structural),
-                OutlineClipboardItem::Scene(id) => {
-                    s.app.duplicate_scene(id).map(OutlineClipboardItem::Scene)
+        let identities = sources
+            .iter()
+            .map(|source| match source {
+                OutlineClipboardItem::Structural(id) => {
+                    story_storage::OutlineItemIdentity::Structural(*id)
                 }
-            };
-            match result {
-                Ok(copy) => duplicates.push((copy, title)),
-                Err(error) => {
-                    s.refresh()?;
-                    s.message = if duplicates.is_empty() {
-                        format!("Outline paste failed; no copies were made: {error}")
-                    } else {
-                        format!(
-                            "Outline paste stopped after {} copy/copies; those copies remain: {error}",
-                            duplicates.len()
-                        )
-                    };
-                    return Ok(false);
-                }
-            }
+                OutlineClipboardItem::Scene(id) => story_storage::OutlineItemIdentity::Scene(*id),
+            })
+            .collect::<Vec<_>>();
+        if let Err(error) = s.save_all_dirty_buffers() {
+            s.message = format!(
+                "Outline paste cancelled because pending manuscript edits could not be saved: {error}"
+            );
+            return Ok(false);
         }
+        let copied = match s.app.duplicate_outline_items(&identities) {
+            Ok(copied) => copied,
+            Err(error) => {
+                s.refresh()?;
+                s.message = format!("Outline paste did not complete: {error}");
+                return Ok(false);
+            }
+        };
+        let duplicates = copied
+            .into_iter()
+            .zip(validated_titles)
+            .map(|(copy, title)| {
+                let copy = match copy {
+                    story_storage::OutlineItemIdentity::Structural(id) => {
+                        OutlineClipboardItem::Structural(id)
+                    }
+                    story_storage::OutlineItemIdentity::Scene(id) => {
+                        OutlineClipboardItem::Scene(id)
+                    }
+                };
+                (copy, title)
+            })
+            .collect::<Vec<_>>();
         s.refresh()?;
         let copied_ids = duplicates.iter().map(|(item, _)| *item).collect::<Vec<_>>();
         let rows = outline_rows(s);
