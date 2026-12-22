@@ -603,6 +603,7 @@ def main():
         or scene_status_picker
         or bulk_scene_status
         or bulk_outline_inclusion
+        or chapter_removal
         or manuscript_status_settings
         or scene_planning_fields
         or outliner_columns

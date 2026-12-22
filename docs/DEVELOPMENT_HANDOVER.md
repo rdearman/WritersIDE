@@ -10145,3 +10145,10 @@ snapshot directories passed diagnostic launch, sample open and clean exit.
 The package candidate still needs another exact-revision critical gate and
 complete package smoke before publication. Current tooling tests: 20 passed,
 one existing skip.
+
+Alpha 195's critical-gate stop was traced to missing onboarding dismissal in
+the structural Undo/Redo test mode: first-run Welcome consumed Ctrl+/ and kept
+the PTY out of the expected workspace. Added that mode to the existing
+onboarding setup; the exact production test now passes 1/1 (8.12 s). Alpha 195
+remains immutable with its original failure log; this correction will be in a
+later package after the next coherent implementation checkpoint.
