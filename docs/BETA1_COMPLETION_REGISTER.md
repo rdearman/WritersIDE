@@ -17,6 +17,15 @@ original order (6/6), including that workflow (21.93 seconds). The cause of
 the package-gate failure remains unclassified; these reruns do not alter the
 immutable package result or qualify the other 29 workflows.
 
+In subsequent serial checks, the external-reference workflow passed (1/1,
+156.91 s), followed by a blank-screen failure in the three-pane
+Characters/Scene Metadata workflow after Edit→View navigation. That exact
+workflow passed in isolation (1/1, 73.08 s). Character authoring, category
+grouping and directional-reference cases then passed serially (3/3). This
+sequence-sensitive failure remains unclassified; do not call the critical gate
+green or infer a product correction. The remaining workflows and full T4 are
+still outstanding.
+
 ## B33 direct conversion Undo/Redo — current increment
 
 Direct Scene↔Section/Chapter type conversions now join the structural

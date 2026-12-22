@@ -27,6 +27,17 @@ six-test sequence; its cause remains unclassified. This targeted pass does not
 change Alpha 208's immutable failed gate result, qualify the 29 unrun
 workflows, or establish a T4 pass.
 
+Further serial follow-up: the external-reference pane workflow passed 1/1
+(156.91 s). The next three-pane Characters/Scene Metadata workflow failed in
+that sequence after sending Right from Edit to View: the PTY reconstruction
+was blank and the child remained alive. The exact three-pane test then passed
+in isolation 1/1 (73.08 s). Character authoring, custom-category grouping,
+and directional character-reference workflows subsequently passed serially
+(51.26 s, 13.21 s, and 17.79 s). This repeats the previously observed
+sequence-sensitive menu/navigation failure without establishing whether the
+cause is application responsiveness or PTY synchronization. No product fix
+is claimed. The remaining critical workflows and full T4 remain unqualified.
+
 For B33 acceptance, test direct Scene→Chapter→Scene and Scene→Section→Scene
 through Outline → Change Outline Type, using Ctrl+Z and Ctrl+Y after every
 conversion. Verify visible type, title, prose, metadata/associations, order,
