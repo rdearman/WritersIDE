@@ -8954,7 +8954,18 @@ def main():
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("explicit Exit Anyway did not finish cleanly")
+                trace_path = os.path.join(isolated_home, "backup-choice-keys.log")
+                try:
+                    backup_trace = open(trace_path, encoding="utf-8").read()
+                except OSError as error:
+                    backup_trace = f"unavailable: {error}"
+                raise AssertionError(
+                    "explicit Exit Anyway did not finish cleanly; "
+                    f"finished_pid={finished_pid}, status={status}, "
+                    f"child={child_process_state()}, "
+                    f"screen={terminal_snapshot(output, screen_rows, screen_columns)!r}, "
+                    f"backup_trace={backup_trace!r}"
+                )
             print("PTY backup failure choices passed: Cancel retained the open project; Retry repeated the failure; Exit Anyway was explicit.")
             return
 

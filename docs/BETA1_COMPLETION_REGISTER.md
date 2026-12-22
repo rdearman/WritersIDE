@@ -13,9 +13,10 @@ and 39-hour remaining deadline, and verifies persistence after Save/Quit/Open.
 
 Focused verification: `story-app` chronology preference/reopen test 1/1;
 terminal chronology preference/UI test 1/1; production chronology PTY 1/1
-(32.0 s). The first attempts exposed the real mode collision; the failing
-evidence is preserved in terminal output from the work session, and the
-regression now covers the failure path. No full T4 or human acceptance is
+(latest run 33 s). The PTY verifies Escape cancels an edit without changing
+the stored endpoint, then edits and persists a replacement. The first
+attempts exposed the real mode collision; the regression now covers the
+failure path. No full T4 or human acceptance is
 claimed. The separate P0 backup/close gate remains unresolved.
 
 ## Basic story chronology increment — 22 December 2026

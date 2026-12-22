@@ -1,5 +1,27 @@
 # Beta 1 development handover — 22 December 2026
 
+## Current pushed revision — 22 December 2026 09:50 UTC
+
+`134e13bce2a9debac0d791215975ff12fa576af8` is pushed to `origin/master`.
+It adds the production chronology PTY's Escape-cancel/edit/reopen assertions.
+Formatting, Python syntax and diff checks pass; the chronology PTY and the
+failed-backup exit-choice PTY each pass in isolation. Alpha 202 remains the
+latest packaged candidate; it predates this test-only change and its critical
+gate is recorded as failed. The #124 backup/exit P0 is not resolved: isolated
+passes do not explain earlier package-gate failures or reproduce the author's
+existing-project conflict. Do not claim the gate or human acceptance passed.
+
+## Current implementation focus
+
+Continue with retained Beta 1 authoring work after the bounded chronology
+increment. The next identified structural gap is collective movement across
+valid parent boundaries; existing collective same-parent movement has guarded
+Undo/Redo, while single-item cross-parent movement works separately. Preserve
+stable identities and contents and make any new collective operation atomic
+and undoable. Keep the project-close backup P0 open; investigate again only
+with a reproducible product failure or credible integrity evidence. Use the
+focused regression tiers; no routine full T4 run.
+
 ## Current UAT checkpoint — Alpha 202
 
 Alpha 202 is published at `test-builds/alpha-uat-202-3916b89`, exact source

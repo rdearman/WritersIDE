@@ -1,5 +1,16 @@
 # 22 December 2026 — Alpha UAT 202 packaged; exploratory gate failed
 
+## Current source follow-up — pushed `134e13bc`
+
+The chronology production PTY additionally verifies Escape cancellation leaves
+the prior endpoint unchanged before editing and persisting a new one. That
+focused PTY passes 1/1 (about 33 s); the exact failed-backup exit-choice PTY
+passes 1/1 (2.48 s) in isolation. Neither isolated pass resolves #124: the
+earlier package critical gate failed in that path and the author's
+existing-project conflict has not been reproduced. No T4 or human acceptance
+claim is made. Alpha 202 remains the latest package; this revision is a
+test-only follow-up.
+
 ## Alpha UAT 202 — packaged from pushed `3916b896`
 
 `test-builds/alpha-uat-202-3916b89` is the current verified bundle and
