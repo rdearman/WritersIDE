@@ -41,13 +41,27 @@ def main() -> None:
     )
     run(cli, "write-content", str(project), content, nonfiction["text"])
 
+    # Count actual project roots rather than every directory entry. The CLI
+    # may create auxiliary files in this disposable output root; those are not
+    # samples and must not be copied into the UAT bundle.
+    projects = sorted(
+        entry for entry in root.iterdir()
+        if entry.is_dir() and (entry / "project.toml").is_file()
+    )
+    if len(projects) != 2:
+        discovered = ", ".join(project.name for project in projects) or "none"
+        entries = ", ".join(sorted(entry.name for entry in root.iterdir())) or "none"
+        raise SystemExit(
+            f"Expected two synthetic project roots, found {len(projects)} "
+            f"({discovered}); output entries: {entries}"
+        )
+
     # CLI operations have exited before this point; remove the transient flock
     # inode so the packaged source starts with no stale lock marker.
-    for project in root.iterdir():
+    for project in projects:
         (project / ".writers-ide" / "wide-project.lock").unlink(missing_ok=True)
-    if len(list(root.iterdir())) != 2:
-        raise SystemExit("Synthetic UAT fixture generation did not produce two projects")
-    print(f"Generated two synthetic sample projects in {root}")
+    print(f"Generated two synthetic sample projects in {root}: "
+          f"{', '.join(project.name for project in projects)}")
 
 
 if __name__ == "__main__":

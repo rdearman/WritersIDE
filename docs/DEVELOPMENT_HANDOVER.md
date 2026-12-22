@@ -10102,3 +10102,18 @@ opened Scene before sending input and, if it remains absent, captures the
 child's `/proc` status, wait channel and command line. Keep the failure
 unclassified pending an exact critical-gate rerun. Do not claim P0 close
 qualification based only on isolated passes.
+
+The next exact pushed-revision critical-gate run (Alpha 195 source candidate,
+`91fb3b0ec661d0a4e163e4cc633740d6e32917f2`) passed all 33 workflows, including
+the previously intermittent delayed-close, three-pane and backup workflows.
+The first package attempt then failed in sample-fixture generation: the helper
+assumed the output root contained exactly two directory entries. Packaging
+scripts now identify actual `project.toml` roots, ignore unrelated CLI output,
+and report discovered entries when the expected two synthetic projects are
+missing. Added a focused fixture-generator regression test. Python compilation,
+shell syntax, `git diff --check`, and 19 UAT package-state tests pass (one
+existing retention test skipped because Alpha 107 was pruned). No bundle was
+published by the failed attempt and the durable version counter did not
+advance. Next: commit/push this fixture correction and rerun exact-revision
+packaging; retain the 33-workflow critical-gate evidence and still verify
+package checksums/startup/project-open/clean-exit before publication.

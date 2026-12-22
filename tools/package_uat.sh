@@ -242,7 +242,8 @@ if [[ -n "$UAT_CHECKLIST" ]]; then
 fi
 while IFS= read -r -d '' PROJECT; do
   cp -a -- "$PROJECT" "$BUNDLE_STAGE/data/projects/"
-done < <(find "$WORK/samples" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
+done < <(find "$WORK/samples" -mindepth 2 -maxdepth 2 -type f -name project.toml \
+  -printf '%h\0' | sort -z)
 
 # project.toml is two levels below data/projects (project directory, then file).
 DEFAULT_PROJECT=$(find "$BUNDLE_STAGE/data/projects" -mindepth 2 -maxdepth 2 \

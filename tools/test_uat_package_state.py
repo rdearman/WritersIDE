@@ -98,6 +98,33 @@ class UatPackageStateTests(unittest.TestCase):
         self.assertIn('CRITICAL_GATE_STATUS="failed"', script)
         self.assertIn('CRITICAL-REGRESSION-LOG.txt', script)
 
+    def test_sample_generator_ignores_auxiliary_output_files_and_lists_projects(self):
+        generator = pathlib.Path(__file__).with_name("create_uat_samples.py")
+        cli = pathlib.Path(self.temp.name) / "fake-cli"
+        cli.write_text(
+            "#!/usr/bin/env python3\n"
+            "import pathlib, sys\n"
+            "args = sys.argv[1:]\n"
+            "if args[0] == 'create-kind':\n"
+            " p = pathlib.Path(args[1]); p.mkdir(parents=True); "
+            "(p/'project.toml').write_text('title = \\\"sample\\\"\\n'); "
+            "(p.parent/'cli-note.txt').write_text('auxiliary')\n"
+            "elif args[0] == 'chapter': print('chapter-id')\n"
+            "elif args[0] == 'scene': print('scene-id')\n"
+            "elif args[0] == 'content': print('content-id')\n",
+            encoding="utf-8",
+        )
+        cli.chmod(0o755)
+        output = pathlib.Path(self.temp.name) / "samples"
+        result = subprocess.run(
+            [sys.executable, str(generator), "--cli", str(cli), "--output", str(output)],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Generated two synthetic sample projects", result.stdout)
+        projects = sorted(p.name for p in output.iterdir() if (p / "project.toml").is_file())
+        self.assertEqual(projects, ["A Field Guide to Tidal Gardens", "The Lantern at Low Tide"])
+
     def test_fixture_samples_are_classified_only_when_unmodified(self):
         projects = pathlib.Path(__file__).resolve().parents[1] / "test-builds/alpha-uat-107-3b6cd83/data/projects"
         if not projects.is_dir():

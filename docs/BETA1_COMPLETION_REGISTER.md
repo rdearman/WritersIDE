@@ -1001,3 +1001,13 @@ passes 1/1 through the actual Outline dialogue and Ctrl+Z/Ctrl+Y. Formatting,
 diff checks and strict Clippy pass. This is automated evidence only; human
 acceptance is pending. Atomic Undo/Redo for other structural operations
 (duplication, movement and subtree conversion) remains outstanding.
+
+**Alpha 195 packaging checkpoint:** exact pushed revision
+`91fb3b0ec661d0a4e163e4cc633740d6e32917f2` passed all 33 workflows in
+`tools/test_critical_regressions.sh`, including close/backup, three-pane and
+outline cases that had failed intermittently in earlier attempts. This is the
+critical production gate, not full T4. The first packaging attempt failed
+after the gate during synthetic sample discovery; no bundle was published.
+Fixture discovery was corrected to count actual project roots
+(`project.toml`), with a focused regression test. Retest publication on the
+next exact pushed commit. UAT/human acceptance remains pending.
