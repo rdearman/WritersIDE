@@ -3890,8 +3890,11 @@ def main():
             if not wait_for_screen_fragments((b"Publication Profiles", "Edit · review".encode()), start, timeout=3.0):
                 raise AssertionError("Publish menu did not open the named profile chooser")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments(("Edit Publication Profile · review".encode(), b"Section headings: Show"), timeout=3.0):
+            if not wait_for_screen_fragments(("Edit Publication Profile · review".encode(), b"Section headings: Hide"), timeout=3.0):
                 raise AssertionError("the publication heading controls did not open")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Section headings: Show",), timeout=3.0):
+                raise AssertionError("the Section heading profile default was not hidden")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Section headings: Hide",), timeout=3.0):
                 raise AssertionError("the Section heading profile toggle did not save")
@@ -3899,6 +3902,9 @@ def main():
             if not wait_for_screen_fragments((b"Chapter headings: Hide",), timeout=3.0):
                 raise AssertionError("the Chapter heading profile toggle did not save")
             os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments((b"Scene headings: Show",), timeout=3.0):
+                raise AssertionError("the Scene heading profile default was not hidden")
+            os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Scene headings: Hide",), timeout=3.0):
                 raise AssertionError("the Scene heading profile toggle did not save")
             os.write(master, b"\x1b[B\r")

@@ -84628,6 +84628,12 @@ mod tests {
         )
         .unwrap();
         let mut recipe = state.app.get_compile_configuration("review").unwrap();
+        assert!(
+            !recipe.presentation.include_section_titles
+                && recipe.presentation.include_chapter_titles
+                && !recipe.presentation.include_scene_titles,
+            "new publication profiles hide Section and Scene headings while showing Chapters"
+        );
         let identity = format!("unit:{scene}");
         assert_eq!(
             recipe.presentation.heading_overrides.get(&identity),
@@ -84664,11 +84670,26 @@ mod tests {
                 .title
                 .starts_with("Edit Publication Profile · review")
         );
+        recipe = state.app.get_compile_configuration("review").unwrap();
+        assert!(
+            !recipe.presentation.include_section_titles
+                && recipe.presentation.include_chapter_titles
+                && !recipe.presentation.include_scene_titles
+        );
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
+        recipe = state.app.get_compile_configuration("review").unwrap();
+        assert!(recipe.presentation.include_section_titles);
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        recipe = state.app.get_compile_configuration("review").unwrap();
+        assert!(!recipe.presentation.include_section_titles);
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();

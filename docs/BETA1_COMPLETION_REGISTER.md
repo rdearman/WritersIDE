@@ -1,5 +1,17 @@
 # Beta 1 completion register
 
+## Publication default correction — 22 December 2026
+
+New publication profiles now hide Section and Scene headings while showing
+Chapter headings, as approved in the Alpha 167 UAT requirements. Heading
+visibility remains independent of manuscript content and per-item overrides.
+Regression evidence: `story-document` passed 49/49, including a rendered
+default-output test proving Section/Scene titles are suppressed while Chapter
+titles and prose remain; the actual Publish-menu profile test and production
+heading/TOC PTY passed. Human acceptance is pending. Alpha 193 remains the
+immutable T4 baseline at `970435f0342abc20ce8c47900f181affbb50d0fd`; this
+correction is later source and is not included in that package.
+
 ## Critical gate rerun classification — 21 December 2026
 
 The first post-change gate run stopped at a transient three-pane menu-open

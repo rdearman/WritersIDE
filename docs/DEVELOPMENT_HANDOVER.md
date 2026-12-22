@@ -1,5 +1,15 @@
 # Beta 1 development handover — 21 December 2026
 
+## 22 December — publication profile defaults
+
+New publication profiles now default to hidden Section headings, visible
+Chapter headings and hidden Scene headings. Existing per-item heading overrides
+and manuscript-content inclusion remain independent. `story-document` passed
+49/49 tests; strict Clippy for the affected workspace crates passed; the
+publication-profile unit test and real terminal Publish-menu heading/TOC PTY
+passed. Human acceptance is pending. This source correction is after the
+frozen Alpha 193 regression-qualified baseline and is not in that package.
+
 ## Character dossier usability increment — working tree after `4421aa25`
 
 The Character profile now exposes the existing shared typed Gender field as a

@@ -1688,10 +1688,14 @@ pub struct CompilePresentation {
 impl Default for CompilePresentation {
     fn default() -> Self {
         Self {
-            include_section_titles: true,
+            // Beta 1 publication defaults follow the approved author
+            // convention: Sections and Scenes are structural aids in the
+            // outline, while Chapter headings remain visible in the book.
+            // Per-item overrides and manuscript inclusion are independent.
+            include_section_titles: false,
             include_chapter_titles: true,
             include_group_titles: true,
-            include_scene_titles: true,
+            include_scene_titles: false,
             include_matter_titles: true,
             include_table_of_contents: false,
             heading_overrides: std::collections::BTreeMap::new(),
@@ -4359,6 +4363,10 @@ output = "exports/old.md"
             language_code: None,
             segments: vec![CompileSegment::new("scene-1", text)],
         });
+        // This test verifies ordered rendering of all structural heading
+        // types, independent of the author-facing profile defaults.
+        ir.presentation.include_section_titles = true;
+        ir.presentation.include_scene_titles = true;
         let (markdown, map) = ir.render_markdown();
         assert_eq!(
             markdown,
@@ -4522,6 +4530,41 @@ output = "exports/old.md"
             compile_heading_id("unit", "scene-hidden")
         )));
         assert!(ir.validate());
+    }
+
+    #[test]
+    fn default_publication_hides_section_and_scene_headings_but_keeps_chapters_and_prose() {
+        let mut ir = CompileIr::new("Novel");
+        ir.push_group(CompileGroup {
+            id: "section".into(),
+            parent_id: None,
+            kind: StructuralKind::Section,
+            title: "Part One".into(),
+        });
+        ir.push_group(CompileGroup {
+            id: "chapter".into(),
+            parent_id: Some("section".into()),
+            kind: StructuralKind::Chapter,
+            title: "The Arrival".into(),
+        });
+        ir.push(CompileUnit {
+            id: "scene".into(),
+            parent_id: Some("chapter".into()),
+            kind: ContentUnitKind::Scene,
+            title: "At the Station".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("scene", "Thomas waited.")],
+        });
+
+        let (compiled, _) = ir.render_markdown();
+
+        assert!(!ir.presentation.include_section_titles);
+        assert!(ir.presentation.include_chapter_titles);
+        assert!(!ir.presentation.include_scene_titles);
+        assert!(!compiled.contains("Part One"), "{compiled}");
+        assert!(compiled.contains("## The Arrival"), "{compiled}");
+        assert!(!compiled.contains("At the Station"), "{compiled}");
+        assert!(compiled.contains("Thomas waited."), "{compiled}");
     }
 
     #[test]
@@ -4693,6 +4736,7 @@ output = "exports/old.md"
                 "Mara *waited* by the harbour.\n\n- A lantern\n- A signal\n\n1. First clue\n2. Second clue",
             )],
         });
+        ir.presentation.include_scene_titles = true;
         let renderer = PandocRenderer::with_program("unavailable-pandoc");
         let artifact = renderer
             .render(&ir, CompileFormat::PlainText, None)
@@ -5010,6 +5054,7 @@ output = "exports/old.md"
             language_code: None,
             segments: vec![CompileSegment::new("source-scene", "A short paragraph.")],
         });
+        ir.presentation.include_scene_titles = true;
 
         let (markdown, _) = ir.render_markdown();
         assert!(!markdown.contains("{#wide-"));
@@ -5080,6 +5125,7 @@ output = "exports/old.md"
             language_code: None,
             segments: vec![CompileSegment::new("scene", "Prose.")],
         });
+        ir.presentation.include_scene_titles = true;
         let missing = PandocRenderer::with_program("writers-ide-test-missing-pandoc");
         assert!(
             missing
