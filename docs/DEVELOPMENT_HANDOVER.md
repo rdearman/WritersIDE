@@ -2,7 +2,7 @@
 
 ## Current implementation increment — grouped structural duplicate Undo/Redo
 
-The current working source after pushed `165d30e8` extends the `50afada9`
+Pushed commit `c3b1cf5e` extends the `50afada9`
 single-subtree work. When a selected multi-copy contains only Section/Chapter structural roots, persistent history
 for the copies is grouped into one guarded Undo/Redo operation. The copied
 branches retain their separate stable IDs, Scenes and prose files. Undo
@@ -18,7 +18,8 @@ save/reopen PTY passes 1/1. Strict Clippy for `story-storage`, `story-app`
 and terminal passes. The prior `50afada9` storage suite passed 208/208 in
 221.05 seconds and the single-branch PTY passed 1/1. No complete storage suite,
 critical gate or T4 has been run after `165d30e8`; human acceptance remains
-pending. The grouped-history changes are still uncommitted.
+pending. The grouped-history implementation is committed and pushed as
+`c3b1cf5e`.
 
 Limitations: copy creation still uses per-root transactions with recoverable
 rollback if a later copy fails; grouped history applies only when all selected

@@ -27,8 +27,7 @@ step; atomic one-step history for a mixed multi-selection and Scene-root
 duplication remain incomplete. This source is after Alpha 197; no package or
 T4 qualification yet.
 
-**Selected structural multi-duplicate follow-up (working source after
-`165d30e8`):** when a
+**Selected structural multi-duplicate follow-up (`c3b1cf5e`):** when a
 multi-selection consists entirely of structural roots, duplicate histories
 are combined into one guarded structural creation. A single Ctrl+Z retires
 all copied roots, descendants, Scenes and prose documents; Ctrl+Y restores the
@@ -42,8 +41,8 @@ recoverable. Strict affected-crate Clippy passes. Copy creation still uses
 per-root transactions with recoverable rollback if a later copy fails;
 grouped history applies only to all-structural selections. Multi-selected
 Scene roots and mixed Scene/structural selections do not share one Undo step.
-Human acceptance and full critical/T4 qualification remain open; this follow-up
-has not yet been committed or packaged.
+Human acceptance and full critical/T4 qualification remain open. This change
+is committed and pushed but not packaged.
 
 ## Alpha UAT 197 — exploratory package; critical gate incomplete — 22 December 2026
 
@@ -147,7 +146,7 @@ journey duplicates two selected Sections and verifies six root items and
 copied descendants after reopen (1/1, 7.64s). Strict terminal Clippy and
 format/diff checks pass. **Partial at that checkpoint:** multiple roots still
 duplicated sequentially and were not atomic on an I/O error; batch
-duplication Undo/Redo was outstanding. The later working-source follow-up above
+duplication Undo/Redo was outstanding. The later `c3b1cf5e` follow-up above
 groups history for all-structural selections. Human acceptance is open. The
 serial production critical gate passes all
 32/32 workflows after the duplicate implementation and Scrivener PTY startup

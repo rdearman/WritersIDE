@@ -1,6 +1,6 @@
 # 22 December 2026 — grouped structural duplication Undo/Redo
 
-The current working source after pushed `165d30e8` adds one-step guarded
+Pushed `c3b1cf5e` adds one-step guarded
 Undo/Redo for a multi-selection made entirely of structural roots. Copied Section/Chapter rows, descendant Scenes
 and owned prose documents are grouped; Undo/Redo preserves identities and
 refuses after copied prose or placement changes. The base single-subtree
@@ -15,7 +15,7 @@ mixed Scene/structural selections still do not share one Undo step; copy
 creation uses per-root transactions with recoverable rollback. No critical
 gate, T4 or package has run on the grouped-history working source; Alpha 197
 remains the latest package and its critical-gate limitation still applies.
-The grouped-history change is not yet committed.
+The grouped-history change is committed and pushed.
 
 The first full storage run after the migration exposed stale migration fixture
 expectations and a backup-bound bug excluding schema 73. Both causes were
