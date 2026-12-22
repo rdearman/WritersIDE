@@ -242,8 +242,16 @@ if [[ -n "$UAT_CHECKLIST" ]]; then
 fi
 while IFS= read -r -d '' PROJECT; do
   cp -a -- "$PROJECT" "$BUNDLE_STAGE/data/projects/"
-done < <(find "$WORK/samples" -mindepth 2 -maxdepth 2 -type f -name project.toml \
-  -printf '%h\0' | sort -z)
+done < <(python3 -c '
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+names = json.loads((root / ".wide-uat-projects.json").read_text(encoding="utf-8"))
+for name in names:
+    project = root / name
+    if not project.is_dir() or not (project / "project.toml").is_file():
+        raise SystemExit(f"Missing configured UAT sample project: {project}")
+    sys.stdout.buffer.write(str(project).encode() + b"\0")
+' "$WORK/samples")
 
 # project.toml is two levels below data/projects (project directory, then file).
 DEFAULT_PROJECT=$(find "$BUNDLE_STAGE/data/projects" -mindepth 2 -maxdepth 2 \

@@ -41,20 +41,27 @@ def main() -> None:
     )
     run(cli, "write-content", str(project), content, nonfiction["text"])
 
-    # Count actual project roots rather than every directory entry. The CLI
-    # may create auxiliary files in this disposable output root; those are not
-    # samples and must not be copied into the UAT bundle.
-    projects = sorted(
-        entry for entry in root.iterdir()
-        if entry.is_dir() and (entry / "project.toml").is_file()
-    )
-    if len(projects) != 2:
-        discovered = ", ".join(project.name for project in projects) or "none"
+    # Use the two configured root names rather than every project.toml below
+    # the output directory. Project setup may leave pre-upgrade snapshots here;
+    # those are disposable migration artefacts, not UAT samples.
+    expected_names = [fiction["directory"], nonfiction["directory"]]
+    projects = [root / name for name in expected_names]
+    if any(not project.is_dir() or not (project / "project.toml").is_file()
+           for project in projects):
+        discovered = ", ".join(
+            project.name for project in projects
+            if project.is_dir() and (project / "project.toml").is_file()
+        ) or "none"
         entries = ", ".join(sorted(entry.name for entry in root.iterdir())) or "none"
         raise SystemExit(
-            f"Expected two synthetic project roots, found {len(projects)} "
+            f"Expected both configured synthetic project roots, found "
             f"({discovered}); output entries: {entries}"
         )
+
+    (root / ".wide-uat-projects.json").write_text(
+        json.dumps(expected_names, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
     # CLI operations have exited before this point; remove the transient flock
     # inode so the packaged source starts with no stale lock marker.

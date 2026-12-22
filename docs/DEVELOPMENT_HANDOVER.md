@@ -10103,17 +10103,21 @@ child's `/proc` status, wait channel and command line. Keep the failure
 unclassified pending an exact critical-gate rerun. Do not claim P0 close
 qualification based only on isolated passes.
 
-The next exact pushed-revision critical-gate run (Alpha 195 source candidate,
-`91fb3b0ec661d0a4e163e4cc633740d6e32917f2`) passed all 33 workflows, including
-the previously intermittent delayed-close, three-pane and backup workflows.
-The first package attempt then failed in sample-fixture generation: the helper
-assumed the output root contained exactly two directory entries. Packaging
-scripts now identify actual `project.toml` roots, ignore unrelated CLI output,
-and report discovered entries when the expected two synthetic projects are
-missing. Added a focused fixture-generator regression test. Python compilation,
-shell syntax, `git diff --check`, and 19 UAT package-state tests pass (one
-existing retention test skipped because Alpha 107 was pruned). No bundle was
-published by the failed attempt and the durable version counter did not
-advance. Next: commit/push this fixture correction and rerun exact-revision
-packaging; retain the 33-workflow critical-gate evidence and still verify
-package checksums/startup/project-open/clean-exit before publication.
+The exact pushed-revision critical-gate run at `91fb3b0e` passed all 33
+workflows, including the previously intermittent delayed-close, three-pane
+and backup workflows. Packaging then failed in sample generation because the
+CLI legitimately created six `.pre-upgrade-*` snapshot directories beside the
+two named fixture projects; the helper counted every project manifest. The
+next run at `c28c5d31` failed the backup-close test with “Cancel Exit did not
+keep the project open”; the exact case then passed alone (1/1, 2.58 s), so its
+cause remains unclassified and must not be called fixed. Its run output was
+captured at `/tmp/alpha195-close-backup-focused.log`. The helper now validates
+the two fixture names from `samples.json`, writes an explicit sample manifest,
+and packaging copies only those paths, excluding migration snapshots. A fake
+CLI regression test creates six snapshot directories and verifies only the
+two intended roots are selected. Shell syntax, Python compilation,
+`git diff --check`, and 19 package-state tests pass (one existing test skips
+because Alpha 107 was retired). Neither failed package attempt published a
+bundle or advanced the version counter. Next: commit/push the fixture-path
+correction and rerun package verification; retain the close test limitation in
+the package manifest if it reproduces, and do not claim Beta qualification.

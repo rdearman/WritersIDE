@@ -98,7 +98,7 @@ class UatPackageStateTests(unittest.TestCase):
         self.assertIn('CRITICAL_GATE_STATUS="failed"', script)
         self.assertIn('CRITICAL-REGRESSION-LOG.txt', script)
 
-    def test_sample_generator_ignores_auxiliary_output_files_and_lists_projects(self):
+    def test_sample_generator_excludes_preupgrade_snapshots_and_lists_fixture_projects(self):
         generator = pathlib.Path(__file__).with_name("create_uat_samples.py")
         cli = pathlib.Path(self.temp.name) / "fake-cli"
         cli.write_text(
@@ -108,7 +108,10 @@ class UatPackageStateTests(unittest.TestCase):
             "if args[0] == 'create-kind':\n"
             " p = pathlib.Path(args[1]); p.mkdir(parents=True); "
             "(p/'project.toml').write_text('title = \\\"sample\\\"\\n'); "
-            "(p.parent/'cli-note.txt').write_text('auxiliary')\n"
+            "(p.parent/'cli-note.txt').write_text('auxiliary'); "
+            "[(p.parent/f'.{p.name}.pre-upgrade-{i}').mkdir() or "
+            "(p.parent/f'.{p.name}.pre-upgrade-{i}'/'project.toml').write_text('old') "
+            "for i in range(3)]\n"
             "elif args[0] == 'chapter': print('chapter-id')\n"
             "elif args[0] == 'scene': print('scene-id')\n"
             "elif args[0] == 'content': print('content-id')\n",
@@ -123,7 +126,18 @@ class UatPackageStateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Generated two synthetic sample projects", result.stdout)
         projects = sorted(p.name for p in output.iterdir() if (p / "project.toml").is_file())
-        self.assertEqual(projects, ["A Field Guide to Tidal Gardens", "The Lantern at Low Tide"])
+        self.assertEqual(projects, [
+            ".A Field Guide to Tidal Gardens.pre-upgrade-0",
+            ".A Field Guide to Tidal Gardens.pre-upgrade-1",
+            ".A Field Guide to Tidal Gardens.pre-upgrade-2",
+            ".The Lantern at Low Tide.pre-upgrade-0",
+            ".The Lantern at Low Tide.pre-upgrade-1",
+            ".The Lantern at Low Tide.pre-upgrade-2",
+            "A Field Guide to Tidal Gardens",
+            "The Lantern at Low Tide",
+        ])
+        selected = json.loads((output / ".wide-uat-projects.json").read_text(encoding="utf-8"))
+        self.assertEqual(selected, ["The Lantern at Low Tide", "A Field Guide to Tidal Gardens"])
 
     def test_fixture_samples_are_classified_only_when_unmodified(self):
         projects = pathlib.Path(__file__).resolve().parents[1] / "test-builds/alpha-uat-107-3b6cd83/data/projects"

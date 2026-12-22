@@ -1002,12 +1002,11 @@ diff checks and strict Clippy pass. This is automated evidence only; human
 acceptance is pending. Atomic Undo/Redo for other structural operations
 (duplication, movement and subtree conversion) remains outstanding.
 
-**Alpha 195 packaging checkpoint:** exact pushed revision
-`91fb3b0ec661d0a4e163e4cc633740d6e32917f2` passed all 33 workflows in
-`tools/test_critical_regressions.sh`, including close/backup, three-pane and
-outline cases that had failed intermittently in earlier attempts. This is the
-critical production gate, not full T4. The first packaging attempt failed
-after the gate during synthetic sample discovery; no bundle was published.
-Fixture discovery was corrected to count actual project roots
-(`project.toml`), with a focused regression test. Retest publication on the
-next exact pushed commit. UAT/human acceptance remains pending.
+**Alpha 195 packaging checkpoint:** revision `91fb3b0e` passed all 33 critical
+production PTY workflows; a following run at `c28c5d31` failed the backup
+close case (“Cancel Exit did not keep the project open”), then that exact case
+passed alone 1/1 (2.58 s), leaving the cause unclassified. Packaging also
+revealed that the sample CLI creates migration snapshot projects; sample
+generation now identifies only the two configured project roots and ignores
+snapshots. This is critical T2 evidence, not full T4. Neither attempt
+published a bundle. Human acceptance remains pending.
