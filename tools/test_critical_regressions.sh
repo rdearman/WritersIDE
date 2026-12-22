@@ -41,6 +41,7 @@ tests=(
   production_pty_sustained_typing_autosaves_and_reopens_exact_manuscript_text
   scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty
   production_pty_publication_heading_and_toc_controls_compile_as_configured
+  production_pty_story_clock_edits_calendar_chronology_and_reopens
 )
 
 printf 'Critical production regression gate: %d exact PTY workflows\n' "${#tests[@]}"

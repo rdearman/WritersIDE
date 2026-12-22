@@ -29,7 +29,29 @@ integrity, startup/sample-open/clean-exit, pane, diagnostic, relocation and
 checksums passed. The critical 33-workflow gate failed on its second case
 (`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`): the packaged run dispatched `file.close-project` but did not render the expected backup failure choices. The child was in kernel D-state during one earlier gate attempt; this case passed twice in isolated reruns. The failure remains intermittent/unclassified and P0; see the preserved package log and issue #124. Full T4 was not run and human acceptance is pending. The package is exploratory only.
 
-## Alpha 198 package — exploratory, critical gate incomplete
+## Alpha 200 candidate work — chronology workflow and backup-gate diagnosis
+
+The production chronology journey was expanded to seed a 1958 flashback,
+Wednesday at 18:00, an overnight scene, a post-deadline scene and an undated
+scene. It checks rendered chronological order, exactly 39 hours remaining,
+expired-deadline wording, persisted chronology and unchanged manuscript order.
+The exact production PTY passes 1/1. Story-core calendar conversion tests pass
+2/2; the story-app chronology persistence/relocation/backup-restore test passes
+1/1; formatting, Python syntax and diff checks pass.
+
+The first clean Alpha 200 package gate passed workflows 1–4, then the
+multi-buffer Save All/conflict workflow failed because it had a five-second
+post-confirmation process-exit bound. Its failure screen showed the expected
+whole-project exit backup still in progress, not an application error; the
+same workflow passed alone (1/1, 21.68 s). The PTY now waits up to 45 seconds
+for this conflict variant's exit backup and fails with the explicit backup
+failure dialogue if one appears. The assertion that the app exits cleanly and
+that the saved files remain correct is unchanged. Targeted workflow after this
+test-harness correction passes 1/1 (21.95 s). The critical gate must be rerun
+before Alpha 200 can publish; no full T4 was run and no human acceptance is
+claimed.
+
+## Historical Alpha 198 package — exploratory, critical gate incomplete
 
 `test-builds/alpha-uat-198-2e59bfe` is the current package and
 `test-builds/current-test` points to it. Exact source:
@@ -10330,15 +10352,11 @@ The first exact-revision Alpha 197 critical-gate retry reached only 2/33 workflo
 
 ## Close-backup critical-gate follow-up — 22 December 2026
 
-The failing Alpha 199 packaged workflow was rerun alone after publication and
-passed 1/1 (14.85s); the second isolated rerun passed 1/1 (12.46s), and the
-latest rerun passed 1/1 (5.75s). The clean gate's failure therefore remains
-unclassified, not fixed: the second gate attempt showed File → Close Project
-dispatched but the expected backup failure choices were absent. An earlier
-attempt was blocked in `jbd2_log_wait_commit` (Linux D state). No timeout or
-assertion was weakened. The PTY failure diagnostic now includes the existing
-backup transition/key trace alongside the terminal and menu-dispatch traces,
-so a recurrence can establish whether the UI thread enters the backup state,
-receives choice input, or remains in menu dispatch. No application behavior
-changed in this test-only increment. Keep the Alpha 199 critical gate failed
-and the #124 P0 acceptance gate open.
+The failing Alpha 199 packaged workflow passed four consecutive isolated
+production PTY reruns (14.85s, 12.46s, 5.75s and 5.76s). The clean gate's
+earlier failure remains unclassified: one run showed File → Close Project
+dispatched but no expected backup-failure choices, and an earlier attempt was
+blocked in `jbd2_log_wait_commit` (Linux D state). No application timeout or
+assertion was weakened. The PTY diagnostic now records backup transition and
+key traces. The P0 acceptance gate in #124 remains open pending a successful
+packaged critical gate and human acceptance.

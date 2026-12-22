@@ -1,4 +1,22 @@
-# 22 December 2026 — Alpha UAT 198
+# 22 December 2026 — Alpha UAT 200 chronology and regression follow-up
+
+Alpha 200 has not yet published. Source/test checkpoint `64fee934` is pushed;
+it extends the real-terminal chronology journey to verify flashback, overnight,
+undated and post-deadline scenes, chronological order, the 39-hour clock and
+unchanged manuscript ordering. That PTY passes 1/1; story-core calendar tests
+pass 2/2 and story-app chronology persistence/restore passes 1/1.
+
+The first clean package critical gate passed 4/33 and stopped at the
+multi-buffer Save All/conflict exit because the PTY's five-second post-save
+wait expired while the visible exit backup was still running. The exact
+workflow passed alone (21.68s). The test now allows 45 seconds only for this
+conflict variant and explicitly fails on backup failure choices; its targeted
+rerun passes 1/1 (21.95s). This is a harness timeout correction with assertions
+retained, not an application correction. Rerun the serial critical gate before
+publishing; no T4 was run. Alpha 199 remains `current-test` until a new package
+passes publication checks. Human acceptance remains pending.
+
+# Historical 22 December 2026 — Alpha UAT 198
 
 Alpha 198 at `test-builds/alpha-uat-198-2e59bfe` is current-test. Its source
 is pushed commit `2e59bfe44556865c20245decbaba2d0923668dcb`. Package build,

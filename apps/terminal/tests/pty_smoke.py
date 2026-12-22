@@ -11799,11 +11799,23 @@ def main():
                     f"screen={terminal_snapshot(output, screen_rows, screen_columns)!r}; "
                     f"terminal tail={ANSI_CONTROL.sub(b'', output[-3000:])!r}"
                 )
-            quit_deadline = time.monotonic() + 5.0
+            # The explicit Save and Quit choice starts the required whole-
+            # project exit backup. A clean staged conflict run has taken
+            # longer than five seconds here while the terminal correctly
+            # displayed the backup-in-progress state. Wait for that operation
+            # to finish; retain a hard bound and fail if backup recovery
+            # choices appear.
+            quit_deadline = time.monotonic() + (45.0 if split_independent_scenes_conflict else 5.0)
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
                 read_for(0.1)
+                screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+                if "Retry Backup (r)" in screen and "Exit Anyway (x)" in screen:
+                    raise AssertionError(
+                        "exit backup failed after the conflict workflow; explicit recovery choices: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 if finished_pid == 0:
