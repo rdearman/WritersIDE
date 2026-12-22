@@ -20,11 +20,12 @@ acceptance of B33 and the Alpha 207 P0 backup/exit correction remains pending.
 
 Follow-up on the isolated gate failure: the exact test
 `save_all_preserves_an_external_conflict_and_saves_other_dirty_panes_in_the_production_pty`
-passed 1/1 in 23.45 seconds on the current worktree using
-`cargo test --offline --locked -p writers-ide-terminal --test pty_smoke save_all_preserves_an_external_conflict_and_saves_other_dirty_panes_in_the_production_pty -- --exact --nocapture`.
-The failure is not reproduced in isolation; its cause remains unclassified.
-This targeted pass does not change Alpha 208's immutable failed gate result,
-qualify the 29 unrun workflows, or establish a T4 pass.
+passed alone (1/1, 23.45 s), then the first six critical workflows passed in
+their original serial order (6/6), including the external-conflict Save All
+journey (21.93 s). The failure is not reproduced in isolation or in this
+six-test sequence; its cause remains unclassified. This targeted pass does not
+change Alpha 208's immutable failed gate result, qualify the 29 unrun
+workflows, or establish a T4 pass.
 
 For B33 acceptance, test direct Scene→Chapter→Scene and Scene→Section→Scene
 through Outline → Change Outline Type, using Ctrl+Z and Ctrl+Y after every
