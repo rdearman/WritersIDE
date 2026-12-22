@@ -1,26 +1,43 @@
 # Beta 1 development handover — 22 December 2026
 
-## Current pushed revision — 22 December 2026 09:50 UTC
+## Current pushed revision — 22 December 2026 10:52 UTC
 
-`134e13bce2a9debac0d791215975ff12fa576af8` is pushed to `origin/master`.
-It adds the production chronology PTY's Escape-cancel/edit/reopen assertions.
-Formatting, Python syntax and diff checks pass; the chronology PTY and the
-failed-backup exit-choice PTY each pass in isolation. Alpha 202 remains the
-latest packaged candidate; it predates this test-only change and its critical
-gate is recorded as failed. The #124 backup/exit P0 is not resolved: isolated
-passes do not explain earlier package-gate failures or reproduce the author's
-existing-project conflict. Do not claim the gate or human acceptance passed.
+`70e0f9a9c252e25fab26761f1ddc2798d6d95dee` is pushed to `origin/master`;
+it follows Scrivener legacy-layout support in `e8cd1d5a`. Import inspection now reads modern `Files/Data` and
+legacy `Files/Docs/<ID>.rtf` plus synopsis/notes sidecars while preserving
+stable binder identity and warning for missing legacy prose. A separate
+collective Outline movement increment adds cross-parent selected Chapter
+blocks, atomic structural Undo/Redo, calculated-budget rebalancing, and
+schema migration 74 for duplicate absent-side undo positions.
+
+Focused verification: `story-import` 50/50; legacy production Scrivener
+import/save/reopen PTY 1/1 (24.48 s); modern import/edit/reopen/DOCX PTY 1/1
+(31.86 s). Collective Chapter block production PTY passes 1/1 (6.29 s),
+same-parent collective Scene PTY 1/1 (6.41 s), and single Chapter cross-Part
+movement PTY 1/1 (8.34 s). The first `story-storage` T3 run executed 210
+tests: 208 passed, with two stale assertions expecting schema 73. Those two
+tests now pass individually after updating their expected current schema to
+74; the full crate was not rerun after those expectation corrections. Strict
+Clippy for storage/import/terminal all-targets, formatting, diff checks and
+PTY Python syntax pass. No T4 or package-critical gate was run on this exact
+revision; human acceptance remains pending.
+
+The supplied legacy Scrivener source was inspected read-only only. No
+manuscript text or identifiers were committed, copied into tests, or posted
+to GitHub. The legacy import fix and test evidence are recorded in #53. Alpha
+202 remains the latest package and its critical gate failed in project close
+backup handling. The #124 backup/exit P0 remains open; later isolated passes
+do not explain the packaged failure or reproduce the author's existing
+project conflict.
 
 ## Current implementation focus
 
-Continue with retained Beta 1 authoring work after the bounded chronology
-increment. The next identified structural gap is collective movement across
-valid parent boundaries; existing collective same-parent movement has guarded
-Undo/Redo, while single-item cross-parent movement works separately. Preserve
-stable identities and contents and make any new collective operation atomic
-and undoable. Keep the project-close backup P0 open; investigate again only
-with a reproducible product failure or credible integrity evidence. Use the
-focused regression tiers; no routine full T4 run.
+Continue with retained Beta 1 authoring work after legacy import and
+collective Chapter movement. Next recheck the recent #105/#124 UAT reports,
+especially project close/backup and manuscript/pane regressions. Maintain the
+open project-close backup P0. Do not claim latest package qualification from
+these focused passes; use the critical production gate at the next suitable
+UAT checkpoint and do not run routine full T4.
 
 ## Current UAT checkpoint — Alpha 202
 
