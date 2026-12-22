@@ -1,3 +1,26 @@
+# 22 December 2026 — structural subtree Undo/Redo increment
+
+Current worktree after `50afada9` adds persistent history for one structural
+subtree duplicate, covering copied Section/Chapter rows, Scenes and their
+structural prose units. The copy and journal are in the same SQLite
+transaction. Undo/Redo preserves identities and refuses after copied prose or
+placement changes. Migration 73 adds copied prose-unit snapshots and verified
+schema-72 upgrade backup coverage.
+
+Verification: storage T3 passed 208/208 (221.05 seconds); production Outline
+PTY for populated subtree duplicate → Ctrl+Z → Ctrl+Y → save/reopen passed
+1/1; 25×3 batch-generation Undo/Redo PTY passed 1/1; strict affected-crate
+Clippy, formatting, diff and test-harness syntax checks passed. Human
+acceptance is pending. Multi-root duplicate remains one history step per
+root, and Scene-rooted structural branches are not journalled by this path.
+No critical gate, T4 or package has run on this working revision; Alpha 197
+remains the latest package and its critical-gate limitation still applies.
+
+The first full storage run after the migration exposed stale migration fixture
+expectations and a backup-bound bug excluding schema 73. Both causes were
+corrected; the final full storage run is green. Do not describe Alpha 197 as
+containing these changes.
+
 # 21 December 2026 — Alpha 193 baseline preserved; critical regression recheck
 
 Alpha 193 remains the immutable human UAT package at

@@ -1,5 +1,32 @@
 # Beta 1 completion register
 
+## Structural subtree duplicate history — current working revision
+
+Single structural subtree duplication now enters the existing persistent
+structural-history stream in the same SQLite transaction as the duplicate.
+Ctrl+Z archives the copied Section/Chapter tree, copied Scenes and copied
+structural prose units as one operation; Ctrl+Y restores the same identities.
+The operation records initial content hashes and parent/position snapshots;
+Undo refuses if copied manuscript text, placement or descendants changed.
+Schema migration 73 adds copied prose-unit snapshots and keeps the existing
+verified pre-upgrade backup path. For safety, branches rooted under a Scene or
+containing structural items under Scenes are not journalled by this route.
+
+Evidence: the focused storage test verifies Section + Chapter + Scene + owned
+Section prose through reopen, Undo and Redo, then verifies Undo refuses to
+hide prose edited after copying. The production Outline PTY duplicates a
+populated Section (including owned Chapter prose and Scenes), uses Ctrl+Z and
+Ctrl+Y, quits and reopens, and verifies copied and original content. Schema 73
+upgrade backup test passes. `cargo test --locked -p story-storage` passes
+208/208 (221.05 seconds). The production 25-Chapter × 3-Scene batch-generation
+Undo/Redo journey passes 1/1. Strict Clippy for `story-storage`, `story-app`
+and terminal, format, diff and PTY Python syntax checks pass. Human acceptance
+is pending. Multi-selected top-level copies remain separate storage
+transactions and Undo currently treats each copied structural root as its own
+step; atomic one-step history for a mixed multi-selection and Scene-root
+duplication remain incomplete. This source is after Alpha 197; no package or
+T4 qualification yet.
+
 ## Alpha UAT 197 — exploratory package; critical gate incomplete — 22 December 2026
 
 Alpha 197 packages exact pushed revision `5e7100b28f776705dc59685d6f052be4dcdbed26`

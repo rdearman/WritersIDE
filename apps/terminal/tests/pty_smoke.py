@@ -432,10 +432,12 @@ def main():
     duplicate_outline_prose = modes == ["duplicate-outline-prose"]
     duplicate_outline_branch_scene_parent = modes == ["duplicate-outline-branch-scene-parent"]
     duplicate_outline_branch_recursive = modes == ["duplicate-outline-branch-recursive"]
+    duplicate_outline_branch_undo = modes == ["duplicate-outline-branch-undo"]
     duplicate_outline_branch = (
         modes == ["duplicate-outline-branch"]
         or duplicate_outline_branch_scene_parent
         or duplicate_outline_branch_recursive
+        or duplicate_outline_branch_undo
     )
     inspect_unicode = modes in (["inspect-unicode"], ["inspect-unicode-all"], ["activity-escape"])
     inspect_unicode_all = modes == ["inspect-unicode-all"]
@@ -14611,6 +14613,22 @@ def main():
             copied_title = f"{target_title} (copy)"
             if copied_title not in screen:
                 raise AssertionError("the copied structural branch was not selected and visible: " + repr(screen))
+            if duplicate_outline_branch_undo:
+                undo_start = len(output)
+                os.write(master, b"\x1a")
+                if not wait_for_screen_fragments(
+                    (b"Structural creation undone atomically",), undo_start, timeout=4.0
+                ):
+                    raise AssertionError(
+                        "Ctrl+Z did not undo the complete copied branch: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                redo_start = len(output)
+                os.write(master, b"\x19")
+                if not wait_for_screen_fragments(
+                    (b"Structural creation redone atomically",), redo_start, timeout=4.0
+                ):
+                    raise AssertionError("Ctrl+Y did not restore the copied branch")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -15927,7 +15945,7 @@ def main():
             undo_start = len(output)
             os.write(master, b"\x1a")  # Ctrl+Z: one undo for the whole generation.
             if not wait_for_screen_fragments(
-                (b"Generated Chapter and Scene batch undone atomically",),
+                (b"Structural creation undone atomically",),
                 undo_start,
                 timeout=5.0,
             ):
@@ -15938,7 +15956,7 @@ def main():
             redo_start = len(output)
             os.write(master, b"\x19")  # Ctrl+Y: restore the complete batch.
             if not wait_for_screen_fragments(
-                (b"Generated Chapter and Scene batch redone atomically",),
+                (b"Structural creation redone atomically",),
                 redo_start,
                 timeout=5.0,
             ):

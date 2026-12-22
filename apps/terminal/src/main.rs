@@ -48275,7 +48275,7 @@ impl AppState {
                     self.removed_structural_nodes_list = false;
                     self.workspace = Workspace::Outline;
                     let _ = self.refresh();
-                    self.message = "Generated Chapter and Scene batch undone atomically".into();
+                    self.message = "Structural creation undone atomically".into();
                 }
                 Ok(_) => self.message = "Structural batch undo restored an unexpected item".into(),
                 Err(error) => {
@@ -48387,7 +48387,7 @@ impl AppState {
                     self.removed_structural_nodes_list = false;
                     self.workspace = Workspace::Outline;
                     let _ = self.refresh();
-                    self.message = "Generated Chapter and Scene batch redone atomically".into();
+                    self.message = "Structural creation redone atomically".into();
                 }
                 Ok(_) => self.message = "Structural batch redo restored an unexpected item".into(),
                 Err(error) => {

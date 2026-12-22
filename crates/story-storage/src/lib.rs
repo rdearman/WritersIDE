@@ -95,13 +95,15 @@ const MIGRATION_69: &str = include_str!("../migrations/0069_active_root_structur
 const MIGRATION_70: &str = include_str!("../migrations/0070_character_custom_metadata.sql");
 const MIGRATION_71: &str = include_str!("../migrations/0071_structural_batch_creation_history.sql");
 const MIGRATION_72: &str = include_str!("../migrations/0072_structural_reorder_history.sql");
+const MIGRATION_73: &str =
+    include_str!("../migrations/0073_structural_batch_content_unit_history.sql");
 
 // New projects have no historical state to protect between migrations. Apply
 // their schema bootstrap as one SQLite transaction so the author does not pay
 // for dozens of separate durable commits when creating or closing into a clean
 // start screen. Existing projects still use the versioned migration path in
 // `open`, where each upgrade retains its backup and recovery guarantees.
-const FRESH_SCHEMA_MIGRATIONS: [&str; 72] = [
+const FRESH_SCHEMA_MIGRATIONS: [&str; 73] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -174,6 +176,7 @@ const FRESH_SCHEMA_MIGRATIONS: [&str; 72] = [
     MIGRATION_70,
     MIGRATION_71,
     MIGRATION_72,
+    MIGRATION_73,
 ];
 
 fn initialize_fresh_schema(conn: &mut Connection) -> Result<()> {
@@ -2511,7 +2514,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..73).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..74).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -2557,7 +2560,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 72 {
+        if version > 73 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -2846,6 +2849,10 @@ impl ProjectStore {
         }
         if current_version == 71 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_72}\nINSERT INTO schema_migrations(version,applied_at) VALUES(72,'{}');\nCOMMIT;", now()))?;
+            current_version = 72;
+        }
+        if current_version == 72 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_73}\nINSERT INTO schema_migrations(version,applied_at) VALUES(73,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -5385,6 +5392,68 @@ impl ProjectStore {
                 let _ = kind;
             }
             write_mixed_outline_order(&tx, parent_key.as_deref(), &ordered)?;
+            // A subtree duplicate is one logical structural creation. Reuse
+            // the existing guarded batch history so Ctrl+Z can retire the
+            // complete copied branch and Ctrl+Y can restore the same stable
+            // identities, rather than leaving a duplicate with no structural
+            // undo route. Scene descendants rooted beneath another Scene are
+            // outside the Beta 1 leaf-Scene model and cannot be represented
+            // by this history table's structural parent contract.
+            let mut copied_scenes_have_structural_parents = true;
+            for (_, duplicate_id, ..) in &scene_sources {
+                let structurally_placed: bool = tx.query_row(
+                    "SELECT chapter_id IS NOT NULL AND parent_scene_id IS NULL FROM scene_placement WHERE scene_id=?1",
+                    [duplicate_id],
+                    |row| row.get(0),
+                )?;
+                copied_scenes_have_structural_parents &= structurally_placed;
+            }
+            let copied_nodes_have_structural_parents =
+                node_parent_scenes.values().all(Option::is_none);
+            if root_parent_scene.is_none()
+                && copied_nodes_have_structural_parents
+                && copied_scenes_have_structural_parents
+            {
+                let batch_id = Uuid::new_v4();
+                tx.execute(
+                    "INSERT INTO structural_batch_creation(id,root_node_id,created_at) VALUES(?1,?2,?3)",
+                    params![batch_id.to_string(), node_ids[&root.0], now()],
+                )?;
+                for duplicate_id in node_ids.values() {
+                    let (parent_id, position): (Option<String>, i64) = tx.query_row(
+                        "SELECT parent_id,position FROM structural_node WHERE id=?1",
+                        [duplicate_id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )?;
+                    tx.execute(
+                        "INSERT INTO structural_batch_creation_node(batch_id,node_id,parent_id,position) VALUES(?1,?2,?3,?4)",
+                        params![batch_id.to_string(), duplicate_id, parent_id, position],
+                    )?;
+                }
+                for (_, duplicate_id, ..) in &scene_sources {
+                    let (chapter_id, position, content_hash): (String, i64, String) = tx.query_row(
+                        "SELECT placement.chapter_id,placement.position,content.sha256 FROM scene_placement placement JOIN scene_content content ON content.scene_id=placement.scene_id WHERE placement.scene_id=?1",
+                        [duplicate_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )?;
+                    tx.execute(
+                        "INSERT INTO structural_batch_creation_scene(batch_id,scene_id,chapter_id,position,initial_sha256) VALUES(?1,?2,?3,?4,?5)",
+                        params![batch_id.to_string(), duplicate_id, chapter_id, position, content_hash],
+                    )?;
+                }
+                for duplicate_id in unit_ids.values() {
+                    let (parent_node_id, position, content_hash): (String, i64, String) = tx
+                        .query_row(
+                            "SELECT parent_node_id,position,sha256 FROM content_unit WHERE id=?1",
+                            [duplicate_id],
+                            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                        )?;
+                    tx.execute(
+                        "INSERT INTO structural_batch_creation_content_unit(batch_id,content_unit_id,parent_node_id,position,initial_sha256) VALUES(?1,?2,?3,?4,?5)",
+                        params![batch_id.to_string(), duplicate_id, parent_node_id, position, content_hash],
+                    )?;
+                }
+            }
             tx.commit()?;
             committed = true;
             self.rebuild_scene_index()?;
@@ -9956,12 +10025,22 @@ impl ProjectStore {
         }
         let nodes: Vec<(String, Option<String>, i64, bool)> = {
             let mut statement = tx.prepare(
-                "SELECT history.node_id,history.parent_id,history.position,node.archived
-                 FROM structural_batch_creation_node history JOIN structural_node node ON node.id=history.node_id
-                 WHERE history.batch_id=?1 ORDER BY history.position DESC,history.node_id",
+                "WITH RECURSIVE copied_depth(node_id,depth) AS (
+                    SELECT ?2,0
+                    UNION ALL
+                    SELECT child.id,copied_depth.depth+1 FROM structural_node child
+                    JOIN copied_depth ON child.parent_id=copied_depth.node_id
+                    WHERE child.id IN (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1)
+                 )
+                 SELECT history.node_id,history.parent_id,history.position,node.archived
+                 FROM structural_batch_creation_node history
+                 JOIN structural_node node ON node.id=history.node_id
+                 LEFT JOIN copied_depth ON copied_depth.node_id=history.node_id
+                 WHERE history.batch_id=?1
+                 ORDER BY copied_depth.depth DESC,history.position DESC,history.node_id",
             )?;
             statement
-                .query_map([id.to_string()], |row| {
+                .query_map(params![id.to_string(), root], |row| {
                     Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
                 })?
                 .collect::<std::result::Result<_, _>>()?
@@ -9982,6 +10061,25 @@ impl ProjectStore {
                         row.get(3)?,
                         row.get(4)?,
                         row.get(5)?,
+                    ))
+                })?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        let content_units: Vec<(String, String, i64, String, bool)> = {
+            let mut statement = tx.prepare(
+                "SELECT history.content_unit_id,history.parent_node_id,history.position,history.initial_sha256,unit.archived
+                 FROM structural_batch_creation_content_unit history
+                 JOIN content_unit unit ON unit.id=history.content_unit_id
+                 WHERE history.batch_id=?1 ORDER BY history.parent_node_id,history.position,history.content_unit_id",
+            )?;
+            statement
+                .query_map([id.to_string()], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
                     ))
                 })?
                 .collect::<std::result::Result<_, _>>()?
@@ -10015,13 +10113,25 @@ impl ProjectStore {
                 )));
             }
         }
+        for (unit, parent, position, initial, archived) in &content_units {
+            let current: (String, i64, String, bool) = tx.query_row(
+                "SELECT parent_node_id,position,sha256,archived FROM content_unit WHERE id=?1",
+                [unit],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )?;
+            if *archived || current != (parent.clone(), *position, initial.clone(), false) {
+                return Err(StorageError::RecoveryConflict(format!(
+                    "copied manuscript unit {unit} has changed; structural creation was not undone"
+                )));
+            }
+        }
         let has_unjournaled_structure: bool = tx.query_row(
             "SELECT EXISTS(
                  SELECT 1 FROM structural_node child
-                  WHERE child.archived=0 AND (
+                 WHERE child.archived=0 AND (
                     child.parent_id IN (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1)
                     OR child.parent_scene_id IN (SELECT scene_id FROM structural_batch_creation_scene WHERE batch_id=?1)
-                  )
+                  ) AND child.id NOT IN (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1)
                ) OR EXISTS(
                  SELECT 1 FROM scene_placement placement JOIN scene child ON child.id=placement.scene_id
                   WHERE child.archived=0 AND (
@@ -10030,7 +10140,9 @@ impl ProjectStore {
                   ) AND placement.scene_id NOT IN (SELECT scene_id FROM structural_batch_creation_scene WHERE batch_id=?1)
                ) OR EXISTS(
                  SELECT 1 FROM content_unit unit
-                  WHERE unit.archived=0 AND unit.parent_node_id IN (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1)
+                  WHERE unit.archived=0
+                    AND unit.parent_node_id IN (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1)
+                    AND unit.id NOT IN (SELECT content_unit_id FROM structural_batch_creation_content_unit WHERE batch_id=?1)
                )",
             [id.to_string()],
             |row| row.get(0),
@@ -10050,6 +10162,12 @@ impl ProjectStore {
             tx.execute(
                 "UPDATE scene SET status_before_archive=status,status='archived',archived=1,updated_at=?2 WHERE id=?1",
                 params![scene, now()],
+            )?;
+        }
+        for (unit, ..) in &content_units {
+            tx.execute(
+                "UPDATE content_unit SET archived=1,updated_at=?2 WHERE id=?1",
+                params![unit, now()],
             )?;
         }
         for (node, ..) in &nodes {
@@ -10098,15 +10216,38 @@ impl ProjectStore {
             ));
         }
         let nodes: Vec<(String, Option<String>, i64)> = {
-            let mut statement = tx.prepare("SELECT node_id,parent_id,position FROM structural_batch_creation_node WHERE batch_id=?1 ORDER BY position,node_id")?;
+            let mut statement = tx.prepare(
+                "WITH RECURSIVE copied_depth(node_id,depth) AS (
+                    SELECT ?2,0
+                    UNION ALL
+                    SELECT child.id,copied_depth.depth+1 FROM structural_node child
+                    JOIN copied_depth ON child.parent_id=copied_depth.node_id
+                    WHERE child.id IN (SELECT node_id FROM structural_batch_creation_node WHERE batch_id=?1)
+                 )
+                 SELECT history.node_id,history.parent_id,history.position
+                 FROM structural_batch_creation_node history
+                 LEFT JOIN copied_depth ON copied_depth.node_id=history.node_id
+                 WHERE history.batch_id=?1
+                 ORDER BY copied_depth.depth,history.position,history.node_id",
+            )?;
             statement
-                .query_map([id.to_string()], |row| {
+                .query_map(params![id.to_string(), root], |row| {
                     Ok((row.get(0)?, row.get(1)?, row.get(2)?))
                 })?
                 .collect::<std::result::Result<_, _>>()?
         };
         let scenes: Vec<(String, String, i64, String)> = {
             let mut statement = tx.prepare("SELECT history.scene_id,history.chapter_id,history.position,history.initial_sha256 FROM structural_batch_creation_scene history WHERE history.batch_id=?1 ORDER BY history.chapter_id,history.position")?;
+            statement
+                .query_map([id.to_string()], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?
+                .collect::<std::result::Result<_, _>>()?
+        };
+        let content_units: Vec<(String, String, i64, String)> = {
+            let mut statement = tx.prepare(
+                "SELECT content_unit_id,parent_node_id,position,initial_sha256 FROM structural_batch_creation_content_unit WHERE batch_id=?1 ORDER BY parent_node_id,position,content_unit_id",
+            )?;
             statement
                 .query_map([id.to_string()], |row| {
                     Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
@@ -10154,6 +10295,33 @@ impl ProjectStore {
                 )));
             }
         }
+        for (unit, parent, position, initial) in &content_units {
+            let (archived, actual_parent, actual_position, current_hash): (
+                bool,
+                String,
+                i64,
+                String,
+            ) = tx.query_row(
+                "SELECT archived,parent_node_id,position,sha256 FROM content_unit WHERE id=?1",
+                [unit],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )?;
+            let occupied: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM content_unit WHERE archived=0 AND parent_node_id=?1 AND position=?2 AND id!=?3)",
+                params![parent, position, unit],
+                |row| row.get(0),
+            )?;
+            if !archived
+                || actual_parent != *parent
+                || actual_position != *position
+                || current_hash != *initial
+                || occupied
+            {
+                return Err(StorageError::RecoveryConflict(format!(
+                    "copied manuscript unit {unit} changed or its position is occupied; nothing was redone"
+                )));
+            }
+        }
         let parent: Option<String> = tx.query_row(
             "SELECT parent_id FROM structural_node WHERE id=?1",
             [&root],
@@ -10170,6 +10338,12 @@ impl ProjectStore {
             tx.execute(
                 "UPDATE scene SET archived=0,status=COALESCE(status_before_archive,'planned'),status_before_archive=NULL,updated_at=?2 WHERE id=?1",
                 params![scene, now()],
+            )?;
+        }
+        for (unit, ..) in &content_units {
+            tx.execute(
+                "UPDATE content_unit SET archived=0,updated_at=?2 WHERE id=?1",
+                params![unit, now()],
             )?;
         }
         tx.execute(
@@ -19781,7 +19955,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            72
+            73
         );
     }
 
@@ -20400,7 +20574,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 72);
+        assert_eq!(version, 73);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -20459,7 +20633,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 72);
+        assert_eq!(schema_version, 73);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -21759,7 +21933,7 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
                    WHERE parent_id IS NULL AND parent_scene_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72);",
+                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73);",
             )
             .unwrap();
         drop(database);
@@ -21787,7 +21961,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            72
+            73
         );
     }
 
@@ -21800,7 +21974,7 @@ mod tests {
         let database = Connection::open(project.join("story.db")).unwrap();
         remove_reorder_history_schema_for_legacy_fixture(&database);
         database
-            .execute("DELETE FROM schema_migrations WHERE version=72", [])
+            .execute("DELETE FROM schema_migrations WHERE version IN (72,73)", [])
             .unwrap();
         drop(database);
 
@@ -21821,7 +21995,51 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 72);
+        assert_eq!(upgraded_version, 73);
+    }
+
+    #[test]
+    fn migration_73_creates_verified_pre_upgrade_backup_from_schema_72() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Schema 72 Structural Copy History");
+        drop(ProjectStore::create(&project, "Schema 72 Structural Copy History").unwrap());
+
+        let database = Connection::open(project.join("story.db")).unwrap();
+        database
+            .execute("DELETE FROM schema_migrations WHERE version=73", [])
+            .unwrap();
+        drop(database);
+
+        let upgraded = ProjectStore::open(&project).unwrap();
+        let backup_path = upgraded
+            .pre_upgrade_backup_path()
+            .expect("schema upgrade must publish a verified pre-upgrade backup");
+        let backup = Connection::open(backup_path.join("story.db")).unwrap();
+        let backup_version: i64 = backup
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(backup_version, 72);
+        let upgraded_version: i64 = upgraded
+            .conn
+            .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(upgraded_version, 73);
+        let table_exists: bool = upgraded
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='structural_batch_creation_content_unit')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(
+            table_exists,
+            "migration should add the content-unit history table"
+        );
     }
 
     #[test]
@@ -21883,7 +22101,7 @@ mod tests {
                  INSERT INTO custom_field_owner_value SELECT owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value_v70;
                  DROP TABLE custom_field_owner_value_v70;
                  DROP TABLE custom_field_applicability_v70;
-                 DELETE FROM schema_migrations WHERE version IN (70,71,72);
+                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73);
                  COMMIT;
                  PRAGMA foreign_keys=ON;",
             )
@@ -22389,7 +22607,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 72);
+        assert_eq!(version, 73);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -22747,7 +22965,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 72);
+        assert_eq!(schema_version, 73);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -22815,7 +23033,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 72);
+        assert_eq!(schema_version, 73);
         let tables: i64 = store
             .conn
             .query_row(
@@ -25115,7 +25333,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 72))
+            .map(|version| assert_eq!(version, 73))
             .unwrap();
     }
 
@@ -25537,7 +25755,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 72);
+        assert_eq!(version, 73);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -26345,6 +26563,131 @@ mod tests {
                 .iter()
                 .any(|node| node.id == duplicate && node.parent_scene_id == Some(parent))
         );
+    }
+
+    #[test]
+    fn duplicated_structural_branch_undoes_and_redoes_atomically_after_reopen() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Chapter One", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Opening").unwrap();
+        let (_, hash) = store.load_text(scene).unwrap();
+        store
+            .save_text(scene, Some(&hash), "The original manuscript text.\n")
+            .unwrap();
+        let body = store
+            .create_content_unit(
+                ContentUnitKind::SectionBody,
+                "Part text",
+                Some(section),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, body_hash) = store.load_content_unit_text(body).unwrap();
+        store
+            .save_content_unit_text(body, Some(&body_hash), "The section's own prose.\n")
+            .unwrap();
+
+        let duplicate = store.duplicate_structural_node(section).unwrap();
+        let copied_chapter = store
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.parent_id == Some(duplicate))
+            .expect("the copied Section retains its Chapter");
+        let duplicated_scene = store
+            .list_scenes(false)
+            .unwrap()
+            .into_iter()
+            .find(|item| item.chapter_id == Some(copied_chapter.id))
+            .expect("the copied Chapter retains its Scene");
+        assert_ne!(duplicated_scene.scene.id, scene);
+        assert_eq!(
+            store.load_text(duplicated_scene.scene.id).unwrap().0,
+            "The original manuscript text.\n"
+        );
+        let copied_body = store
+            .list_content_units(false)
+            .unwrap()
+            .into_iter()
+            .find(|item| item.parent_id == Some(duplicate))
+            .expect("the structural copy retains its own prose document");
+        assert_ne!(copied_body.id, body);
+        assert_eq!(
+            store.load_content_unit_text(copied_body.id).unwrap().0,
+            "The section's own prose.\n"
+        );
+        let operation = store
+            .latest_structural_batch_creation(false)
+            .unwrap()
+            .expect("the duplicate is journalled as one structural creation")
+            .0;
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened.undo_structural_batch_creation(operation).unwrap(),
+            duplicate
+        );
+        assert!(
+            reopened
+                .list_structural_nodes()
+                .unwrap()
+                .iter()
+                .all(|item| item.id != duplicate)
+        );
+        assert!(
+            reopened
+                .list_scenes(false)
+                .unwrap()
+                .iter()
+                .all(|item| item.scene.id != duplicated_scene.scene.id)
+        );
+        assert!(
+            reopened
+                .list_content_units(false)
+                .unwrap()
+                .iter()
+                .all(|item| item.id != copied_body.id)
+        );
+        assert_eq!(
+            reopened.load_text(scene).unwrap().0,
+            "The original manuscript text.\n"
+        );
+        assert_eq!(
+            reopened.redo_structural_batch_creation(operation).unwrap(),
+            duplicate
+        );
+        assert_eq!(
+            reopened.load_text(duplicated_scene.scene.id).unwrap().0,
+            "The original manuscript text.\n"
+        );
+        assert_eq!(
+            reopened.load_content_unit_text(copied_body.id).unwrap().0,
+            "The section's own prose.\n"
+        );
+        let (_, changed_hash) = reopened.load_content_unit_text(copied_body.id).unwrap();
+        reopened
+            .save_content_unit_text(
+                copied_body.id,
+                Some(&changed_hash),
+                "Author changes after duplication.\n",
+            )
+            .unwrap();
+        assert!(reopened.undo_structural_batch_creation(operation).is_err());
+        assert_eq!(
+            reopened.load_content_unit_text(copied_body.id).unwrap().0,
+            "Author changes after duplication.\n",
+            "undo must refuse instead of hiding manuscript edits made after copying"
+        );
+        reopened.validate().unwrap();
     }
 
     #[test]
@@ -28278,7 +28621,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 72);
+        assert_eq!(version, 73);
     }
 
     #[test]
@@ -29572,7 +29915,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 72);
+        assert_eq!(version, 73);
     }
 
     #[test]
@@ -30480,7 +30823,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 72);
+        assert_eq!(version, 73);
     }
 
     #[test]

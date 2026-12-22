@@ -1330,7 +1330,7 @@ fn outline_duplicate_copies_a_structural_branch_through_the_production_pty() {
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(root.path())
-        .arg("duplicate-outline-branch")
+        .arg("duplicate-outline-branch-undo")
         .output()
         .expect("duplicate a structural branch through the production Linux PTY");
     assert!(

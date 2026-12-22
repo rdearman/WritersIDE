@@ -1,5 +1,35 @@
 # Beta 1 development handover — 22 December 2026
 
+## Current implementation increment — structural duplicate Undo/Redo
+
+The current worktree after pushed `50afada9` extends persistent structural
+history so a single duplicated Section/Chapter subtree can be undone and
+redone as one operation. The duplicate and its history snapshots are written
+in the same database transaction. History covers descendant structural rows,
+Scenes, and structural prose units. It records content hashes and placements;
+undo refuses to hide content edited after the duplicate. Schema migration 73
+adds prose-unit history and still creates a verified pre-upgrade backup for an
+existing schema-72 project.
+
+Verification: `cargo test --locked -p story-storage` passed 208/208 in 221.05
+seconds. The production PTY duplicates a populated Section including a
+Chapter prose unit, then uses actual Ctrl+Z and Ctrl+Y, saves/quits/reopens,
+and checks both copied and original manuscript content (1/1). The production
+25×3 Chapter/Scene generation + one-step Undo/Redo journey passes (1/1).
+Schema-73 backup migration passes; strict Clippy on storage, app and terminal,
+format, diff and PTY Python syntax checks pass. An initial storage run exposed
+two stale migration-fixture expectations and a pre-upgrade backup bound that
+excluded schema 73; these were corrected and the full storage suite reran
+green. Full critical gate and T4 have not been run after this source change;
+human acceptance is pending.
+
+This is partial structural-duplication history: top-level multi-selection
+still creates a separate history step per root, and structural copies rooted
+under Scenes are not journalled by this path. Atomic one-step history for
+mixed multi-selection and conversion remains outstanding. Alpha 197 predates
+this change. The exact working-tree changes are not yet committed at this
+handover entry.
+
 ## Current package and verification status — 22 December 2026
 
 Alpha UAT 197 is at `test-builds/alpha-uat-197-5e7100b`, built from pushed
