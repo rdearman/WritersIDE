@@ -6,16 +6,19 @@ and owned prose documents are grouped; Undo/Redo preserves identities and
 refuses after copied prose or placement changes. The base single-subtree
 history and schema-73 copied prose snapshots are in `50afada9`.
 
-Verification on `165d30e8`: grouped structural-history storage test, injected
+Verification on `c3b1cf5e`: grouped structural-history storage test, injected
 later-copy-failure app test, and actual mixed Section/Chapter/Section Outline
 copy/paste + Duplicate + single Ctrl+Z/Ctrl+Y + save/reopen PTY each pass 1/1;
 strict affected-crate Clippy passes. Base storage T3 passed 208/208 before
-the group follow-up. Human acceptance is pending. Multi-selected Scenes and
+the group follow-up. Full T3 reruns after grouping now pass: `story-storage`
+209/209 (216.91 seconds), `story-app` 100/100 (102.12 seconds). Human
+acceptance is pending. Multi-selected Scenes and
 mixed Scene/structural selections still do not share one Undo step; copy
 creation uses per-root transactions with recoverable rollback. No critical
 gate, T4 or package has run on the grouped-history working source; Alpha 197
 remains the latest package and its critical-gate limitation still applies.
-The grouped-history change is committed and pushed.
+The grouped-history change is committed and pushed; this T3 evidence is
+recorded in handover commit `3e7f9fb6` and its follow-up.
 
 The first full storage run after the migration exposed stale migration fixture
 expectations and a backup-bound bug excluding schema 73. Both causes were

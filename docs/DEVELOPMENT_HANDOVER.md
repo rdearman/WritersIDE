@@ -10,16 +10,14 @@ refuses to hide edited prose or changed descendants; Redo restores the same
 identities. Schema migration 73 adds prose-unit history and still creates a
 verified pre-upgrade backup for schema-72 projects.
 
-Verification on `165d30e8`: storage test
-`selected_structural_duplicates_share_one_undo_and_redo_operation` passes
-1/1; the injected later-copy-failure app test passes 1/1; and the production
-mixed Section/Chapter/Section copy/paste + Duplicate + Ctrl+Z/Ctrl+Y +
-save/reopen PTY passes 1/1. Strict Clippy for `story-storage`, `story-app`
-and terminal passes. The prior `50afada9` storage suite passed 208/208 in
-221.05 seconds and the single-branch PTY passed 1/1. No complete storage suite,
-critical gate or T4 has been run after `165d30e8`; human acceptance remains
-pending. The grouped-history implementation is committed and pushed as
-`c3b1cf5e`.
+Verification after `c3b1cf5e`: full `story-storage` T3 passes 209/209 in
+216.91 seconds; full `story-app` T3 passes 100/100 in 102.12 seconds. The
+focused grouped-history storage test, injected later-copy-failure app test,
+and production mixed Section/Chapter/Section copy/paste + Duplicate +
+Ctrl+Z/Ctrl+Y + save/reopen PTY each pass 1/1. Strict affected-crate Clippy,
+format and diff checks pass. The serial critical production gate and T4 have
+not been run after this change; human acceptance remains pending. Handover
+evidence is pushed in `3e7f9fb6`.
 
 Limitations: copy creation still uses per-root transactions with recoverable
 rollback if a later copy fails; grouped history applies only when all selected

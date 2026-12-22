@@ -35,9 +35,11 @@ same identities. The history merge refreshes root positions after sibling
 insertion and recalculates affected parent budgets. Storage test
 `selected_structural_duplicates_share_one_undo_and_redo_operation` passes;
 the production mixed Section/Chapter/Section Ctrl+C/V + Duplicate + one
-Ctrl+Z/Ctrl+Y + save/reopen workflow passes 1/1. The injected later-copy
-failure application test also passes, confirming earlier copies remain
-recoverable. Strict affected-crate Clippy passes. Copy creation still uses
+Ctrl+Z/Ctrl+Y + save/reopen workflow passes 1/1. After this change the full
+`story-storage` crate passes 209/209 (216.91 seconds); `story-app` passes
+100/100 (102.12 seconds). The injected later-copy-failure application test
+also passes, confirming earlier copies remain recoverable. Strict affected-
+crate Clippy passes. Copy creation still uses
 per-root transactions with recoverable rollback if a later copy fails;
 grouped history applies only to all-structural selections. Multi-selected
 Scene roots and mixed Scene/structural selections do not share one Undo step.
