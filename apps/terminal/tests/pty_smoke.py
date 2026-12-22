@@ -256,6 +256,7 @@ def main():
     )
     removal_dialogs = modes == ["removal-dialogs"]
     chapter_creation = modes == ["chapter-creation"]
+    story_clock = modes == ["story-clock"]
     split_document = modes == ["split-document"]
     merge_scenes = modes == ["merge-scenes"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
@@ -18132,6 +18133,50 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after outline insertion shortcuts")
             print("PTY outline shortcuts passed: chapter/section creation and a scene nested under the selected section.")
+            return
+
+        if story_clock:
+            wait_for_application_ready_for_navigation()
+            os.write(master, b"\x10Timeline\r")  # Command palette opens Timeline.
+            if not wait_for_workspace_title("Timeline", timeout=4.0):
+                raise AssertionError("the command palette did not open the Timeline workspace: " + repr(terminal_snapshot(output, 24, 80)))
+
+            def run_plot_command(label, arguments, expected):
+                open_global_menu_category("Analysis")
+                select_visible_menu_item(label)
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b": _",), timeout=2.0):
+                    raise AssertionError(f"{label} did not open its argument editor: " + repr(terminal_snapshot(output, 24, 80)))
+                os.write(master, arguments.encode("utf-8") + b"\r")
+                if not wait_for_screen_fragments((expected.encode("utf-8"),), timeout=4.0):
+                    raise AssertionError(f"{label} failed: " + repr(terminal_snapshot(output, 24, 80)))
+
+            run_plot_command("Set Story Start Date and Time", "1960-07-11 09:00", "Story calendar starts")
+            run_plot_command(
+                "Add or Edit Story Deadline",
+                "Four-day deadline | 1960-07-15 09:00",
+                "Saved story deadline",
+            )
+            run_plot_command(
+                "Edit Scene Chronology",
+                "1960-07-13 18:00 | 1960-07-14 02:00",
+                "Updated story-time bounds",
+            )
+            screen = "\n".join(terminal_snapshot(output, 24, 80))
+            if "1960-07-13 18:00" not in screen or "remaining 39h 0m" not in screen:
+                raise AssertionError("Timeline did not render the calendar scene and 39-hour story clock: " + repr(screen))
+            os.write(master, b"\x13")  # Ctrl+S persists project data.
+            read_for(0.5)
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("the chronology authoring workflow did not quit cleanly")
+            print("PTY story clock passed: menu configuration, selected-scene date editing, 39-hour deadline and clean save/exit.")
             return
 
         if structural_synopsis_display:

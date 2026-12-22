@@ -13312,3 +13312,13 @@ open/clean-exit, pane-prefix and diagnostic PTY smokes passed. T4 was not run;
 human acceptance is pending. The focused Grammar re-anchor unit and production
 workflow pass; ambiguity and multi-finding Undo/Redo remain open. Continue the
 pane/activity matrix from `docs/DEVELOPMENT_HANDOVER.md`.
+# 22 December 2026 — basic chronology increment (worktree)
+
+Gregorian fictional-calendar origin, per-book named deadlines, date-only
+whole-day bounds, exact countdown/expiry, Timeline rendering, Scene Metadata
+editing, and configurable Story time/Duration/Deadline Outliner columns are
+implemented over existing StoryTime and pane infrastructure. Chronology is
+still optional/default-off. Focused unit, persistence/backup, terminal and
+production PTY verification passes; strict Clippy and format checks pass.
+Human acceptance, the larger multi-pane chronology scenario and T4 remain open.
+This increment is not committed/pushed/package-qualified yet.

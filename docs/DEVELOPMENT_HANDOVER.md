@@ -1,5 +1,32 @@
 # Beta 1 development handover — 22 December 2026
 
+## Basic story chronology checkpoint — pending commit
+
+The current worktree adds Gregorian calendar mapping to the existing signed
+scene `StoryTime` axis, preserving the existing scene/event model and default
+off behavior. The Analysis menu exposes story origin, named deadlines and
+selected-scene chronology editing. The Outline/linked Scene Metadata inspector
+edits scene start and end; ISO date-only values stay bounded to the full day.
+Timeline and configurable Outliner columns show calendar intervals, exact
+duration and remaining/expired active deadline time. Clock values use fictional
+scene times only. Timeline and metadata remain normal pane views and do not
+change manuscript buffers.
+
+Verification on this worktree: story-core calendar tests 2/2, story-app
+chronology persistence/relocation/backup-restore 1/1, terminal story-clock and
+column test 1/1, Timeline ordering test 1/1, existing optional chronology test
+1/1, production UI PTY 1/1. `cargo check` and strict Clippy pass for story-core,
+story-app and terminal; formatting, Python syntax and `git diff --check` pass.
+No T4 was run and no human acceptance is claimed. Remaining acceptance coverage:
+the complete multi-pane novel scenario with flashback, multiple overnight
+scenes, undated and after-deadline scenes, Timeline editing while the manuscript
+has unsaved prose, and restored-backup UI review. The production PTY currently
+covers menu setup, Wednesday 18:00, 39h remaining, overnight duration and
+save/quit/reopen. Next: run the latest focused PTY after final source changes,
+commit and push this increment, add a focused UAT checklist/package, then
+continue the retained Beta 1 backlog. Alpha 198 remains the prior package until
+a new verified package is published.
+
 ## Alpha 198 package — exploratory, critical gate incomplete
 
 `test-builds/alpha-uat-198-2e59bfe` is the current package and

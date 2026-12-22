@@ -638,12 +638,25 @@ fn scrivener_chapter_title_template(
 /// Optional, per-book chronology behavior. Story-time fields remain stored even
 /// while the feature is disabled; disabling it only suppresses timeline analysis
 /// and any optional missing-time prompts.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChronologyPreferences {
     pub enabled: bool,
     pub prompt_for_missing_scene_time: bool,
     pub missing_scene_time_prompt_dismissed: bool,
+    /// Exact fictional-calendar anchor. Scene StoryTime ticks are relative to
+    /// this date and time; disabling chronology preserves this configuration.
+    pub calendar_origin: Option<story_core::StoryCalendarOrigin>,
+    pub deadlines: Vec<StoryDeadline>,
+    pub active_deadline: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StoryDeadline {
+    pub name: String,
+    /// Author-entered ISO calendar date/time, retained independently of the
+    /// current anchor so changing a book's start does not corrupt the value.
+    pub calendar_time: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1016,7 +1029,7 @@ fn import_unicode_feedback(
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 struct ChronologyPreferencesFile {
     version: u16,
     preferences: ChronologyPreferences,
@@ -2180,6 +2193,23 @@ impl WriterApp {
         Ok(file.preferences)
     }
     pub fn set_chronology_preferences(&mut self, preferences: ChronologyPreferences) -> Result<()> {
+        if preferences.active_deadline.as_ref().is_some_and(|name| {
+            !preferences
+                .deadlines
+                .iter()
+                .any(|deadline| &deadline.name == name)
+        }) {
+            return Err(AppError::Domain(
+                "active story deadline must name a configured deadline".into(),
+            ));
+        }
+        if preferences
+            .deadlines
+            .iter()
+            .any(|deadline| deadline.name.trim().is_empty())
+        {
+            return Err(AppError::Domain("story deadlines must have a name".into()));
+        }
         let file = ChronologyPreferencesFile {
             version: 1,
             preferences,
@@ -2194,6 +2224,35 @@ impl WriterApp {
                 .join(".writers-ide/chronology.toml"),
             source.as_bytes(),
         )
+    }
+
+    pub fn set_story_calendar_origin(
+        &mut self,
+        origin: story_core::StoryCalendarOrigin,
+    ) -> Result<()> {
+        let mut preferences = self.chronology_preferences()?;
+        preferences.calendar_origin = Some(origin);
+        preferences.enabled = true;
+        self.set_chronology_preferences(preferences)
+    }
+
+    pub fn set_story_deadline(&mut self, deadline: StoryDeadline) -> Result<()> {
+        let mut preferences = self.chronology_preferences()?;
+        if let Some(existing) = preferences
+            .deadlines
+            .iter_mut()
+            .find(|existing| existing.name == deadline.name)
+        {
+            *existing = deadline;
+        } else {
+            preferences.deadlines.push(deadline);
+            preferences.deadlines.sort_by(|a, b| a.name.cmp(&b.name));
+        }
+        if preferences.active_deadline.is_none() {
+            preferences.active_deadline =
+                preferences.deadlines.first().map(|item| item.name.clone());
+        }
+        self.set_chronology_preferences(preferences)
     }
     pub fn unicode_hygiene_policy(
         &self,
@@ -10020,8 +10079,15 @@ mod tests {
             enabled: true,
             prompt_for_missing_scene_time: true,
             missing_scene_time_prompt_dismissed: false,
+            calendar_origin: Some(StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap()),
+            deadlines: vec![StoryDeadline {
+                name: "Four-day deadline".into(),
+                calendar_time: "1960-07-15 09:00".into(),
+            }],
+            active_deadline: Some("Four-day deadline".into()),
         };
-        app.set_chronology_preferences(prompt_preferences).unwrap();
+        app.set_chronology_preferences(prompt_preferences.clone())
+            .unwrap();
         assert!(app.should_prompt_for_missing_scene_time(scene_id).unwrap());
         app.update_scene_story_time(scene_id, StoryTime::exact(60), StoryTime::exact(120))
             .unwrap();
@@ -10031,6 +10097,36 @@ mod tests {
 
         let app = WriterApp::open_project(&project).unwrap();
         assert_eq!(app.chronology_preferences().unwrap(), prompt_preferences);
+        let mut app = app;
+        app.set_chronology_preferences(ChronologyPreferences {
+            enabled: false,
+            ..prompt_preferences.clone()
+        })
+        .unwrap();
+        assert_eq!(
+            app.chronology_preferences().unwrap().calendar_origin,
+            prompt_preferences.calendar_origin
+        );
+        assert_eq!(
+            app.chronology_preferences().unwrap().deadlines,
+            prompt_preferences.deadlines
+        );
+        let archive = dir.path().join("chronology-backup.zip");
+        app.backup_project_archive(&archive).unwrap();
+        let restored = dir.path().join("Restored Novel");
+        WriterApp::restore_project_archive(&archive, &restored).unwrap();
+        let restored_app = WriterApp::open_project(&restored).unwrap();
+        assert_eq!(
+            restored_app.chronology_preferences().unwrap().deadlines,
+            prompt_preferences.deadlines
+        );
+        assert_eq!(
+            restored_app
+                .chronology_preferences()
+                .unwrap()
+                .calendar_origin,
+            prompt_preferences.calendar_origin
+        );
         drop(app);
 
         let relocated = dir.path().join("Relocated Novel");
@@ -10038,7 +10134,10 @@ mod tests {
         let reopened = WriterApp::open_project(&relocated).unwrap();
         assert_eq!(
             reopened.chronology_preferences().unwrap(),
-            prompt_preferences
+            ChronologyPreferences {
+                enabled: false,
+                ..prompt_preferences
+            }
         );
     }
 

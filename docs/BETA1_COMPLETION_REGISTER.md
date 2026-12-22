@@ -1,5 +1,35 @@
 # Beta 1 completion register
 
+## Basic story chronology increment — 22 December 2026
+
+Implementation is in the current uncommitted worktree pending its coherent
+commit. The existing signed `StoryTime` scene model remains authoritative;
+`StoryCalendarOrigin` maps Gregorian date/time values to its fictional ticks.
+Date-only input is represented as a bounded whole-day interval, not midnight.
+The existing Timeline keeps chronological ordering separate from manuscript
+placement, now renders calendar dates and exact scene duration, and shows an
+elapsed/active-deadline clock against the selected Timeline scene or an open
+manuscript scene in another pane. A configurable Outliner supports story time,
+scene duration and active-deadline columns. Scene chronology edits are
+available in the Selected Outline Item/linked Scene Metadata inspector and in
+the Analysis menu. Per-book story origin and named deadline configuration is
+saved in the existing chronology project file; backup/restore carries it.
+Chronology remains disabled by default and disabling it preserves all values.
+
+Focused evidence on this worktree: story-core calendar unit tests 2/2;
+story-app chronology save/reopen/relocation/backup-restore test 1/1; terminal
+story-clock + Outliner-column test 1/1; existing Timeline ordering test 1/1;
+existing optional chronology test 1/1; production terminal UI PTY
+`production_pty_story_clock_edits_calendar_chronology_and_reopens` 1/1;
+`cargo check -p story-app -p writers-ide-terminal`, strict Clippy for the
+affected crates, formatting, Python syntax and diff checks pass. No T4 was run.
+The production journey verifies the historical origin, named Friday deadline,
+Wednesday 18:00 scene, overnight duration, displayed 39 hours remaining,
+explicit save/quit/reopen and persisted scene/calendar data. The larger
+multi-pane acceptance scenario including flashback, undated and post-deadline
+scenes remains for expanded PTY/human verification. Human acceptance is
+pending; implementation and automated verification are separate from it.
+
 ## Alpha UAT 198 regression checkpoint — 22 December 2026
 
 Package: `test-builds/alpha-uat-198-2e59bfe`; source

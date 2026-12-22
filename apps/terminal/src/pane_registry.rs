@@ -790,6 +790,8 @@ pub(super) enum OutlinerColumn {
     Plotlines,
     Locations,
     StoryTime,
+    StoryDuration,
+    DeadlineRemaining,
     CustomMetadata,
     CustomMetadataField(story_core::FieldId),
 }
@@ -835,7 +837,7 @@ impl ScenePresentationSort {
 }
 
 impl OutlinerColumn {
-    pub(super) const ALL: [Self; 11] = [
+    pub(super) const ALL: [Self; 13] = [
         Self::Inclusion,
         Self::Status,
         Self::ActualWords,
@@ -846,6 +848,8 @@ impl OutlinerColumn {
         Self::Plotlines,
         Self::Locations,
         Self::StoryTime,
+        Self::StoryDuration,
+        Self::DeadlineRemaining,
         Self::CustomMetadata,
     ];
 
@@ -861,6 +865,8 @@ impl OutlinerColumn {
             Self::Plotlines => "Plotlines".into(),
             Self::Locations => "Locations".into(),
             Self::StoryTime => "Story time".into(),
+            Self::StoryDuration => "Scene duration".into(),
+            Self::DeadlineRemaining => "Deadline remaining".into(),
             Self::CustomMetadata => "Custom metadata".into(),
             Self::CustomMetadataField(_) => "Custom field".into(),
         }

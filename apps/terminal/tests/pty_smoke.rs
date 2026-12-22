@@ -15552,6 +15552,64 @@ fn nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_story_clock_edits_calendar_chronology_and_reopens() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Historical Story Clock");
+    let mut app = WriterApp::create_project(&project, "Historical Story Clock").unwrap();
+    let chapter = app.create_chapter(None, "Four Days", 0).unwrap();
+    let scene = app.create_scene(chapter, "Wednesday Station", 0).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("story-clock")
+        .output()
+        .expect("run chronology workflow in the production terminal");
+    assert!(
+        result.status.success(),
+        "story clock production PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let preferences = reopened.chronology_preferences().unwrap();
+    assert_eq!(
+        preferences.calendar_origin,
+        Some(story_core::StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap())
+    );
+    assert_eq!(
+        preferences.active_deadline.as_deref(),
+        Some("Four-day deadline")
+    );
+    let record = reopened.get_scene(scene).unwrap();
+    assert_eq!(
+        record.scene.start_time,
+        preferences
+            .calendar_origin
+            .unwrap()
+            .parse_time("1960-07-13 18:00")
+            .unwrap()
+    );
+    assert_eq!(
+        record.scene.end_time,
+        preferences
+            .calendar_origin
+            .unwrap()
+            .parse_time("1960-07-14 02:00")
+            .unwrap()
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn structural_synopsis_paragraphs_remain_visible_in_the_outline_inspector() {
     let _guard = lock_pty_test();
     use std::process::Command;

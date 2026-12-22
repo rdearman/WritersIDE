@@ -2050,7 +2050,15 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "window.close-buffer",
         "window.close-buffer-and-pane",
     ],
-    &["writing.stats", "analysis.export"],
+    &[
+        "writing.stats",
+        "analysis.export",
+        "chronology.settings",
+        "chronology.story-start",
+        "chronology.deadline",
+        "chronology.active-deadline",
+        "scene.edit-time",
+    ],
 ];
 
 const CHARACTER_MENU_COMMANDS: &[&str] = &[
@@ -5695,15 +5703,39 @@ fn command_registry() -> Vec<CommandSpec> {
             "chronology.settings",
             "Chronology Settings",
             "Enable optional story-time analysis and missing-date prompts for this book",
-            "Plot",
+            "Analysis",
             "chronology",
+            true,
+        ),
+        legacy_command(
+            "chronology.story-start",
+            "Set Story Start Date and Time",
+            "Set the fictional calendar origin as YYYY-MM-DD HH:MM",
+            "Analysis",
+            "story-clock-origin",
+            true,
+        ),
+        legacy_command(
+            "chronology.deadline",
+            "Add or Edit Story Deadline",
+            "Set a named fictional deadline as NAME | YYYY-MM-DD HH:MM",
+            "Analysis",
+            "story-clock-deadline",
+            true,
+        ),
+        legacy_command(
+            "chronology.active-deadline",
+            "Set Active Story Deadline",
+            "Choose the named deadline used by the Timeline story clock",
+            "Analysis",
+            "story-clock-active",
             true,
         ),
         legacy_command(
             "scene.edit-time",
             "Edit Scene Chronology",
-            "Set optional start and end story-time intervals for a scene",
-            "Plot",
+            "Set start/end dates or story-time intervals for the selected scene",
+            "Analysis",
             "scene-time-set",
             true,
         ),
@@ -33220,6 +33252,26 @@ impl AppState {
         };
     }
 
+    fn start_scene_chronology_edit(&mut self) {
+        let Some(scene_id) = selected_scene_for_focused_pane(self) else {
+            self.message = "Select a scene before editing chronology".into();
+            return;
+        };
+        let Ok(record) = self.app.get_scene(scene_id) else {
+            self.message = "The selected scene could not be loaded · chronology unchanged".into();
+            return;
+        };
+        self.mode = Some('C');
+        self.prompt = format!(
+            "{} | {}",
+            calendar_story_time(&self.app, record.scene.start_time),
+            calendar_story_time(&self.app, record.scene.end_time)
+        );
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
+        self.message = "Scene start | end · ISO YYYY-MM-DD or YYYY-MM-DD HH:MM · ? for unknown · Enter saves · Esc cancels".into();
+    }
+
     fn start_selected_outline_synopsis_edit(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(scene_id) = selected_scene_for_workspace(self) {
             let scene = self.app.get_scene(scene_id)?.scene;
@@ -33277,11 +33329,9 @@ impl AppState {
                 8 => self.start_scene_planning_edit('O', "outcome"),
                 9 => self.open_scene_character_picker()?,
                 10 => self.open_scene_plotline_association_picker()?,
+                11 => self.start_scene_chronology_edit(),
                 12 => self.open_scene_custom_metadata_picker(),
-                _ => {
-                    self.message =
-                        "Chronology is read-only in this panel; use Outline > Edit Metadata…".into()
-                }
+                _ => self.message = "Select a scene metadata field".into(),
             },
             Some(OutlineRow::Section { .. } | OutlineRow::Chapter { .. }) => match field {
                 0 => self.start_selected_outline_rename()?,
@@ -37752,6 +37802,34 @@ impl AppState {
             self.message = format!("Renamed document to ‘{}’", cmd.trim());
             return Ok(());
         }
+        if mode == Some('C') {
+            let Some(scene_id) = selected_scene_for_workspace(self) else {
+                self.message = "Select a scene in the Outline first · chronology unchanged".into();
+                return Ok(());
+            };
+            let Some((start, end)) = cmd.split_once('|') else {
+                self.message = "Enter start | end; chronology unchanged".into();
+                return Ok(());
+            };
+            let origin = self.app.chronology_preferences()?.calendar_origin;
+            let (start, end) = match (
+                parse_book_story_time(start.trim(), origin),
+                parse_book_story_time(end.trim(), origin),
+            ) {
+                (Ok(start), Ok(end)) => (start, end),
+                (Err(error), _) | (_, Err(error)) => {
+                    self.message = format!("Chronology unchanged: {error}");
+                    return Ok(());
+                }
+            };
+            self.app.update_scene_story_time(scene_id, start, end)?;
+            self.refresh()?;
+            self.select_scene_in_current_outliner(scene_id);
+            self.mode = None;
+            self.prompt.clear();
+            self.message = "Scene chronology saved; Timeline and story clock recalculated".into();
+            return Ok(());
+        }
         if matches!(mode, Some('T' | 'Y' | 'A' | 'G' | 'O' | 'Q')) {
             let Some(scene_id) = selected_scene_for_workspace(self) else {
                 self.message = "Select a scene in the Outline first · no scene was changed".into();
@@ -41322,6 +41400,62 @@ impl AppState {
             let status = parts.next().ok_or("missing issue status")?;
             self.app.set_issue_status(issue, status)?;
             self.message = format!("Updated issue {issue} to {status}");
+        } else if let Some(rest) = cmd.strip_prefix("story-clock-origin ") {
+            let fields = rest.split_whitespace().collect::<Vec<_>>();
+            if fields.len() != 2 {
+                return Err("use story-clock-origin YYYY-MM-DD HH:MM".into());
+            }
+            let date = fields[0].split('-').collect::<Vec<_>>();
+            let clock = fields[1].split(':').collect::<Vec<_>>();
+            if date.len() != 3 || clock.len() != 2 {
+                return Err("use story-clock-origin YYYY-MM-DD HH:MM".into());
+            }
+            let origin = story_core::StoryCalendarOrigin::new(
+                date[0].parse()?,
+                date[1].parse()?,
+                date[2].parse()?,
+                clock[0].parse()?,
+                clock[1].parse()?,
+            )?;
+            self.app.set_story_calendar_origin(origin)?;
+            self.message = format!(
+                "Story calendar starts at {}",
+                origin.format_time(story_core::StoryTime::exact(0))
+            );
+        } else if let Some(rest) = cmd.strip_prefix("story-clock-deadline ") {
+            let (name, calendar_time) = rest
+                .split_once('|')
+                .ok_or("use story-clock-deadline NAME | YYYY-MM-DD HH:MM")?;
+            let name = name.trim();
+            let calendar_time = calendar_time.trim();
+            if name.is_empty() {
+                return Err("deadline name cannot be empty".into());
+            }
+            let preferences = self.app.chronology_preferences()?;
+            let origin = preferences
+                .calendar_origin
+                .ok_or("set the story start date/time first")?;
+            if origin.parse_time(calendar_time)?.precision != story_core::TimePrecision::Exact {
+                return Err("deadlines require an exact YYYY-MM-DD HH:MM value".into());
+            }
+            self.app.set_story_deadline(story_app::StoryDeadline {
+                name: name.into(),
+                calendar_time: calendar_time.into(),
+            })?;
+            self.message = format!("Saved story deadline “{name}” at {calendar_time}");
+        } else if let Some(name) = cmd.strip_prefix("story-clock-active ") {
+            let mut preferences = self.app.chronology_preferences()?;
+            let name = name.trim();
+            if !preferences
+                .deadlines
+                .iter()
+                .any(|deadline| deadline.name == name)
+            {
+                return Err(format!("no configured story deadline named {name:?}").into());
+            }
+            preferences.active_deadline = Some(name.into());
+            self.app.set_chronology_preferences(preferences)?;
+            self.message = format!("Active story deadline: {name}");
         } else if let Some(rest) = cmd.strip_prefix("chronology ") {
             let mut preferences = self.app.chronology_preferences()?;
             match rest.trim() {
@@ -41374,14 +41508,30 @@ impl AppState {
             }
         } else if let Some(rest) = cmd.strip_prefix("scene-time-set ") {
             let fields = rest.split('|').map(str::trim).collect::<Vec<_>>();
-            if fields.len() != 3 || fields[0].is_empty() {
-                return Err("use scene-time-set SCENE-UUID | START | END".into());
-            }
-            let id = SceneId(fields[0].parse()?);
+            let (id, start, end) = match fields.as_slice() {
+                [start, end] => (
+                    self.focused_scene_id()
+                        .or_else(|| self.active_scene())
+                        .or_else(|| match timeline_items(&self.app).get(self.selected) {
+                            Some(TimelineItem::Scene(scene))
+                                if self.workspace == Workspace::Timeline =>
+                            {
+                                Some(scene.scene.id)
+                            }
+                            _ => None,
+                        })
+                        .ok_or("open or select a scene first")?,
+                    *start,
+                    *end,
+                ),
+                [id, start, end] if !id.is_empty() => (SceneId(id.parse()?), *start, *end),
+                _ => return Err("use scene-time-set START | END for the selected scene".into()),
+            };
+            let origin = self.app.chronology_preferences()?.calendar_origin;
             self.app.update_scene_story_time(
                 id,
-                parse_story_time_input(fields[1])?,
-                parse_story_time_input(fields[2])?,
+                parse_book_story_time(start, origin)?,
+                parse_book_story_time(end, origin)?,
             )?;
             self.message = format!("Updated story-time bounds for scene {id}");
         } else if let Some(rest) = cmd.strip_prefix("scene-time-boundaries ") {
@@ -50549,7 +50699,7 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
         }
     };
     format!(
-        "Scene: {}\nStatus: {} · {}\nWords: {} / {} planned\nPOV: {}\nLocations: {} → {}\nSynopsis: {}\nPurpose: {}\nGoal: {}\nOutcome: {}\nCharacters: {}\nPlots: {}\nChronology: {} → {}\nCustom metadata: {}\nEnter opens prose · Tab focuses fields · Enter edits the selected field",
+        "Scene: {}\nStatus: {} · {}\nWords: {} / {} planned\nPOV: {}\nLocations: {} → {}\nSynopsis: {}\nPurpose: {}\nGoal: {}\nOutcome: {}\nCharacters: {}\nPlots: {}\nChronology: {} → {} · duration {}\nCustom metadata: {}\nEnter opens prose · Tab focuses fields · Enter edits the selected field",
         scene.title,
         manuscript_status_label(scene.status, &statuses),
         if included { "Included" } else { "Excluded" },
@@ -50590,14 +50740,9 @@ fn selected_outline_detail_for_pane(state: &AppState, pane: &PaneState) -> Strin
                     .join(", "))
             })
             .unwrap_or_default(),
-        scene
-            .start_time
-            .nominal
-            .map_or_else(|| "—".into(), |time| time.to_string()),
-        scene
-            .end_time
-            .nominal
-            .map_or_else(|| "—".into(), |time| time.to_string()),
+        calendar_story_time(&state.app, scene.start_time),
+        calendar_story_time(&state.app, scene.end_time),
+        scene_duration_label(&scene),
         if custom_fields.is_empty() {
             "—".into()
         } else {
@@ -53077,28 +53222,18 @@ fn draw_registered_inactive_pane(
         {
             vec!["Chronology is disabled for this book · use `chronology on` to enable".into()]
         } else {
-            timeline_items(&state.app)
-                .into_iter()
-                .map(|item| match item {
-                    TimelineItem::Scene(scene) => format!(
-                        "Scene · {} → {} · {}",
-                        format_story_interval(scene.scene.start_time),
-                        format_story_interval(scene.scene.end_time),
-                        scene.scene.title
-                    ),
-                    TimelineItem::Event(event) => format!(
-                        "Event · {} → {} · {} · {}",
-                        format_story_interval(event.start),
-                        format_story_interval(event.end),
-                        event.title,
-                        event.source_time
-                    ),
-                })
-                .collect()
+            timeline_workspace_rows_for_state(state, pane.selected)
         };
+        let mut timeline_pane = pane.clone();
+        if rows
+            .first()
+            .is_some_and(|row| row.starts_with("Story clock"))
+        {
+            timeline_pane.selected = pane.selected.saturating_add(1);
+        }
         draw_registered_list_pane(
             f,
-            pane,
+            &timeline_pane,
             pane_area,
             number,
             Workspace::Timeline.pane_title(),
@@ -54100,6 +54235,10 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             if character_matrix_focused {
                 draw_character_relationship_matrix(f, body[0], s);
             } else {
+                let timeline_has_clock = s.workspace == Workspace::Timeline
+                    && workspace_rows
+                        .first()
+                        .is_some_and(|row| row.starts_with("Story clock"));
                 let items = workspace_rows
                     .into_iter()
                     .map(ListItem::new)
@@ -54108,6 +54247,8 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     s.revision_index
                 } else if s.workspace == Workspace::Research && s.proposal_review_active {
                     s.proposal_review_index
+                } else if timeline_has_clock {
+                    s.selected.saturating_add(1)
                 } else {
                     s.selected
                 };
@@ -58196,15 +58337,16 @@ fn timeline_reference_text(app: &WriterApp) -> String {
         .into_iter()
         .map(|item| match item {
             TimelineItem::Scene(scene) => format!(
-                "Scene · {} → {} · {}",
-                format_story_interval(scene.scene.start_time),
-                format_story_interval(scene.scene.end_time),
+                "Scene · {} → {} · duration {} · {}",
+                calendar_story_time(app, scene.scene.start_time),
+                calendar_story_time(app, scene.scene.end_time),
+                scene_duration_label(&scene.scene),
                 scene.scene.title
             ),
             TimelineItem::Event(event) => format!(
                 "Event · {} → {} · {} · {}",
-                format_story_interval(event.start),
-                format_story_interval(event.end),
+                calendar_story_time(app, event.start),
+                calendar_story_time(app, event.end),
                 event.title,
                 event.source_time
             ),
@@ -65278,6 +65420,19 @@ fn parse_story_time_input(
     Ok(StoryTime::exact(value.parse()?))
 }
 
+fn parse_book_story_time(
+    value: &str,
+    origin: Option<story_core::StoryCalendarOrigin>,
+) -> Result<story_core::StoryTime, Box<dyn std::error::Error>> {
+    if value.trim().as_bytes().get(4) == Some(&b'-') {
+        return origin
+            .ok_or("set a story start date/time before entering calendar dates")?
+            .parse_time(value)
+            .map_err(Into::into);
+    }
+    parse_story_time_input(value)
+}
+
 fn parse_interval_boundary(
     value: &str,
 ) -> Result<story_core::IntervalBoundary, Box<dyn std::error::Error>> {
@@ -65441,6 +65596,202 @@ fn timeline_items(app: &WriterApp) -> Vec<TimelineItem> {
             ))
     });
     items
+}
+
+fn calendar_story_time(app: &WriterApp, value: story_core::StoryTime) -> String {
+    app.chronology_preferences()
+        .ok()
+        .and_then(|preferences| preferences.calendar_origin)
+        .map(|origin| origin.format_time(value))
+        .unwrap_or_else(|| format_story_interval(value))
+}
+
+fn scene_duration_label(scene: &story_core::Scene) -> String {
+    if scene.start_time.precision != story_core::TimePrecision::Exact
+        || scene.end_time.precision != story_core::TimePrecision::Exact
+    {
+        return "duration unknown (date/time is approximate or missing)".into();
+    }
+    let Some(seconds) = scene
+        .start_time
+        .nominal
+        .zip(scene.end_time.nominal)
+        .and_then(|(start, end)| end.checked_sub(start))
+    else {
+        return "duration unknown".into();
+    };
+    if seconds < 0 {
+        return "invalid interval (end before start)".into();
+    }
+    let days = seconds / 86_400;
+    let hours = seconds % 86_400 / 3_600;
+    let minutes = seconds % 3_600 / 60;
+    if days > 0 {
+        format!("{days}d {hours}h {minutes}m")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else {
+        format!("{minutes}m")
+    }
+}
+
+fn story_clock_text(app: &WriterApp, scene_id: Option<SceneId>) -> String {
+    let Ok(preferences) = app.chronology_preferences() else {
+        return "Story clock unavailable".into();
+    };
+    if !preferences.enabled {
+        return "Story clock off".into();
+    }
+    let Some(origin) = preferences.calendar_origin else {
+        return "Story clock: set a story start date/time".into();
+    };
+    let Some(scene_id) = scene_id else {
+        return "Story clock: select a dated scene".into();
+    };
+    let Ok(scene) = app.get_scene(scene_id) else {
+        return "Story clock: selected scene unavailable".into();
+    };
+    if scene.scene.start_time.precision != story_core::TimePrecision::Exact {
+        return format!("Story clock · {} · elapsed time unknown", scene.scene.title);
+    }
+    let Some(elapsed) = scene.scene.start_time.nominal else {
+        return format!("Story clock · {} · elapsed time unknown", scene.scene.title);
+    };
+    let elapsed_text = if elapsed < 0 {
+        format!(
+            "{} before story start",
+            origin.format_time(scene.scene.start_time)
+        )
+    } else {
+        format!("elapsed {}h {}m", elapsed / 3_600, elapsed % 3_600 / 60)
+    };
+    let Some(deadline_name) = preferences.active_deadline else {
+        return format!("Story clock · {elapsed_text} · no active deadline");
+    };
+    let Some(deadline) = preferences
+        .deadlines
+        .iter()
+        .find(|item| item.name == deadline_name)
+    else {
+        return format!("Story clock · {elapsed_text} · active deadline unavailable");
+    };
+    let Ok(deadline_time) = origin.parse_time(&deadline.calendar_time) else {
+        return format!(
+            "Story clock · {elapsed_text} · {} deadline is invalid",
+            deadline.name
+        );
+    };
+    if deadline_time.precision != story_core::TimePrecision::Exact {
+        return format!(
+            "Story clock · {elapsed_text} · {} remaining time unknown",
+            deadline.name
+        );
+    }
+    let Some(deadline_tick) = deadline_time.nominal else {
+        return format!(
+            "Story clock · {elapsed_text} · {} remaining time unknown",
+            deadline.name
+        );
+    };
+    let Some(difference) = deadline_tick.checked_sub(elapsed) else {
+        return format!(
+            "Story clock · {elapsed_text} · {} remaining time outside supported range",
+            deadline.name
+        );
+    };
+    if difference < 0 {
+        format!(
+            "Story clock · {elapsed_text} · {} expired {}h {}m ago",
+            deadline.name,
+            -difference / 3_600,
+            -difference % 3_600 / 60
+        )
+    } else {
+        format!(
+            "Story clock · {elapsed_text} · {} remaining {}h {}m",
+            deadline.name,
+            difference / 3_600,
+            difference % 3_600 / 60
+        )
+    }
+}
+
+#[cfg(test)]
+fn timeline_workspace_rows(app: &WriterApp, selected: usize) -> Vec<String> {
+    let items = timeline_items(app);
+    let active_scene = match items.get(selected) {
+        Some(TimelineItem::Scene(scene)) => Some(scene.scene.id),
+        _ => None,
+    };
+    timeline_workspace_rows_with_scene(app, items, active_scene)
+}
+
+fn timeline_workspace_rows_for_state(state: &AppState, selected: usize) -> Vec<String> {
+    let items = timeline_items(&state.app);
+    let editor_scene = state
+        .pane_states
+        .get(state.pane_states.focused_id())
+        .filter(|pane| pane.workspace == Workspace::Editor)
+        .and_then(|pane| state.scene_id_for_pane(pane.pane_id))
+        .or_else(|| {
+            state
+                .pane_states
+                .preferred_other_pane_id
+                .and_then(|pane_id| state.pane_states.get(pane_id))
+                .filter(|pane| pane.workspace == Workspace::Editor)
+                .and_then(|pane| state.scene_id_for_pane(pane.pane_id))
+        })
+        .or_else(|| {
+            state
+                .pane_states
+                .panes
+                .iter()
+                .filter(|pane| pane.workspace == Workspace::Editor)
+                .find_map(|pane| state.scene_id_for_pane(pane.pane_id))
+        });
+    let selected_scene = match items.get(selected) {
+        Some(TimelineItem::Scene(scene)) => Some(scene.scene.id),
+        _ => None,
+    };
+    timeline_workspace_rows_with_scene(&state.app, items, editor_scene.or(selected_scene))
+}
+
+fn timeline_workspace_rows_with_scene(
+    app: &WriterApp,
+    items: Vec<TimelineItem>,
+    active_scene: Option<SceneId>,
+) -> Vec<String> {
+    let mut rows = vec![story_clock_text(app, active_scene)];
+    rows.extend(items.into_iter().map(|item| match item {
+        TimelineItem::Scene(scene) => format!(
+            "Scene · {} → {} · duration {} · {}",
+            calendar_story_time(app, scene.scene.start_time),
+            calendar_story_time(app, scene.scene.end_time),
+            scene_duration_label(&scene.scene),
+            scene.scene.title
+        ),
+        TimelineItem::Event(event) => format!(
+            "Event · {} → {} · {} · {}",
+            calendar_story_time(app, event.start),
+            calendar_story_time(app, event.end),
+            event.title,
+            event.source_time
+        ),
+    }));
+    rows
+}
+
+fn workspace_selectable_count(state: &AppState) -> usize {
+    if state.workspace == Workspace::Timeline
+        && state
+            .app
+            .chronology_preferences()
+            .is_ok_and(|preferences| preferences.enabled)
+    {
+        timeline_items(&state.app).len()
+    } else {
+        workspace_items(state).len()
+    }
 }
 
 fn next_list_selection(selected: usize, item_count: usize) -> usize {
@@ -66734,6 +67085,8 @@ fn outline_scene_column_suffix(
                 | OutlinerColumn::Plotlines
                 | OutlinerColumn::Locations
                 | OutlinerColumn::StoryTime
+                | OutlinerColumn::StoryDuration
+                | OutlinerColumn::DeadlineRemaining
                 | OutlinerColumn::CustomMetadata
                 | OutlinerColumn::CustomMetadataField(_)
         )
@@ -66852,9 +67205,28 @@ fn outline_scene_column_suffix(
             OutlinerColumn::StoryTime,
             format!(
                 "Story time {} → {}",
-                format_story_interval(scene.start_time),
-                format_story_interval(scene.end_time)
+                calendar_story_time(&state.app, scene.start_time),
+                calendar_story_time(&state.app, scene.end_time)
             ),
+        ));
+    }
+    if columns.contains(&OutlinerColumn::StoryDuration) {
+        values.push((
+            OutlinerColumn::StoryDuration,
+            format!("Duration {}", scene_duration_label(&scene)),
+        ));
+    }
+    if columns.contains(&OutlinerColumn::DeadlineRemaining) {
+        let summary = story_clock_text(&state.app, Some(scene_id));
+        let remaining = summary
+            .split(" · ")
+            .find(|part| {
+                part.contains("remaining") || part.contains("expired") || part.contains("unknown")
+            })
+            .unwrap_or("deadline unavailable");
+        values.push((
+            OutlinerColumn::DeadlineRemaining,
+            format!("Deadline {remaining}"),
         ));
     }
     if columns.contains(&OutlinerColumn::CustomMetadata)
@@ -67873,24 +68245,7 @@ fn workspace_items(s: &AppState) -> Vec<String> {
             {
                 vec!["Chronology is disabled for this book · use `chronology on` to enable".into()]
             } else {
-                timeline_items(&s.app)
-                    .into_iter()
-                    .map(|item| match item {
-                        TimelineItem::Scene(scene) => format!(
-                            "Scene · {} → {} · {}",
-                            format_story_interval(scene.scene.start_time),
-                            format_story_interval(scene.scene.end_time),
-                            scene.scene.title
-                        ),
-                        TimelineItem::Event(event) => format!(
-                            "Event · {} → {} · {} · {}",
-                            format_story_interval(event.start),
-                            format_story_interval(event.end),
-                            event.title,
-                            event.source_time
-                        ),
-                    })
-                    .collect()
+                timeline_workspace_rows_for_state(s, s.selected)
             }
         }
         Workspace::Analytics => analytics_workspace_items(s, s.focused_registered_pane()),
@@ -76480,7 +76835,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     .focused_registered_pane()
                     .is_some_and(|pane| pane.outline_detail_focused) =>
         {
-            s.selected = next_list_selection(s.selected, workspace_items(s).len());
+            s.selected = next_list_selection(s.selected, workspace_selectable_count(s));
         }
         KeyCode::Enter if s.workspace == Workspace::Revisions => {
             if let Some((scene, snapshot)) = revision_items(s).get(s.revision_index) {
@@ -114037,6 +114392,92 @@ mod tests {
         assert_eq!(parse_story_time_input("~6,2,8").unwrap().nominal, Some(6));
         assert!(parse_story_time_input("~6,8,2").is_err());
         assert!(parse_story_time_input("not-a-tick").is_err());
+    }
+
+    #[test]
+    fn story_clock_uses_fictional_calendar_and_timeline_edits_persist() {
+        let dir = tempfile::tempdir().unwrap();
+        let project_path = dir.path().join("Historical Novel");
+        let mut app = WriterApp::create_project(&project_path, "Historical Novel").unwrap();
+        let chapter = app.create_chapter(None, "Wednesday", 0).unwrap();
+        let scene = app.create_scene(chapter, "Station", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.switch(Workspace::Outline);
+        state.selected = outline_rows(&state)
+            .iter()
+            .position(|row| *row == OutlineRow::Scene(scene))
+            .unwrap();
+        state
+            .execute_legacy_palette_command("story-clock-origin 1960-07-11 09:00")
+            .unwrap();
+        state
+            .execute_legacy_palette_command(
+                "story-clock-deadline Four-day deadline | 1960-07-15 09:00",
+            )
+            .unwrap();
+        state
+            .execute_legacy_palette_command("scene-time-set 1960-07-13 18:00 | 1960-07-14 02:00")
+            .unwrap();
+        let rows = timeline_workspace_rows(&state.app, 0);
+        assert!(rows[0].contains("remaining 39h 0m"), "{rows:?}");
+        assert!(rows[1].contains("1960-07-13 18:00"), "{rows:?}");
+        assert!(rows[1].contains("8h 0m"), "{rows:?}");
+        state.outliner_columns = vec![
+            OutlinerColumn::Inclusion,
+            OutlinerColumn::StoryTime,
+            OutlinerColumn::StoryDuration,
+            OutlinerColumn::DeadlineRemaining,
+        ];
+        let column_values =
+            outline_scene_column_suffix(&state, scene, &state.outliner_columns, &[]);
+        assert!(
+            column_values.contains("1960-07-13 18:00"),
+            "{column_values}"
+        );
+        assert!(column_values.contains("Duration 8h 0m"), "{column_values}");
+        assert!(
+            column_values.contains("remaining 39h 0m"),
+            "{column_values}"
+        );
+        state
+            .execute_legacy_palette_command(&format!(
+                "scene-time-set {scene} | 1960-07-15 10:00 | 1960-07-15 11:00"
+            ))
+            .unwrap();
+        assert!(timeline_workspace_rows(&state.app, 0)[0].contains("expired 1h 0m ago"));
+        state
+            .execute_legacy_palette_command(&format!(
+                "scene-time-set {scene} | 1960-07-12 | 1960-07-13"
+            ))
+            .unwrap();
+        assert!(timeline_workspace_rows(&state.app, 0)[1].contains("23:59"));
+        let preferences = state.app.chronology_preferences().unwrap();
+        state
+            .app
+            .set_chronology_preferences(story_app::ChronologyPreferences {
+                enabled: false,
+                ..preferences.clone()
+            })
+            .unwrap();
+        assert_eq!(
+            state.app.chronology_preferences().unwrap().deadlines,
+            preferences.deadlines
+        );
+        drop(state);
+        let reopened = WriterApp::open_project(&project_path).unwrap();
+        let prefs = reopened.chronology_preferences().unwrap();
+        assert!(!prefs.enabled);
+        assert_eq!(prefs.active_deadline.as_deref(), Some("Four-day deadline"));
+        assert_eq!(
+            reopened
+                .get_scene(scene)
+                .unwrap()
+                .scene
+                .start_time
+                .precision,
+            story_core::TimePrecision::Bounded
+        );
     }
 
     #[test]

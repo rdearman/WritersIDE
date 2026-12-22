@@ -11,3 +11,4 @@ unicode-normalization.workspace = true
 regex.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+time.workspace = true

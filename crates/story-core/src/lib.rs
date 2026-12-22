@@ -1514,6 +1514,176 @@ pub enum TimePrecision {
 }
 pub const STORY_TICKS_PER_DAY: i64 = 86_400;
 
+/// Calendar interpretation for a book's fictional story-time axis. Tick zero
+/// is the exact configured origin; dates without a clock time remain a full
+/// day interval and are never silently interpreted as midnight.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StoryCalendarOrigin {
+    pub year: i32,
+    pub month: u8,
+    pub day: u8,
+    pub second_of_day: u32,
+}
+
+impl StoryCalendarOrigin {
+    pub fn new(year: i32, month: u8, day: u8, hour: u8, minute: u8) -> Result<Self, String> {
+        let month = time::Month::try_from(month).map_err(|_| "month must be 1–12")?;
+        time::Date::from_calendar_date(year, month, day)
+            .map_err(|error| format!("invalid calendar date: {error}"))?;
+        if hour > 23 || minute > 59 {
+            return Err("time must be between 00:00 and 23:59".into());
+        }
+        Ok(Self {
+            year,
+            month: month as u8,
+            day,
+            second_of_day: u32::from(hour) * 3_600 + u32::from(minute) * 60,
+        })
+    }
+
+    /// Convert ISO `YYYY-MM-DD` or `YYYY-MM-DD HH:MM` to fictional ticks.
+    /// Date-only values become bounded whole-day intervals.
+    pub fn parse_time(self, input: &str) -> Result<StoryTime, String> {
+        if self.second_of_day >= STORY_TICKS_PER_DAY as u32 {
+            return Err("calendar origin time is outside the day".into());
+        }
+        let (date, clock) = input.trim().split_once(' ').unwrap_or((input.trim(), ""));
+        let fields = date.split('-').collect::<Vec<_>>();
+        if fields.len() != 3 {
+            return Err("use YYYY-MM-DD or YYYY-MM-DD HH:MM".into());
+        }
+        let year: i32 = fields[0].parse().map_err(|_| "invalid year")?;
+        let month_num: u8 = fields[1].parse().map_err(|_| "invalid month")?;
+        let day: u8 = fields[2].parse().map_err(|_| "invalid day")?;
+        let month = time::Month::try_from(month_num).map_err(|_| "month must be 1–12")?;
+        let date = time::Date::from_calendar_date(year, month, day)
+            .map_err(|error| format!("invalid calendar date: {error}"))?;
+        let origin_date = time::Date::from_calendar_date(
+            self.year,
+            time::Month::try_from(self.month).map_err(|_| "invalid calendar origin")?,
+            self.day,
+        )
+        .map_err(|error| format!("invalid calendar origin: {error}"))?;
+        let days = i64::from(date.to_julian_day()) - i64::from(origin_date.to_julian_day());
+        let base = days
+            .checked_mul(STORY_TICKS_PER_DAY)
+            .and_then(|tick| tick.checked_sub(i64::from(self.second_of_day)))
+            .ok_or("calendar time is outside the supported range")?;
+        if clock.is_empty() {
+            let end = base
+                .checked_add(STORY_TICKS_PER_DAY - 1)
+                .ok_or("calendar date is outside the supported range")?;
+            return Ok(StoryTime {
+                nominal: None,
+                lower: Some(base),
+                upper: Some(end),
+                precision: TimePrecision::Bounded,
+            });
+        }
+        let (hour, minute) = clock.split_once(':').ok_or("time must be HH:MM")?;
+        let hour: u8 = hour.parse().map_err(|_| "invalid hour")?;
+        let minute: u8 = minute.parse().map_err(|_| "invalid minute")?;
+        if hour > 23 || minute > 59 {
+            return Err("time must be between 00:00 and 23:59".into());
+        }
+        let tick = base
+            .checked_add(i64::from(hour) * 3_600 + i64::from(minute) * 60)
+            .ok_or("calendar time is outside the supported range")?;
+        Ok(StoryTime::exact(tick))
+    }
+
+    pub fn format_time(self, story_time: StoryTime) -> String {
+        let render = |tick: i64| {
+            let date = time::Date::from_calendar_date(
+                self.year,
+                time::Month::try_from(self.month).ok()?,
+                self.day,
+            )
+            .ok()?;
+            let absolute = i64::from(date.to_julian_day())
+                .checked_mul(STORY_TICKS_PER_DAY)?
+                .checked_add(i64::from(self.second_of_day))?
+                .checked_add(tick)?;
+            let days = absolute.div_euclid(STORY_TICKS_PER_DAY);
+            let seconds = absolute.rem_euclid(STORY_TICKS_PER_DAY);
+            let date = time::Date::from_julian_day(i32::try_from(days).ok()?).ok()?;
+            Some(format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}",
+                date.year(),
+                date.month() as u8,
+                date.day(),
+                seconds / 3_600,
+                seconds % 3_600 / 60
+            ))
+        };
+        match story_time.precision {
+            TimePrecision::Exact => story_time
+                .nominal
+                .and_then(render)
+                .unwrap_or_else(|| "unknown".into()),
+            TimePrecision::Approximate => {
+                let nominal = story_time.nominal.and_then(render);
+                match (
+                    nominal,
+                    story_time.lower.and_then(render),
+                    story_time.upper.and_then(render),
+                ) {
+                    (Some(value), Some(lower), Some(upper)) => {
+                        format!("~{value} [{lower}–{upper}]")
+                    }
+                    (Some(value), _, _) => format!("~{value}"),
+                    _ => "approximate".into(),
+                }
+            }
+            TimePrecision::Bounded => match (
+                story_time.lower.and_then(render),
+                story_time.upper.and_then(render),
+            ) {
+                (Some(a), Some(b)) => format!("{a} – {b}"),
+                (Some(a), None) => format!("after {a}"),
+                (None, Some(b)) => format!("before {b}"),
+                _ => "bounded/unknown".into(),
+            },
+            TimePrecision::Unknown => "undated".into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod story_calendar_tests {
+    use super::*;
+
+    #[test]
+    fn calendar_conversion_handles_deadline_flashback_overnight_and_unknown_precision() {
+        let origin = StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap();
+        let wednesday = origin.parse_time("1960-07-13 18:00").unwrap();
+        let deadline = origin.parse_time("1960-07-15 09:00").unwrap();
+        assert_eq!(
+            deadline.nominal.unwrap() - wednesday.nominal.unwrap(),
+            39 * 3_600
+        );
+        let flashback = origin.parse_time("1958-01-01 12:30").unwrap();
+        assert!(flashback.nominal.unwrap() < 0);
+        let date_only = origin.parse_time("1960-07-12").unwrap();
+        assert_eq!(date_only.precision, TimePrecision::Bounded);
+        assert_eq!(date_only.nominal, None);
+        assert_eq!(date_only.upper.unwrap() - date_only.lower.unwrap(), 86_399);
+        assert_eq!(
+            origin.format_time(date_only),
+            "1960-07-12 00:00 – 1960-07-12 23:59"
+        );
+        assert_eq!(origin.format_time(StoryTime::unknown()), "undated");
+    }
+
+    #[test]
+    fn calendar_conversion_validates_leap_dates_and_clock_values() {
+        let origin = StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap();
+        assert!(origin.parse_time("1960-02-29 23:59").is_ok());
+        assert!(origin.parse_time("1961-02-29").is_err());
+        assert!(origin.parse_time("1960-07-12 24:00").is_err());
+    }
+}
+
 /// Story epoch is project-defined; each tick is one second. Unknown is not tick zero.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StoryTime {
