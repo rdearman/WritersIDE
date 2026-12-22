@@ -14,14 +14,21 @@ expectation was corrected as well.
 
 Verification: chronology production PTY 1/1 (48.70 s); story-clock unit
 1/1 (15.44 s); strict terminal Clippy, `cargo fmt --all -- --check`, Python
-syntax and `git diff --check` pass. Alpha 200 remains the current package and
-does not contain this commit. Alpha 198 is preserved at
-`test-builds/alpha-uat-198-2e59bfe`; its exact-source checksums pass and its
-manifest accurately records the incomplete critical gate. Next: package the
-new pushed checkpoint with the existing exploratory-package allowance if the
-known critical gate fails, preserve exact logs, then continue the outstanding
-selected-outline collective-operation work. Do not claim P0 backup/exit
-qualification, T4 or human acceptance from these focused tests.
+syntax and `git diff --check` pass. Alpha 200 predates this commit. Alpha 201
+is now packaged at
+`test-builds/alpha-uat-201-3fa46cf` from exact commit
+`3fa46cf883977faee215a79cca5abc6c2fcdb0dd`; `current-test` points to it. The
+34-workflow critical gate failed at
+`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`,
+so the package is exploratory, not release-qualified. Its release build,
+sample integrity, launch/open/clean-exit, diagnostic, pane, prefix, relocation
+and checksum checks passed. Full T4 was not run. Human acceptance is pending.
+Alpha 198's exact source and verification evidence are preserved without
+retaining its binary package at
+`test-builds/preserved-uat-data/alpha-uat-198-2e59bfe/evidence/`; its
+writable-project/preference data are preserved separately. Next: continue the
+outstanding selected-Outline collective-operation work. Do not claim P0
+backup/exit qualification from this failed gate.
 
 ## Historical Alpha 199 / basic story chronology checkpoint — source dee3a007
 

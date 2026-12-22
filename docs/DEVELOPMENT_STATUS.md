@@ -1,3 +1,27 @@
+# 22 December 2026 — Alpha UAT 201 packaged; exploratory gate failed
+
+Alpha 201 is `test-builds/alpha-uat-201-3fa46cf`; `current-test` points to it.
+Exact pushed source is `3fa46cf883977faee215a79cca5abc6c2fcdb0dd`. The package
+contains the split-pane chronology correction: an unsaved manuscript remains
+visible in pane 1 while Timeline is open in pane 2 with `remaining 39h`.
+Focused chronology unit and production PTY pass (1/1 each); formatting,
+strict terminal Clippy, Python syntax and diff checks pass.
+
+The 34-workflow critical production gate failed at
+`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`:
+the PTY did not observe the expected failed-backup choices after the close
+command. Alpha 201 is explicitly exploratory; T4 was not run, the P0 project
+close/backup blocker remains open and human acceptance is pending. Release
+build, synthetic sample integrity, launch/open/clean-exit, diagnostic, pane,
+prefix and checksum/relocation checks passed. See package manifest, log and
+checklist for exact evidence.
+
+Alpha 198's runnable package was safely retired by the three-package policy
+after Alpha 201 verified. Its exact source revision and verification log are
+preserved separately at
+`test-builds/preserved-uat-data/alpha-uat-198-2e59bfe/evidence/`; writable
+project/preferences data remain in the sibling preserved-data directory.
+
 # 22 December 2026 — Alpha UAT 200 delivered; exploratory gate failed
 
 Alpha 200 is published at `test-builds/alpha-uat-200-46e8898`; source commit

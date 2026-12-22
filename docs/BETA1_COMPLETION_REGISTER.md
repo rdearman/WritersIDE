@@ -47,9 +47,12 @@ exact prose. The test helper now recognises a workspace title in any pane on
 the shared heading row; an old active-deadline assertion was corrected to the
 fixture's actual name. Production PTY passes 1/1 (48.70s); chronology unit
 passes 1/1 (15.44s), strict terminal Clippy, formatting, Python syntax and
-diff checks pass. Commit is pushed. Alpha 200 predates this correction; a new
-package and human acceptance are pending. This does not qualify the P0
-backup/exit workflow or the full release gate.
+diff checks pass. Commit is pushed. Alpha 201 contains this correction, but
+its 34-workflow critical gate failed at the project-close backup conflict
+workflow. Package release build, synthetic samples, launch/open/clean-exit,
+diagnostic, pane, prefix, relocation and checksum checks passed. Full T4 and
+human acceptance are pending. This does not qualify the P0 backup/exit
+workflow; see the exact package failure log.
 
 ## Alpha UAT 198 regression checkpoint — 22 December 2026
 
