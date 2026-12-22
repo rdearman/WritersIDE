@@ -40,6 +40,17 @@ Release build, sample database integrity, launch/sample-open/clean-exit,
 diagnostic/prefix smoke, relocation and package checksums passed. Full T4 not
 run; P0 human acceptance remains open.
 
+**Critical-gate workflow 7 follow-up:** The Alpha 207 pane failure was a
+production-PTY synchronization defect, not reproduced application behavior.
+After Enter, the test immediately accepted the Outline pane that was already
+visible before the command, then inspected a still-rendered Buffer menu and
+reported the Scratch pane as unclosed. The test now waits for the Buffer menu
+to disappear, then waits for the Scratch pane to disappear and verifies the
+Outline remains. The exact production journey passes 1/1 in 151.83 seconds.
+This targeted test correction does not retroactively change Alpha 207's
+failed immutable gate log. The complete critical gate has not been rerun on
+the corrected test revision; no green gate or T4 is claimed.
+
 ## Scene Metadata chronology edit dispatch — current correction
 
 Scene Metadata's chronology prompt previously used the same internal mode

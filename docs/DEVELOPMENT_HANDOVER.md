@@ -37,6 +37,15 @@ the explicit choices, but the host/filesystem may still keep its blocked
 worker/process in D state until I/O returns. Keep the original diagnostics
 when reporting such a wait.
 
+**Post-package regression harness correction:** The Alpha 207 critical gate's
+workflow 7 had checked for a still-visible Scratch title immediately after
+Enter without waiting for the Buffer menu to redraw; its Outline-preservation
+check was already true before the close command. The harness now waits for
+menu dismissal, then Scratch-title disappearance, and finally confirms the
+independent Outline. The exact workflow passes 1/1 (151.83 s). Alpha 207's
+immutable gate remains failed as published; the full critical gate has not
+been rerun on this harness correction.
+
 ## Current UAT checkpoint — Alpha 206 (previous)
 
 Alpha 206 was published at `test-builds/alpha-uat-206-85b8f0b` from exact

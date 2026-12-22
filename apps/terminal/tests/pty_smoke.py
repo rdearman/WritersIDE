@@ -6301,13 +6301,21 @@ def main():
             view_menu = open_global_menu_category("Buffer")
             select_visible_menu_item("Close Buffer and Pane")
             os.write(master, b"\r")
+            if not wait_for_screen_absence(b"Buffer \xc2\xb7 actions", timeout=3.0):
+                raise AssertionError(
+                    "Close Buffer and Pane did not leave the Buffer menu; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_screen_absence(b"Scratch buffer", timeout=3.0):
+                raise AssertionError(
+                    "Close Buffer and Pane left its pane visible; rendered screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError("Close Buffer and Pane did not preserve the other Outline view")
-            if any(
-                "Scratch buffer" in row
-                for row in terminal_snapshot(output, screen_rows, screen_columns)
-            ):
-                raise AssertionError("Close Buffer and Pane left its pane visible")
+                raise AssertionError(
+                    "Close Buffer and Pane did not preserve the other Outline view; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
 
             # A dirty scratch document is separate from a project save. The
             # quit warning must name that content, and cancelling must leave
