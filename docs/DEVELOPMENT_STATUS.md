@@ -7,14 +7,19 @@ unchanged manuscript ordering. That PTY passes 1/1; story-core calendar tests
 pass 2/2 and story-app chronology persistence/restore passes 1/1.
 
 The first clean package critical gate passed 4/33 and stopped at the
-multi-buffer Save All/conflict exit because the PTY's five-second post-save
-wait expired while the visible exit backup was still running. The exact
-workflow passed alone (21.68s). The test now allows 45 seconds only for this
-conflict variant and explicitly fails on backup failure choices; its targeted
-rerun passes 1/1 (21.95s). This is a harness timeout correction with assertions
-retained, not an application correction. Rerun the serial critical gate before
-publishing; no T4 was run. Alpha 199 remains `current-test` until a new package
-passes publication checks. Human acceptance remains pending.
+multi-buffer Save All/conflict exit while its visible exit backup was still
+running. The exact workflow passed alone (21.68s); its five-second wait is now
+45 seconds for this conflict variant only, with explicit failure-dialogue
+assertions retained. The targeted rerun passes 1/1 (21.95s). A second clean
+gate attempt stopped at workflow 2 before input: the app child was in Linux
+`D` state at `jbd2_log_wait_commit`; `/proc/pressure/io` was elevated
+(`avg10=4.91`, `avg60=23.13`). The exact backup-close workflow has four
+consecutive local passes, but the staged gate is still incomplete. This is
+environment/load-correlated evidence, not proof that the author's existing-
+project backup conflict is resolved. No T4 was run. Alpha 199 remains
+`current-test` until a new package verifies; if the critical gate fails again,
+an exploratory Alpha 200 may publish with the exact log and limitations.
+Human acceptance remains pending.
 
 # Historical 22 December 2026 — Alpha UAT 198
 

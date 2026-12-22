@@ -47,8 +47,16 @@ same workflow passed alone (1/1, 21.68 s). The PTY now waits up to 45 seconds
 for this conflict variant's exit backup and fails with the explicit backup
 failure dialogue if one appears. The assertion that the app exits cleanly and
 that the saved files remain correct is unchanged. Targeted workflow after this
-test-harness correction passes 1/1 (21.95 s). The critical gate must be rerun
-before Alpha 200 can publish; no full T4 was run and no human acceptance is
+test-harness correction passes 1/1 (21.95 s). The next clean gate attempt
+again stopped at workflow 2 before input: the child was in Linux `D` state at
+`jbd2_log_wait_commit`, with blank terminal output at the project-readiness
+timeout. `/proc/pressure/io` reported `avg10 4.91`, `avg60 23.13`, and
+`avg300 13.65` immediately after the run. No unrelated processes remained.
+The exact close-backup PTY still passes isolated runs, but the staged gate is
+incomplete and this P0 remains unclassified; the author's existing-project
+backup-conflict report has not been reproduced by this disposable-project
+scenario. Alpha 200 may publish only as an exploratory candidate with the
+failed gate log included. No full T4 was run and no human acceptance is
 claimed.
 
 ## Historical Alpha 198 package — exploratory, critical gate incomplete
