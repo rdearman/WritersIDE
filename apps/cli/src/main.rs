@@ -20,6 +20,40 @@ struct ScrivenerImportCliOptions {
     book_type: story_core::BookType,
 }
 
+fn print_scrivener_import_result(
+    destination: &Path,
+    summary: &story_storage::ImportRunSummary,
+    warnings: &[String],
+    unsupported: &[String],
+) {
+    println!(
+        "Scrivener import status: {} · {} source items · {} provenance records",
+        summary.status, summary.source_items, summary.provenance_records
+    );
+    let report_path = destination.join("exports/scrivener-import-report.json");
+    println!("Detailed import diagnostics: {}", report_path.display());
+    for (label, details) in [("Warning", warnings), ("Unsupported item", unsupported)] {
+        if details.is_empty() {
+            continue;
+        }
+        println!("{label} diagnostics: {}", details.len());
+        for detail in details.iter().take(5) {
+            println!("  - {detail}");
+        }
+        if details.len() > 5 {
+            println!(
+                "  - … {} more; see the detailed import diagnostics",
+                details.len() - 5
+            );
+        }
+    }
+    if summary.status != "completed" {
+        println!(
+            "Review required: this project was created, but the import is incomplete and must not be treated as a fidelity-verified migration."
+        );
+    }
+}
+
 fn parse_scrivener_import_options(
     tokens: Vec<String>,
 ) -> Result<ScrivenerImportCliOptions, Box<dyn std::error::Error>> {
@@ -2632,11 +2666,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 )?;
                 let (run, scenes) = app.import_scrivener_inventory(&inventory, &plan, mode)?;
                 app.validate_project()?;
+                let import_summary = app.get_import_run_summary(run)?;
                 let report = serde_json::json!({
                     "inventory": inventory,
                     "plan": plan,
                     "compile_presentation_proposals": scrivener_compile_presentation_proposals(&inventory, &plan),
-                    "import_run": app.get_import_run_summary(run)?,
+                    "import_run": import_summary,
                     "imported_scene_ids": scenes,
                     "reference_mode": format!("{mode:?}").to_ascii_lowercase()
                 });
@@ -2647,6 +2682,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 drop(app);
                 story_storage::publish_project_directory(&staging_project, &destination)?;
                 println!("Imported Scrivener project into {}", destination.display());
+                print_scrivener_import_result(
+                    &destination,
+                    &import_summary,
+                    &inventory.warnings,
+                    &preview.unsupported,
+                );
             }
         }
         "series-create" => {

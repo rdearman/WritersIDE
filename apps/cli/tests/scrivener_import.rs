@@ -149,6 +149,11 @@ fn synthetic_scrivener_preview_then_atomic_both_mode_import() {
         "{}",
         String::from_utf8_lossy(&imported.stderr)
     );
+    let import_stdout = String::from_utf8_lossy(&imported.stdout);
+    assert!(import_stdout.contains("Scrivener import status: incomplete"));
+    assert!(import_stdout.contains("Review required:"));
+    assert!(import_stdout.contains("Detailed import diagnostics:"));
+    assert!(import_stdout.contains("Unsupported item diagnostics:"));
     assert!(destination.join("project.toml").is_file());
     assert!(destination.join("story.db").is_file());
     assert!(
