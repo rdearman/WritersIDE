@@ -1,26 +1,28 @@
 # Beta 1 development handover — 22 December 2026
 
-## Current UAT checkpoint — Alpha 204
+## Current UAT checkpoint — Alpha 205
 
-Alpha 204 is published at `test-builds/alpha-uat-204-b29fded` from exact
-pushed revision `b29fded77bbd037c9fc95ed72abf189b6f4d3067`;
-`test-builds/current-test/run.sh` targets it. Clean locked release build,
-generated sample database integrity, launch/sample-open/clean-exit,
-diagnostic sidebar, pane regression, prefix regression, relocation and
-checksums passed. The 34-workflow critical gate is **failed**, not complete:
-workflow 1 (failed exit-backup choice) passed; workflow 2
-(`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`)
-failed because the correct Close Project menu command was logged but the UI
-remained on the File menu after Enter. The full screen, dispatch trace and
-backup/key trace are in the bundle's `CRITICAL-REGRESSION-LOG.txt`. This
-intermittent behavior is unclassified. The exact case passed isolated before
-and after that gate attempt; no full T4 was run. Alpha 204 is exploratory and
-human acceptance is pending.
+Alpha 205 is published at `test-builds/alpha-uat-205-9a1f1d2` from exact
+pushed revision `9a1f1d28a33d132489e13a4631ac8510be0cfa66`;
+`test-builds/current-test/run.sh` targets it. The package's release build,
+sample database integrity, launch/sample-open/clean-exit, diagnostic sidebar,
+pane and prefix smoke, relocation, and checksums passed. The 34-workflow
+critical production gate is **failed**, not complete: workflow 1 passed;
+workflow 2 (`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`)
+failed before the project rendered, with a blank PTY screen and the child in
+Linux `D` state at `jbd2_log_wait_commit`. This reproduces an I/O wait observed
+in the earlier package gate; it does not establish that the P0 close/backup
+workflow is corrected. Full T4 was not run; human acceptance is pending.
 
-The packaged changes include the Linux no-replace Scrivener destination
-publisher; CLI import tests pass 7/7 and the storage concurrent-destination
-test passes 1/1. The focused Alpha 204 import retest is in the bundle's
-`UAT-CHECKLIST.md`.
+The CLI now prints the import status, source/provenance counts, up to five
+preview warning and unsupported-item diagnostics, and the detailed report
+path. `incomplete` imports explicitly require review. `cargo test --offline
+-p writers-ide --test scrivener_import` passes 7/7; strict CLI Clippy, fmt,
+and diff checks pass. The anonymized 26-folder collection results are in
+`docs/SCRIVENER_COLLECTION_IMPORT_RESULTS_2026-12-22.md`; 24 projects imported
+with matching normalized manuscript word counts and unchanged fingerprints,
+while two folders had no project manifest. Broad fidelity and author review
+remain open. Alpha 205 is exploratory.
 
 ## Scrivener collection and non-interactive import — pushed `aa7d8e24`
 
