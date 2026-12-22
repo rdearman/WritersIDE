@@ -23,6 +23,8 @@ is now packaged at
 so the package is exploratory, not release-qualified. Its release build,
 sample integrity, launch/open/clean-exit, diagnostic, pane, prefix, relocation
 and checksum checks passed. Full T4 was not run. Human acceptance is pending.
+The focused author retest is also recorded in
+[`docs/UAT_ALPHA_201_CHRONOLOGY_RETEST.md`](UAT_ALPHA_201_CHRONOLOGY_RETEST.md).
 Alpha 198's exact source and verification evidence are preserved without
 retaining its binary package at
 `test-builds/preserved-uat-data/alpha-uat-198-2e59bfe/evidence/`; its
@@ -10188,9 +10190,13 @@ include Outline subtree Ctrl+C/Ctrl+V and structural Undo/Redo. Both new
 workflows passed individually, then the complete serial 25-case gate passed
 with zero failures. The copy/paste PTY verifies fresh subtree identities,
 parentage, synopsis, Scene descendant and exact prose after reopen. The Undo /
-Redo PTY verifies the author-facing structural removal history path. This does
-not verify one-step Undo/Redo of a 25-Chapter/75-Scene bulk insertion; that
-historical 167-27 requirement remains a coverage gap. The source test code at
+Redo PTY verifies the author-facing structural removal history path. That
+21 December checkpoint did not verify one-step Undo/Redo of a
+25-Chapter/75-Scene bulk insertion. This gap was later closed in the
+production `bulk_hierarchical_outline_generation_creates_twenty_five_chapters_and_seventy_five_scenes`
+PTY: it drives Ctrl+Z/Ctrl+Y and then reopens the project to verify all 25
+Chapters and 75 Scenes; targeted current-source run passes 1/1 (11.25s).
+Human acceptance remains pending. The source test code at
 `50eaa5d9` was unchanged during the gate run; the gate-script and evidence
 updates are being committed separately. Human acceptance remains pending.
 

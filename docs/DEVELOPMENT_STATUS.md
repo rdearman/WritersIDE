@@ -22,6 +22,12 @@ preserved separately at
 `test-builds/preserved-uat-data/alpha-uat-198-2e59bfe/evidence/`; writable
 project/preferences data remain in the sibling preserved-data directory.
 
+The stale 167-27 note about bulk-generation Undo/Redo has been corrected:
+Alpha 201's source PTY does one atomic Ctrl+Z and Ctrl+Y on the full 25×3
+batch, reopens the project and verifies all 100 records. Focused run passed
+1/1 (11.25 s); author acceptance remains open. The detailed author workflow
+for Alpha 201 chronology is in `docs/UAT_ALPHA_201_CHRONOLOGY_RETEST.md`.
+
 # 22 December 2026 — Alpha UAT 200 delivered; exploratory gate failed
 
 Alpha 200 is published at `test-builds/alpha-uat-200-46e8898`; source commit
