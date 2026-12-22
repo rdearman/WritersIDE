@@ -50,7 +50,12 @@ def run(binary, project, home, debug, restore=False, crash=False):
     def pump(seconds=0.15):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
-            ready, _, _ = select.select([master], [], [], min(0.05, until - time.monotonic()))
+            # The loop condition and timeout calculation are separate clock
+            # reads. If the deadline passes between them, select() rejects a
+            # negative timeout with ValueError and aborts this production PTY
+            # journey even though the application is healthy.
+            remaining = max(0.0, until - time.monotonic())
+            ready, _, _ = select.select([master], [], [], min(0.05, remaining))
             if ready:
                 try:
                     data = os.read(master, 65536)
