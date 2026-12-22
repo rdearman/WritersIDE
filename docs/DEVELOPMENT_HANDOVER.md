@@ -1,5 +1,22 @@
 # Beta 1 development handover — 22 December 2026
 
+## Scene Metadata chronology correction — implemented, focused-tested, not yet packaged
+
+The Alpha 201 chronology PTY extension exposed an application bug: Scene
+Metadata chronology editing reused `mode = 'C'`, which the same input
+dispatcher reserves for closing a pane. Consequently the prompt rendered but
+ignored editing keys. Chronology now uses a dedicated prompt mode and routes
+selection, editing, save and cancel through the field editor. The production
+PTY enters chronology through the linked Scene Metadata pane, changes the
+Wednesday scene's end to 03:00, returns to Timeline, checks a nine-hour
+duration and 39 hours remaining, and verifies the change after save/quit/open.
+
+Focused results: story-app chronology persistence/reopen 1/1; terminal
+chronology setting/persistence unit test 1/1; production chronology PTY 1/1
+(32.0 s). Do not claim T4 or human acceptance. The failed project-close backup
+gate from Alpha 201 remains an open P0. This correction is in the current
+worktree and awaits the next coherent commit/package.
+
 ## Current post-Alpha 200 correction — pushed `124920fd`
 
 Exact source is `124920fddb8f9c39b76faf5e74f403c3b1e5a502` on

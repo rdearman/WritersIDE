@@ -1,5 +1,16 @@
 # 22 December 2026 — Alpha UAT 201 packaged; exploratory gate failed
 
+## New correction in progress: chronology inspector dispatch
+
+The currently uncommitted work fixes a real Scene Metadata defect: chronology
+editing used the Close Pane dispatch marker and therefore swallowed prompt
+keystrokes. The linked inspector now accepts edits and cancel/save input in a
+dedicated prompt mode. Regression evidence: story-app chronology persistence
+1/1, terminal chronology setting/persistence 1/1 and production chronology
+PTY 1/1 (32.0 s). This is not T4 or human acceptance. Alpha 201 remains the
+latest packaged fallback until this work is committed, pushed and packaged.
+Project-close backup remains a P0 gate failure.
+
 Alpha 201 is `test-builds/alpha-uat-201-3fa46cf`; `current-test` points to it.
 Exact pushed source is `3fa46cf883977faee215a79cca5abc6c2fcdb0dd`. The package
 contains the split-pane chronology correction: an unsaved manuscript remains

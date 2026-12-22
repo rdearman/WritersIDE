@@ -15624,7 +15624,7 @@ fn production_pty_story_clock_edits_calendar_chronology_and_reopens() {
         preferences
             .calendar_origin
             .unwrap()
-            .parse_time("1960-07-14 02:00")
+            .parse_time("1960-07-14 03:00")
             .unwrap()
     );
     let scenes = reopened.list_scenes(false).unwrap();

@@ -1,5 +1,23 @@
 # Beta 1 completion register
 
+## Scene Metadata chronology edit dispatch — current correction
+
+Scene Metadata's chronology prompt previously used the same internal mode
+marker as Close Pane. The close-pane branch consumed every chronology edit
+keystroke, so the inspector showed its prefilled interval but could not save
+an edited one. Chronology now has a dedicated prompt mode, handled as an
+editable single-line field (including Ctrl+A replacement and Escape cancel).
+The production PTY now edits the Wednesday scene's end from 02:00 to 03:00
+through the inspector, returns to Timeline, verifies the nine-hour duration
+and 39-hour remaining deadline, and verifies persistence after Save/Quit/Open.
+
+Focused verification: `story-app` chronology preference/reopen test 1/1;
+terminal chronology preference/UI test 1/1; production chronology PTY 1/1
+(32.0 s). The first attempts exposed the real mode collision; the failing
+evidence is preserved in terminal output from the work session, and the
+regression now covers the failure path. No full T4 or human acceptance is
+claimed. The separate P0 backup/close gate remains unresolved.
+
 ## Basic story chronology increment — 22 December 2026
 
 Implementation is pushed in `c26243a8`; the expanded production PTY

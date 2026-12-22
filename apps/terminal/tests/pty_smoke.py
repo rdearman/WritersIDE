@@ -18219,6 +18219,36 @@ def main():
             os.write(master, b"\x1b[A\x1b[A\r")  # Return from post-deadline to Wednesday, then open.
             if not wait_for_screen_fragments((b"Wednesday Station",), timeout=4.0):
                 raise AssertionError("Timeline Enter did not open the Wednesday manuscript: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            os.write(master, b"\x10Open Scene Metadata Pane\r")
+            if not wait_for_workspace_title("Scene Metadata", timeout=4.0):
+                raise AssertionError("the linked Scene Metadata pane did not open from the manuscript: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            if not wait_for_screen_fragments((b"Chronology:",), timeout=3.0):
+                raise AssertionError("Scene Metadata did not render the selected scene chronology")
+            # The first Tab focuses Synopsis; six more move to Chronology.
+            # Edit only the end bound so the story clock remains 39h while
+            # the rendered scene duration visibly recalculates from 8h to 9h.
+            os.write(master, b"\t" * 7 + b"\r")
+            if not wait_for_screen_fragments((b"ISO YYYY-MM-DD",), timeout=3.0):
+                raise AssertionError("Chronology did not open its inspector editor: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            # The shared prompt editor uses its documented Ctrl+A selection;
+            # Ctrl+U is not a line-clear command in this editor.
+            os.write(master, b"\x01" + b"1960-07-13 18:00 | 1960-07-14 03:00\r")
+            if not wait_for_screen_fragments((b"Scene chronology saved; Timeline and story clock recalculated",), timeout=4.0):
+                raise AssertionError("Scene Metadata did not save the edited chronology bounds: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            os.write(master, b"\x10Timeline\r")
+            if not wait_for_workspace_title("Timeline", timeout=4.0):
+                raise AssertionError("Timeline did not return after editing Scene Metadata")
+            set_size(master, 36, 180)
+            screen_rows, screen_columns = 36, 180
+            # Return Timeline to the edited Wednesday entry so the clock is
+            # explicitly checked against that scene rather than its previously
+            # selected overnight entry.
+            os.write(master, b"\x1b[A")
+            if not wait_for_screen_fragments((b"duration 9h 0m", b"remaining 39h"), timeout=4.0):
+                raise AssertionError("Timeline did not recalculate duration and deadline after Scene Metadata editing: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            os.write(master, b"\x10Manuscript\r")
+            if not wait_for_workspace_title("Editor", timeout=4.0):
+                raise AssertionError("the manuscript editor did not return after chronology editing: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
             os.write(master, b" UNSAVED-TIMELINE-CONTEXT")
             if not wait_for_screen_fragments((b"UNSAVED-TIMELINE-CONTEXT",), timeout=3.0):
                 raise AssertionError("the manuscript did not display the unsaved chronology test text")

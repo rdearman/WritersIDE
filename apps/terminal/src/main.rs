@@ -33261,7 +33261,7 @@ impl AppState {
             self.message = "The selected scene could not be loaded · chronology unchanged".into();
             return;
         };
-        self.mode = Some('C');
+        self.mode = Some('I');
         self.prompt = format!(
             "{} | {}",
             calendar_story_time(&self.app, record.scene.start_time),
@@ -37802,7 +37802,7 @@ impl AppState {
             self.message = format!("Renamed document to ‘{}’", cmd.trim());
             return Ok(());
         }
-        if mode == Some('C') {
+        if mode == Some('I') {
             let Some(scene_id) = selected_scene_for_workspace(self) else {
                 self.message = "Select a scene in the Outline first · chronology unchanged".into();
                 return Ok(());
@@ -73847,7 +73847,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     };
     if !matches!(
         s.mode,
-        Some('a' | 'b' | 'q' | 'Q' | 'R' | 'K' | 'X' | 'D' | 'E' | 'w' | 'j' | 'z')
+        Some('a' | 'b' | 'q' | 'Q' | 'R' | 'K' | 'X' | 'D' | 'E' | 'w' | 'j' | 'z' | 'I')
     ) && s.handle_context_command_key(k, context)?
     {
         return Ok(false);
@@ -73878,6 +73878,33 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 SingleLineEditResult::Cut => {
                     s.message = "Selected Book metadata text cut to WIDE's clipboard".into()
+                }
+                SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
+            },
+        }
+        return Ok(false);
+    }
+    if s.mode == Some('I') {
+        match k.code {
+            KeyCode::Esc => {
+                s.mode = None;
+                s.prompt.clear();
+                s.prompt_selection_anchor = None;
+                s.message = "Scene chronology edit cancelled · unchanged".into();
+            }
+            KeyCode::Enter => s.command()?,
+            _ => match edit_single_line(
+                &mut s.prompt,
+                &mut s.prompt_cursor,
+                &mut s.prompt_selection_anchor,
+                k,
+                &mut s.clipboard,
+            ) {
+                SingleLineEditResult::Copied => {
+                    s.message = "Selected chronology text copied to WIDE's clipboard".into()
+                }
+                SingleLineEditResult::Cut => {
+                    s.message = "Selected chronology text cut to WIDE's clipboard".into()
                 }
                 SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
             },
