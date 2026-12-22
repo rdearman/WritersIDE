@@ -13321,4 +13321,4 @@ implemented over existing StoryTime and pane infrastructure. Chronology is
 still optional/default-off. Focused unit, persistence/backup, terminal and
 production PTY verification passes; strict Clippy and format checks pass.
 Human acceptance, the larger multi-pane chronology scenario and T4 remain open.
-Commit c26243a8 is pushed; package qualification is pending. The first clean package build was interrupted during compilation before any critical PTY workflow ran so the chronology checklist could be included by the packaging process.
+Chronology source is included in Alpha 199 (`dee3a007d2e7834c36e73989e58f95dc6138529b`), current-test points to `test-builds/alpha-uat-199-dee3a00`. Package build/integrity and startup, sample-open/clean-exit, panes and diagnostic smoke passed. Critical 33-workflow gate FAILED at the unsafe project-close backup PTY; the same test passed twice alone but the packaged run failed to show its failure choices. It remains P0/unclassified, documented in #124 and the package log. Exploratory only; no T4 or human acceptance claim.

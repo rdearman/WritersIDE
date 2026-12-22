@@ -1,6 +1,6 @@
 # Beta 1 development handover — 22 December 2026
 
-## Basic story chronology checkpoint — commit c26243a8 (pushed)
+## Alpha 199 / basic story chronology checkpoint — source dee3a007 (pushed)
 
 The current worktree adds Gregorian calendar mapping to the existing signed
 scene `StoryTime` axis, preserving the existing scene/event model and default
@@ -22,13 +22,12 @@ the complete multi-pane novel scenario with flashback, multiple overnight
 scenes, undated and after-deadline scenes, Timeline editing while the manuscript
 has unsaved prose, and restored-backup UI review. The production PTY currently
 covers menu setup, Wednesday 18:00, 39h remaining, overnight duration and
-save/quit/reopen. The focused UAT checklist is in docs/UAT_ALPHA_199_CHECKLIST.md and
-tools/ALPHA_199_UAT_CHECKLIST.md for inclusion by the packaging script. The
-first package attempt was interrupted during clean compilation before any PTY
-workflow ran, solely to ensure the focused checklist is included. No critical
-gate result is claimed from that attempt. Next: build Alpha 199 from this exact
-pushed revision, then continue the retained Beta 1 backlog. Alpha 198 remains
-the prior package until a new verified package is published.
+save/quit/reopen. Alpha 199 is now published at `test-builds/alpha-uat-199-dee3a00`;
+`test-builds/current-test` points to it. Source is exactly
+`dee3a007d2e7834c36e73989e58f95dc6138529b`. Build, generated sample
+integrity, startup/sample-open/clean-exit, pane, diagnostic, relocation and
+checksums passed. The critical 33-workflow gate failed on its second case
+(`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`): the packaged run dispatched `file.close-project` but did not render the expected backup failure choices. The child was in kernel D-state during one earlier gate attempt; this case passed twice in isolated reruns. The failure remains intermittent/unclassified and P0; see the preserved package log and issue #124. Full T4 was not run and human acceptance is pending. The package is exploratory only.
 
 ## Alpha 198 package — exploratory, critical gate incomplete
 

@@ -27,8 +27,7 @@ The production journey verifies the historical origin, named Friday deadline,
 Wednesday 18:00 scene, overnight duration, displayed 39 hours remaining,
 explicit save/quit/reopen and persisted scene/calendar data. The larger
 multi-pane acceptance scenario including flashback, undated and post-deadline
-scenes remains for expanded PTY/human verification. Human acceptance is
-pending; implementation and automated verification are separate from it.
+scenes remains for expanded PTY/human verification. Alpha UAT 199 packages this increment from `dee3a007d2e7834c36e73989e58f95dc6138529b` and includes a focused author checklist. Human acceptance is pending; implementation and automated verification are separate from it.
 
 ## Alpha UAT 198 regression checkpoint — 22 December 2026
 
