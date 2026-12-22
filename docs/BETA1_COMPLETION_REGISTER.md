@@ -1,5 +1,15 @@
 # Beta 1 completion register
 
+## Verification correction — compile journal test expectations
+
+Two existing compile-journal tests incorrectly expected a pre-upgrade backup
+notice after reopening projects created at the current schema version. The
+tests now assert that no migration notice is fabricated while retaining their
+rollback/commit recovery, byte-preservation, conflict and journal-cleanup
+assertions. Both focused tests pass; the full `story-app` library suite passes
+100/100. This does not change application behavior or establish T4 or human
+acceptance.
+
 ## Structural conversion Undo/Redo — current implementation increment
 
 Section/Chapter structural conversions now journal their before/after direct

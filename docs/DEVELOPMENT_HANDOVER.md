@@ -1,5 +1,17 @@
 # Beta 1 development handover — 22 December 2026
 
+## Follow-up verification — current source after Alpha 207
+
+The two complete `story-app` failures were invalid expectations in compile
+journal tests: fresh current-schema projects were incorrectly expected to
+report a pre-upgrade migration backup. The rollback, committed cleanup,
+conflict-preservation and journal-removal assertions remain unchanged; only
+the unrelated backup-notice assertions were corrected. Focused tests pass
+2/2, then the full `story-app` library suite passed 100/100 (four test
+threads, 93.19 seconds). This is an affected-crate result, not T4. The
+correction is in the current worktree after `e0d1607e`; it is not yet
+committed or packaged at this handover point.
+
 ## Current checkpoint — Alpha UAT 207
 
 The Alpha 206 gate failure combined a Linux kernel `D`-state wait at

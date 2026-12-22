@@ -13999,16 +13999,11 @@ unexpected_prose = "must not be silently discarded"
             b"previous epub"
         );
         assert!(!relocated.join("exports/book.epub.source-map.json").exists());
-        let notice = reopened.compile_recovery_notice().unwrap();
-        assert!(notice.contains("pre-upgrade backup"), "{notice}");
-        let backup = notice
-            .rsplit_once(" at ")
-            .map(|(_, path)| Path::new(path))
-            .expect("upgrade notice records backup location");
-        assert!(
-            backup.is_dir(),
-            "verified migration backup remains available"
-        );
+        // This fixture was created at the current schema version, so opening
+        // it must not claim that a migration backup was made. The compile
+        // journal recovery is established by the restored output bytes and
+        // removal of the journal and sidecars below.
+        assert!(reopened.compile_recovery_notice().is_none());
         assert!(!compile_publication_journal_path(&relocated).exists());
         assert!(
             fs::read_dir(relocated.join("exports"))
@@ -14043,16 +14038,11 @@ unexpected_prose = "must not be silently discarded"
         drop(app);
         let reopened = WriterApp::open_project(&project).unwrap();
         assert_eq!(fs::read(&output).unwrap(), b"committed");
-        let notice = reopened.compile_recovery_notice().unwrap();
-        assert!(notice.contains("pre-upgrade backup"), "{notice}");
-        let backup = notice
-            .rsplit_once(" at ")
-            .map(|(_, path)| Path::new(path))
-            .expect("upgrade notice records backup location");
-        assert!(
-            backup.is_dir(),
-            "verified migration backup remains available"
-        );
+        // A newly created current-schema project has no upgrade backup. The
+        // committed journal recovery is established by the output bytes and
+        // cleanup assertions below; migration-backup verification belongs to
+        // the dedicated storage migration tests.
+        assert!(reopened.compile_recovery_notice().is_none());
         assert!(!compile_publication_journal_path(&project).exists());
         drop(reopened);
 
