@@ -9706,6 +9706,117 @@ fn scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty(
 
 #[cfg(target_os = "linux")]
 #[test]
+fn legacy_scrivener_docs_imports_prose_and_synopsis_through_the_production_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    let source = home.join("0 Import.scriv");
+    let docs = source.join("Files/Docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    std::fs::write(
+        source.join("0 Import.scrivx"),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+        <ScrivenerProject Version="1.0"><Binder>
+          <BinderItem UUID="draft-id" ID="1" Type="DraftFolder"><Title>Manuscript</Title><Children>
+            <BinderItem UUID="chapter-id" ID="17" Type="Folder"><Title>Chapter One</Title><Children>
+              <BinderItem UUID="scene-id" ID="42" Type="Text"><Title>Opening Scene</Title><Children/></BinderItem>
+            </Children></BinderItem>
+          </Children></BinderItem>
+        </Binder></ScrivenerProject>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        docs.join("17.rtf"),
+        r"{\rtf1\ansi Chapter prose survives direct editing and scene navigation.}",
+    )
+    .unwrap();
+    std::fs::create_dir_all(source.join("Settings")).unwrap();
+    std::fs::write(
+        source.join("Settings/compile.xml"),
+        r#"<CompileSettings><FormatSettings><Format ID="DEFAULT"/></FormatSettings></CompileSettings>"#,
+    )
+    .unwrap();
+    let manuscript_path = docs.join("42.rtf");
+    let synopsis_path = docs.join("42_synopsis.txt");
+    std::fs::write(
+        &manuscript_path,
+        r"{\rtf1\ansi LEGACY SCRIVENER PROSE IMPORTED THROUGH PTY\u8203?}",
+    )
+    .unwrap();
+    std::fs::write(&synopsis_path, "Legacy synopsis imported.").unwrap();
+    let source_fingerprint = story_import::inspect_scrivener_project(&source)
+        .unwrap()
+        .source_fingerprint;
+
+    let initial = root.path().join("Initial Project");
+    WriterApp::create_project(&initial, "Initial Project").unwrap();
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&initial)
+        .arg(&home)
+        .arg("scrivener-import")
+        .env("WIDE_PTY_IMPORT_TITLES", "Chapter One|Opening Scene")
+        .env("WIDE_PTY_IMPORT_TEXT", "LEGACY SCRIVENER PROSE")
+        .env("WIDE_PTY_TEST_DIRECT_PROSE", "1")
+        .env(
+            "WIDE_PTY_DIRECT_PROSE_MARKER",
+            "Chapter prose survives direct editing",
+        )
+        .env("WIDE_PTY_SKIP_COMPILE", "1")
+        .output()
+        .expect("run legacy Scrivener import through Linux PTY");
+    assert!(
+        result.status.success(),
+        "legacy Scrivener author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        story_import::inspect_scrivener_project(&source)
+            .unwrap()
+            .source_fingerprint,
+        source_fingerprint,
+        "production import must leave the legacy source unchanged"
+    );
+    let destination = std::fs::read_dir(&home)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.join("project.toml").is_file()
+                && WriterApp::open_project(path)
+                    .ok()
+                    .and_then(|app| app.list_scenes(false).ok())
+                    .is_some_and(|scenes| {
+                        scenes
+                            .iter()
+                            .any(|scene| scene.scene.title == "Opening Scene")
+                    })
+        })
+        .expect("explicitly saved legacy import should be reopenable");
+    let reopened = WriterApp::open_project(destination).unwrap();
+    let scenes = reopened.list_scenes(false).unwrap();
+    let scene = scenes
+        .iter()
+        .find(|scene| scene.scene.title == "Opening Scene")
+        .expect("legacy scene should remain in the imported hierarchy");
+    assert!(
+        reopened
+            .load_scene_text(scene.scene.id)
+            .unwrap()
+            .0
+            .contains("LEGACY SCRIVENER PROSE IMPORTED THROUGH PTY"),
+        "visible import and save must retain the legacy RTF manuscript body"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn staged_working_project_recovers_after_an_abrupt_pty_exit() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -2017,9 +2017,16 @@ pub fn inspect_scrivener_project(
         }
     }
 
-    if version.as_deref() != Some("2.0") {
+    let has_legacy_docs_layout =
+        find_case_insensitive_child(&project_root.join("Files"), "Docs", true)?.is_some();
+    if version.as_deref() != Some("2.0") && !has_legacy_docs_layout {
         inventory.unsupported.push(format!(
             "Scrivener manifest revision {} has no inspected content adapter",
+            version.as_deref().unwrap_or("(missing)")
+        ));
+    } else if has_legacy_docs_layout && version.as_deref() != Some("2.0") {
+        inventory.warnings.push(format!(
+            "Legacy Scrivener Files/Docs content layout detected for manifest revision {}; legacy RTF documents and sidecar synopsis/notes will be inspected, but other version-specific features need review",
             version.as_deref().unwrap_or("(missing)")
         ));
     } else {
@@ -2044,7 +2051,7 @@ pub fn inspect_scrivener_project(
             None,
             parent_area,
             &project_root,
-            version.as_deref() == Some("2.0"),
+            version.as_deref() == Some("2.0") || has_legacy_docs_layout,
             &mut counts,
             &mut inventory.items,
         )?;
@@ -2902,62 +2909,131 @@ fn collect_scrivener_item(
     let mut content_markdown = None;
     let mut embedded_assets = Vec::new();
     if read_candidate_content {
-        if let Some(data_dir) =
-            find_case_insensitive_child(&project_root.join("Files"), "Data", true)?
-            && let Some(item_dir) =
-                find_case_insensitive_child(&data_dir, &source_document_id, true)?
+        // Scrivener's current layout stores each document beneath
+        // Files/Data/<UUID>/, while older projects use Files/Docs/<numeric
+        // ID>.rtf and sibling <ID>_synopsis.txt / <ID>_notes.rtf files. Keep
+        // the manifest UUID as WIDE's stable source identity, but try both
+        // manifest identifiers when resolving source files.
+        let mut source_file_ids = vec![source_document_id.clone()];
+        for id in [
+            node.attributes.get("UUID"),
+            node.attributes.get("ID"),
+            scrivener_named_value(node, "ID").as_ref(),
+        ]
+        .into_iter()
+        .flatten()
         {
-            if let Some(file) = find_case_insensitive_child(&item_dir, "content.rtf", false)? {
-                let bytes = read_source_bytes(&file)?;
-                let rtf = String::from_utf8_lossy(&bytes);
-                let (
-                    markdown,
-                    assets,
-                    unsupported_picture_count,
-                    unsupported_link_count,
-                    unsupported_table_count,
-                ) = extract_rtf_markdown_with_assets(&rtf);
-                content_markdown = Some(markdown);
-                embedded_assets = assets;
-                if unsupported_picture_count > 0 {
-                    unsupported.push(format!(
-                        "{} embedded RTF picture(s) use unsupported or malformed image data",
-                        unsupported_picture_count
-                    ));
+            if !id.trim().is_empty() && !source_file_ids.iter().any(|existing| existing == id) {
+                source_file_ids.push(id.trim().to_owned());
+            }
+        }
+
+        let files_dir = project_root.join("Files");
+        let data_dir = find_case_insensitive_child(&files_dir, "Data", true)?;
+        let legacy_docs_dir = find_case_insensitive_child(&files_dir, "Docs", true)?;
+        let mut content_file = None;
+        let mut synopsis_file = None;
+        let mut notes_file = None;
+        for file_id in &source_file_ids {
+            if let Some(data_dir) = data_dir.as_ref()
+                && let Some(item_dir) = find_case_insensitive_child(data_dir, file_id, true)?
+            {
+                if content_file.is_none() {
+                    content_file = find_case_insensitive_child(&item_dir, "content.rtf", false)?;
                 }
-                let picture_layout_count = embedded_assets
-                    .iter()
-                    .filter(|asset| asset.source_layout.is_some())
-                    .count();
-                if picture_layout_count > 0 {
-                    unsupported.push(format!(
+                if synopsis_file.is_none() {
+                    synopsis_file = find_case_insensitive_child(&item_dir, "synopsis.txt", false)?;
+                }
+                if notes_file.is_none() {
+                    notes_file = find_case_insensitive_child(&item_dir, "notes.rtf", false)?;
+                }
+            }
+            if let Some(legacy_docs_dir) = legacy_docs_dir.as_ref() {
+                if content_file.is_none() {
+                    content_file = find_case_insensitive_child(
+                        legacy_docs_dir,
+                        &format!("{file_id}.rtf"),
+                        false,
+                    )?;
+                }
+                if synopsis_file.is_none() {
+                    synopsis_file = find_case_insensitive_child(
+                        legacy_docs_dir,
+                        &format!("{file_id}_synopsis.txt"),
+                        false,
+                    )?;
+                }
+                if notes_file.is_none() {
+                    notes_file = find_case_insensitive_child(
+                        legacy_docs_dir,
+                        &format!("{file_id}_notes.rtf"),
+                        false,
+                    )?;
+                }
+            }
+        }
+
+        if let Some(file) = content_file {
+            let bytes = read_source_bytes(&file)?;
+            let rtf = String::from_utf8_lossy(&bytes);
+            let (
+                markdown,
+                assets,
+                unsupported_picture_count,
+                unsupported_link_count,
+                unsupported_table_count,
+            ) = extract_rtf_markdown_with_assets(&rtf);
+            content_markdown = Some(markdown);
+            embedded_assets = assets;
+            if unsupported_picture_count > 0 {
+                unsupported.push(format!(
+                    "{} embedded RTF picture(s) use unsupported or malformed image data",
+                    unsupported_picture_count
+                ));
+            }
+            let picture_layout_count = embedded_assets
+                .iter()
+                .filter(|asset| asset.source_layout.is_some())
+                .count();
+            if picture_layout_count > 0 {
+                unsupported.push(format!(
                         "{picture_layout_count} embedded picture(s) contain source dimensions, scaling or cropping that are not applied to imported images; review their layout against the source"
                     ));
-                }
-                if unsupported_link_count > 0 {
-                    unsupported.push(format!(
-                        "{} RTF hyperlink field(s) use unsupported or unsafe destinations",
-                        unsupported_link_count
-                    ));
-                }
-                if unsupported_table_count > 0 {
-                    unsupported.push(format!(
+            }
+            if unsupported_link_count > 0 {
+                unsupported.push(format!(
+                    "{} RTF hyperlink field(s) use unsupported or unsafe destinations",
+                    unsupported_link_count
+                ));
+            }
+            if unsupported_table_count > 0 {
+                unsupported.push(format!(
                         "{} RTF table(s) contain malformed rows, merged cells, or nested table structures that need review",
                         unsupported_table_count
                     ));
-                }
-                unsupported.push(
-                    "Scrivener RTF font, colour, layout and embedded-object fidelity needs review"
-                        .into(),
-                );
             }
-            if let Some(file) = find_case_insensitive_child(&item_dir, "synopsis.txt", false)? {
-                synopsis = Some(read_source_text(&file)?);
-            }
-            if let Some(file) = find_case_insensitive_child(&item_dir, "notes.rtf", false)? {
-                let bytes = read_source_bytes(&file)?;
-                notes_markdown = Some(extract_rtf_markdown(&String::from_utf8_lossy(&bytes)));
-            }
+            unsupported.push(
+                "Scrivener RTF font, colour, layout and embedded-object fidelity needs review"
+                    .into(),
+            );
+        }
+        if let Some(file) = synopsis_file {
+            synopsis = Some(read_source_text(&file)?);
+        }
+        if let Some(file) = notes_file {
+            let bytes = read_source_bytes(&file)?;
+            notes_markdown = Some(extract_rtf_markdown(&String::from_utf8_lossy(&bytes)));
+        }
+        if content_markdown.is_none()
+            && legacy_docs_dir.is_some()
+            && node
+                .attributes
+                .get("Type")
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("text"))
+        {
+            unsupported.push(format!(
+                "Legacy Scrivener text item {source_document_id} has no matching readable Files/Docs/<ID>.rtf document; verify source content before accepting this import"
+            ));
         }
         if content_markdown.is_none()
             && area == "manuscript"
@@ -5637,6 +5713,73 @@ This is an addition to the old file.}"#;
         );
         assert!(!preview.unresolved_source_ids.contains(&"scene-uuid".into()));
         plan.validate_for_import(&inventory).unwrap();
+    }
+
+    #[test]
+    fn legacy_scrivener_docs_layout_resolves_numeric_ids_and_reports_missing_prose() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Legacy.scriv");
+        let docs = project.join("Files/Docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        let manifest = r#"<?xml version="1.0" encoding="UTF-8"?>
+            <ScrivenerProject Version="1.0"><Binder>
+              <BinderItem UUID="chapter-uuid" ID="41" Type="DraftFolder"><Title>Chapter</Title><Children>
+                <BinderItem UUID="scene-uuid" ID="42" Type="Text"><Title>Scene with prose</Title><Children/></BinderItem>
+                <BinderItem UUID="missing-uuid" ID="43" Type="Text"><Title>Missing source document</Title><Children/></BinderItem>
+              </Children></BinderItem>
+            </Binder></ScrivenerProject>"#;
+        let manifest_path = project.join("Legacy.scrivx");
+        std::fs::write(&manifest_path, manifest).unwrap();
+        let prose_path = docs.join("42.rtf");
+        let synopsis_path = docs.join("42_synopsis.txt");
+        let notes_path = docs.join("42_notes.rtf");
+        std::fs::write(
+            &prose_path,
+            r"{\rtf1\ansi Legacy manuscript prose survives import.}",
+        )
+        .unwrap();
+        std::fs::write(&synopsis_path, "A legacy synopsis.").unwrap();
+        std::fs::write(&notes_path, r"{\rtf1\ansi Planning note survives.}").unwrap();
+        let before = fingerprint_source_tree(&project).unwrap();
+
+        let inventory = inspect_scrivener_project(&project).unwrap();
+        let imported = inventory
+            .items
+            .iter()
+            .find(|item| item.source_document_id == "scene-uuid")
+            .unwrap();
+        assert!(
+            imported
+                .content_markdown
+                .as_deref()
+                .unwrap()
+                .contains("Legacy manuscript prose")
+        );
+        assert_eq!(imported.synopsis.as_deref(), Some("A legacy synopsis."));
+        assert!(
+            imported
+                .notes_markdown
+                .as_deref()
+                .unwrap()
+                .contains("Planning note survives")
+        );
+        assert!(
+            inventory
+                .items
+                .iter()
+                .find(|item| item.source_document_id == "missing-uuid")
+                .unwrap()
+                .unsupported
+                .iter()
+                .any(|warning| warning.contains("no matching readable Files/Docs"))
+        );
+        assert_eq!(fingerprint_source_tree(&project).unwrap(), before);
+        for path in [manifest_path, prose_path, synopsis_path, notes_path] {
+            assert!(
+                path.is_file(),
+                "read-only inspection must preserve {path:?}"
+            );
+        }
     }
 
     #[test]
