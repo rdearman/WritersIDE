@@ -1,5 +1,27 @@
 # Beta 1 development handover — 22 December 2026
 
+## Current UAT checkpoint — Alpha 204
+
+Alpha 204 is published at `test-builds/alpha-uat-204-b29fded` from exact
+pushed revision `b29fded77bbd037c9fc95ed72abf189b6f4d3067`;
+`test-builds/current-test/run.sh` targets it. Clean locked release build,
+generated sample database integrity, launch/sample-open/clean-exit,
+diagnostic sidebar, pane regression, prefix regression, relocation and
+checksums passed. The 34-workflow critical gate is **failed**, not complete:
+workflow 1 (failed exit-backup choice) passed; workflow 2
+(`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`)
+failed because the correct Close Project menu command was logged but the UI
+remained on the File menu after Enter. The full screen, dispatch trace and
+backup/key trace are in the bundle's `CRITICAL-REGRESSION-LOG.txt`. This
+intermittent behavior is unclassified. The exact case passed isolated before
+and after that gate attempt; no full T4 was run. Alpha 204 is exploratory and
+human acceptance is pending.
+
+The packaged changes include the Linux no-replace Scrivener destination
+publisher; CLI import tests pass 7/7 and the storage concurrent-destination
+test passes 1/1. The focused Alpha 204 import retest is in the bundle's
+`UAT-CHECKLIST.md`.
+
 ## Scrivener collection and non-interactive import — pushed `aa7d8e24`
 
 Latest pushed source revision is `a680152ec01662f5ca9400064cdc3b2872d207cd`;
