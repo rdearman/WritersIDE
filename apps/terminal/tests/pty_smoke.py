@@ -5800,10 +5800,22 @@ def main():
         if pane_buffer_workflow:
             set_size(master, 34, 140)
             screen_rows, screen_columns = 34, 140
-            read_for(0.25)
-            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.2):
+            startup = wait_for_any_screen_fragment(
+                (b"Welcome to Writer's IDE", b"Project:"), timeout=10.0
+            )
+            if startup is None:
+                raise AssertionError(
+                    "the production terminal did not render its Welcome/project state before input; "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if startup == b"Welcome to Writer's IDE":
                 os.write(master, b"\x1b")
-            if not wait_for_workspace_title("Editor", timeout=0.25):
+                if not wait_for_any_screen_fragment((b"Project:",), timeout=5.0):
+                    raise AssertionError(
+                        "dismissing first-run Welcome did not render the project; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+            if not wait_for_workspace_title("Editor", timeout=5.0):
                 show_outline_tree_presentation()
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0):

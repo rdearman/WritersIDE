@@ -1098,3 +1098,7 @@ checks pass. No T4 or human acceptance. Residual limitation: compensating rollba
 transaction; if archival itself fails, the error names the copies that remain
 recoverable and does not claim the operation was atomic. Batch duplication
 Undo/Redo and cross-parent collective movement remain outstanding.
+
+
+**Critical-gate startup readiness correction (22 December 2026):** The first
+Alpha 197 gate stopped in `production_pty_independent_pane_buffers_external_reference_and_focus_workflow` before its first key: the reconstructed terminal screen was blank and the test attempted to open View after only a 250 ms sleep. The exact workflow reproduced this 26-second startup race in isolation. The harness now waits for a rendered Welcome or project status before sending input, then waits for Editor or opens Outline with visible-state checks. The same exact production workflow passed after this correction (1/1, 146.03 s). This establishes a PTY startup-synchronization defect, not an application pane regression. The complete critical gate and package verification must still pass on the corrected pushed revision; the failed Alpha 197 attempt published nothing.
