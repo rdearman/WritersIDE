@@ -76,10 +76,17 @@ revision; human acceptance remains pending.
 The supplied legacy Scrivener source was inspected read-only only. No
 manuscript text or identifiers were committed, copied into tests, or posted
 to GitHub. The legacy import fix and test evidence are recorded in #53. Alpha
-202 remains the latest package and its critical gate failed in project close
-backup handling. The #124 backup/exit P0 remains open; later isolated passes
-do not explain the packaged failure or reproduce the author's existing
-project conflict.
+203 (`a680152ec01662f5ca9400064cdc3b2872d207cd`) is the latest package;
+its targeted package checks passed, while its critical gate failed at startup
+under Linux `D` state / `jbd2_log_wait_commit` before the project rendered.
+After packaging, on pushed source `302d5d6c`, the exact production PTYs
+`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`
+(5.71 s), `production_pty_close_without_saving_bypasses_backup_after_external_conflict`
+(6.86 s), and `production_pty_requires_an_explicit_choice_when_exit_backup_fails`
+(2.43 s) passed individually. These focused reruns do not explain the
+packaged-gate failure or reproduce the author's existing-project conflict.
+The #124 backup/exit P0 and human acceptance remain open; no full critical
+gate or T4 result is established for `302d5d6c`.
 
 ## Current implementation focus
 
