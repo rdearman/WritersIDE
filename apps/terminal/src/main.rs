@@ -65663,7 +65663,7 @@ fn story_clock_text(app: &WriterApp, scene_id: Option<SceneId>) -> String {
             origin.format_time(scene.scene.start_time)
         )
     } else {
-        format!("elapsed {}h {}m", elapsed / 3_600, elapsed % 3_600 / 60)
+        format!("elapsed {}", story_duration_compact(elapsed))
     };
     let Some(deadline_name) = preferences.active_deadline else {
         return format!("Story clock · {elapsed_text} · no active deadline");
@@ -65701,18 +65701,28 @@ fn story_clock_text(app: &WriterApp, scene_id: Option<SceneId>) -> String {
     };
     if difference < 0 {
         format!(
-            "Story clock · {elapsed_text} · {} expired {}h {}m ago",
+            "Story clock · {elapsed_text} · {} expired {} ago",
             deadline.name,
-            -difference / 3_600,
-            -difference % 3_600 / 60
+            story_duration_compact(-difference)
         )
     } else {
         format!(
-            "Story clock · {elapsed_text} · {} remaining {}h {}m",
+            "Story clock · {elapsed_text} · {} remaining {}",
             deadline.name,
-            difference / 3_600,
-            difference % 3_600 / 60
+            story_duration_compact(difference)
         )
+    }
+}
+
+fn story_duration_compact(seconds: i64) -> String {
+    let hours = seconds / 3_600;
+    let minutes = seconds % 3_600 / 60;
+    if hours == 0 {
+        format!("{minutes}m")
+    } else if minutes == 0 {
+        format!("{hours}h")
+    } else {
+        format!("{hours}h {minutes}m")
     }
 }
 
@@ -114420,7 +114430,7 @@ mod tests {
             .execute_legacy_palette_command("scene-time-set 1960-07-13 18:00 | 1960-07-14 02:00")
             .unwrap();
         let rows = timeline_workspace_rows(&state.app, 0);
-        assert!(rows[0].contains("remaining 39h 0m"), "{rows:?}");
+        assert!(rows[0].contains("remaining 39h"), "{rows:?}");
         assert!(rows[1].contains("1960-07-13 18:00"), "{rows:?}");
         assert!(rows[1].contains("8h 0m"), "{rows:?}");
         state.outliner_columns = vec![
@@ -114436,16 +114446,13 @@ mod tests {
             "{column_values}"
         );
         assert!(column_values.contains("Duration 8h 0m"), "{column_values}");
-        assert!(
-            column_values.contains("remaining 39h 0m"),
-            "{column_values}"
-        );
+        assert!(column_values.contains("remaining 39h"), "{column_values}");
         state
             .execute_legacy_palette_command(&format!(
                 "scene-time-set {scene} | 1960-07-15 10:00 | 1960-07-15 11:00"
             ))
             .unwrap();
-        assert!(timeline_workspace_rows(&state.app, 0)[0].contains("expired 1h 0m ago"));
+        assert!(timeline_workspace_rows(&state.app, 0)[0].contains("expired 1h ago"));
         state
             .execute_legacy_palette_command(&format!(
                 "scene-time-set {scene} | 1960-07-12 | 1960-07-13"

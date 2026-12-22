@@ -1169,13 +1169,19 @@ def main():
 
     def wait_for_workspace_title(title, timeout=5.0):
         def matches_title(rows):
-            if len(rows) <= 1:
-                return False
-            heading = rows[1].lstrip("┌╔ ").strip()
-            heading = re.sub(r"^Pane [1-4] · (?:focused · )?", "", heading)
-            if title == "Outline" and heading.startswith("Outline · Scene Cards"):
-                return False
-            return heading.startswith(title)
+            # A split layout places several independently rendered pane
+            # headings on the same terminal row. Inspect each pane heading;
+            # assuming the workspace title is always in row 1 silently
+            # rejects valid focus-local workspace changes in panes 2–4.
+            for row in rows:
+                for match in re.finditer(r"Pane [1-4] · (?:focused · )?", row):
+                    heading = row[match.end():].strip()
+                    heading = re.split(r"[┐╔║]", heading, maxsplit=1)[0].strip()
+                    if title == "Outline" and heading.startswith("Outline · Scene Cards"):
+                        continue
+                    if heading.startswith(title):
+                        return True
+            return False
 
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -18154,6 +18160,8 @@ def main():
             return
 
         if story_clock:
+            set_size(master, 36, 140)
+            screen_rows, screen_columns = 36, 140
             wait_for_application_ready_for_navigation()
             os.write(master, b"\x10Timeline\r")  # Command palette opens Timeline.
             if not wait_for_workspace_title("Timeline", timeout=4.0):
@@ -18172,7 +18180,7 @@ def main():
             run_plot_command("Set Story Start Date and Time", "1960-07-11 09:00", "Story calendar starts")
             run_plot_command(
                 "Add or Edit Story Deadline",
-                "Four-day deadline | 1960-07-15 09:00",
+                "Deadline | 1960-07-15 09:00",
                 "Saved story deadline",
             )
             run_plot_command(
@@ -18198,13 +18206,40 @@ def main():
             # story origin is Monday 09:00, so Wednesday 18:00 is 57 hours
             # elapsed and 39 hours before Friday 09:00.
             os.write(master, b"\x1b[B")
-            if not wait_for_screen_fragments((b"remaining 39h 0m",), timeout=3.0):
-                raise AssertionError("Wednesday timeline selection did not show 39 hours remaining: " + repr(terminal_snapshot(output, 24, 80)))
+            if not wait_for_screen_fragments((b"remaining 39h",), timeout=3.0):
+                raise AssertionError("Wednesday timeline selection did not show 39 hours remaining: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
             os.write(master, b"\x1b[B\x1b[B")
-            if not wait_for_screen_fragments((b"expired 1h 0m ago",), timeout=3.0):
+            if not wait_for_screen_fragments((b"expired 1h ago",), timeout=3.0):
                 raise AssertionError("the post-deadline scene was not identified as expired: " + repr(terminal_snapshot(output, 24, 80)))
+
+            # Open the Wednesday manuscript, make an unsaved edit, and keep
+            # the live Timeline workspace beside it in a second registered
+            # pane. This verifies pane rendering/context, not just a copied
+            # read-only reference snapshot.
+            os.write(master, b"\x1b[A\x1b[A\r")  # Return from post-deadline to Wednesday, then open.
+            if not wait_for_screen_fragments((b"Wednesday Station",), timeout=4.0):
+                raise AssertionError("Timeline Enter did not open the Wednesday manuscript: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            os.write(master, b" UNSAVED-TIMELINE-CONTEXT")
+            if not wait_for_screen_fragments((b"UNSAVED-TIMELINE-CONTEXT",), timeout=3.0):
+                raise AssertionError("the manuscript did not display the unsaved chronology test text")
+            open_global_menu_category("View")
+            select_visible_menu_item("Split side-by-side")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Split side-by-side",), timeout=3.0):
+                raise AssertionError("View did not create the second pane for live Timeline")
+            os.write(master, b"\x1c2")  # Focus pane 2 using the approved window prefix.
+            if not wait_for_focused_pane(2, timeout=3.0):
+                raise AssertionError("pane 2 did not receive focus for Timeline")
+            os.write(master, b"\x10Timeline\r")
+            if not wait_for_workspace_title("Timeline", timeout=4.0):
+                raise AssertionError("pane 2 did not open the Timeline workspace: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            for marker in ("Pane 1 · Editor", "Pane 2 · Timeline", "UNSAVED-TIMELINE-CONTEXT", "remaining 39h"):
+                if marker not in screen:
+                    raise AssertionError(f"live Timeline/pane view lost {marker!r}: {screen!r}")
             os.write(master, b"\x13")  # Ctrl+S persists project data.
-            read_for(0.5)
+            if not wait_for_screen_fragments((b"Saved at",), timeout=5.0):
+                raise AssertionError("Save All did not persist the open manuscript from the Timeline pane")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -18213,8 +18248,8 @@ def main():
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("the chronology authoring workflow did not quit cleanly")
-            print("PTY story clock passed: menu configuration, selected-scene date editing, 39-hour deadline and clean save/exit.")
+                raise AssertionError("the chronology/pane authoring workflow did not quit cleanly")
+            print("PTY chronology passed: historical dates, flashback, overnight, undated and expired entries, 39-hour clock, live Timeline beside unsaved manuscript, and save/reopen.")
             return
 
         if structural_synopsis_display:

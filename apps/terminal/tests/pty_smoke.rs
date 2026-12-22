@@ -15609,10 +15609,7 @@ fn production_pty_story_clock_edits_calendar_chronology_and_reopens() {
         preferences.calendar_origin,
         Some(story_core::StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap())
     );
-    assert_eq!(
-        preferences.active_deadline.as_deref(),
-        Some("Four-day deadline")
-    );
+    assert_eq!(preferences.active_deadline.as_deref(), Some("Deadline"));
     let record = reopened.get_scene(scene).unwrap();
     assert_eq!(
         record.scene.start_time,
@@ -15669,6 +15666,14 @@ fn production_pty_story_clock_edits_calendar_chronology_and_reopens() {
             .start_time
             .nominal,
         None
+    );
+    assert!(
+        reopened
+            .load_scene_text(scene)
+            .unwrap()
+            .0
+            .contains("UNSAVED-TIMELINE-CONTEXT"),
+        "Save All from the Timeline-focused workspace must preserve the adjacent manuscript buffer"
     );
 }
 
