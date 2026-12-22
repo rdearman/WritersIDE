@@ -1,5 +1,28 @@
 # Beta 1 development handover — 21 December 2026
 
+## Latest package and exact-source regression evidence — 22 December 2026
+
+Alpha UAT 196 is at `test-builds/alpha-uat-196-bc2195b`, source
+`bc2195bde0c01957237a81e755c83f7982417979`; launch with
+`./test-builds/current-test/run.sh`. The serial critical production gate
+passed 33/33 in both a direct run and the package run. The isolated release
+build, fresh sample integrity, launch/sample-open/clean-exit, diagnostics,
+pane regression and checksums passed. Full T4 was not run on this revision.
+Human acceptance is pending.
+
+The 33-workflow gate initially stopped twice at distinct three-pane/exit
+checks; each exact workflow passed on immediate isolated rerun and the next
+full critical gate passed. A final 33/33 package gate passed as well. This is
+recorded as intermittent timing-sensitive gate evidence, not a proven
+application regression or a reason to weaken those assertions.
+
+The supplementary `--uat-checklist` argument was found to be overwritten by
+the later generated checklist. The wrapper has been reordered and a unit test
+added. Alpha 196's generated broad checklist is present, but the specific
+publication-default and file-dialog retest addendum is absent; do not claim
+that packaging-script fix is delivered until a subsequent verified package
+includes it.
+
 ## Current pushed checkpoint — 22 December 2026
 
 `09a6bbfd` corrects the approved new-profile heading defaults; the next

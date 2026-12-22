@@ -233,13 +233,6 @@ PREVIOUS_COMMIT=""
 if [[ -n "$PREVIOUS_MANIFEST" ]]; then
   PREVIOUS_COMMIT=$(sed -nE 's/^- Frozen source commit: ([0-9a-f]{40})$/\1/p' "$PREVIOUS_MANIFEST" | head -1)
 fi
-if [[ -n "$UAT_CHECKLIST" ]]; then
-  {
-    echo
-    echo "## Alpha $NUMBER — regression checkpoint and focused retests"
-    cat "$UAT_CHECKLIST"
-  } >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
-fi
 while IFS= read -r -d '' PROJECT; do
   cp -a -- "$PROJECT" "$BUNDLE_STAGE/data/projects/"
 done < <(python3 -c '
@@ -384,6 +377,14 @@ synthetic and writable; application configuration is isolated in this bundle.
 - [ ] Retest #105 per-Book Quick Compile defaults from Book metadata, including format persistence after reopen, project-name output in the project folder, repeat compilation and no silent overwrite of unrelated files.
 - [ ] Use Tools → Write or Die to configure a short isolated Kamikaze session. Verify labelled units, two grace pauses, one word per penalty tick, continued deletion during sustained inactivity, immediate stop/reset on resumed typing, a second inactivity episode and a fresh following session; verify the source manuscript is unchanged and Save/Discard/recovery works.
 EOF
+
+if [[ -n "$UAT_CHECKLIST" ]]; then
+  {
+    echo
+    echo "## Alpha $NUMBER — regression checkpoint and focused retests"
+    cat "$UAT_CHECKLIST"
+  } >> "$BUNDLE_STAGE/UAT-CHECKLIST.md"
+fi
 
 # New releases attach their numbered checklist automatically when one exists;
 # the original detailed Alpha 129 disposition remains mandatory.

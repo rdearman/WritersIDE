@@ -99,6 +99,14 @@ class UatPackageStateTests(unittest.TestCase):
         self.assertIn('CRITICAL_GATE_STATUS="failed"', script)
         self.assertIn('CRITICAL-REGRESSION-LOG.txt', script)
 
+    def test_supplied_focused_checklist_is_appended_after_generated_checklist(self):
+        script = pathlib.Path(__file__).with_name("package_uat.sh").read_text(encoding="utf-8")
+        generated = script.index('cat > "$BUNDLE_STAGE/UAT-CHECKLIST.md" <<EOF')
+        append = script.index('## Alpha $NUMBER — regression checkpoint and focused retests')
+        source_checklist = script.index('CHECKLIST="$WORK/source/tools/ALPHA_${NUMBER}_UAT_CHECKLIST.md"')
+        self.assertLess(generated, append)
+        self.assertLess(append, source_checklist)
+
     def test_sample_generator_excludes_preupgrade_snapshots_and_lists_fixture_projects(self):
         generator = pathlib.Path(__file__).with_name("create_uat_samples.py")
         cli = pathlib.Path(self.temp.name) / "fake-cli"

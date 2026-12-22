@@ -1,5 +1,25 @@
 # Beta 1 completion register
 
+## Alpha UAT 196 — exact-source critical regression checkpoint — 22 December 2026
+
+Alpha UAT 196 packages `bc2195bde0c01957237a81e755c83f7982417979` at
+`test-builds/alpha-uat-196-bc2195b`; `test-builds/current-test` points to it.
+The exact-source serial critical production gate passed 33/33 twice (one
+direct run and the packaging run). Isolated offline release build, generated
+sample database integrity, startup/sample-open/clean-exit, diagnostics, pane
+regression and SHA-256 checks passed. Full T4 was not rerun; T4 evidence from
+Alpha 193 applies only to its older exact revision and is preserved in this
+register.
+
+The package revealed that `package_uat.sh --uat-checklist` appended the
+supplementary checklist before regenerating and replacing the checklist,
+silently omitting the supplied section. The generated 77-item checklist is
+present in Alpha 196, but its intended short, current-focused addendum is not.
+The packaging script now appends supplementary text after generating the
+default checklist, with a regression test for this ordering. This fix is
+post-Alpha-196 and needs a fresh package before claiming the checklist-path
+correction is delivered to the author.
+
 ## Publication default correction — 22 December 2026
 
 New publication profiles now hide Section and Scene headings while showing
