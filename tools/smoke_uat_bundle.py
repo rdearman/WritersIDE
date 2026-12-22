@@ -15,6 +15,15 @@ import termios
 import time
 
 
+def configured_sample_projects(bundle: pathlib.Path, samples: dict) -> list[pathlib.Path]:
+    """Select the two named fixtures, ignoring generated backup snapshots."""
+    projects = [bundle / "data/projects" / sample["directory"] for sample in samples.values()]
+    missing = [project.name for project in projects if not (project / "project.toml").is_file()]
+    if missing:
+        raise SystemExit(f"UAT smoke: configured sample project(s) missing: {', '.join(missing)}")
+    return projects
+
+
 def stop_child(pid: int) -> None:
     try:
         os.kill(pid, signal.SIGTERM)
@@ -42,22 +51,11 @@ def main() -> None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    projects = sorted(path for path in (bundle / "data/projects").iterdir() if (path / "project.toml").is_file())
-    if not projects:
-        raise SystemExit("UAT smoke: no bundled sample project was found")
     samples = json.loads(
         (source_root / "tools/uat-fixtures/samples.json").read_text(encoding="utf-8")
     )
-    fixture = next(
-        (
-            sample
-            for sample in samples.values()
-            if sample["directory"] == projects[0].name
-        ),
-        None,
-    )
-    if fixture is None:
-        raise SystemExit(f"UAT smoke: no committed fixture matches {projects[0].name!r}")
+    projects = configured_sample_projects(bundle, samples)
+    fixture = samples["fiction"]
     expected_open_content = fixture["chapter"]
 
     # Debug uses the production shell, not a separate keyboard event loop.

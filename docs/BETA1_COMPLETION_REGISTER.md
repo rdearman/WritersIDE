@@ -1020,3 +1020,11 @@ exit timeout despite `shutdown_authoring_completed`/`shutdown: ok` in its
 diagnostics. Process-state evidence is now emitted on recurrence. These cases
 remain unclassified; no assertion or timeout was weakened. Latest package
 candidate is not yet published.
+
+The `bf6e2efd` package attempt then showed relocated smoke was selecting a
+hidden migration snapshot created during the first smoke. Bundle smoke now
+chooses the two names from the committed fixture definition; the helper test
+passes with an extra snapshot present, and an actual smoke against a disposable
+Alpha 194 copy with snapshot directories passed diagnostic launch, sample
+open and clean exit. The current exact revision still requires critical-gate
+and complete package verification.

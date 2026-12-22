@@ -15,6 +15,7 @@ HELPER = pathlib.Path(__file__).with_name("uat_package_state.py")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 sys.path.insert(0, str(HELPER.parent))
 from uat_package_state import pristine_sample_projects
+from smoke_uat_bundle import configured_sample_projects
 
 
 def make_package(root: pathlib.Path, number: int, sample: str) -> pathlib.Path:
@@ -138,6 +139,19 @@ class UatPackageStateTests(unittest.TestCase):
         ])
         selected = json.loads((output / ".wide-uat-projects.json").read_text(encoding="utf-8"))
         self.assertEqual(selected, ["The Lantern at Low Tide", "A Field Guide to Tidal Gardens"])
+
+    def test_bundle_smoke_selects_named_samples_not_preupgrade_snapshots(self):
+        bundle = pathlib.Path(self.temp.name) / "bundle"
+        projects = bundle / "data/projects"
+        projects.mkdir(parents=True)
+        names = ["The Lantern at Low Tide", "A Field Guide to Tidal Gardens"]
+        samples = {str(index): {"directory": name} for index, name in enumerate(names)}
+        for name in (*names, ".A Field Guide to Tidal Gardens.pre-upgrade-v72-test"):
+            project = projects / name
+            project.mkdir()
+            (project / "project.toml").write_text("title = \\\"sample\\\"\\n", encoding="utf-8")
+        selected = configured_sample_projects(bundle, samples)
+        self.assertEqual([project.name for project in selected], names)
 
     def test_fixture_samples_are_classified_only_when_unmodified(self):
         projects = pathlib.Path(__file__).resolve().parents[1] / "test-builds/alpha-uat-107-3b6cd83/data/projects"

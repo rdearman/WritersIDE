@@ -10134,3 +10134,14 @@ test now emits `/proc` status, wait channel, command line, children and
 shutdown-event evidence on recurrence. Neither failed attempt published a
 bundle or advanced the counter. Re-run exact pushed packaging; do not call the
 intermittent cases fixed or claim Beta qualification.
+
+The `bf6e2efd` package attempt confirmed why the relocated smoke selection
+failed: `smoke_uat_bundle.py` sorted every directory with `project.toml`; the
+first smoke launch had generated hidden migration snapshots, so the relocated
+smoke chose a snapshot name. It now selects the two configured names from
+`samples.json`, ignoring generated snapshots, and has a focused unit test.
+Running the actual smoke against a disposable copy of Alpha 194 with added
+snapshot directories passed diagnostic launch, sample open and clean exit.
+The package candidate still needs another exact-revision critical gate and
+complete package smoke before publication. Current tooling tests: 20 passed,
+one existing skip.
