@@ -155,7 +155,9 @@ def run(binary, project, home, debug, restore=False, crash=False):
             send(b"\x1b[21~")  # F10 main menu
             wait(lambda: "menu" in state()["modal"] and visible_debug(), "menu covered sidebar")
             send(b"\x1b")
+            wait(lambda: "menu" not in state()["modal"], "menu did not close before command palette")
             send(b"\x10")  # Ctrl+P command palette
+            wait(lambda: "command_palette" in state()["modal"], "command palette did not open")
             send(b"edit.preferences\r")
             wait(lambda: "editor-preferences" in state()["modal"] and visible_debug(), "dialogue covered sidebar")
             send(b"\x1b")
@@ -175,7 +177,30 @@ def run(binary, project, home, debug, restore=False, crash=False):
                 finished = True
                 assert os.waitstatus_to_exitcode(status) == 0
                 break
-        assert finished, "application did not quit cleanly"
+        if not finished:
+            proc = pathlib.Path("/proc") / str(pid)
+            process_evidence = {}
+            for name in ("status", "wchan", "cmdline"):
+                try:
+                    value = (proc / name).read_text(errors="replace").strip()
+                    process_evidence[name] = value.replace("\0", " ")
+                except OSError as error:
+                    process_evidence[name] = str(error)
+            try:
+                process_evidence["children"] = (proc / "task" / str(pid) / "children").read_text().strip()
+            except OSError as error:
+                process_evidence["children"] = str(error)
+            shutdown_events = []
+            if debug:
+                shutdown_events = [
+                    {key: event.get(key) for key in ("event", "operation", "result", "sequence")}
+                    for event in records()
+                    if event.get("event") in ("shutdown_initiated", "shutdown_authoring_completed", "shutdown")
+                ]
+            raise AssertionError(
+                "application did not quit cleanly within 8 seconds; "
+                f"process={process_evidence}; shutdown_events={shutdown_events}"
+            )
         if debug:
             events = records()
             text = json.dumps(events)

@@ -1010,3 +1010,13 @@ revealed that the sample CLI creates migration snapshot projects; sample
 generation now identifies only the two configured project roots and ignores
 snapshots. This is critical T2 evidence, not full T4. Neither attempt
 published a bundle. Human acceptance remains pending.
+
+At `c28c5d31`, the selected-container production PTY failed once with no
+rendered menu, then passed alone 1/1 (8.63 s). The packaging debug-sidebar
+restore smoke also failed once because test input was sent before menu
+dismissal/palette activation; explicit visible-state synchronization is now
+added. A fresh isolated journey passed, although one run had an 8-second clean
+exit timeout despite `shutdown_authoring_completed`/`shutdown: ok` in its
+diagnostics. Process-state evidence is now emitted on recurrence. These cases
+remain unclassified; no assertion or timeout was weakened. Latest package
+candidate is not yet published.

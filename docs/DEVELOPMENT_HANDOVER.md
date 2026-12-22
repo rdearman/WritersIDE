@@ -10111,13 +10111,26 @@ two named fixture projects; the helper counted every project manifest. The
 next run at `c28c5d31` failed the backup-close test with “Cancel Exit did not
 keep the project open”; the exact case then passed alone (1/1, 2.58 s), so its
 cause remains unclassified and must not be called fixed. Its run output was
-captured at `/tmp/alpha195-close-backup-focused.log`. The helper now validates
-the two fixture names from `samples.json`, writes an explicit sample manifest,
-and packaging copies only those paths, excluding migration snapshots. A fake
-CLI regression test creates six snapshot directories and verifies only the
-two intended roots are selected. Shell syntax, Python compilation,
+captured at `/tmp/alpha195-close-backup-focused.log`. The helper validates the
+two fixture names from `samples.json`, writes an explicit sample manifest, and
+packaging copies only those paths, excluding migration snapshots. A fake CLI
+regression test creates six snapshot directories and verifies only the two
+intended roots are selected. Shell syntax, Python compilation,
 `git diff --check`, and 19 package-state tests pass (one existing test skips
-because Alpha 107 was retired). Neither failed package attempt published a
-bundle or advanced the version counter. Next: commit/push the fixture-path
-correction and rerun package verification; retain the close test limitation in
-the package manifest if it reproduces, and do not claim Beta qualification.
+because Alpha 107 was retired).
+
+The `c28c5d31` package attempt hit another intermittent critical-PTY failure
+(`selected_outline_containers_toggle_all_descendant_content_through_the_production_pty`:
+blank rendered menu before navigation); that exact production PTY passed alone
+(1/1, 8.63 s) at current source. Packaging then failed its debug-sidebar
+restore smoke: the app stayed in a menu instead of reaching editor preferences.
+Inspection found the smoke sent Escape, Ctrl+P and command text without waiting
+for menu dismissal or palette activation. It now synchronizes on those visible
+states. One subsequent isolated run timed out waiting for process exit, though
+the diagnostic log contained `shutdown_authoring_completed` and `shutdown: ok`;
+another fresh isolated run passed all initial/restored/crash journeys. This
+remains unclassified (possible fixed 8-second process wait sensitivity); the
+test now emits `/proc` status, wait channel, command line, children and
+shutdown-event evidence on recurrence. Neither failed attempt published a
+bundle or advanced the counter. Re-run exact pushed packaging; do not call the
+intermittent cases fixed or claim Beta qualification.
