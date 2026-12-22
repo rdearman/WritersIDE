@@ -11,6 +11,11 @@ could not advance its Edit-menu selection to Select All; 29 of 35 workflows
 were not run. The full trace is in the package. Full T4 was not run. Human
 acceptance is pending. #105 and #120 have checkpoint comments.
 
+The exact failing workflow subsequently passed 1/1 in isolation in 23.45
+seconds on the current worktree. The cause of the package-gate failure remains
+unclassified; this rerun does not alter the immutable package result or
+qualify the other 29 workflows.
+
 ## B33 direct conversion Undo/Redo — current increment
 
 Direct Scene↔Section/Chapter type conversions now join the structural
