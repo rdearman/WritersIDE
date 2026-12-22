@@ -13322,3 +13322,12 @@ still optional/default-off. Focused unit, persistence/backup, terminal and
 production PTY verification passes; strict Clippy and format checks pass.
 Human acceptance, the larger multi-pane chronology scenario and T4 remain open.
 Chronology source is included in Alpha 199 (`dee3a007d2e7834c36e73989e58f95dc6138529b`), current-test points to `test-builds/alpha-uat-199-dee3a00`. Package build/integrity and startup, sample-open/clean-exit, panes and diagnostic smoke passed. Critical 33-workflow gate FAILED at the unsafe project-close backup PTY; the same test passed twice alone but the packaged run failed to show its failure choices. It remains P0/unclassified, documented in #124 and the package log. Exploratory only; no T4 or human acceptance claim.
+
+# 22 December 2026 — failed-close PTY diagnostic follow-up
+
+The exact failed-backup Close Project PTY passes in three isolated reruns after
+its Alpha 199 critical-gate failure (most recent 1/1, 5.75s). No application
+change was made. Failure output now includes backup transition/key trace in
+addition to the rendered screen and menu dispatch. This is diagnostic coverage,
+not a corrected P0 or a green gate; Alpha 199's clean-package gate remains
+failed and #124 remains open.

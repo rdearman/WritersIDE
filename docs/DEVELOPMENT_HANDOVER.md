@@ -10327,3 +10327,18 @@ The first exact-revision Alpha 197 critical-gate retry reached only 2/33 workflo
 ### Alpha 197 delivery (22 December 2026)
 
 `test-builds/alpha-uat-197-5e7100b` is now the `current-test` target and was built from exact pushed revision `5e7100b28f776705dc59685d6f052be4dcdbed26`. The fresh-project schema transaction correction is included. The package is exploratory: its 33-workflow critical production gate stopped after workflow 1 passed and workflow 2 failed at project startup with a blank PTY screen while the child waited in `jbd2_log_wait_commit` (18.55 s; I/O pressure was elevated). That same exact workflow passed twice in the warm local build (5.79 s and 5.74 s). Do not report this critical gate as passed or infer the remaining 31 workflows ran. Package release build, synthetic sample DB integrity, diagnostic PTY, launch/sample-open/clean-exit smoke, prefix create/restore regressions, relocation checks and all SHA-256 checks passed. The full workspace + production PTY T4 was not run on this revision; human acceptance is pending. Alpha 197 contains the captured failure log and generated checklist. Alpha 194 was safely removed after package verification; the three retained managed packages are Alpha 195, 196 and 197.
+
+## Close-backup critical-gate follow-up — 22 December 2026
+
+The failing Alpha 199 packaged workflow was rerun alone after publication and
+passed 1/1 (14.85s); the second isolated rerun passed 1/1 (12.46s), and the
+latest rerun passed 1/1 (5.75s). The clean gate's failure therefore remains
+unclassified, not fixed: the second gate attempt showed File → Close Project
+dispatched but the expected backup failure choices were absent. An earlier
+attempt was blocked in `jbd2_log_wait_commit` (Linux D state). No timeout or
+assertion was weakened. The PTY failure diagnostic now includes the existing
+backup transition/key trace alongside the terminal and menu-dispatch traces,
+so a recurrence can establish whether the UI thread enters the backup state,
+receives choice input, or remains in menu dispatch. No application behavior
+changed in this test-only increment. Keep the Alpha 199 critical gate failed
+and the #124 P0 acceptance gate open.

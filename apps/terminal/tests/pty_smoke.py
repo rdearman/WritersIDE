@@ -8766,6 +8766,12 @@ def main():
                         if os.path.exists(backup_menu_trace)
                         else "no menu Enter recorded"
                     )
+                    + "; backup transition/key trace: "
+                    + repr(
+                        open(backup_key_trace, encoding="utf-8").read()
+                        if os.path.exists(backup_key_trace)
+                        else "no backup transition or choice key recorded"
+                    )
                 )
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments(
