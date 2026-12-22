@@ -18230,6 +18230,14 @@ def main():
             os.write(master, b"\t" * 7 + b"\r")
             if not wait_for_screen_fragments((b"ISO YYYY-MM-DD",), timeout=3.0):
                 raise AssertionError("Chronology did not open its inspector editor: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"Scene chronology edit cancelled",), timeout=3.0):
+                raise AssertionError("Escape did not cancel the chronology edit: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            if not wait_for_screen_fragments((b"1960-07-14 02:00",), timeout=2.0):
+                raise AssertionError("cancelled chronology edit changed the existing endpoint")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"ISO YYYY-MM-DD",), timeout=3.0):
+                raise AssertionError("Chronology could not be reopened after cancelling an edit")
             # The shared prompt editor uses its documented Ctrl+A selection;
             # Ctrl+U is not a line-clear command in this editor.
             os.write(master, b"\x01" + b"1960-07-13 18:00 | 1960-07-14 03:00\r")
