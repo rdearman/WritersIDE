@@ -1,5 +1,28 @@
 # Beta 1 development handover — 22 December 2026
 
+## Current post-Alpha 200 correction — pushed `124920fd`
+
+Exact source is `124920fddb8f9c39b76faf5e74f403c3b1e5a502` on
+`origin/master`. The Timeline story-clock duration is compact enough to keep
+the 39-hour deadline visible in a split pane. The chronology production PTY
+now keeps unsaved prose in pane 1 while opening a live Timeline in pane 2,
+checks both rendered views and the 39h value, saves, quits and verifies the
+prose after reopening. The PTY title helper was corrected to inspect each pane
+heading; its previous row-1-only assumption caused a false failure when the
+Timeline actually opened successfully in pane 2. A fixture deadline-name
+expectation was corrected as well.
+
+Verification: chronology production PTY 1/1 (48.70 s); story-clock unit
+1/1 (15.44 s); strict terminal Clippy, `cargo fmt --all -- --check`, Python
+syntax and `git diff --check` pass. Alpha 200 remains the current package and
+does not contain this commit. Alpha 198 is preserved at
+`test-builds/alpha-uat-198-2e59bfe`; its exact-source checksums pass and its
+manifest accurately records the incomplete critical gate. Next: package the
+new pushed checkpoint with the existing exploratory-package allowance if the
+known critical gate fails, preserve exact logs, then continue the outstanding
+selected-outline collective-operation work. Do not claim P0 backup/exit
+qualification, T4 or human acceptance from these focused tests.
+
 ## Historical Alpha 199 / basic story chronology checkpoint — source dee3a007
 
 The current worktree adds Gregorian calendar mapping to the existing signed

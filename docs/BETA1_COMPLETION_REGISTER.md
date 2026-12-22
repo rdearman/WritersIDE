@@ -38,6 +38,19 @@ the critical gate failed at its first exit-backup workflow, and full T4 was
 not run. See its manifest, log and checklist. Human acceptance is pending;
 implementation and automated verification are separate from it.
 
+**Alpha 200 follow-up (`124920fd`, 22 December):** the Timeline status now
+uses compact duration text (`39h`, `1h 5m`) so the required deadline value is
+visible in a side-by-side pane. The production PTY was extended to open
+Timeline in pane 2 while pane 1 contains unsaved manuscript text, assert both
+rendered panes and the visible 39h value, Save All, quit, reopen and verify the
+exact prose. The test helper now recognises a workspace title in any pane on
+the shared heading row; an old active-deadline assertion was corrected to the
+fixture's actual name. Production PTY passes 1/1 (48.70s); chronology unit
+passes 1/1 (15.44s), strict terminal Clippy, formatting, Python syntax and
+diff checks pass. Commit is pushed. Alpha 200 predates this correction; a new
+package and human acceptance are pending. This does not qualify the P0
+backup/exit workflow or the full release gate.
+
 ## Alpha UAT 198 regression checkpoint — 22 December 2026
 
 Package: `test-builds/alpha-uat-198-2e59bfe`; source
