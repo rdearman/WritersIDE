@@ -1,6 +1,19 @@
 # Beta 1 development handover — 22 December 2026
 
-## Scene Metadata chronology correction — implemented, focused-tested, not yet packaged
+## Current UAT checkpoint — Alpha 202
+
+Alpha 202 is published at `test-builds/alpha-uat-202-3916b89`, exact source
+`3916b89604af87efe1aa83a916ae745054d37aaf`; `test-builds/current-test/run.sh`
+launches it. Package checksums, release build, synthetic samples, application
+startup/sample-open/clean-exit, diagnostic sidebar, pane and prefix regression,
+relocation checks passed. The 34-workflow critical production gate did not
+pass: project-close backup workflow failure is in the package's
+`CRITICAL-REGRESSION-LOG.txt`. T4 and human acceptance remain pending. Alpha
+201 is retained as fallback. The focused chronology retest is in
+[`docs/UAT_ALPHA_202_CHRONOLOGY_RETEST.md`](UAT_ALPHA_202_CHRONOLOGY_RETEST.md)
+alongside the package's broad checklist; the package itself remains immutable.
+
+## Scene Metadata chronology correction — pushed and packaged
 
 The Alpha 201 chronology PTY extension exposed an application bug: Scene
 Metadata chronology editing reused `mode = 'C'`, which the same input
@@ -14,8 +27,8 @@ duration and 39 hours remaining, and verifies the change after save/quit/open.
 Focused results: story-app chronology persistence/reopen 1/1; terminal
 chronology setting/persistence unit test 1/1; production chronology PTY 1/1
 (32.0 s). Do not claim T4 or human acceptance. The failed project-close backup
-gate from Alpha 201 remains an open P0. This correction is in the current
-worktree and awaits the next coherent commit/package.
+gate remains an open P0; Alpha 202 records its failed critical gate and is
+exploratory. The focused author retest is in the companion Alpha 202 document.
 
 ## Current post-Alpha 200 correction — pushed `124920fd`
 
