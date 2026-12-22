@@ -51,6 +51,16 @@ This targeted test correction does not retroactively change Alpha 207's
 failed immutable gate log. The complete critical gate has not been rerun on
 the corrected test revision; no green gate or T4 is claimed.
 
+**Critical-gate workflow 8 recheck:** The next serial critical-gate run on
+`357ee5d6` passed workflows 1–7, including the corrected pane-close journey,
+then `production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist`
+timed out moving the open top-level menu from Insert to View; the reconstructed
+screen was blank and the child remained alive. The exact three-pane workflow
+passed twice in isolation (63.70 s and 46.08 s). This remains an intermittent,
+unclassified terminal/menu responsiveness or PTY-load failure; no product
+correction is claimed. Preserve it for the next integrated gate and retain
+the explicit human acceptance requirement.
+
 ## Scene Metadata chronology edit dispatch — current correction
 
 Scene Metadata's chronology prompt previously used the same internal mode

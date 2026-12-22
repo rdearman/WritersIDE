@@ -46,6 +46,13 @@ independent Outline. The exact workflow passes 1/1 (151.83 s). Alpha 207's
 immutable gate remains failed as published; the full critical gate has not
 been rerun on this harness correction.
 
+The next critical-gate run on `357ee5d6` passed workflows 1–7 and failed at
+workflow 8, `production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist`,
+while moving the open menu from Insert to View. The rendered screen was blank
+and the child remained alive. That exact three-pane PTY passes twice in
+isolation (63.70 s, 46.08 s). Root cause remains unclassified; this is not a
+claimed application fix or a completed critical gate. No T4 was run.
+
 ## Current UAT checkpoint — Alpha 206 (previous)
 
 Alpha 206 was published at `test-builds/alpha-uat-206-85b8f0b` from exact
