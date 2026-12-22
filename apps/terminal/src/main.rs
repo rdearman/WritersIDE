@@ -7616,8 +7616,13 @@ fn normalize_standard_terminal_key(state: &AppState, key: KeyEvent) -> KeyEvent 
     }
 
     let decoded_ctrl_slash = KeyEvent::new(KeyCode::Char('7'), KeyModifiers::CONTROL);
+    let decoded_ambiguous_ctrl_slash = KeyEvent::new(
+        KeyCode::Char('7'),
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    );
     if !same_keycode(key.code, decoded_ctrl_slash.code)
-        || key.modifiers != decoded_ctrl_slash.modifiers
+        || (key.modifiers != decoded_ctrl_slash.modifiers
+            && key.modifiers != decoded_ambiguous_ctrl_slash.modifiers)
     {
         return key;
     }
@@ -7634,6 +7639,7 @@ fn normalize_standard_terminal_key(state: &AppState, key: KeyEvent) -> KeyEvent 
     } else {
         // The 0x1F control byte is the conventional encoding of Ctrl+/; WIDE
         // normalises Crossterm's Ctrl+7 representation before any view handler.
+        // A just-dismissed Escape can add Alt on legacy terminal parsers.
         KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL)
     }
 }
@@ -91862,6 +91868,32 @@ mod tests {
         );
         handle(&mut state, decoded_control_slash).unwrap();
         assert!(state.menu.is_some());
+    }
+
+    #[test]
+    fn escape_prefixed_ctrl_slash_opens_menu_without_overriding_explicit_binding() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        let ambiguous = KeyEvent::new(
+            KeyCode::Char('7'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        );
+        let menu_key = KeyEvent::new(KeyCode::Char('/'), KeyModifiers::CONTROL);
+        assert_eq!(normalize_standard_terminal_key(&state, ambiguous), menu_key);
+        handle(&mut state, ambiguous).unwrap();
+        assert!(state.menu.is_some());
+
+        state.menu = None;
+        state.command_bindings = vec![(ambiguous, "help.context".into())];
+        assert_eq!(
+            normalize_standard_terminal_key(&state, ambiguous),
+            ambiguous
+        );
+        handle(&mut state, ambiguous).unwrap();
+        assert!(state.menu.is_none());
+        assert!(state.help_panel.is_some());
     }
 
     #[test]

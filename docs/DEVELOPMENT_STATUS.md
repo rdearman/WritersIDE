@@ -1,3 +1,14 @@
+# 22 December 2026 — terminal menu input correction
+
+The critical 33-workflow gate stopped at the Character custom-category PTY.
+Tracing showed Ctrl+/ delivered as Ctrl+Alt+7 after Escape dismissal. The
+terminal normalizer now accepts that alias unless the author explicitly bound
+it. Focused key-normalisation unit and actual Character grouping/menu PTYs
+pass; the adjacent Character authoring workflow passes. The rest of that gate
+has not run on this correction, so no green critical gate is claimed. Alpha
+193's T4 source remains `970435f`; its executable bundle has since been
+retired by package retention, with author data preserved separately.
+
 # 22 December 2026 — grouped structural duplication Undo/Redo
 
 Pushed `c3b1cf5e` adds one-step guarded

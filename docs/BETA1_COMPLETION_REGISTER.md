@@ -1,5 +1,27 @@
 # Beta 1 completion register
 
+## 22 December — legacy Ctrl+/ decoding regression
+
+The custom Character category grouping production PTY initially failed at its
+first menu invocation. A metadata-only diagnostic showed the input arrived as
+Ctrl+Alt+7 after Escape dismissal, rather than the usual Ctrl+7 alias. The
+normalizer now maps this ambiguous encoding to Ctrl+/ only when the exact
+chord is not explicitly bound by the author.
+
+Coverage: `escape_prefixed_ctrl_slash_opens_menu_without_overriding_explicit_binding`
+passes; `character_custom_category_grouping_is_discoverable_and_collapsible_through_pty`
+passes against actual menu input and rendered groups; the adjacent full
+character authoring PTY passes. Formatting and diff checks pass. The 33-case
+critical gate stopped at the former failure and has not yet been completed on
+the corrected source. Human acceptance remains pending.
+
+Alpha 193's source revision `970435f0342abc20ce8c47900f181affbb50d0fd`
+remains the exact full-T4 baseline. Its generated bundle is no longer present
+at the top-level output root after retention; writable author data is
+preserved at `test-builds/preserved-uat-data/alpha-uat-193-970435f`. The
+durable version counter is 197, so any reissued historical-source package
+must use the next monotonic UAT number rather than reuse 193.
+
 ## Structural subtree duplicate history — current working revision
 
 Single structural subtree duplication now enters the existing persistent

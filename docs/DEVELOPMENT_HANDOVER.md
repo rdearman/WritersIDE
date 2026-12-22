@@ -1,5 +1,31 @@
 # Beta 1 development handover — 22 December 2026
 
+## Latest corrective increment — Ctrl+/ legacy terminal alias
+
+The character custom-category production PTY exposed a real keyboard input
+edge: immediately after dismissing the welcome screen, the legacy terminal
+parser reported the Ctrl+/ control byte as Ctrl+Alt+7. Menu dispatch accepted
+only Crossterm's usual Ctrl+7 alias, so the first menu command was lost. Key
+normalisation now recognises the Escape-prefixed Ctrl+Alt+7 form as Ctrl+/,
+while preserving an explicit author binding for that exact chord.
+
+Verification: the focused terminal unit covers the ambiguous alias and custom
+binding precedence; the actual custom Character grouping/collapse/expand PTY
+passes; the full Character authoring PTY passes. Format and diff checks pass.
+The 33-case critical gate stopped earlier at this character PTY; its remaining
+cases have not run after correction. This is targeted verification, not a
+green critical gate or T4. No human acceptance is claimed.
+
+## UAT 193 package status
+
+The handover below records Alpha 193 at `970435f0` and its full T4 evidence.
+The numbered bundle is no longer in the top-level `test-builds` directory
+(retention has kept 195–197); its author-owned files are preserved under
+`test-builds/preserved-uat-data/alpha-uat-193-970435f`. Do not recreate or
+overwrite Alpha 193: the durable counter is 197. A reissued exact-source
+package must use the next monotonic number and must state that its application
+source is historical `970435f0`.
+
 ## Current implementation increment — grouped structural duplicate Undo/Redo
 
 Pushed commit `c3b1cf5e` extends the `50afada9`
