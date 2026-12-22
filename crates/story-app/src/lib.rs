@@ -3977,6 +3977,18 @@ impl WriterApp {
     pub fn convert_structural_node(&mut self, id: NodeId, kind: NodeKind) -> Result<()> {
         Ok(self.store.convert_structural_node(id, kind)?)
     }
+    pub fn undo_structural_conversion(&mut self, id: uuid::Uuid) -> Result<NodeId> {
+        Ok(self.store.undo_structural_conversion(id)?)
+    }
+    pub fn redo_structural_conversion(&mut self, id: uuid::Uuid) -> Result<NodeId> {
+        Ok(self.store.redo_structural_conversion(id)?)
+    }
+    pub fn latest_structural_conversion(
+        &self,
+        undone: bool,
+    ) -> Result<Option<(uuid::Uuid, NodeId)>> {
+        Ok(self.store.latest_structural_conversion(undone)?)
+    }
     pub fn convert_structural_node_to_scene(&mut self, id: NodeId) -> Result<()> {
         Ok(self.store.convert_structural_node_to_scene(id)?)
     }

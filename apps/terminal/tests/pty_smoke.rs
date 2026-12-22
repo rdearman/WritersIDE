@@ -701,7 +701,7 @@ fn populated_subtree_conversion_round_trips_through_the_production_pty() {
         );
     };
 
-    run_conversion("convert-outline-item");
+    run_conversion("convert-outline-undo-redo");
     let mut intermediate = WriterApp::open_project(&project).unwrap();
     let nodes = intermediate.list_structural_nodes().unwrap();
     assert!(

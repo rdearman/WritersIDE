@@ -30088,6 +30088,12 @@ impl AppState {
                         .latest_structural_reorder(false)
                         .ok()
                         .flatten()
+                        .is_none()
+                    && self
+                        .app
+                        .latest_structural_conversion(false)
+                        .ok()
+                        .flatten()
                         .is_none() =>
             {
                 return Some("There is no edit or structural change to undo");
@@ -30111,6 +30117,12 @@ impl AppState {
                     && self
                         .app
                         .latest_structural_reorder(true)
+                        .ok()
+                        .flatten()
+                        .is_none()
+                    && self
+                        .app
+                        .latest_structural_conversion(true)
                         .ok()
                         .flatten()
                         .is_none()
@@ -48437,6 +48449,23 @@ impl AppState {
                     self.message = format!("Scene merge could not be undone safely: {error}")
                 }
             }
+        } else if let Ok(Some((conversion_id, root_id))) =
+            self.app.latest_structural_conversion(false)
+        {
+            match self.app.undo_structural_conversion(conversion_id) {
+                Ok(restored) if restored == root_id => {
+                    let _ = self.refresh();
+                    self.message = "Outline type conversion undone atomically".into();
+                }
+                Ok(_) => {
+                    self.message = "Structural conversion undo restored an unexpected item".into()
+                }
+                Err(error) => {
+                    self.message = format!("Outline conversion could not be undone safely: {error}")
+                }
+            }
+        } else if let Err(error) = self.app.latest_structural_conversion(false) {
+            self.message = format!("Structural conversion history could not be read: {error}");
         } else if let Ok(Some(reorder_id)) = self.app.latest_structural_reorder(false) {
             match self.app.undo_structural_reorder(reorder_id) {
                 Ok(()) => {
@@ -48547,6 +48576,21 @@ impl AppState {
                 Ok(None) => self.message = "No Scene merge is available to redo".into(),
                 Err(error) => {
                     self.message = format!("Scene merge could not be redone safely: {error}")
+                }
+            }
+        } else if let Ok(Some((conversion_id, root_id))) =
+            self.app.latest_structural_conversion(true)
+        {
+            match self.app.redo_structural_conversion(conversion_id) {
+                Ok(restored) if restored == root_id => {
+                    let _ = self.refresh();
+                    self.message = "Outline type conversion redone atomically".into();
+                }
+                Ok(_) => {
+                    self.message = "Structural conversion redo restored an unexpected item".into()
+                }
+                Err(error) => {
+                    self.message = format!("Outline conversion could not be redone safely: {error}")
                 }
             }
         } else if let Ok(Some(reorder_id)) = self.app.latest_structural_reorder(true) {

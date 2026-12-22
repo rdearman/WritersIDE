@@ -16,6 +16,7 @@ import re
 import select
 import signal
 import statistics
+import sqlite3
 import subprocess
 import struct
 import sys
@@ -422,6 +423,7 @@ def main():
     section_owned_prose_move = modes == ["section-owned-prose-move"]
     convert_outline_item = modes == ["convert-outline-item"]
     convert_outline_item_reverse = modes == ["convert-outline-item-reverse"]
+    convert_outline_undo_redo = modes == ["convert-outline-undo-redo"]
     convert_outline_scene_round_trip = modes == ["convert-outline-scene-round-trip"]
     convert_card_outline_item = modes == ["convert-card-outline-item"]
     delete_card_chapter = modes == ["delete-card-chapter"]
@@ -14497,7 +14499,7 @@ def main():
             print("PTY outline depth passed: Shift+Right demoted and Shift+Left promoted the selected chapter.")
             return
 
-        if convert_outline_item or convert_outline_item_reverse:
+        if convert_outline_item or convert_outline_item_reverse or convert_outline_undo_redo:
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
                 os.write(master, b"\x1b")
             show_outline_tree_presentation()
@@ -14524,6 +14526,22 @@ def main():
             expected_visible = "Section" if convert_outline_item_reverse else "Chapter"
             if "Part One" not in screen or expected_visible not in screen:
                 raise AssertionError("converted item was not visible in the outline; screen: " + repr(screen))
+            if convert_outline_undo_redo:
+                with sqlite3.connect(pathlib.Path(project) / "story.db") as database:
+                    conversion_history = database.execute(
+                        "SELECT history.operation_kind,history.operation_id,conversion.root_node_id,conversion.source_kind,conversion.target_kind,conversion.undone_at FROM structural_history_order history LEFT JOIN structural_conversion_operation conversion ON history.operation_kind='conversion' AND conversion.id=history.operation_id ORDER BY history.sequence"
+                    ).fetchall()
+                undo_start = len(output)
+                os.write(master, b"\x1a")
+                if not wait_for_screen_fragments((b"Outline type conversion undone atomically",), undo_start, timeout=4.0):
+                    raise AssertionError("Ctrl+Z did not atomically restore the Section subtree; history=" + repr(conversion_history) + "; screen=" + repr("\n".join(terminal_snapshot(output, 24, 80))))
+                screen = "\n".join(terminal_snapshot(output, 24, 80))
+                if "Part One" not in screen or "Section" not in screen:
+                    raise AssertionError("Undo did not visibly restore the Section type: " + repr(screen))
+                redo_start = len(output)
+                os.write(master, b"\x19")
+                if not wait_for_screen_fragments((b"Outline type conversion redone atomically",), redo_start, timeout=4.0):
+                    raise AssertionError("Ctrl+Y did not atomically reapply the Chapter subtree conversion")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

@@ -30,6 +30,28 @@ including all three backup P0 workflows. The package was published with the
 explicit exploratory-failure override; see its complete immutable log. This
 is not a full T4 pass or release candidate. Human acceptance remains open.
 
+## Current work — atomic Section/Chapter conversion Undo/Redo
+
+The current implementation increment adds persistent conversion history for
+structural Section/Chapter type changes, including legacy Group conversions.
+Undo and Redo perform the inverse/replay and history-state update in one
+SQLite transaction. Before/after direct mixed children and ordering are
+recorded; if that immediate outline changed after the conversion, Undo/Redo
+refuses without applying a partial transformation. Existing direct Scene
+children under a Section are distinguished from Chapter children converted
+to Scenes, so Undo restores the original mixed child types.
+
+Verification: `story-storage --lib` passes 212/212 with four test threads; the subsequently added schema 74→75 migration test passes 1/1;
+migration-focused tests pass 8/8, including a verified schema 74→75 backup; the production PTY
+`populated_subtree_conversion_round_trips_through_the_production_pty` passes
+1/1 (22.03 s) through menu conversion, Ctrl+Z, Ctrl+Y, Save/Quit/reopen and
+persisted hierarchy checks. The test also covers a population change after
+conversion being refused by the storage guard. Formatting, strict Clippy for
+storage/app/terminal all targets, PTY Python syntax and `git diff --check`
+pass. Direct Scene↔Section/Chapter conversion is not yet included in this
+history journal. No full T4 or human acceptance is claimed; package Alpha 207
+remains the current UAT build until another checkpoint is built.
+
 Residual limitation: tests exercise a delayed background backup, not a thread
 already blocked in Linux kernel D-state. WIDE cannot interrupt that kernel
 wait. The application now bounds how long a transition waits before offering
