@@ -2,7 +2,30 @@
 
 ## Current implementation — B33 direct conversion history
 
-After `929a90b2`, the active worktree adds schema 76 and transactional
+Commit `c0fc2ce9fcefaa3fd071603daf36e23c6291305e` is pushed. Alpha UAT 208
+was built from that exact revision at
+`test-builds/alpha-uat-208-c0fc2ce`; `test-builds/current-test` points there.
+Launch with `./test-builds/current-test/run.sh`. The package is integrity-
+verified and its launcher passed sample-open and clean-exit smoke tests.
+
+The critical package gate failed after five workflows passed, at
+`save_all_preserves_an_external_conflict_and_saves_other_dirty_panes_in_the_production_pty`;
+its Edit-menu PTY helper did not advance to Select All. The gate stopped there,
+so 29 of 35 workflows were not run. The exact trace is retained in the package
+`CRITICAL-REGRESSION-LOG.txt`. Full T4 was not run. This unrelated menu/test
+failure was not changed in the bounded B33 increment. The first four gate
+workflows covering failed backup exit, stalled backup exit, failed close
+backup, and cancellation during slow start-screen creation passed. Human
+acceptance of B33 and the Alpha 207 P0 backup/exit correction remains pending.
+
+For B33 acceptance, test direct Scene→Chapter→Scene and Scene→Section→Scene
+through Outline → Change Outline Type, using Ctrl+Z and Ctrl+Y after every
+conversion. Verify visible type, title, prose, metadata/associations, order,
+save/reopen, and rejection without mutation after changing siblings. Also
+convert an unplaced Scene, Undo/Redo, and confirm its original position in the
+unplaced draft list.
+
+After `929a90b2`, the source adds schema 76 and transactional
 Undo/Redo history for direct Scene↔Section/Chapter conversion. The journal
 records mixed siblings and preserves an unplaced Scene's exact unplaced order
 through Undo/Redo. Replay checks identity, type and order atomically. The
@@ -12,8 +35,10 @@ Production PTY
 `scene_chapter_conversion_round_trip_is_discoverable_and_persists_in_production_pty`
 passes 1/1 (24.83 seconds), exercising direct Scene↔Chapter and Scene↔Section
 in both directions through the Outline dialogue and actual Ctrl+Z/Ctrl+Y.
-Formatting and diff checks pass. This increment is not yet committed or
-packaged; human B33 acceptance and T4 remain open.
+Strict Clippy, formatting, Python syntax and diff checks pass. The complete
+storage suite ran before a helper-only Clippy cleanup; all direct conversion
+and unplaced round-trip tests were rerun after that cleanup. No full T4 or
+human acceptance is claimed.
 
 ## Follow-up verification — current source after Alpha 207
 

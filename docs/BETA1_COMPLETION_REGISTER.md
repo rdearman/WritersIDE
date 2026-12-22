@@ -1,5 +1,16 @@
 # Beta 1 completion register
 
+## Current UAT checkpoint — Alpha 208
+
+Packaged exact pushed revision `c0fc2ce9fcefaa3fd071603daf36e23c6291305e`
+at `test-builds/alpha-uat-208-c0fc2ce`; `current-test` points to it. Package
+SHA-256 and launch/sample-open/clean-exit smoke passed. The package critical
+gate stopped after five passes and one failure:
+`save_all_preserves_an_external_conflict_and_saves_other_dirty_panes_in_the_production_pty`
+could not advance its Edit-menu selection to Select All; 29 of 35 workflows
+were not run. The full trace is in the package. Full T4 was not run. Human
+acceptance is pending. #105 and #120 have checkpoint comments.
+
 ## B33 direct conversion Undo/Redo — current increment
 
 Direct Scene↔Section/Chapter type conversions now join the structural
@@ -657,7 +668,7 @@ this does not claim T4.
 
 **#124 hierarchy UAT follow-up:** production PTY `nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree` passes with real xterm Alt+Shift+Insert input after correcting a stale assertion that expected a Section under a Chapter (disallowed by the approved hierarchy); it verifies insertion at the Chapter's parent and following order. `outline_move_earlier_later_crosses_sections_and_persists_through_the_pty` passes with Shift+Arrow movement across Sections and reopen. This clarifies current automated behavior but does not pass the human Alpha 185 report; author retest remains open.
 
-**Current packaged UAT:** Alpha 190 source `42e0d13a8ae3715608729909d380ed3c9bab4c90` at `test-builds/alpha-uat-190-42e0d13`; `test-builds/current-test` points there. Launch with `./test-builds/current-test/run.sh`. The isolated locked release build, generated sample DB integrity, startup/sample-open/clean-exit, pane regression journey, diagnostic PTY, relocation and checksums passed. Alpha 190's checklist covers #124 safe no-save baseline restore, external conflict, failed backup, Scratch choices, clipboard and file picker/import retests. Full T4 was not run; human acceptance is pending. Package smoke is not full regression or human acceptance. The retained packages are Alpha 188–190.
+**Previous package record:** Alpha 190 was an earlier package checkpoint. Alpha 208 is current; see the checkpoint above and the development handover.
 
 **Current source follow-up for Alpha 185 (#124; packaged in Alpha 188 and
 continued after Alpha 189):** The P0 exit trap is corrected for explicit
