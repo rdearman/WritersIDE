@@ -13321,4 +13321,4 @@ implemented over existing StoryTime and pane infrastructure. Chronology is
 still optional/default-off. Focused unit, persistence/backup, terminal and
 production PTY verification passes; strict Clippy and format checks pass.
 Human acceptance, the larger multi-pane chronology scenario and T4 remain open.
-This increment is not committed/pushed/package-qualified yet.
+Commit c26243a8 is pushed; package qualification is pending. The first clean package build was interrupted during compilation before any critical PTY workflow ran so the chronology checklist could be included by the packaging process.

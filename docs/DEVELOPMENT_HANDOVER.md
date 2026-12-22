@@ -1,6 +1,6 @@
 # Beta 1 development handover — 22 December 2026
 
-## Basic story chronology checkpoint — pending commit
+## Basic story chronology checkpoint — commit c26243a8 (pushed)
 
 The current worktree adds Gregorian calendar mapping to the existing signed
 scene `StoryTime` axis, preserving the existing scene/event model and default
@@ -22,10 +22,13 @@ the complete multi-pane novel scenario with flashback, multiple overnight
 scenes, undated and after-deadline scenes, Timeline editing while the manuscript
 has unsaved prose, and restored-backup UI review. The production PTY currently
 covers menu setup, Wednesday 18:00, 39h remaining, overnight duration and
-save/quit/reopen. Next: run the latest focused PTY after final source changes,
-commit and push this increment, add a focused UAT checklist/package, then
-continue the retained Beta 1 backlog. Alpha 198 remains the prior package until
-a new verified package is published.
+save/quit/reopen. The focused UAT checklist is in docs/UAT_ALPHA_199_CHECKLIST.md and
+tools/ALPHA_199_UAT_CHECKLIST.md for inclusion by the packaging script. The
+first package attempt was interrupted during clean compilation before any PTY
+workflow ran, solely to ensure the focused checklist is included. No critical
+gate result is claimed from that attempt. Next: build Alpha 199 from this exact
+pushed revision, then continue the retained Beta 1 backlog. Alpha 198 remains
+the prior package until a new verified package is published.
 
 ## Alpha 198 package — exploratory, critical gate incomplete
 
