@@ -1,5 +1,34 @@
 # Beta 1 development handover — 22 December 2026
 
+## Alpha 198 package — exploratory, critical gate incomplete
+
+`test-builds/alpha-uat-198-2e59bfe` is the current package and
+`test-builds/current-test` points to it. Exact source:
+`2e59bfe44556865c20245decbaba2d0923668dcb`. Packaging ran the 33-workflow
+serial critical PTY gate in a clean archive; it passed the first 9 workflows
+then failed `character_reference_follows_scene_and_shows_directional_relationships_through_pty`
+at Navigate-menu Down selection. That exact test passed 1/1 in an immediate
+local isolated rerun (25.56 s). A separate full-gate attempt on the same
+source passed the Character reference case but failed bulk-generation clean
+exit; that exact bulk test passed in isolation. Both remain intermittent and
+unclassified; do not call the gate green or attribute either solely to the
+harness. All unrun workflows are not passes.
+
+The package build and synthetic sample DB integrity, startup/sample-open/
+clean-exit, diagnostic sidebar, pane regression, relocation and checksums
+passed. T4 was not run on Alpha 198. Its checklist and full critical failure
+output are in the bundle. Alpha 193's exact-source T4 remains historical
+evidence (1,640 passed, 2 explicitly deferred recursive-Scene failures, 5
+ignored), not Alpha 198 qualification. Alpha 193's numbered bundle has since
+been pruned; its writable author data remains under
+`test-builds/preserved-uat-data/alpha-uat-193-970435f`.
+
+The Ctrl+/ correction in `2e59bfe4` is proven on the real Character grouping
+PTY: Crossterm can report the post-Escape byte as Ctrl+Alt+7, and the shared
+normalizer now handles that alias unless the exact chord is explicitly
+bound. The Character grouping and complete Character authoring PTYs passed
+both focused and in the staged gate. No human acceptance is claimed.
+
 ## Latest corrective increment — Ctrl+/ legacy terminal alias
 
 The character custom-category production PTY exposed a real keyboard input

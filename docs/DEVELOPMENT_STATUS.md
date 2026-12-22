@@ -1,3 +1,15 @@
+# 22 December 2026 — Alpha UAT 198
+
+Alpha 198 at `test-builds/alpha-uat-198-2e59bfe` is current-test. Its source
+is pushed commit `2e59bfe44556865c20245decbaba2d0923668dcb`. Package build,
+synthetic sample integrity, startup/sample-open/clean-exit, diagnostics, pane
+smoke, relocation and checksums passed. The 33-case critical gate is
+incomplete: 9 passed, then Character Reference scene-follow/menu navigation
+failed. The exact case passed alone once; a prior same-source gate stopped at
+the 25×3 generation clean-exit bound, which also passed alone once. Both are
+unclassified intermittent failures. T4 was not run; human acceptance is
+pending.
+
 # 22 December 2026 — terminal menu input correction
 
 The critical 33-workflow gate stopped at the Character custom-category PTY.

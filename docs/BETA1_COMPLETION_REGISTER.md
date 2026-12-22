@@ -1,5 +1,27 @@
 # Beta 1 completion register
 
+## Alpha UAT 198 regression checkpoint — 22 December 2026
+
+Package: `test-builds/alpha-uat-198-2e59bfe`; source
+`2e59bfe44556865c20245decbaba2d0923668dcb`; `current-test` points to this
+bundle. Clean isolated release build, two synthetic sample integrity checks,
+launch/sample-open/clean-exit, diagnostic and pane smokes, relocation and all
+package SHA-256 checks passed. Human acceptance is pending.
+
+The 33-workflow serial critical gate is **incomplete and failed**. In the
+packaging run, 9 workflows passed before the Character Reference scene-follow
+journey failed to move the Navigate-menu item. The exact test passed once
+alone in 25.56 s. A separate same-source gate run passed that test but failed
+the 25×3 bulk-generation test's process-exit bound; that exact test also
+passed once alone. Preserve both logs/results as intermittent, unclassified
+failures. They are not counted as passes; the remaining gate cases are
+unexecuted. T4 was not run on Alpha 198.
+
+Alpha 193's T4 (`970435f0`: 1,640 passed, 2 deferred recursive-Scene failures,
+5 ignored) remains evidence only for that exact source. Its bundle has been
+removed under retention; author data is preserved separately. Alpha 198 is
+not T4-qualified.
+
 ## 22 December — legacy Ctrl+/ decoding regression
 
 The custom Character category grouping production PTY initially failed at its
