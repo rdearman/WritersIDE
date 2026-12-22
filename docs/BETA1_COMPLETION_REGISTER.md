@@ -1112,3 +1112,5 @@ helpers now wait for rendered Welcome/project status and dismiss Welcome before
 Ctrl+/; the same collective Scene movement PTY that failed at startup now passes
 1/1 (6.93 s). No menu operation or product assertion was weakened. The critical
 gate must still be rerun against a pushed revision before packaging.
+
+**P0 close-path responsiveness (22 December 2026):** Fresh-project schema bootstrap now applies migrations 1–72 and their version records in one transaction. This removes dozens of durable commits from creating the blank temporary project used after explicit close. Existing-project upgrades remain unchanged and retain pre-upgrade backup handling. Evidence: focused `story-storage` create/reopen and migration tests 5/5; `production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override` 1/1, 5.79 s total (prior isolated reproduction failed at 23.68 s with 13.5 s in blank start-project creation). Full critical-gate, T4 and human acceptance remain outstanding.
