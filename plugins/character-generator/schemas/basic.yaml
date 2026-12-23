@@ -1,0 +1,2166 @@
+schema:
+  id: basic
+  version: '1'
+  categories:
+  - id: identity
+    label: Identity
+    order: 10
+  - id: geography
+    label: Geography and culture
+    order: 20
+  - id: physical
+    label: Physical
+    order: 30
+  - id: background
+    label: Background
+    order: 40
+  - id: education
+    label: Education
+    order: 50
+  - id: occupation
+    label: Occupation and finances
+    order: 60
+  - id: interests
+    label: Interests and daily life
+    order: 70
+  - id: personality
+    label: Personality
+    order: 80
+  - id: disposition
+    label: Temperament and disposition
+    order: 90
+  - id: character
+    label: Character and values
+    order: 100
+  - id: social
+    label: Social behaviour
+    order: 110
+  - id: mbti
+    label: Myers-Briggs-style
+    order: 120
+  - id: bigfive
+    label: Big Five (OCEAN)
+    order: 130
+  - id: hexaco
+    label: HEXACO
+    order: 140
+  - id: enneagram
+    label: Enneagram
+    order: 150
+  - id: dark_triad
+    label: Dark Triad
+    order: 160
+  - id: temperaments
+    label: Four Temperaments
+    order: 170
+  - id: desires
+    label: Desires and needs
+    order: 180
+  - id: ambitions
+    label: Ambitions and goals
+    order: 190
+  - id: fears
+    label: Fears and obsessions
+    order: 200
+  - id: secrets
+    label: Secrets and regrets
+    order: 210
+  - id: obligations
+    label: Obligations and loyalties
+    order: 220
+  - id: vulnerabilities
+    label: Vulnerabilities and grievances
+    order: 230
+  - id: principles
+    label: Principles and contradictions
+    order: 240
+  - id: temptations
+    label: Temptations
+    order: 250
+  - id: problems
+    label: Personal problems
+    order: 260
+  - id: experiences
+    label: Formative experiences
+    order: 270
+  - id: achievements
+    label: Achievements and failures
+    order: 280
+  attributes:
+  - id: given_name
+    label: Given name
+    category: identity
+    type: string
+    cardinality: single
+    order: 10
+    generator:
+      type: weighted
+      dataset: given_names
+      tag_map:
+        from: gender
+        mapping:
+          female:
+          - name_gender:female
+          male:
+          - name_gender:male
+          non_binary: []
+      associate:
+      - from: cultural_locale
+        dataset: cultural_locales
+        match: tag_group
+        tag_prefix: region
+    dependencies:
+    - gender
+    - cultural_locale
+    depth:
+      minimal: true
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: surname
+    label: Surname
+    category: identity
+    type: string
+    cardinality: single
+    order: 20
+    generator:
+      type: weighted
+      dataset: surnames
+      associate:
+      - from: cultural_locale
+        dataset: cultural_locales
+        match: tag_group
+        tag_prefix: region
+    dependencies:
+    - cultural_locale
+    depth:
+      minimal: true
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: full_name
+    label: Full display name
+    category: identity
+    type: string
+    cardinality: single
+    order: 30
+    composite: true
+    constituents:
+    - given_name
+    - surname
+    generator:
+      type: template
+      template: '{given_name} {surname}'
+    dependencies:
+    - given_name
+    - surname
+    depth:
+      minimal: true
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: preferred_name
+    label: Preferred name
+    category: identity
+    type: string
+    cardinality: optional
+    order: 40
+    generator:
+      type: weighted
+      dataset: preferred_names
+      associate:
+      - from: given_name
+        dataset: given_names
+        value_key: given_name
+      exclude_unmatched: true
+      fallback: unset
+    dependencies:
+    - given_name
+    depth:
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: nickname
+    label: Nickname
+    category: identity
+    type: string
+    cardinality: optional
+    order: 50
+    generator:
+      type: weighted
+      dataset: nicknames
+      associate:
+      - from: given_name
+        dataset: given_names
+        value_key: given_name
+      exclude_unmatched: true
+      fallback: unset
+    dependencies:
+    - given_name
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: gender
+    label: Gender
+    category: identity
+    type: enumeration
+    cardinality: single
+    order: 60
+    enum_values:
+    - female
+    - male
+    - non_binary
+    generator:
+      type: weighted
+      dataset: genders
+    depth:
+      minimal: true
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: pronouns
+    label: Pronouns
+    category: identity
+    type: enumeration
+    cardinality: single
+    order: 70
+    enum_values:
+    - she/her
+    - he/him
+    - they/them
+    generator:
+      type: map
+      from: gender
+      mapping:
+        female: she/her
+        male: he/him
+        non_binary: they/them
+      default: they/them
+    dependencies:
+    - gender
+    depth:
+      minimal: true
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: age
+    label: Age
+    category: identity
+    type: integer
+    cardinality: single
+    order: 80
+    unit: years
+    generator:
+      type: integer_range
+      min: 18
+      max: 80
+    depth:
+      minimal: true
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: birth_year
+    label: Birth year
+    category: identity
+    type: year
+    cardinality: single
+    order: 90
+    composite: true
+    constituents:
+    - age
+    generator:
+      type: derived
+      formula: $setting_year - $age
+      from: age
+    dependencies:
+    - age
+    - setting_year
+    depth:
+      minimal: true
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: birthplace
+    label: Birthplace
+    category: geography
+    type: string
+    cardinality: single
+    order: 10
+    generator:
+      type: weighted
+      dataset: places
+    depth:
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: nationality
+    label: Nationality
+    category: geography
+    type: string
+    cardinality: single
+    order: 20
+    generator:
+      type: weighted
+      dataset: nationalities
+      associate:
+      - from: birthplace
+        dataset: places
+        match: country
+        strength: 40.0
+    dependencies:
+    - birthplace
+    depth:
+      minimal: true
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: cultural_locale
+    label: Cultural locale
+    category: geography
+    type: string
+    cardinality: single
+    order: 30
+    generator:
+      type: weighted
+      dataset: cultural_locales
+      associate:
+      - from: birthplace
+        dataset: places
+        match: country
+        strength: 40.0
+    dependencies:
+    - birthplace
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: additional_nationalities
+    label: Additional nationalities
+    category: geography
+    type: list
+    cardinality: repeated
+    order: 40
+    generator:
+      type: multiple
+      dataset: nationalities
+      count: 0
+      min: 0
+      max: 2
+      count_distribution:
+        0: 0.85
+        1: 0.12
+        2: 0.03
+      associate:
+      - from: nationality
+        dataset: nationalities
+        match: tag_group
+        tag_prefix: region
+        strength: 3.0
+    dependencies:
+    - nationality
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: residence
+    label: Residence
+    category: geography
+    type: string
+    cardinality: single
+    order: 50
+    generator:
+      type: weighted
+      dataset: places
+      associate:
+      - from: birthplace
+        dataset: places
+        match: country
+        strength: 6.0
+      - from: birthplace
+        dataset: places
+        match: tag_group
+        tag_prefix: region
+        strength: 3.0
+    dependencies:
+    - birthplace
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: languages
+    label: Languages
+    category: geography
+    type: list
+    cardinality: repeated
+    order: 60
+    generator:
+      type: multiple
+      dataset: languages
+      count: 2
+      min: 1
+      max: 4
+      associate:
+      - from: birthplace
+        dataset: places
+        match: tag_group
+        tag_prefix: region
+        strength: 5.0
+    dependencies:
+    - birthplace
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: height
+    label: Height
+    category: physical
+    type: decimal
+    cardinality: single
+    order: 10
+    unit: cm
+    precision: 1
+    display_units:
+    - cm
+    - ft_in
+    generator:
+      type: normal
+      mean: 168
+      stddev: 9
+      min: 140
+      max: 210
+    depth:
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: weight
+    label: Weight
+    category: physical
+    type: decimal
+    cardinality: single
+    order: 20
+    unit: kg
+    precision: 1
+    display_units:
+    - kg
+    - lb
+    - st_lb
+    generator:
+      type: normal
+      mean: 72
+      stddev: 14
+      min: 40
+      max: 160
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: build
+    label: Build
+    category: physical
+    type: string
+    cardinality: single
+    order: 30
+    generator:
+      type: conditional
+      dataset: builds
+    dependencies:
+    - weight
+    depth:
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hair_colour
+    label: Hair colour
+    category: physical
+    type: string
+    cardinality: single
+    order: 40
+    generator:
+      type: weighted
+      dataset: hair_colours
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hair_style
+    label: Hair style
+    category: physical
+    type: string
+    cardinality: single
+    order: 50
+    generator:
+      type: weighted
+      dataset: hair_styles
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: eye_colour
+    label: Eye colour
+    category: physical
+    type: string
+    cardinality: single
+    order: 60
+    generator:
+      type: weighted
+      dataset: eye_colours
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: complexion
+    label: Complexion
+    category: physical
+    type: string
+    cardinality: single
+    order: 70
+    generator:
+      type: weighted
+      dataset: complexions
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: distinctive_features
+    label: Distinctive features
+    category: physical
+    type: list
+    cardinality: repeated
+    order: 80
+    generator:
+      type: multiple
+      dataset: distinctive_features
+      count: 1
+      min: 0
+      max: 2
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: general_appearance
+    label: General appearance
+    category: physical
+    type: string
+    cardinality: single
+    order: 90
+    composite: true
+    constituents:
+    - build
+    - hair_colour
+    - eye_colour
+    generator:
+      type: template
+      template: '{build}, {hair_colour} hair, {eye_colour} eyes'
+    dependencies:
+    - build
+    - hair_colour
+    - eye_colour
+    depth:
+      comprehensive: true
+  - id: upbringing
+    label: Upbringing
+    category: background
+    type: string
+    cardinality: single
+    order: 10
+    generator:
+      type: weighted
+      dataset: upbringings
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: family_circumstances
+    label: Family circumstances
+    category: background
+    type: string
+    cardinality: single
+    order: 20
+    generator:
+      type: weighted
+      dataset: family_circumstances
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: social_class
+    label: Social class
+    category: background
+    type: string
+    cardinality: single
+    order: 30
+    generator:
+      type: weighted
+      dataset: social_classes
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: formative_background
+    label: Formative background
+    category: background
+    type: string
+    cardinality: single
+    order: 40
+    generator:
+      type: weighted
+      dataset: formative_backgrounds
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: relationship_status
+    label: Relationship / marital status
+    category: background
+    type: string
+    cardinality: single
+    order: 50
+    generator:
+      type: weighted
+      dataset: relationship_statuses
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: education_level
+    label: Education level
+    category: education
+    type: string
+    cardinality: single
+    order: 10
+    generator:
+      type: conditional
+      dataset: education_levels
+    dependencies:
+    - age
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: qualification
+    label: Qualification
+    category: education
+    type: string
+    cardinality: single
+    order: 20
+    generator:
+      type: weighted
+      dataset: qualifications
+      associate:
+      - from: education_level
+        dataset: education_levels
+        match: tag_group
+        tag_prefix: tier
+    dependencies:
+    - education_level
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: field_of_study
+    label: Field of study
+    category: education
+    type: string
+    cardinality: single
+    order: 30
+    generator:
+      type: weighted
+      dataset: fields_of_study
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: relevant_training
+    label: Relevant training
+    category: education
+    type: list
+    cardinality: repeated
+    order: 40
+    generator:
+      type: multiple
+      dataset: training_types
+      count: 1
+      min: 0
+      max: 3
+    depth:
+      comprehensive: true
+  - id: occupation
+    label: Occupation
+    category: occupation
+    type: string
+    cardinality: single
+    order: 10
+    generator:
+      type: conditional
+      dataset: occupations
+      associate:
+      - from: education_level
+        dataset: education_levels
+        match: tag_group
+        tag_prefix: tier
+    dependencies:
+    - age
+    - education_level
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: employment_status
+    label: Employment status
+    category: occupation
+    type: string
+    cardinality: single
+    order: 20
+    generator:
+      type: conditional
+      dataset: employment_statuses
+    dependencies:
+    - age
+    - occupation
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: career_background
+    label: Career background
+    category: occupation
+    type: string
+    cardinality: single
+    order: 30
+    generator:
+      type: template
+      template: '{occupation}'
+    dependencies:
+    - occupation
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: income_band
+    label: Income / wealth band
+    category: occupation
+    type: string
+    cardinality: single
+    order: 40
+    generator:
+      type: conditional
+      dataset: income_bands
+    dependencies:
+    - occupation
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: financial_circumstances
+    label: Financial circumstances
+    category: occupation
+    type: string
+    cardinality: single
+    order: 50
+    generator:
+      type: conditional
+      dataset: financial_circumstances
+    dependencies:
+    - income_band
+    depth:
+      comprehensive: true
+  - id: hobbies
+    label: Hobbies
+    category: interests
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: hobbies
+      count: 3
+      min: 1
+      max: 5
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: interests
+    label: Interests
+    category: interests
+    type: list
+    cardinality: repeated
+    order: 20
+    generator:
+      type: multiple
+      dataset: interests_list
+      count: 3
+      min: 1
+      max: 5
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: skills
+    label: Skills
+    category: interests
+    type: list
+    cardinality: repeated
+    order: 30
+    generator:
+      type: multiple
+      dataset: skills
+      count: 3
+      min: 1
+      max: 6
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: lifestyle
+    label: Lifestyle
+    category: interests
+    type: string
+    cardinality: single
+    order: 40
+    generator:
+      type: conditional
+      dataset: lifestyles
+    dependencies:
+    - income_band
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: basic_habits
+    label: Basic habits
+    category: interests
+    type: list
+    cardinality: repeated
+    order: 50
+    generator:
+      type: multiple
+      dataset: habits
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      comprehensive: true
+  - id: temperament
+    label: Temperament
+    category: personality
+    type: string
+    cardinality: single
+    order: 10
+    generator:
+      type: weighted
+      dataset: temperament_terms
+    depth:
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: general_disposition
+    label: General disposition
+    category: personality
+    type: string
+    cardinality: single
+    order: 20
+    generator:
+      type: weighted
+      dataset: dispositions
+    depth:
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: personality_traits
+    label: Personality traits
+    category: personality
+    type: list
+    cardinality: repeated
+    order: 30
+    generator:
+      type: multiple
+      dataset: personality_traits
+      count: 3
+      min: 1
+      max: 6
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: emotional_tendencies
+    label: Emotional tendencies
+    category: personality
+    type: list
+    cardinality: repeated
+    order: 40
+    generator:
+      type: multiple
+      dataset: emotional_tendencies
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: emotional_intelligence
+    label: Emotional intelligence
+    category: personality
+    type: string
+    cardinality: single
+    order: 50
+    generator:
+      type: weighted
+      dataset: emotional_intelligence_levels
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: self_confidence
+    label: Self-confidence
+    category: personality
+    type: string
+    cardinality: single
+    order: 60
+    generator:
+      type: weighted
+      dataset: confidence_levels
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: impulsiveness
+    label: Impulsiveness
+    category: personality
+    type: string
+    cardinality: single
+    order: 70
+    generator:
+      type: weighted
+      dataset: impulsiveness_levels
+    depth:
+      comprehensive: true
+  - id: patience
+    label: Patience
+    category: personality
+    type: string
+    cardinality: single
+    order: 80
+    generator:
+      type: weighted
+      dataset: patience_levels
+    depth:
+      comprehensive: true
+  - id: adaptability
+    label: Adaptability
+    category: personality
+    type: string
+    cardinality: single
+    order: 90
+    generator:
+      type: weighted
+      dataset: adaptability_levels
+    depth:
+      comprehensive: true
+  - id: assertiveness
+    label: Assertiveness
+    category: personality
+    type: string
+    cardinality: single
+    order: 100
+    generator:
+      type: weighted
+      dataset: assertiveness_levels
+    depth:
+      comprehensive: true
+  - id: disposition_summary
+    label: Disposition summary
+    category: disposition
+    type: string
+    cardinality: single
+    order: 10
+    generator:
+      type: weighted
+      dataset: disposition_summaries
+    depth:
+      basic: true
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: strengths
+    label: Strengths
+    category: character
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: strengths
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: weaknesses
+    label: Weaknesses
+    category: character
+    type: list
+    cardinality: repeated
+    order: 20
+    generator:
+      type: multiple
+      dataset: weaknesses
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: virtues
+    label: Virtues
+    category: character
+    type: list
+    cardinality: repeated
+    order: 30
+    generator:
+      type: multiple
+      dataset: virtues
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: vices
+    label: Vices
+    category: character
+    type: list
+    cardinality: repeated
+    order: 40
+    generator:
+      type: multiple
+      dataset: vices
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: values
+    label: Values
+    category: character
+    type: list
+    cardinality: repeated
+    order: 50
+    generator:
+      type: multiple
+      dataset: values
+      count: 3
+      min: 1
+      max: 5
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: beliefs
+    label: Beliefs
+    category: character
+    type: list
+    cardinality: repeated
+    order: 60
+    generator:
+      type: multiple
+      dataset: beliefs
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: moral_principles
+    label: Moral principles
+    category: character
+    type: list
+    cardinality: repeated
+    order: 70
+    generator:
+      type: multiple
+      dataset: moral_principles
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: moral_boundaries
+    label: Moral boundaries
+    category: character
+    type: list
+    cardinality: repeated
+    order: 80
+    generator:
+      type: multiple
+      dataset: moral_boundaries
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      comprehensive: true
+  - id: insecurities
+    label: Insecurities
+    category: character
+    type: list
+    cardinality: repeated
+    order: 90
+    generator:
+      type: multiple
+      dataset: insecurities
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: prejudices
+    label: Prejudices
+    category: character
+    type: list
+    cardinality: repeated
+    order: 100
+    generator:
+      type: multiple
+      dataset: prejudices
+      count: 1
+      min: 0
+      max: 3
+    depth:
+      comprehensive: true
+  - id: social_behaviour
+    label: Social behaviour
+    category: social
+    type: string
+    cardinality: single
+    order: 10
+    generator:
+      type: weighted
+      dataset: social_behaviours
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: decision_making_style
+    label: Decision-making style
+    category: social
+    type: string
+    cardinality: single
+    order: 20
+    generator:
+      type: weighted
+      dataset: decision_making_styles
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: attitude_to_authority
+    label: Attitude towards authority
+    category: social
+    type: string
+    cardinality: single
+    order: 30
+    generator:
+      type: weighted
+      dataset: authority_attitudes
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: risk_tolerance
+    label: Risk tolerance
+    category: social
+    type: string
+    cardinality: single
+    order: 40
+    generator:
+      type: weighted
+      dataset: risk_tolerances
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: conflict_handling
+    label: Conflict-handling style
+    category: social
+    type: string
+    cardinality: single
+    order: 50
+    generator:
+      type: weighted
+      dataset: conflict_styles
+    depth:
+      comprehensive: true
+  - id: mannerisms
+    label: Mannerisms
+    category: social
+    type: list
+    cardinality: repeated
+    order: 60
+    generator:
+      type: multiple
+      dataset: mannerisms
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: speech_patterns
+    label: Speech patterns
+    category: social
+    type: list
+    cardinality: repeated
+    order: 70
+    generator:
+      type: multiple
+      dataset: speech_patterns
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      comprehensive: true
+  - id: sense_of_humour
+    label: Sense of humour
+    category: social
+    type: string
+    cardinality: single
+    order: 80
+    generator:
+      type: weighted
+      dataset: humour_styles
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: mbti_type
+    label: MBTI-style type
+    category: mbti
+    type: enumeration
+    cardinality: single
+    order: 10
+    framework: mbti
+    generator:
+      type: conditional
+      dataset: mbti_types
+    dependencies:
+    - classical_temperament
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: mbti_ei
+    label: Extraversion / Introversion
+    category: mbti
+    type: enumeration
+    cardinality: single
+    order: 20
+    framework: mbti
+    enum_values:
+    - E
+    - I
+    generator:
+      type: char_at
+      from: mbti_type
+      index: 0
+    dependencies:
+    - mbti_type
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: mbti_sn
+    label: Sensing / Intuition
+    category: mbti
+    type: enumeration
+    cardinality: single
+    order: 30
+    framework: mbti
+    enum_values:
+    - S
+    - N
+    generator:
+      type: char_at
+      from: mbti_type
+      index: 1
+    dependencies:
+    - mbti_type
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: mbti_tf
+    label: Thinking / Feeling
+    category: mbti
+    type: enumeration
+    cardinality: single
+    order: 40
+    framework: mbti
+    enum_values:
+    - T
+    - F
+    generator:
+      type: char_at
+      from: mbti_type
+      index: 2
+    dependencies:
+    - mbti_type
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: mbti_jp
+    label: Judging / Perceiving
+    category: mbti
+    type: enumeration
+    cardinality: single
+    order: 50
+    framework: mbti
+    enum_values:
+    - J
+    - P
+    generator:
+      type: char_at
+      from: mbti_type
+      index: 3
+    dependencies:
+    - mbti_type
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: mbti_description
+    label: MBTI-style description
+    category: mbti
+    type: string
+    cardinality: single
+    order: 60
+    framework: mbti
+    generator:
+      type: record_map
+      from: mbti_type
+      dataset: mbti_types
+      key: description
+    dependencies:
+    - mbti_type
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: openness
+    label: Openness
+    category: bigfive
+    type: integer
+    cardinality: single
+    order: 10
+    framework: bigfive
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: conscientiousness
+    label: Conscientiousness
+    category: bigfive
+    type: integer
+    cardinality: single
+    order: 20
+    framework: bigfive
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: extraversion
+    label: Extraversion
+    category: bigfive
+    type: integer
+    cardinality: single
+    order: 30
+    framework: bigfive
+    generator:
+      type: range_map
+      from: mbti_ei
+      mapping:
+        E:
+        - 60
+        - 100
+        I:
+        - 0
+        - 40
+      default:
+      - 0
+      - 100
+    dependencies:
+    - mbti_ei
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: agreeableness
+    label: Agreeableness
+    category: bigfive
+    type: integer
+    cardinality: single
+    order: 40
+    framework: bigfive
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: neuroticism
+    label: Neuroticism
+    category: bigfive
+    type: integer
+    cardinality: single
+    order: 50
+    framework: bigfive
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: openness_interpretation
+    label: Openness interpretation
+    category: bigfive
+    type: structured_entity
+    cardinality: single
+    order: 60
+    framework: bigfive
+    generator:
+      type: score_band
+      from: openness
+      dataset: score_bands
+      key: openness
+    dependencies:
+    - openness
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: conscientiousness_interpretation
+    label: Conscientiousness interpretation
+    category: bigfive
+    type: structured_entity
+    cardinality: single
+    order: 61
+    framework: bigfive
+    generator:
+      type: score_band
+      from: conscientiousness
+      dataset: score_bands
+      key: conscientiousness
+    dependencies:
+    - conscientiousness
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: extraversion_interpretation
+    label: Extraversion interpretation
+    category: bigfive
+    type: structured_entity
+    cardinality: single
+    order: 62
+    framework: bigfive
+    generator:
+      type: score_band
+      from: extraversion
+      dataset: score_bands
+      key: extraversion
+    dependencies:
+    - extraversion
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: agreeableness_interpretation
+    label: Agreeableness interpretation
+    category: bigfive
+    type: structured_entity
+    cardinality: single
+    order: 63
+    framework: bigfive
+    generator:
+      type: score_band
+      from: agreeableness
+      dataset: score_bands
+      key: agreeableness
+    dependencies:
+    - agreeableness
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: neuroticism_interpretation
+    label: Neuroticism interpretation
+    category: bigfive
+    type: structured_entity
+    cardinality: single
+    order: 64
+    framework: bigfive
+    generator:
+      type: score_band
+      from: neuroticism
+      dataset: score_bands
+      key: neuroticism
+    dependencies:
+    - neuroticism
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: honesty_humility
+    label: Honesty-humility
+    category: hexaco
+    type: integer
+    cardinality: single
+    order: 10
+    framework: hexaco
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hexaco_emotionality
+    label: Emotionality
+    category: hexaco
+    type: integer
+    cardinality: single
+    order: 20
+    framework: hexaco
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hexaco_extraversion
+    label: Extraversion
+    category: hexaco
+    type: integer
+    cardinality: single
+    order: 30
+    framework: hexaco
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hexaco_agreeableness
+    label: Agreeableness
+    category: hexaco
+    type: integer
+    cardinality: single
+    order: 40
+    framework: hexaco
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hexaco_conscientiousness
+    label: Conscientiousness
+    category: hexaco
+    type: integer
+    cardinality: single
+    order: 50
+    framework: hexaco
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hexaco_openness
+    label: Openness to experience
+    category: hexaco
+    type: integer
+    cardinality: single
+    order: 60
+    framework: hexaco
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: honesty_humility_interpretation
+    label: Honesty-humility interpretation
+    category: hexaco
+    type: structured_entity
+    cardinality: single
+    order: 70
+    framework: hexaco
+    generator:
+      type: score_band
+      from: honesty_humility
+      dataset: score_bands
+      key: honesty_humility
+    dependencies:
+    - honesty_humility
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hexaco_emotionality_interpretation
+    label: Emotionality interpretation
+    category: hexaco
+    type: structured_entity
+    cardinality: single
+    order: 71
+    framework: hexaco
+    generator:
+      type: score_band
+      from: hexaco_emotionality
+      dataset: score_bands
+      key: hexaco_emotionality
+    dependencies:
+    - hexaco_emotionality
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hexaco_extraversion_interpretation
+    label: Extraversion interpretation
+    category: hexaco
+    type: structured_entity
+    cardinality: single
+    order: 72
+    framework: hexaco
+    generator:
+      type: score_band
+      from: hexaco_extraversion
+      dataset: score_bands
+      key: hexaco_extraversion
+    dependencies:
+    - hexaco_extraversion
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hexaco_agreeableness_interpretation
+    label: Agreeableness interpretation
+    category: hexaco
+    type: structured_entity
+    cardinality: single
+    order: 73
+    framework: hexaco
+    generator:
+      type: score_band
+      from: hexaco_agreeableness
+      dataset: score_bands
+      key: hexaco_agreeableness
+    dependencies:
+    - hexaco_agreeableness
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hexaco_conscientiousness_interpretation
+    label: Conscientiousness interpretation
+    category: hexaco
+    type: structured_entity
+    cardinality: single
+    order: 74
+    framework: hexaco
+    generator:
+      type: score_band
+      from: hexaco_conscientiousness
+      dataset: score_bands
+      key: hexaco_conscientiousness
+    dependencies:
+    - hexaco_conscientiousness
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: hexaco_openness_interpretation
+    label: Openness interpretation
+    category: hexaco
+    type: structured_entity
+    cardinality: single
+    order: 75
+    framework: hexaco
+    generator:
+      type: score_band
+      from: hexaco_openness
+      dataset: score_bands
+      key: hexaco_openness
+    dependencies:
+    - hexaco_openness
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: enneagram_type
+    label: Enneagram type
+    category: enneagram
+    type: enumeration
+    cardinality: single
+    order: 10
+    framework: enneagram
+    generator:
+      type: conditional
+      dataset: enneagram_types
+    dependencies:
+    - mbti_type
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: enneagram_core_desire
+    label: Core desire
+    category: enneagram
+    type: string
+    cardinality: single
+    order: 20
+    framework: enneagram
+    generator:
+      type: record_map
+      from: enneagram_type
+      dataset: enneagram_types
+      key: core_desire
+    dependencies:
+    - enneagram_type
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: enneagram_core_fear
+    label: Core fear
+    category: enneagram
+    type: string
+    cardinality: single
+    order: 30
+    framework: enneagram
+    generator:
+      type: record_map
+      from: enneagram_type
+      dataset: enneagram_types
+      key: core_fear
+    dependencies:
+    - enneagram_type
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: machiavellianism
+    label: Machiavellianism
+    category: dark_triad
+    type: integer
+    cardinality: single
+    order: 10
+    framework: dark_triad
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: narcissism
+    label: Narcissism
+    category: dark_triad
+    type: integer
+    cardinality: single
+    order: 20
+    framework: dark_triad
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: psychopathy_traits
+    label: Psychopathy-related traits
+    category: dark_triad
+    type: integer
+    cardinality: single
+    order: 30
+    framework: dark_triad
+    generator:
+      type: integer_range
+      min: 0
+      max: 100
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: machiavellianism_interpretation
+    label: Machiavellianism interpretation
+    category: dark_triad
+    type: structured_entity
+    cardinality: single
+    order: 40
+    framework: dark_triad
+    generator:
+      type: score_band
+      from: machiavellianism
+      dataset: score_bands
+      key: machiavellianism
+    dependencies:
+    - machiavellianism
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: narcissism_interpretation
+    label: Narcissism interpretation
+    category: dark_triad
+    type: structured_entity
+    cardinality: single
+    order: 41
+    framework: dark_triad
+    generator:
+      type: score_band
+      from: narcissism
+      dataset: score_bands
+      key: narcissism
+    dependencies:
+    - narcissism
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: psychopathy_interpretation
+    label: Psychopathy interpretation
+    category: dark_triad
+    type: structured_entity
+    cardinality: single
+    order: 42
+    framework: dark_triad
+    generator:
+      type: score_band
+      from: psychopathy_traits
+      dataset: score_bands
+      key: psychopathy_traits
+    dependencies:
+    - psychopathy_traits
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: classical_temperament
+    label: Classical temperament
+    category: temperaments
+    type: enumeration
+    cardinality: single
+    order: 10
+    framework: temperaments
+    generator:
+      type: weighted
+      dataset: classical_temperaments
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: temperament_description
+    label: Temperament description
+    category: temperaments
+    type: string
+    cardinality: single
+    order: 20
+    framework: temperaments
+    generator:
+      type: record_map
+      from: classical_temperament
+      dataset: classical_temperaments
+      key: description
+    dependencies:
+    - classical_temperament
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: desires
+    label: Desires
+    category: desires
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: desires
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: needs
+    label: Needs
+    category: desires
+    type: list
+    cardinality: repeated
+    order: 20
+    generator:
+      type: multiple
+      dataset: needs
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: ambitions
+    label: Ambitions
+    category: ambitions
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: ambitions
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: obsessions
+    label: Obsessions
+    category: fears
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: obsessions
+      count: 1
+      min: 0
+      max: 3
+    dependencies:
+    - fears
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: fears
+    label: Fears
+    category: fears
+    type: list
+    cardinality: repeated
+    order: 20
+    generator:
+      type: multiple
+      dataset: fears
+      count: 2
+      min: 1
+      max: 4
+    dependencies:
+    - formative_experiences
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: secrets
+    label: Secrets
+    category: secrets
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: secrets
+      count: 1
+      min: 0
+      max: 3
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: regrets
+    label: Regrets
+    category: secrets
+    type: list
+    cardinality: repeated
+    order: 20
+    generator:
+      type: multiple
+      dataset: regrets
+      count: 1
+      min: 0
+      max: 3
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: obligations
+    label: Obligations
+    category: obligations
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: obligations
+      count: 2
+      min: 1
+      max: 4
+    dependencies:
+    - obsessions
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: vulnerabilities
+    label: Vulnerabilities
+    category: vulnerabilities
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: vulnerabilities
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: grievances
+    label: Grievances
+    category: vulnerabilities
+    type: list
+    cardinality: repeated
+    order: 20
+    generator:
+      type: multiple
+      dataset: grievances
+      count: 1
+      min: 0
+      max: 3
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: principles_narrative
+    label: Principles
+    category: principles
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: principles
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: contradictions
+    label: Internal contradictions
+    category: principles
+    type: list
+    cardinality: repeated
+    order: 20
+    generator:
+      type: multiple
+      dataset: contradictions
+      count: 1
+      min: 0
+      max: 3
+    depth:
+      comprehensive: true
+  - id: competing_interests
+    label: Competing interests
+    category: principles
+    type: list
+    cardinality: repeated
+    order: 30
+    generator:
+      type: multiple
+      dataset: competing_interests
+      count: 1
+      min: 0
+      max: 3
+    depth:
+      comprehensive: true
+  - id: temptations
+    label: Temptations
+    category: temptations
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: temptations
+      count: 1
+      min: 0
+      max: 3
+    dependencies:
+    - obligations
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: formative_experiences
+    label: Formative experiences
+    category: experiences
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: formative_experiences
+      count: 2
+      min: 1
+      max: 4
+    depth:
+      standard: true
+      detailed: true
+      comprehensive: true
+  - id: achievements
+    label: Significant achievements
+    category: achievements
+    type: list
+    cardinality: repeated
+    order: 10
+    generator:
+      type: multiple
+      dataset: achievements
+      count: 1
+      min: 0
+      max: 3
+    depth:
+      detailed: true
+      comprehensive: true
+  - id: failures
+    label: Significant failures
+    category: achievements
+    type: list
+    cardinality: repeated
+    order: 20
+    generator:
+      type: multiple
+      dataset: failures
+      count: 1
+      min: 0
+      max: 3
+    depth:
+      detailed: true
+      comprehensive: true

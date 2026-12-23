@@ -1,0 +1,15 @@
+value,weight,category,associations
+Mags,15,nicknames,given_name=Margaret
+Liz,18,nicknames,given_name=Elizabeth
+Maggie,16,nicknames,given_name=Margaret
+Beth,14,nicknames,given_name=Elizabeth
+Meg,12,nicknames,given_name=Margaret
+Lottie,10,nicknames,given_name=Charlotte
+Evie,12,nicknames,given_name=Evelyn;given_name=Eva
+Hattie,8,nicknames,given_name=Harriet;given_name=Harper
+Will,15,nicknames,given_name=William
+Harry,14,nicknames,given_name=Henry;given_name=Harold
+Ted,10,nicknames,given_name=Edward;given_name=Theodore
+Freddie,10,nicknames,given_name=Frederick;given_name=Alfred
+Eddie,10,nicknames,given_name=Edward
+Tom,15,nicknames,given_name=Thomas

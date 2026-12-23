@@ -1,0 +1,10 @@
+value,weight,category
+employed full-time,50,employment_statuses
+employed part-time,25,employment_statuses
+self-employed,15,employment_statuses
+unemployed,8,employment_statuses
+retired,15,employment_statuses
+a student,20,employment_statuses
+a homemaker,8,employment_statuses
+freelance,12,employment_statuses
+between jobs,5,employment_statuses

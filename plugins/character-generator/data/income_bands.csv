@@ -1,0 +1,9 @@
+value,weight,category
+low income,20,income_bands
+lower-middle income,30,income_bands
+middle income,35,income_bands
+upper-middle income,20,income_bands
+high income,10,income_bands
+wealthy,4,income_bands
+financially comfortable,15,income_bands
+struggling to make ends meet,8,income_bands

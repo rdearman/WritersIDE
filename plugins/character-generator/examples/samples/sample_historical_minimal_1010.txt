@@ -1,0 +1,16 @@
+Edward Anderson
+===============
+
+Identity
+--------
+  Given name: Edward
+  Surname: Anderson
+  Full display name: Edward Anderson
+  Gender: male
+  Pronouns: he/him
+  Age: 60 years
+  Birth year: 1966
+
+Geography and culture
+---------------------
+  Nationality: Australian

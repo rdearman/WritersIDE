@@ -1,0 +1,46 @@
+# Personality coherence associations (Phase 2).
+# These are configurable creative heuristics, not scientific one-to-one mappings.
+# They bias probabilistic selection of personality traits based on continuous
+# framework dimensions and categorical framework types.
+
+rules:
+  # High conscientiousness -> methodical habits and discipline; high openness
+  # -> curiosity and artistic interests.
+  - field: personality_traits
+    depends_on: [conscientiousness, openness]
+    conditions:
+      - when: {field: conscientiousness, operator: gte, value: 70}
+        weight_multiplier: {disciplined: 5.0, perfectionist: 4.0, patient: 3.0}
+      - when: {field: conscientiousness, operator: lt, value: 30}
+        weight_multiplier: {spontaneous: 4.0, easygoing: 4.0}
+      - when: {field: openness, operator: gte, value: 70}
+        weight_multiplier: {curious: 6.0, creative: 5.0, introspective: 3.0}
+      - when: {field: openness, operator: lt, value: 30}
+        weight_multiplier: {sceptical: 4.0, disciplined: 3.0}
+
+  # High extraversion -> sociability and gregariousness.
+  - field: social_behaviour
+    depends_on: [extraversion]
+    conditions:
+      - when: {field: extraversion, operator: gte, value: 70}
+        weight_multiplier: {gregarious: 6.0, charming: 4.0}
+      - when: {field: extraversion, operator: lt, value: 30}
+        weight_multiplier: {reserved: 6.0, observant: 4.0}
+
+  # Low agreeableness -> argumentative/confrontational tendencies.
+  - field: conflict_handling
+    depends_on: [agreeableness]
+    conditions:
+      - when: {field: agreeableness, operator: lt, value: 30}
+        weight_multiplier: {confronts directly: 6.0, stands their ground: 5.0}
+      - when: {field: agreeableness, operator: gte, value: 70}
+        weight_multiplier: {negotiates: 6.0, avoids conflict: 5.0}
+
+  # High neuroticism -> anxious emotional tendencies.
+  - field: emotional_tendencies
+    depends_on: [neuroticism]
+    conditions:
+      - when: {field: neuroticism, operator: gte, value: 70}
+        weight_multiplier: {prone to anxiety: 6.0, prone to melancholy: 5.0, guarded: 3.0}
+      - when: {field: neuroticism, operator: lt, value: 30}
+        weight_multiplier: {cheerfully resilient: 6.0, slow to anger: 4.0}

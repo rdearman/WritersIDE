@@ -1,0 +1,43 @@
+# Narrative associations and causal chains (Phase 3).
+# These are configurable creative heuristics, NOT deterministic causal claims.
+# Identical formative experiences may produce substantially different outcomes.
+# Probabilistic tag-based associations bias, never force, generation.
+
+rules:
+  # Formative experiences influence fears (soft causal chain).
+  - field: fears
+    depends_on: [formative_experiences]
+    conditions:
+      - when: {field: formative_experiences, operator: contains, value: childhood poverty}
+        weight_multiplier: {poverty and financial ruin: 6.0}
+      - when: {field: formative_experiences, operator: contains, value: an early loss of a parent}
+        weight_multiplier: {being abandoned: 5.0, losing someone they love: 5.0, loneliness: 4.0}
+      - when: {field: formative_experiences, operator: contains, value: a humiliating public failure}
+        weight_multiplier: {humiliation in public: 6.0, being exposed as a fraud: 5.0, failure: 4.0}
+
+  # Fears influence obsessions (fear of poverty -> obsession with wealth).
+  - field: obsessions
+    depends_on: [fears]
+    conditions:
+      - when: {field: fears, operator: contains, value: poverty and financial ruin}
+        weight_multiplier: {accumulating wealth as proof of worth: 6.0, financial security above all else: 6.0}
+      - when: {field: fears, operator: contains, value: losing control}
+        weight_multiplier: {keeping meticulous control over their environment: 6.0}
+      - when: {field: fears, operator: contains, value: being exposed as a fraud}
+        weight_multiplier: {maintaining a perfect public image: 6.0, achieving perfection in their work: 5.0}
+
+  # Obsessions influence obligations (obsession with wealth -> neglect, guilt).
+  - field: obligations
+    depends_on: [obsessions]
+    conditions:
+      - when: {field: obsessions, operator: contains, value: accumulating wealth as proof of worth}
+        weight_multiplier: {maintaining a difficult marriage: 4.0, supporting a struggling friend: 2.0}
+
+  # Obligations influence temptations (obligation -> temptation to escape).
+  - field: temptations
+    depends_on: [obligations]
+    conditions:
+      - when: {field: obligations, operator: contains, value: caring for an elderly relative}
+        weight_multiplier: {to abandon a difficult obligation: 6.0}
+      - when: {field: obligations, operator: contains, value: repaying a financial obligation}
+        weight_multiplier: {to misappropriate funds to solve a crisis: 5.0, to conceal personal expenditure from a partner: 5.0}

@@ -1,0 +1,8 @@
+Mary,F,7065
+James,M,8000
+Patricia,F,5000
+John,M,6000
+Jennifer,F,4500
+Robert,M,5500
+Linda,F,4000
+Michael,M,6200

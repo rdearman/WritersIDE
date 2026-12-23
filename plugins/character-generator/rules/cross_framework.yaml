@@ -1,0 +1,35 @@
+# Cross-framework personality coherence (CG-006).
+# These are configurable creative heuristics, NOT scientifically validated
+# psychological mappings. They bias the generation of subsequent frameworks
+# based on previously generated ones, using generic tag-based weight boosts.
+#
+# Generation order is established via `depends_on` in the schema: mbti_type
+# and classical_temperament generate first, then enneagram_type, then the
+# continuous dimensions (bigfive/hexaco/dark_triad) derive from them.
+
+rules:
+  # MBTI type -> Enneagram type (positive/negative/neutral trait associations).
+  - field: enneagram_type
+    depends_on: [mbti_type, mbti_ei]
+    conditions:
+      - when: {field: mbti_ei, operator: eq, value: I}
+        boost_tags: {trait:introverted: 2.5, trait:analytical: 1.8, trait:independent: 1.6}
+        penalize_tags: {trait:extraverted: 2.5}
+      - when: {field: mbti_ei, operator: eq, value: E}
+        boost_tags: {trait:extraverted: 2.5, trait:ambitious: 1.6}
+        penalize_tags: {trait:introverted: 2.5, trait:avoidant: 1.5}
+
+  # Classical temperament -> MBTI type.
+  - field: mbti_type
+    depends_on: [classical_temperament]
+    conditions:
+      - when: {field: classical_temperament, operator: eq, value: Sanguine}
+        boost_tags: {trait:extraverted: 2.0, trait:feeling: 1.5, trait:perceiving: 1.5}
+        penalize_tags: {trait:introverted: 2.0}
+      - when: {field: classical_temperament, operator: eq, value: Melancholic}
+        boost_tags: {trait:introverted: 2.0, trait:thinking: 1.5, trait:intuitive: 1.4}
+        penalize_tags: {trait:extraverted: 2.0}
+      - when: {field: classical_temperament, operator: eq, value: Choleric}
+        boost_tags: {trait:extraverted: 1.5, trait:thinking: 1.5, trait:judging: 1.4}
+      - when: {field: classical_temperament, operator: eq, value: Phlegmatic}
+        boost_tags: {trait:introverted: 1.5, trait:feeling: 1.5, trait:agreeable: 1.5}

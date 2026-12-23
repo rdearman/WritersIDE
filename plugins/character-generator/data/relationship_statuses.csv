@@ -1,0 +1,10 @@
+value,weight,category
+single,35,relationship_statuses
+married,30,relationship_statuses
+in a committed relationship,20,relationship_statuses
+divorced,12,relationship_statuses
+widowed,8,relationship_statuses
+separated,6,relationship_statuses
+engaged,8,relationship_statuses
+dating,15,relationship_statuses
+in a long-term partnership,14,relationship_statuses

@@ -1,0 +1,143 @@
+# Score-band interpretations for continuous personality dimensions (CG-007).
+# Original, author-oriented descriptions. Bands are configurable creative
+# heuristics, not clinical or diagnostic claims.
+- value: openness
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Very conventional, description: Prefers the familiar and practical; comfortable with established routines and traditions}
+      - {min: 21, max: 40, label: Practical, description: Grounded and matter-of-fact, with occasional curiosity about new ideas}
+      - {min: 41, max: 60, label: Balanced, description: Open to new ideas when they seem useful, without chasing novelty for its own sake}
+      - {min: 61, max: 80, label: Imaginative, description: Curious and receptive to new ideas, art and possibilities}
+      - {min: 81, max: 100, label: Highly creative, description: Deeply curious and imaginative; drawn to novelty, abstraction and unconventional thinking}
+- value: conscientiousness
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Highly spontaneous, description: May struggle with routines, deadlines and sustained organisation}
+      - {min: 21, max: 40, label: Easygoing, description: Prefers flexibility over structure; follows through when something matters}
+      - {min: 41, max: 60, label: Reliable, description: Generally organised and dependable, balancing planning with flexibility}
+      - {min: 61, max: 80, label: Disciplined, description: Organised, methodical and committed to seeing things through}
+      - {min: 81, max: 100, label: Highly disciplined, description: Meticulous, driven and highly organised; may be a perfectionist}
+- value: extraversion
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Reserved, description: Quiet and introspective; recharges through solitude and prefers deep one-to-one contact}
+      - {min: 21, max: 40, label: Quiet, description: Comfortable alone or in small groups; sociable in measured doses}
+      - {min: 41, max: 60, label: Adaptable, description: Equally at ease in company or solitude; sociable when the situation calls for it}
+      - {min: 61, max: 80, label: Sociable, description: Enjoys company and is energised by interaction; expressive and outgoing}
+      - {min: 81, max: 100, label: Highly sociable, description: Highly expressive and energised by interaction; thrives in the company of others}
+- value: agreeableness
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Challenging, description: Skeptical of others' motives; competitive and willing to voice disagreement}
+      - {min: 21, max: 40, label: Independent-minded, description: Cautious about cooperation; values fairness but is not quick to trust}
+      - {min: 41, max: 60, label: Balanced, description: Cooperative when trust is established; considerate without being self-effacing}
+      - {min: 61, max: 80, label: Cooperative, description: Generally considerate, trusting and inclined to help others}
+      - {min: 81, max: 100, label: Highly cooperative, description: Warm, trusting and eager to maintain harmony; may put others' needs first}
+- value: neuroticism
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Resilient, description: Calm and emotionally stable; rarely unsettled by stress or setbacks}
+      - {min: 21, max: 40, label: Steady, description: Generally even-keeled, with occasional worry under pressure}
+      - {min: 41, max: 60, label: Sensitive, description: Experiences worry and self-doubt at times but usually manages them}
+      - {min: 61, max: 80, label: Prone to worry, description: Often anxious or self-critical; sensitive to stress and negative feedback}
+      - {min: 81, max: 100, label: Highly sensitive, description: Frequently anxious, reactive and prone to strong negative emotions}
+- value: honesty_humility
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Self-interested, description: Comfortable bending rules for personal gain; concerned with status and advantage}
+      - {min: 21, max: 40, label: Pragmatic, description: Willing to negotiate principles when the stakes feel high}
+      - {min: 41, max: 60, label: Fair-minded, description: Generally honest and unpretentious, with a healthy sense of fairness}
+      - {min: 61, max: 80, label: Sincere, description: Genuinely honest and modest; avoids manipulation and self-aggrandisement}
+      - {min: 81, max: 100, label: Principled, description: Deeply sincere and humble; places integrity well above status or advantage}
+- value: hexaco_emotionality
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Detached, description: Unmoved by emotional appeals; faces difficulty without much fear or sentimentality}
+      - {min: 21, max: 40, label: Composed, description: Generally calm, with limited anxiety and sentiment}
+      - {min: 41, max: 60, label: Feeling, description: Experiences fear, sentiment and anxiety in ordinary measure}
+      - {min: 61, max: 80, label: Sensitive, description: Emotionally responsive; prone to worry, sentiment and empathy-driven distress}
+      - {min: 81, max: 100, label: Deeply feeling, description: Highly anxious and sentimental; deeply affected by emotional situations}
+- value: hexaco_extraversion
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Reserved, description: Quiet and socially self-sufficient; prefers solitude}
+      - {min: 21, max: 40, label: Low-key, description: Comfortable with a small circle; sociable in moderation}
+      - {min: 41, max: 60, label: Balanced, description: Adaptable between company and solitude}
+      - {min: 61, max: 80, label: Outgoing, description: Sociable and energetic in company; enjoys attention}
+      - {min: 81, max: 100, label: Highly outgoing, description: Highly sociable, enthusiastic and energised by others}
+- value: hexaco_agreeableness
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Tough-minded, description: Quick to argue and slow to forgive; holds firm opinions}
+      - {min: 21, max: 40, label: Independent, description: Unafraid of disagreement; patient only selectively}
+      - {min: 41, max: 60, label: Even-tempered, description: Generally patient and forgiving, though not a pushover}
+      - {min: 61, max: 80, label: Forgiving, description: Patient and tolerant; slow to anger and quick to reconcile}
+      - {min: 81, max: 100, label: Gentle, description: Highly forgiving and patient; avoids conflict and seeks harmony}
+- value: hexaco_conscientiousness
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Unhurried, description: Disorganised and deadline-averse; values flexibility over order}
+      - {min: 21, max: 40, label: Relaxed, description: Prefers a loose approach to planning and time}
+      - {min: 41, max: 60, label: Organised, description: Generally dependable and orderly}
+      - {min: 61, max: 80, label: Diligent, description: Hardworking, organised and committed to quality}
+      - {min: 81, max: 100, label: Perfectionistic, description: Meticulous and driven; demands high standards of self and others}
+- value: hexaco_openness
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Conventional, description: Prefers the familiar; skeptical of novelty and abstract ideas}
+      - {min: 21, max: 40, label: Practical, description: Grounded, with limited appetite for the unusual}
+      - {min: 41, max: 60, label: Open-minded, description: Appreciates new ideas and aesthetic variety}
+      - {min: 61, max: 80, label: Curious, description: Drawn to novelty, art and unconventional thinking}
+      - {min: 81, max: 100, label: Highly imaginative, description: Deeply unconventional, creative and receptive to the unfamiliar}
+- value: machiavellianism
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Straightforward, description: Honest and direct; little interest in manipulation or strategy}
+      - {min: 21, max: 40, label: Direct, description: Mostly candid, with occasional tactical calculation}
+      - {min: 41, max: 60, label: Strategic, description: Aware of social leverage; willing to calculate when it serves a goal}
+      - {min: 61, max: 80, label: Calculating, description: Skilled at manipulation and strategic self-interest}
+      - {min: 81, max: 100, label: Ruthlessly strategic, description: Highly manipulative and opportunistic; views relationships as instruments}
+- value: narcissism
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Modest, description: Humble about achievements; uncomfortable with the spotlight}
+      - {min: 21, max: 40, label: Unassuming, description: Confident without seeking admiration}
+      - {min: 41, max: 60, label: Self-assured, description: Comfortable with recognition; enjoys praise in moderation}
+      - {min: 61, max: 80, label: Attention-seeking, description: Craves admiration and status; sensitive to being overlooked}
+      - {min: 81, max: 100, label: Grandiose, description: Dominating sense of entitlement; expects admiration and defers to no one}
+- value: psychopathy_traits
+  weight: 1
+  category: score_bands
+  associations:
+    bands:
+      - {min: 0, max: 20, label: Empathetic, description: Warm and conscientious; deeply affected by others' distress}
+      - {min: 21, max: 40, label: Considerate, description: Generally caring, with ordinary impulse control}
+      - {min: 41, max: 60, label: Detached, description: Occasionally callous or reckless, though not habitually}
+      - {min: 61, max: 80, label: Callous, description: Low empathy and weak impulse control; indifferent to consequences}
+      - {min: 81, max: 100, label: Antisocial, description: Lacking empathy and remorse; impulsive and heedless of harm to others}

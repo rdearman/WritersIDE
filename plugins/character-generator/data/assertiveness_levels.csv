@@ -1,0 +1,7 @@
+value,weight,category
+assertive,25,assertiveness_levels
+outspoken,20,assertiveness_levels
+diplomatic,25,assertiveness_levels
+deferential,15,assertiveness_levels
+domineering,5,assertiveness_levels
+passive,10,assertiveness_levels

@@ -1,0 +1,34 @@
+# Context-sensitive narrative generation (Phase 3A / CG-009 section 7).
+# These associations bias narrative material toward character circumstances,
+# but remain probabilistic and configurable. They are creative heuristics,
+# NOT demographic stereotypes or rigid assumptions about human behaviour.
+
+rules:
+  # Employment/financial context biases problem domains.
+  - field: personal_problems_context
+    depends_on: [employment_status, income_band]
+    conditions:
+      - when: {field: employment_status, operator: eq, value: unemployed}
+        boost_tags: {domain:financial: 4.0, domain:career: 3.0}
+      - when: {field: employment_status, operator: eq, value: self-employed}
+        boost_tags: {domain:career: 3.0, domain:financial: 2.5}
+      - when: {field: income_band, operator: eq, value: low income}
+        boost_tags: {domain:financial: 4.0}
+
+  # Relationship status biases relationship/family problems.
+  - field: personal_problems_context
+    depends_on: [relationship_status]
+    conditions:
+      - when: {field: relationship_status, operator: eq, value: married}
+        boost_tags: {domain:romantic: 3.0, domain:family: 2.5}
+      - when: {field: relationship_status, operator: eq, value: divorced}
+        boost_tags: {domain:family: 3.0, domain:romantic: 2.0}
+
+  # Age biases retirement/legacy/health concerns.
+  - field: personal_problems_context
+    depends_on: [age]
+    conditions:
+      - when: {field: age, operator: gte, value: 60}
+        boost_tags: {domain:health: 3.0, domain:legacy: 3.0}
+      - when: {field: age, operator: lt, value: 30}
+        boost_tags: {domain:identity: 2.5, domain:career: 2.5}

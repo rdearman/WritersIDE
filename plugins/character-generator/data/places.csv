@@ -1,0 +1,43 @@
+value,weight,category,country,tags
+London,80,places,GB,region:british_isles;locale:en-GB
+Bristol,30,places,GB,region:british_isles;locale:en-GB
+Manchester,35,places,GB,region:british_isles;locale:en-GB
+Birmingham,32,places,GB,region:british_isles;locale:en-GB
+Liverpool,28,places,GB,region:british_isles;locale:en-GB
+Leeds,22,places,GB,region:british_isles;locale:en-GB
+Newcastle,20,places,GB,region:british_isles;locale:en-GB
+Edinburgh,26,places,GB,region:british_isles;locale:en-GB
+Glasgow,28,places,GB,region:british_isles;locale:en-GB
+Cardiff,18,places,GB,region:british_isles;locale:en-GB
+Belfast,14,places,GB,region:british_isles;locale:en-GB
+Oxford,16,places,GB,region:british_isles;locale:en-GB
+Cambridge,15,places,GB,region:british_isles;locale:en-GB
+York,14,places,GB,region:british_isles;locale:en-GB
+Bath,10,places,GB,region:british_isles;locale:en-GB
+New York,40,places,US,region:north_america;locale:en-US
+Los Angeles,32,places,US,region:north_america;locale:en-US
+Chicago,24,places,US,region:north_america;locale:en-US
+Boston,20,places,US,region:north_america;locale:en-US
+San Francisco,22,places,US,region:north_america;locale:en-US
+Seattle,16,places,US,region:north_america;locale:en-US
+Austin,14,places,US,region:north_america;locale:en-US
+Springfield,12,places,US,region:north_america;locale:en-US
+Paris,20,places,FR,region:western_europe;locale:fr-FR
+Lyon,10,places,FR,region:western_europe;locale:fr-FR
+Marseille,8,places,FR,region:western_europe;locale:fr-FR
+Berlin,14,places,DE,region:western_europe;locale:de-DE
+Munich,10,places,DE,region:western_europe;locale:de-DE
+Madrid,12,places,ES,region:southern_europe;locale:es-ES
+Barcelona,12,places,ES,region:southern_europe;locale:es-ES
+Rome,14,places,IT,region:southern_europe;locale:it-IT
+Milan,10,places,IT,region:southern_europe;locale:it-IT
+Tokyo,14,places,JP,region:east_asia;locale:ja-JP
+Osaka,8,places,JP,region:east_asia;locale:ja-JP
+Sydney,12,places,AU,region:oceania;locale:en-AU
+Melbourne,10,places,AU,region:oceania;locale:en-AU
+Toronto,12,places,CA,region:north_america;locale:en-CA
+Vancouver,8,places,CA,region:north_america;locale:en-CA
+Dublin,12,places,IE,region:british_isles;locale:en-IE
+Amsterdam,8,places,NL,region:western_europe;locale:nl-NL
+Stockholm,6,places,SE,region:nordic;locale:sv-SE
+Warsaw,6,places,PL,region:eastern_europe;locale:pl-PL

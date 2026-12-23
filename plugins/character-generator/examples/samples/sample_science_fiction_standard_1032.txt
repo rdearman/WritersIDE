@@ -1,0 +1,150 @@
+Charlotte Smith
+===============
+
+Identity
+--------
+  Given name: Charlotte
+  Surname: Smith
+  Full display name: Charlotte Smith
+  Preferred name: Charlie
+  Nickname: Lottie
+  Gender: female
+  Pronouns: she/her
+  Age: 42 years
+  Birth year: 1984
+
+Geography and culture
+---------------------
+  Birthplace: Belfast
+  Nationality: English
+  Cultural locale: English
+  Residence: Belfast
+
+Physical
+--------
+  Height: 170.4 cm
+  Weight: 73.8 kg
+  Build: lanky
+  Hair colour: red
+  Eye colour: blue
+
+Background
+----------
+  Upbringing: an urban apartment
+  Social class: upper-middle class
+  Relationship / marital status: in a committed relationship
+
+Education
+---------
+  Education level: bachelor's degree
+
+Occupation and finances
+-----------------------
+  Occupation: electrician
+  Employment status: freelance
+
+Interests and daily life
+------------------------
+  Interests: psychology, history, literature
+
+Personality
+-----------
+  Temperament: steady
+  General disposition: brooding
+  Personality traits: witty, compassionate, curious
+
+Temperament and disposition
+---------------------------
+  Disposition summary: friendly and approachable
+
+Character and values
+--------------------
+  Strengths: determined, honest
+  Weaknesses: impatient, indecisive
+
+Social behaviour
+----------------
+  Social behaviour: gregarious
+
+Myers-Briggs-style
+------------------
+  MBTI-style type: ESTP
+  Extraversion / Introversion: E
+  Sensing / Intuition: S
+  Thinking / Feeling: T
+  Judging / Perceiving: P
+  MBTI-style description: Energetic and pragmatic, acting fast and living in the moment
+
+Big Five (OCEAN)
+----------------
+  Openness: 88
+  Conscientiousness: 58
+  Extraversion: 62
+  Agreeableness: 83
+  Neuroticism: 59
+  Openness interpretation: Highly creative — Deeply curious and imaginative; drawn to novelty
+  Conscientiousness interpretation: Reliable — Generally organised and dependable
+  Extraversion interpretation: Sociable — Enjoys company and is energised by interaction; expressive and outgoing
+  Agreeableness interpretation: Highly cooperative — Warm
+  Neuroticism interpretation: Sensitive — Experiences worry and self-doubt at times but usually manages them
+
+Enneagram
+---------
+  Enneagram type: Type 9
+  Core desire: to have inner peace and harmony
+  Core fear: loss and conflict
+
+Desires and needs
+-----------------
+  Desires: to be respected and taken seriously, to find peace of mind
+
+Ambitions and goals
+-------------------
+  Ambitions: to win recognition for their work, to relocate overseas
+
+Fears and obsessions
+--------------------
+  Fears: losing someone they love, being trapped or confined
+
+Obligations and loyalties
+-------------------------
+  Obligations: a dying parent's request to look after an irresponsible sibling, maintaining a difficult marriage
+
+Principles and contradictions
+-----------------------------
+  Principles: freedom above security, fairness in every dealing
+
+Formative experiences
+---------------------
+  Formative experiences: a betrayal by a childhood friend, an early loss of a parent
+
+Structured narrative entities
+-----------------------------
+  [problem] Fear of losing their home
+    Category: Financial
+    Domain: financial
+    Description: A current personal problem: Fear of losing their home.
+    Severity: 4
+    Urgency: 4
+    Visibility: Private
+    Origin: Inherited
+    Controllability: Minimal
+    Emotional Investment: 9
+    Desired Resolution: to avoid humiliation
+    Potential Consequences: legal trouble, estrangement from family
+    Obstacles: a secret they cannot risk exposing, a promise they refuse to break
+
+  [objective] Win back a former partner
+    Underlying Motivation: love
+    Domain: romantic
+    Description: A concrete objective: Win back a former partner.
+    Desired Outcome: to secure a stable future
+    Priority: 7
+    Urgency: 6
+    Emotional Investment: 5
+    Obstacles: lack of resources
+    Personal Stakes: loss of identity or self-respect
+    Potential Consequences: a breakdown of their health, estrangement from family
+    Willingness To Compromise: Low
+    Associated Entities: 
+

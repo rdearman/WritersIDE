@@ -1,0 +1,17 @@
+value,weight,category
+a stable middle-class home,40,upbringings
+a working-class neighbourhood,35,upbringings
+a wealthy household,15,upbringings
+a single-parent household,25,upbringings
+a large extended family,30,upbringings
+a small nuclear family,35,upbringings
+foster care,8,upbringings
+a rural farming community,15,upbringings
+an urban apartment,30,upbringings
+a nomadic childhood,5,upbringings
+a religious household,18,upbringings
+a secular household,20,upbringings
+a strict disciplined home,12,upbringings
+a permissive liberal home,14,upbringings
+an immigrant household,12,upbringings
+a military family,8,upbringings

@@ -1,0 +1,13 @@
+value,weight,category
+close-knit,35,family_circumstances
+distant,20,family_circumstances
+estranged from a parent,15,family_circumstances
+only child,20,family_circumstances
+eldest of several siblings,25,family_circumstances
+youngest of several siblings,25,family_circumstances
+a blended family,12,family_circumstances
+orphaned young,6,family_circumstances
+raised by grandparents,10,family_circumstances
+a large noisy family,22,family_circumstances
+an only surviving child,6,family_circumstances
+twins in the family,8,family_circumstances

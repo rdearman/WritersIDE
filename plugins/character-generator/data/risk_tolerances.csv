@@ -1,0 +1,6 @@
+value,weight,category
+risk-averse,22,risk_tolerances
+cautious,22,risk_tolerances
+moderate,26,risk_tolerances
+risk-seeking,18,risk_tolerances
+daredevil,8,risk_tolerances

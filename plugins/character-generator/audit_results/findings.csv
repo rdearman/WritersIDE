@@ -1,0 +1,9 @@
+severity,source,path,line,chunk,category,issue,evidence,recommendation
+medium,static,examples/character_comprehensive_phase3.md,267,,duplicate_entity_title,Repeated problem title also at line 237; verify distinct entities,A failing marriage,
+medium,static,examples/samples/sample_contemporary_comprehensive_1004.md,321,,duplicate_entity_title,Repeated problem title also at line 246; verify distinct entities,A friend who betrayed their trust,
+medium,static,examples/samples/sample_contemporary_detailed_1003.md,262,,duplicate_entity_title,Repeated problem title also at line 217; verify distinct entities,An unresolved feud with a sibling,
+medium,static,examples/samples/sample_fantasy_comprehensive_1024.md,276,,duplicate_entity_title,Repeated problem title also at line 246; verify distinct entities,The burden of caring for an ill parent,
+medium,static,examples/samples/sample_historical_detailed_1013.md,248,,duplicate_entity_title,Repeated problem title also at line 218; verify distinct entities,A friend who betrayed their trust,
+medium,static,examples/samples/sample_historical_detailed_1013.md,263,,duplicate_entity_title,Repeated problem title also at line 218; verify distinct entities,A friend who betrayed their trust,
+medium,static,examples/samples/sample_science_fiction_comprehensive_1034.md,307,,duplicate_entity_title,Repeated problem title also at line 277; verify distinct entities,A legal dispute that threatens everything,
+medium,static,examples/samples/sample_science_fiction_comprehensive_1034.md,322,,duplicate_entity_title,Repeated problem title also at line 262; verify distinct entities,Fear of losing their home,

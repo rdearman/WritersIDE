@@ -1,0 +1,21 @@
+value,weight,category
+literature,25,fields_of_study
+history,22,fields_of_study
+mathematics,20,fields_of_study
+engineering,22,fields_of_study
+computer science,25,fields_of_study
+medicine,15,fields_of_study
+law,15,fields_of_study
+business,22,fields_of_study
+art and design,15,fields_of_study
+music,12,fields_of_study
+biology,15,fields_of_study
+chemistry,12,fields_of_study
+physics,12,fields_of_study
+psychology,15,fields_of_study
+sociology,10,fields_of_study
+philosophy,8,fields_of_study
+economics,10,fields_of_study
+education,14,fields_of_study
+nursing,12,fields_of_study
+architecture,8,fields_of_study

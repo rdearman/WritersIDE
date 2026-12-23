@@ -1,0 +1,42 @@
+value,weight,category,tags
+teacher,30,occupations,adult_only;tier:any
+nurse,25,occupations,adult_only;tier:vocational
+doctor,15,occupations,adult_only;tier:advanced
+engineer,22,occupations,adult_only;tier:advanced
+software developer,25,occupations,adult_only;tier:advanced
+lawyer,15,occupations,adult_only;tier:advanced
+accountant,15,occupations,adult_only;tier:advanced
+chef,12,occupations,adult_only;tier:vocational
+journalist,12,occupations,adult_only;tier:advanced
+police officer,12,occupations,adult_only;tier:secondary
+firefighter,10,occupations,adult_only;tier:secondary
+shop assistant,25,occupations,adult_only;tier:secondary
+waiter,15,occupations,adult_only;tier:secondary
+bartender,10,occupations,adult_only;tier:secondary
+construction worker,18,occupations,adult_only;tier:secondary
+electrician,15,occupations,adult_only;tier:vocational
+plumber,12,occupations,adult_only;tier:vocational
+carpenter,10,occupations,adult_only;tier:vocational
+mechanic,12,occupations,adult_only;tier:vocational
+hairdresser,10,occupations,adult_only;tier:vocational
+artist,8,occupations,adult_only;tier:any
+musician,8,occupations,adult_only;tier:any
+writer,8,occupations,adult_only;tier:any
+actor,6,occupations,adult_only;tier:any
+photographer,6,occupations,adult_only;tier:any
+graphic designer,10,occupations,adult_only;tier:vocational
+scientist,10,occupations,adult_only;tier:advanced
+researcher,8,occupations,adult_only;tier:advanced
+professor,8,occupations,adult_only;tier:advanced
+manager,18,occupations,adult_only;tier:any
+entrepreneur,8,occupations,adult_only;tier:any
+civil servant,12,occupations,adult_only;tier:secondary
+social worker,10,occupations,adult_only;tier:advanced
+therapist,8,occupations,adult_only;tier:advanced
+dentist,8,occupations,adult_only;tier:advanced
+pharmacist,8,occupations,adult_only;tier:advanced
+veterinarian,6,occupations,adult_only;tier:advanced
+architect,6,occupations,adult_only;tier:advanced
+student,30,occupations,young
+apprentice,10,occupations,young
+retired,10,occupations,elder

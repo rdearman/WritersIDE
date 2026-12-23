@@ -1,0 +1,21 @@
+value,weight,category,associations
+Pay off the mortgage before retiring,12,concrete_objectives,motivation=financial security;domain=financial
+Obtain a partnership in the company,10,concrete_objectives,motivation=recognition;domain=career
+Prevent the sale of the family business,9,concrete_objectives,motivation=family loyalty;domain=family
+Reconcile with an estranged daughter,11,concrete_objectives,motivation=love and acceptance;domain=family
+Establish a business without financial help from parents,9,concrete_objectives,motivation=independence;domain=career
+Ensure the business survives their death,8,concrete_objectives,motivation=legacy;domain=career
+Secure membership of an exclusive professional association,8,concrete_objectives,motivation=social standing;domain=career
+Obtain acknowledgement of a past professional injustice,7,concrete_objectives,motivation=justice;domain=career
+Conceal financial difficulties until a debt can be repaid,9,concrete_objectives,motivation=security;domain=financial
+Acquire a controlling interest in the company,8,concrete_objectives,motivation=ambition;domain=career
+Publish a novel that earns critical respect,9,concrete_objectives,motivation=recognition;domain=creative
+Restore the family home to its former state,7,concrete_objectives,motivation=legacy;domain=family
+Win back a former partner,7,concrete_objectives,motivation=love;domain=romantic
+Qualify for a demanding professional role,9,concrete_objectives,motivation=competence;domain=career
+Escape the town they grew up in,8,concrete_objectives,motivation=freedom;domain=personal
+Keep a struggling relative from ruin,8,concrete_objectives,motivation=loyalty;domain=family
+Repay a personal debt without disclosing it,8,concrete_objectives,motivation=security;domain=financial
+Win a seat on a governing body,6,concrete_objectives,motivation=influence;domain=career
+Complete a long-abandoned creative project,8,concrete_objectives,motivation=legacy;domain=creative
+Secure guardianship of a dependent relative,6,concrete_objectives,motivation=responsibility;domain=family

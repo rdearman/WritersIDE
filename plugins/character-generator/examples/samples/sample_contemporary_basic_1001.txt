@@ -1,0 +1,31 @@
+Margaret Taylor
+===============
+
+Identity
+--------
+  Given name: Margaret
+  Surname: Taylor
+  Full display name: Margaret Taylor
+  Gender: female
+  Pronouns: she/her
+  Age: 68 years
+  Birth year: 1958
+
+Geography and culture
+---------------------
+  Birthplace: Vancouver
+  Nationality: Indian
+
+Physical
+--------
+  Height: 164.2 cm
+  Build: broad-shouldered
+
+Personality
+-----------
+  Temperament: serene
+  General disposition: open-hearted
+
+Temperament and disposition
+---------------------------
+  Disposition summary: warm but cautious

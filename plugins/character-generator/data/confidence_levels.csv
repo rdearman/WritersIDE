@@ -1,0 +1,7 @@
+value,weight,category
+confident,30,confidence_levels
+self-assured,25,confidence_levels
+modest,20,confidence_levels
+insecure,15,confidence_levels
+arrogant,5,confidence_levels
+shy,12,confidence_levels

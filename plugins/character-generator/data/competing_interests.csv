@@ -1,0 +1,9 @@
+value,weight,category,associations
+wants to retire but feels obliged to support adult children,10,competing_interests,type=competing_objectives
+wants professional advancement but refuses to relocate,9,competing_interests,type=competing_objectives
+wants to preserve a marriage but conceals significant financial difficulties,9,competing_interests,type=competing_objectives
+wants independence but depends financially on a family member,10,competing_interests,type=competing_objectives
+wants to maintain personal integrity but has promised to protect someone's reputation,9,competing_interests,type=conflicting_obligations
+wants a quiet life but cannot refuse requests from family,9,competing_interests,type=principle_obstructs_ambition
+values honesty but must conceal a secret to protect someone,10,competing_interests,type=secret_threatens_outcome
+wants recognition but dreads public scrutiny,8,competing_interests,type=weakness_undermines_objective

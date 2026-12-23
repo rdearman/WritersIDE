@@ -1,0 +1,73 @@
+# Genre and depth profiles (specification §6).
+# Each profile maps to GenerationProfile settings. Depths select which fields
+# populate (see schemas/basic.yaml `depth` flags); a profile's `depth` key
+# picks the population level.
+
+profiles:
+  contemporary:
+    genre: contemporary
+    setting_year: 2026
+    locale: en-GB
+    depth: standard
+    probability_mode: balanced
+    coherence_mode: coherent
+    frameworks: []
+
+  historical:
+    genre: historical
+    setting_year: 1850
+    locale: en-GB
+    depth: standard
+    probability_mode: balanced
+    coherence_mode: coherent
+    frameworks: []
+
+  fantasy:
+    genre: fantasy
+    setting_year: null
+    locale: en-GB
+    depth: standard
+    probability_mode: balanced
+    coherence_mode: coherent
+    frameworks: []
+
+  science_fiction:
+    genre: science_fiction
+    setting_year: 2400
+    locale: en-GB
+    depth: standard
+    probability_mode: balanced
+    coherence_mode: coherent
+    frameworks: []
+
+depth_profiles:
+  minimal:
+    depth: minimal
+    probability_mode: balanced
+    coherence_mode: coherent
+    frameworks: []
+  basic:
+    depth: basic
+    probability_mode: balanced
+    coherence_mode: coherent
+    frameworks: []
+  standard:
+    depth: standard
+    probability_mode: balanced
+    coherence_mode: coherent
+    frameworks: [bigfive]
+  detailed:
+    depth: detailed
+    probability_mode: balanced
+    coherence_mode: coherent
+    frameworks: [bigfive, mbti, enneagram, temperaments]
+  comprehensive:
+    depth: comprehensive
+    probability_mode: balanced
+    coherence_mode: coherent
+    frameworks: [bigfive, mbti, enneagram, temperaments, hexaco, dark_triad]
+  custom:
+    depth: custom
+    probability_mode: balanced
+    coherence_mode: coherent
+    frameworks: []

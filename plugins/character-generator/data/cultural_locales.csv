@@ -1,0 +1,27 @@
+value,weight,locale,category,country,tags
+British,60,en-GB,cultural_locales,GB,region:british_isles
+American,50,en-US,cultural_locales,US,region:north_america
+English,40,en-GB,cultural_locales,GB,region:british_isles
+Scottish,28,en-GB,cultural_locales,GB,region:british_isles
+Irish,26,en-GB,cultural_locales,IE,region:british_isles
+Welsh,20,en-GB,cultural_locales,GB,region:british_isles
+French,24,en-GB,cultural_locales,FR,region:western_europe
+German,22,en-GB,cultural_locales,DE,region:western_europe
+Italian,20,en-GB,cultural_locales,IT,region:southern_europe
+Spanish,18,en-GB,cultural_locales,ES,region:southern_europe
+Portuguese,8,en-GB,cultural_locales,PT,region:southern_europe
+Dutch,10,en-GB,cultural_locales,NL,region:western_europe
+Scandinavian,8,en-GB,cultural_locales,NO,region:nordic
+Eastern European,7,en-GB,cultural_locales,PL,region:eastern_europe
+Russian,9,en-GB,cultural_locales,RU,region:eastern_europe
+East Asian,10,en-GB,cultural_locales,CN,region:east_asia
+South Asian,12,en-GB,cultural_locales,IN,region:south_asia
+Middle Eastern,6,en-GB,cultural_locales,TR,region:middle_east
+North African,5,en-GB,cultural_locales,EG,region:africa
+Sub-Saharan African,5,en-GB,cultural_locales,NG,region:africa
+Latin American,7,en-GB,cultural_locales,BR,region:latin_america
+Caribbean,4,en-GB,cultural_locales,JM,region:latin_america
+Indigenous,3,en-GB,cultural_locales,US,region:indigenous
+Jewish,6,en-GB,cultural_locales,IL,region:middle_east
+Mediterranean,6,en-GB,cultural_locales,GR,region:southern_europe
+Nordic,6,en-GB,cultural_locales,SE,region:nordic

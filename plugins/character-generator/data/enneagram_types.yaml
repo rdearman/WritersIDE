@@ -1,0 +1,63 @@
+- value: Type 1
+  weight: 11
+  category: enneagram_types
+  tags: [trait:conscientious, trait:principled, trait:orderly]
+  associations:
+    core_desire: to be good and beyond reproach
+    core_fear: being corrupt or defective
+- value: Type 2
+  weight: 11
+  category: enneagram_types
+  tags: [trait:agreeable, trait:warm, trait:helpful]
+  associations:
+    core_desire: to feel loved and needed
+    core_fear: being unwanted or unloved
+- value: Type 3
+  weight: 11
+  category: enneagram_types
+  tags: [trait:ambitious, trait:extraverted, trait:driven]
+  associations:
+    core_desire: to feel valuable and admired
+    core_fear: being worthless or a failure
+- value: Type 4
+  weight: 11
+  category: enneagram_types
+  tags: [trait:open, trait:emotional, trait:introspective]
+  associations:
+    core_desire: to find identity and significance
+    core_fear: having no identity or personal significance
+- value: Type 5
+  weight: 11
+  category: enneagram_types
+  tags: [trait:introverted, trait:analytical, trait:independent]
+  associations:
+    core_desire: to be capable and competent
+    core_fear: being helpless or overwhelmed
+- value: Type 6
+  weight: 11
+  category: enneagram_types
+  tags: [trait:cautious, trait:loyal, trait:anxious]
+  associations:
+    core_desire: to have security and support
+    core_fear: being without guidance or safety
+- value: Type 7
+  weight: 11
+  category: enneagram_types
+  tags: [trait:extraverted, trait:open, trait:spontaneous]
+  associations:
+    core_desire: to be satisfied and content
+    core_fear: being deprived or trapped in pain
+- value: Type 8
+  weight: 11
+  category: enneagram_types
+  tags: [trait:assertive, trait:confident, trait:dominant]
+  associations:
+    core_desire: to protect themselves and remain in control
+    core_fear: being harmed or controlled by others
+- value: Type 9
+  weight: 12
+  category: enneagram_types
+  tags: [trait:agreeable, trait:calm, trait:avoidant]
+  associations:
+    core_desire: to have inner peace and harmony
+    core_fear: loss and conflict

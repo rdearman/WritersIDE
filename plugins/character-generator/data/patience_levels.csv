@@ -1,0 +1,6 @@
+value,weight,category
+patient,30,patience_levels
+long-suffering,15,patience_levels
+impatient,20,patience_levels
+measured,25,patience_levels
+easily frustrated,10,patience_levels

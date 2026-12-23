@@ -1,0 +1,99 @@
+{
+  "count": 10000,
+  "mbti_types_reached": 16,
+  "enneagram_types_reached": 9,
+  "temperaments_reached": 4,
+  "mbti_distribution": {
+    "ENTJ": 638,
+    "ENTP": 638,
+    "ESTJ": 584,
+    "ISTJ": 678,
+    "ESFJ": 620,
+    "INFP": 637,
+    "INTJ": 634,
+    "INTP": 630,
+    "INFJ": 611,
+    "ESFP": 678,
+    "ESTP": 611,
+    "ISFP": 591,
+    "ISFJ": 625,
+    "ENFP": 615,
+    "ISTP": 618,
+    "ENFJ": 592
+  },
+  "enneagram_distribution": {
+    "Type 9": 1178,
+    "Type 1": 1103,
+    "Type 3": 1093,
+    "Type 7": 1096,
+    "Type 2": 1120,
+    "Type 6": 1064,
+    "Type 5": 1151,
+    "Type 8": 1121,
+    "Type 4": 1074
+  },
+  "temperament_distribution": {
+    "Phlegmatic": 2486,
+    "Sanguine": 2517,
+    "Melancholic": 2536,
+    "Choleric": 2461
+  },
+  "score_ranges": {
+    "openness": [
+      0,
+      100
+    ],
+    "conscientiousness": [
+      0,
+      100
+    ],
+    "extraversion": [
+      0,
+      100
+    ],
+    "agreeableness": [
+      0,
+      100
+    ],
+    "neuroticism": [
+      0,
+      100
+    ],
+    "honesty_humility": [
+      0,
+      100
+    ],
+    "hexaco_emotionality": [
+      0,
+      100
+    ],
+    "hexaco_extraversion": [
+      0,
+      100
+    ],
+    "hexaco_agreeableness": [
+      0,
+      100
+    ],
+    "hexaco_conscientiousness": [
+      0,
+      100
+    ],
+    "hexaco_openness": [
+      0,
+      100
+    ],
+    "machiavellianism": [
+      0,
+      100
+    ],
+    "narcissism": [
+      0,
+      100
+    ],
+    "psychopathy_traits": [
+      0,
+      100
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+value,weight,category,associations
+Alex,30,preferred_names,given_name=Alexander;given_name=Alexandra
+Sam,25,preferred_names,given_name=Samuel;given_name=Samantha
+Chris,20,preferred_names,given_name=Christopher;given_name=Christian;given_name=Christine
+Jamie,18,preferred_names,given_name=James
+Jo,15,preferred_names,given_name=Josephine;given_name=Joanna;given_name=Jonathan
+Charlie,16,preferred_names,given_name=Charles;given_name=Charlotte
+Lee,12,preferred_names,given_name=Leigh
+Robin,10,preferred_names,given_name=Robert
+Drew,8,preferred_names,given_name=Andrew

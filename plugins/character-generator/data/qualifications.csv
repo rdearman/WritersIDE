@@ -1,0 +1,12 @@
+value,weight,category,tags
+GCSEs,50,qualifications,tier:secondary
+A-levels,40,qualifications,tier:secondary
+a bachelor's degree,35,qualifications,tier:advanced
+a master's degree,15,qualifications,tier:advanced
+a doctorate,6,qualifications,tier:advanced
+an NVQ,20,qualifications,tier:vocational
+a diploma,18,qualifications,tier:vocational
+an apprenticeship certificate,20,qualifications,tier:vocational
+a professional licence,12,qualifications,tier:advanced
+a teaching qualification,10,qualifications,tier:advanced
+a trade certification,15,qualifications,tier:vocational

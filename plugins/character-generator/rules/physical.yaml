@@ -1,0 +1,13 @@
+# Soft associations between physical build and weight (creative heuristics).
+# Weights influence build selection; they are author/curator-defined, not
+# demographic statistics.
+rules:
+  - field: build
+    depends_on: [weight]
+    conditions:
+      - when: {field: weight, operator: lt, value: 55}
+        weight_multiplier: {slim: 5.0, petite: 5.0, willowy: 5.0, lanky: 4.0}
+      - when: {field: weight, operator: gte, value: 90}
+        weight_multiplier: {stocky: 5.0, sturdy: 5.0, broad-shouldered: 4.0, muscular: 3.0}
+      - when: {field: weight, operator: gte, value: 55}
+        weight_multiplier: {average: 3.0, athletic: 3.0, curvy: 2.5}

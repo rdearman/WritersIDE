@@ -1,0 +1,96 @@
+- value: INTJ
+  weight: 6
+  category: mbti_types
+  tags: [trait:introverted, trait:intuitive, trait:thinking, trait:judging]
+  associations:
+    description: Strategic and independent, valuing insight, planning and quiet determination
+- value: INTP
+  weight: 6
+  category: mbti_types
+  tags: [trait:introverted, trait:intuitive, trait:thinking, trait:perceiving]
+  associations:
+    description: Analytical and curious, drawn to ideas, theory and logical exploration
+- value: ENTJ
+  weight: 6
+  category: mbti_types
+  tags: [trait:extraverted, trait:intuitive, trait:thinking, trait:judging]
+  associations:
+    description: Decisive and driven, organising people and resources toward clear goals
+- value: ENTP
+  weight: 6
+  category: mbti_types
+  tags: [trait:extraverted, trait:intuitive, trait:thinking, trait:perceiving]
+  associations:
+    description: Inventive and debate-loving, energised by possibilities and argument
+- value: INFJ
+  weight: 6
+  category: mbti_types
+  tags: [trait:introverted, trait:intuitive, trait:feeling, trait:judging]
+  associations:
+    description: Insightful and principled, quietly devoted to meaningful causes
+- value: INFP
+  weight: 6
+  category: mbti_types
+  tags: [trait:introverted, trait:intuitive, trait:feeling, trait:perceiving]
+  associations:
+    description: Idealistic and imaginative, guided by strong inner values
+- value: ENFJ
+  weight: 6
+  category: mbti_types
+  tags: [trait:extraverted, trait:intuitive, trait:feeling, trait:judging]
+  associations:
+    description: Warm and inspiring, attuned to others and skilled at guiding them
+- value: ENFP
+  weight: 6
+  category: mbti_types
+  tags: [trait:extraverted, trait:intuitive, trait:feeling, trait:perceiving]
+  associations:
+    description: Enthusiastic and creative, sparked by new ideas and people
+- value: ISTJ
+  weight: 6
+  category: mbti_types
+  tags: [trait:introverted, trait:sensing, trait:thinking, trait:judging]
+  associations:
+    description: Dependable and methodical, valuing order, duty and follow-through
+- value: ISFJ
+  weight: 6
+  category: mbti_types
+  tags: [trait:introverted, trait:sensing, trait:feeling, trait:judging]
+  associations:
+    description: Careful and nurturing, quietly protective of people and tradition
+- value: ESTJ
+  weight: 6
+  category: mbti_types
+  tags: [trait:extraverted, trait:sensing, trait:thinking, trait:judging]
+  associations:
+    description: Practical and organised, decisive in managing people and projects
+- value: ESFJ
+  weight: 6
+  category: mbti_types
+  tags: [trait:extraverted, trait:sensing, trait:feeling, trait:judging]
+  associations:
+    description: Sociable and conscientious, focused on harmony and helping others
+- value: ISTP
+  weight: 6
+  category: mbti_types
+  tags: [trait:introverted, trait:sensing, trait:thinking, trait:perceiving]
+  associations:
+    description: Observant and adaptable, skilled with tools and hands-on problems
+- value: ISFP
+  weight: 6
+  category: mbti_types
+  tags: [trait:introverted, trait:sensing, trait:feeling, trait:perceiving]
+  associations:
+    description: Gentle and aesthetic, living by quiet, personal values
+- value: ESTP
+  weight: 6
+  category: mbti_types
+  tags: [trait:extraverted, trait:sensing, trait:thinking, trait:perceiving]
+  associations:
+    description: Energetic and pragmatic, acting fast and living in the moment
+- value: ESFP
+  weight: 6
+  category: mbti_types
+  tags: [trait:extraverted, trait:sensing, trait:feeling, trait:perceiving]
+  associations:
+    description: Lively and spontaneous, bringing warmth and energy to others

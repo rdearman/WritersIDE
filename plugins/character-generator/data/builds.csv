@@ -1,0 +1,12 @@
+value,weight,category,tags
+slim,30,physical,body:light
+athletic,28,physical,body:fit
+average,40,physical,body:medium
+stocky,22,physical,body:heavy
+muscular,20,physical,body:fit
+lanky,12,physical,body:light
+petite,14,physical,body:light
+curvy,12,physical,body:medium
+broad-shouldered,16,physical,body:heavy
+willowy,8,physical,body:light
+sturdy,14,physical,body:heavy

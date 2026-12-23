@@ -1,0 +1,1222 @@
+{
+  "model": "qwen3:8b",
+  "coverage": {
+    "pending": 200
+  },
+  "severity": {
+    "medium": 8
+  },
+  "files": [
+    {
+      "path": "DATA_SOURCES.md",
+      "sha256": "023dc55d257d36a80bd7254fed3a395da1f74bc5ace930163a6a3435c84532d5",
+      "records": null,
+      "lines": 148,
+      "chunks": 1
+    },
+    {
+      "path": "KNOWN_ISSUES.md",
+      "sha256": "641e4735c15c57839caaed22f9a4b9b574f9bdc0a2312cfd5752daa55029073a",
+      "records": null,
+      "lines": 106,
+      "chunks": 1
+    },
+    {
+      "path": "README.md",
+      "sha256": "91165a93e88055277dccf6b4993415f25ba60cea44b61954d91e07b585f3ad9b",
+      "records": null,
+      "lines": 164,
+      "chunks": 1
+    },
+    {
+      "path": "SPECIFICATION.md",
+      "sha256": "8e76d06aa7549d01807bf52872a32abb9770bfb22d82bb6cc9246bc35e64a6ab",
+      "records": null,
+      "lines": 700,
+      "chunks": 7
+    },
+    {
+      "path": "data/achievements.csv",
+      "sha256": "f9d27dbd01f0da73c2143c7483ac8e2c4a19e8db99fd970c08231008872b2444",
+      "records": 8,
+      "lines": 9,
+      "chunks": 1
+    },
+    {
+      "path": "data/adaptability_levels.csv",
+      "sha256": "f11159b6a8633d648013ce3a5055ea42b01f70cc37d075ef52f2ba81a153132c",
+      "records": 5,
+      "lines": 6,
+      "chunks": 1
+    },
+    {
+      "path": "data/ambitions.csv",
+      "sha256": "a930270384107123c4a1a6d049053fbd2b8f5809ff142cdbda475409e0d827d4",
+      "records": 15,
+      "lines": 16,
+      "chunks": 1
+    },
+    {
+      "path": "data/assertiveness_levels.csv",
+      "sha256": "84ac9e95e6efc79256cefa47408bc8f83d9f1e3f387291f53267d81d7e11aa50",
+      "records": 6,
+      "lines": 7,
+      "chunks": 1
+    },
+    {
+      "path": "data/authority_attitudes.csv",
+      "sha256": "8500268f3ba2a7653bd4c7b0955c597ac4e3388a8e72ae8d88b4dbe49db826c7",
+      "records": 5,
+      "lines": 6,
+      "chunks": 1
+    },
+    {
+      "path": "data/beliefs.csv",
+      "sha256": "f7b5cb56feeffb159154b70912f5495fca03cad20f14a42b7a6afde2c0702b48",
+      "records": 9,
+      "lines": 10,
+      "chunks": 1
+    },
+    {
+      "path": "data/builds.csv",
+      "sha256": "c99f5c90d6f644eb9f3bcc2dd5f29cb02402209f03c1cfcf564bf45a0f500385",
+      "records": 11,
+      "lines": 12,
+      "chunks": 1
+    },
+    {
+      "path": "data/classical_temperaments.yaml",
+      "sha256": "b435962543a1c835e393a1a7550db15fc3e20a86c3e898ae21960b487aa09ae8",
+      "records": null,
+      "lines": 24,
+      "chunks": 1
+    },
+    {
+      "path": "data/competing_interests.csv",
+      "sha256": "f9fdbfebcc6ff70e761c1b470bdf19630ac5f745bc132183f51e3cbb01737c58",
+      "records": 8,
+      "lines": 9,
+      "chunks": 1
+    },
+    {
+      "path": "data/complexions.csv",
+      "sha256": "8bb8c5481d5e57bbd21b8d9bbf9b666d80d3506067656d10b047b27f72c43a40",
+      "records": 10,
+      "lines": 11,
+      "chunks": 1
+    },
+    {
+      "path": "data/concrete_objectives.csv",
+      "sha256": "5f79f072d06a6956f2323c439fdc47656fa5b828749ec222b22f0a5c0dba4a7a",
+      "records": 20,
+      "lines": 21,
+      "chunks": 1
+    },
+    {
+      "path": "data/confidence_levels.csv",
+      "sha256": "aba9aa0a826c4c6865307d2737f6ed463cdebdc4b7ac120fc82b1e3ba339b15e",
+      "records": 6,
+      "lines": 7,
+      "chunks": 1
+    },
+    {
+      "path": "data/conflict_styles.csv",
+      "sha256": "62ee1a8eeb909f430cb77e23eaa53e02142a2b579e02e93617e1de9100c5d1b1",
+      "records": 5,
+      "lines": 6,
+      "chunks": 1
+    },
+    {
+      "path": "data/consequences.csv",
+      "sha256": "6ac005f750fb3bd5db51d37db7b978d3e8b0c3188708a28410ec9e8c7052a828",
+      "records": 7,
+      "lines": 8,
+      "chunks": 1
+    },
+    {
+      "path": "data/contradictions.csv",
+      "sha256": "8c4f6a44311e8df803f242d5705dbd14c31738336dd16ad9490211ff9fbad96c",
+      "records": 8,
+      "lines": 9,
+      "chunks": 1
+    },
+    {
+      "path": "data/cultural_locales.csv",
+      "sha256": "e0e51c8f8bf64c2f2f5d0de1cb90fac43a4ccc3d8f9d6955146aad4ceb291f1b",
+      "records": 26,
+      "lines": 27,
+      "chunks": 1
+    },
+    {
+      "path": "data/decision_making_styles.csv",
+      "sha256": "e93c144d4a6b1905c9ce9bc2ea6a0c4b01ac0cded9e970136b015253b21332a3",
+      "records": 5,
+      "lines": 6,
+      "chunks": 1
+    },
+    {
+      "path": "data/desired_outcomes.csv",
+      "sha256": "7ba0bcdc13f7bd4aac6a9d275571cbb72a9c30710c644f816a00d146c557e187",
+      "records": 8,
+      "lines": 9,
+      "chunks": 1
+    },
+    {
+      "path": "data/desires.csv",
+      "sha256": "ca5fd4cd39f85c6a5671a347caf36fc524cc888edf1a270b97ebde4ca6da9afd",
+      "records": 16,
+      "lines": 17,
+      "chunks": 1
+    },
+    {
+      "path": "data/disposition_summaries.csv",
+      "sha256": "ce121982adfbc26b90e709c84f19579aed8f479ab0ab16ec2db6f692f137478c",
+      "records": 6,
+      "lines": 7,
+      "chunks": 1
+    },
+    {
+      "path": "data/dispositions.csv",
+      "sha256": "66f93ebd08ebda40fb57fd875180408828456d600bc474c1c6af6efc34bbd279",
+      "records": 10,
+      "lines": 11,
+      "chunks": 1
+    },
+    {
+      "path": "data/distinctive_features.csv",
+      "sha256": "0346c5f3e67d23ef5ff554973d3540c2fe1dbe3191f4f3e86c997dcc1ed2d92c",
+      "records": 15,
+      "lines": 16,
+      "chunks": 1
+    },
+    {
+      "path": "data/education_levels.csv",
+      "sha256": "c992b563bda623e8514aecdd56f963fc4f415d0e1c774e396280230badacc22a",
+      "records": 10,
+      "lines": 11,
+      "chunks": 1
+    },
+    {
+      "path": "data/emotional_intelligence_levels.csv",
+      "sha256": "60f57eb2ac56962211b0a093c0c81bc04154ed21fd65467e869e46ccc31cbf41",
+      "records": 5,
+      "lines": 6,
+      "chunks": 1
+    },
+    {
+      "path": "data/emotional_tendencies.csv",
+      "sha256": "995fc32e761ad7cc03b58d31c5eefc8664a6c222bd062c492235eee86c567f90",
+      "records": 9,
+      "lines": 10,
+      "chunks": 1
+    },
+    {
+      "path": "data/employment_statuses.csv",
+      "sha256": "c55dce23a778f67a4e220b59083498de08f2671d354a7511e00931036b3ace1e",
+      "records": 9,
+      "lines": 10,
+      "chunks": 1
+    },
+    {
+      "path": "data/enneagram_types.yaml",
+      "sha256": "c3d213bdf46ec3179b4d2953c222ea19e7bf06e11ee1cb9ecac41b04c0e77e3a",
+      "records": null,
+      "lines": 63,
+      "chunks": 1
+    },
+    {
+      "path": "data/eye_colours.csv",
+      "sha256": "5b1cd2a62fc70bd4743418a25dc0878b2fd484468056c89cc350baa904626380",
+      "records": 7,
+      "lines": 8,
+      "chunks": 1
+    },
+    {
+      "path": "data/failures.csv",
+      "sha256": "2c1caf0942e51fc1be4a8db16d82c2b67bfbb5ff1a3e3fd5c3a6bfe36c9708ac",
+      "records": 7,
+      "lines": 8,
+      "chunks": 1
+    },
+    {
+      "path": "data/family_circumstances.csv",
+      "sha256": "630fc463edd054224d4c131f6a3d8f71c0c0e831b736fe84aedd2b4101b98157",
+      "records": 12,
+      "lines": 13,
+      "chunks": 1
+    },
+    {
+      "path": "data/fears.csv",
+      "sha256": "b84324d299f219a6a179ecdac76677df1e538b7fee8820dae351198eedddf51a",
+      "records": 20,
+      "lines": 21,
+      "chunks": 1
+    },
+    {
+      "path": "data/fields_of_study.csv",
+      "sha256": "c3acbb0fd2636dd8a9430833de69d8bd278b27c4d356d5aadadd835f482a4248",
+      "records": 20,
+      "lines": 21,
+      "chunks": 1
+    },
+    {
+      "path": "data/financial_circumstances.csv",
+      "sha256": "500e62bf8653676aac0721ccce494d02d01f3706b77e4d7fc9ed5567e5719977",
+      "records": 8,
+      "lines": 9,
+      "chunks": 1
+    },
+    {
+      "path": "data/formative_backgrounds.csv",
+      "sha256": "d47586147e515b360a5162d778afb10935065a5f1d12f88703e5416350eb3302",
+      "records": 12,
+      "lines": 13,
+      "chunks": 1
+    },
+    {
+      "path": "data/formative_experiences.csv",
+      "sha256": "7bfafcbe69ecf5390f304ef3bd28815e933a62e1d946ad3687824342d7b314af",
+      "records": 12,
+      "lines": 13,
+      "chunks": 1
+    },
+    {
+      "path": "data/genders.csv",
+      "sha256": "0788084fd28085f68d8c7544e02e69bf21ef75be7ed0f70e769bf83ede422cfe",
+      "records": 3,
+      "lines": 4,
+      "chunks": 1
+    },
+    {
+      "path": "data/given_names.csv",
+      "sha256": "0af057f8d7d458fe10ad4fbb370169f21a157c8e0d551b1cc06f3c5499ffc0f5",
+      "records": 40,
+      "lines": 41,
+      "chunks": 1
+    },
+    {
+      "path": "data/grievances.csv",
+      "sha256": "110bbd18f71b6abbf6354ec546f7bd3747337caa3b124e7f38ea9aa8deeedce2",
+      "records": 9,
+      "lines": 10,
+      "chunks": 1
+    },
+    {
+      "path": "data/habits.csv",
+      "sha256": "5e423b4216738ef3eaa25c0b3fa33582440feef3360ef8d8a471fb5bc9b2ffa1",
+      "records": 15,
+      "lines": 16,
+      "chunks": 1
+    },
+    {
+      "path": "data/hair_colours.csv",
+      "sha256": "0fef059df6c0ecee91d4a1144e17b92496e248e43296d1c6007e4fcc9138dc85",
+      "records": 12,
+      "lines": 13,
+      "chunks": 1
+    },
+    {
+      "path": "data/hair_styles.csv",
+      "sha256": "ae1e6fd3ab92fea9a8342db555ccb95b6ff3c624ee30409d96a65a66ff8a720e",
+      "records": 14,
+      "lines": 15,
+      "chunks": 1
+    },
+    {
+      "path": "data/hobbies.csv",
+      "sha256": "32bb1c18eea810bde845c35984f7a7e521263050cf06b13ea1bb63944ff9fadf",
+      "records": 24,
+      "lines": 25,
+      "chunks": 1
+    },
+    {
+      "path": "data/humour_styles.csv",
+      "sha256": "cb4bf73da1416a6256d45b53d087ece57dbef4a361f4401385ff6a8126eadaa5",
+      "records": 6,
+      "lines": 7,
+      "chunks": 1
+    },
+    {
+      "path": "data/impulsiveness_levels.csv",
+      "sha256": "7725cf8b5b9c333c11f9096a20720b85cfaa5488fd433a7ae77786ced4e27c75",
+      "records": 5,
+      "lines": 6,
+      "chunks": 1
+    },
+    {
+      "path": "data/income_bands.csv",
+      "sha256": "371a3c482d66a0e56cb4df7a24751742311bad9f98eb1996f679fa9aec48e0f1",
+      "records": 8,
+      "lines": 9,
+      "chunks": 1
+    },
+    {
+      "path": "data/insecurities.csv",
+      "sha256": "55f85afc94033f6f877c039eb069f6343740c542470f614125b9c0c92a9aa983",
+      "records": 6,
+      "lines": 7,
+      "chunks": 1
+    },
+    {
+      "path": "data/interests_list.csv",
+      "sha256": "0d310aaf889eb8632e71b7d596c212228c7b0fb251fb670777a36c5bd4ca49fa",
+      "records": 18,
+      "lines": 19,
+      "chunks": 1
+    },
+    {
+      "path": "data/languages.csv",
+      "sha256": "ab5117088b3c64fdc145ff3f9eeccba30c9ac6b83f1f0ddda28414f319f1b7b1",
+      "records": 34,
+      "lines": 35,
+      "chunks": 1
+    },
+    {
+      "path": "data/lifestyles.csv",
+      "sha256": "3e53469cc0536b482c1b84e79b3778e6c385bccf3020e3dc1e8d0a73df8ab538",
+      "records": 10,
+      "lines": 11,
+      "chunks": 1
+    },
+    {
+      "path": "data/mannerisms.csv",
+      "sha256": "8cbfd7549abb7de86d94484e625cdb4d7c519d3065b17c5e80ea958f2c449843",
+      "records": 7,
+      "lines": 8,
+      "chunks": 1
+    },
+    {
+      "path": "data/mbti_types.yaml",
+      "sha256": "a988b0a0422e19d466ac664f777f42a5ad7c46e42d8b96b7b5daa64faa66c6bc",
+      "records": null,
+      "lines": 96,
+      "chunks": 1
+    },
+    {
+      "path": "data/moral_boundaries.csv",
+      "sha256": "b488a968eb6371f238c71a5fb64088d6f9e01b2ab1bbdf06dc86d184bacfb4e3",
+      "records": 5,
+      "lines": 6,
+      "chunks": 1
+    },
+    {
+      "path": "data/moral_principles.csv",
+      "sha256": "8bbd5961725649084e743435dfa82491f67bd76135f81c3f79778619f897c44c",
+      "records": 6,
+      "lines": 7,
+      "chunks": 1
+    },
+    {
+      "path": "data/nationalities.csv",
+      "sha256": "ed1c22273414afd2aaf3a6b892a5e0bd080c3d8e7739777c68191a8681d8103c",
+      "records": 30,
+      "lines": 31,
+      "chunks": 1
+    },
+    {
+      "path": "data/needs.csv",
+      "sha256": "e69829236c0b30c740fd1f9f045cf24403f02c304e0d48fee209e90761485d7b",
+      "records": 11,
+      "lines": 12,
+      "chunks": 1
+    },
+    {
+      "path": "data/nicknames.csv",
+      "sha256": "dff7fbf46bb715477885d890286fae24353ba6a104c42f28552780fbd21cb1ad",
+      "records": 14,
+      "lines": 15,
+      "chunks": 1
+    },
+    {
+      "path": "data/obligations.csv",
+      "sha256": "fe4a71c0c57abde94176d480deb00e32ff1d81eb5e78e12d76984ca0c93737a1",
+      "records": 15,
+      "lines": 16,
+      "chunks": 1
+    },
+    {
+      "path": "data/obsessions.csv",
+      "sha256": "ec6d4ff9c1eefbed842c06bd7df2e17cacd05fafe15d1261509ef948e48fcce6",
+      "records": 13,
+      "lines": 14,
+      "chunks": 1
+    },
+    {
+      "path": "data/obstacles.csv",
+      "sha256": "f53c1b7712c2072368c6b14158b1025e4641654ef8d0bc20832c2875e2442101",
+      "records": 8,
+      "lines": 9,
+      "chunks": 1
+    },
+    {
+      "path": "data/occupations.csv",
+      "sha256": "7e98a3cb7c47b975609e148081fc1857da34462ae7ab426d8e7b9ae68e28b15e",
+      "records": 41,
+      "lines": 42,
+      "chunks": 1
+    },
+    {
+      "path": "data/patience_levels.csv",
+      "sha256": "3e33cee60fb18bf5c8a2cafd12ffc6969badec5423f2de4e79b32f70a50a3c61",
+      "records": 5,
+      "lines": 6,
+      "chunks": 1
+    },
+    {
+      "path": "data/personal_problems.csv",
+      "sha256": "6b32bf87aa4f60277ce281b290ac1836d1ef1272dc32dbceeb675915d8f5e35b",
+      "records": 15,
+      "lines": 16,
+      "chunks": 1
+    },
+    {
+      "path": "data/personal_stakes.csv",
+      "sha256": "de00efcf6b3d40c3828fa21d499f29fa3eb3acb31793baab17ea2046e65b866e",
+      "records": 8,
+      "lines": 9,
+      "chunks": 1
+    },
+    {
+      "path": "data/personality_traits.csv",
+      "sha256": "c55d726ca56176e3e6a4c8da6ae11969723b21da8da5279055b6e87cc55dde6c",
+      "records": 14,
+      "lines": 15,
+      "chunks": 1
+    },
+    {
+      "path": "data/places.csv",
+      "sha256": "330a36163ea8e0573cb621eb5756fcea3b946b0536a6b20ed713a9c481c17fbd",
+      "records": 42,
+      "lines": 43,
+      "chunks": 1
+    },
+    {
+      "path": "data/preferred_names.csv",
+      "sha256": "f69f2f02b3e5eaf0a382bc124b76731b049307d5fc49fec289d8a6700225c0cb",
+      "records": 9,
+      "lines": 10,
+      "chunks": 1
+    },
+    {
+      "path": "data/prejudices.csv",
+      "sha256": "935c6bacc799e50d3a59a61e6f63181595e33ac6503b7017b459503448d582ae",
+      "records": 5,
+      "lines": 6,
+      "chunks": 1
+    },
+    {
+      "path": "data/principles.csv",
+      "sha256": "4a70c54c344163cc99d08c5753fe4783ea0d0cbd3d44a0fef8f6f165f8d03e8c",
+      "records": 8,
+      "lines": 9,
+      "chunks": 1
+    },
+    {
+      "path": "data/qualifications.csv",
+      "sha256": "4093f5fd1900e4ecd1ca0668f9523d9bf7eefdf517c49f96ea11836352179d16",
+      "records": 11,
+      "lines": 12,
+      "chunks": 1
+    },
+    {
+      "path": "data/regrets.csv",
+      "sha256": "10f3f33c9653687a526d6d4876335aa35e08fdbf24adb5f3c57af901f42993ce",
+      "records": 13,
+      "lines": 14,
+      "chunks": 1
+    },
+    {
+      "path": "data/relationship_statuses.csv",
+      "sha256": "66012771deafd68dbd16f96dd4a4bdcc2244d140c3c17069c1fe56d93622a8b5",
+      "records": 9,
+      "lines": 10,
+      "chunks": 1
+    },
+    {
+      "path": "data/risk_tolerances.csv",
+      "sha256": "6d52547802cffa9831141494b3ecfe1b0770f07e15ed7649a07f9f9d5761f853",
+      "records": 5,
+      "lines": 6,
+      "chunks": 1
+    },
+    {
+      "path": "data/score_bands.yaml",
+      "sha256": "db9d7a7431a46f66c7c82a428a58d15555212871792855a2bb79d0702af2c2eb",
+      "records": null,
+      "lines": 143,
+      "chunks": 2
+    },
+    {
+      "path": "data/secrets.csv",
+      "sha256": "a720259441bc5d4f599002b76974ba422ce3b68d592731ea391b6a6a6460da59",
+      "records": 16,
+      "lines": 17,
+      "chunks": 1
+    },
+    {
+      "path": "data/skills.csv",
+      "sha256": "6addef425f8d74711bb19babdb9725f851d90863a6aafe039e70e89bcef26b81",
+      "records": 17,
+      "lines": 18,
+      "chunks": 1
+    },
+    {
+      "path": "data/social_behaviours.csv",
+      "sha256": "aa28cab52b1f1b962e590cc3af79fab9ab98c029645e8f03f1e5bef03198b532",
+      "records": 6,
+      "lines": 7,
+      "chunks": 1
+    },
+    {
+      "path": "data/social_classes.csv",
+      "sha256": "ce066a0dd123f42f6e8e575790309b37e8c351ab007e0415052e3de86a6dd2f7",
+      "records": 9,
+      "lines": 10,
+      "chunks": 1
+    },
+    {
+      "path": "data/speech_patterns.csv",
+      "sha256": "863306f10a9e96eb48b64ef6bef82417c4e662ed04734e661ec2da41d4aa6a6e",
+      "records": 6,
+      "lines": 7,
+      "chunks": 1
+    },
+    {
+      "path": "data/strengths.csv",
+      "sha256": "24dac73d1f945ee8310485866b2ee5b005cf61f37b1dd97528791be0cec6352f",
+      "records": 10,
+      "lines": 11,
+      "chunks": 1
+    },
+    {
+      "path": "data/surnames.csv",
+      "sha256": "467e6361e66c5342336b420ab3174444ab5e16b7bbd8e37b860a1cea348cea8e",
+      "records": 24,
+      "lines": 25,
+      "chunks": 1
+    },
+    {
+      "path": "data/temperament_terms.csv",
+      "sha256": "8de29af42eba4d79a30c635385b778d1f253c9a39fdef1fbf93c0984dec5bc36",
+      "records": 10,
+      "lines": 11,
+      "chunks": 1
+    },
+    {
+      "path": "data/temptations.csv",
+      "sha256": "2a23177f08cc7ad07de1b2bdd10b12c565b4488badad674a8950298fe3fe9b40",
+      "records": 12,
+      "lines": 13,
+      "chunks": 1
+    },
+    {
+      "path": "data/training_types.csv",
+      "sha256": "c1a871cf535098355d8f6edb539250b1b50f1f96caa1036ad3546e166ae703ba",
+      "records": 12,
+      "lines": 13,
+      "chunks": 1
+    },
+    {
+      "path": "data/upbringings.csv",
+      "sha256": "750f6976e4f0d673bbed6657e579eab99f8857ec22ba8a62285354ea90c08250",
+      "records": 16,
+      "lines": 17,
+      "chunks": 1
+    },
+    {
+      "path": "data/values.csv",
+      "sha256": "d0ba1c262f07e1da40f4f768d2aa9293ee9bcb4a3b404402a7972a3b22c00d70",
+      "records": 12,
+      "lines": 13,
+      "chunks": 1
+    },
+    {
+      "path": "data/vices.csv",
+      "sha256": "90dbd4708abde8aaedb6ca3b3fb654569175ff04e2704eac56f3c51782f02791",
+      "records": 10,
+      "lines": 11,
+      "chunks": 1
+    },
+    {
+      "path": "data/virtues.csv",
+      "sha256": "219bd607aa4b50bb4e9b65bd07cb5d14ce48907c79ac0ef0193ced629755f8ce",
+      "records": 10,
+      "lines": 11,
+      "chunks": 1
+    },
+    {
+      "path": "data/vulnerabilities.csv",
+      "sha256": "1b7f7254f60a326eb0ad8029e6b8b144f0f0a0318fea68f56bba2ce067355797",
+      "records": 12,
+      "lines": 13,
+      "chunks": 1
+    },
+    {
+      "path": "data/weaknesses.csv",
+      "sha256": "80ce7652a9b631128d1d9a1f4d5c054066dcd76afc3afb90ced2d6c01397f6c8",
+      "records": 10,
+      "lines": 11,
+      "chunks": 1
+    },
+    {
+      "path": "docs/COHERENCE_ASSESSMENT.json",
+      "sha256": "d73b171c88abf8277063b9fa58cc8386ed5e002f4668f5f452494b936be41264",
+      "records": null,
+      "lines": 56,
+      "chunks": 1
+    },
+    {
+      "path": "docs/COHERENCE_ASSESSMENT.md",
+      "sha256": "cd0764698982eae544851d2d00840083722b785f28be2678c90091e803f15940",
+      "records": null,
+      "lines": 57,
+      "chunks": 1
+    },
+    {
+      "path": "docs/NARRATIVE_3A_ASSESSMENT.json",
+      "sha256": "6b540f587338bb5a34ec5347b339ba88397ac082f240d3b91d129e6576f19f76",
+      "records": null,
+      "lines": 47,
+      "chunks": 1
+    },
+    {
+      "path": "docs/NARRATIVE_3A_ASSESSMENT.md",
+      "sha256": "169ea58933ad104695e04b290abff4ea1e63e1554b52b16cbd478759fed66d46",
+      "records": null,
+      "lines": 84,
+      "chunks": 1
+    },
+    {
+      "path": "docs/NARRATIVE_ASSESSMENT.json",
+      "sha256": "b886f3660ad35c3530cf86dbd3efaae7a302456beb6ef01345dc31a5510e9e83",
+      "records": null,
+      "lines": 61,
+      "chunks": 1
+    },
+    {
+      "path": "docs/NARRATIVE_ASSESSMENT.md",
+      "sha256": "17b5d862702c93da11f32cb57d6f3e056722e01d71015614d23ed37f546c009d",
+      "records": null,
+      "lines": 64,
+      "chunks": 1
+    },
+    {
+      "path": "docs/PERSONALITY_ASSESSMENT.json",
+      "sha256": "6fb9a95c2a45e80fd47bf2f5f7384af6b19b0dac9edf5266093d490ed524d919",
+      "records": null,
+      "lines": 99,
+      "chunks": 1
+    },
+    {
+      "path": "docs/PERSONALITY_ASSESSMENT.md",
+      "sha256": "4764d3b1d1e20068bc28a5625fc1aac6549784ec2bb2b64aede714f8e08db743",
+      "records": null,
+      "lines": 43,
+      "chunks": 1
+    },
+    {
+      "path": "examples/character_basic.md",
+      "sha256": "3fb62c7ca8d78b8fec795ba55c5a98ac41366c728061acacda66aeb6375480c3",
+      "records": null,
+      "lines": 28,
+      "chunks": 1
+    },
+    {
+      "path": "examples/character_basic.txt",
+      "sha256": "cdd335d422d8885be81f4b42fab2a24b791fd64c50087c65de27dd12b196aed0",
+      "records": null,
+      "lines": 23,
+      "chunks": 1
+    },
+    {
+      "path": "examples/character_comprehensive.md",
+      "sha256": "6cf37f6fff1efcebb475d0ad419ed8f54b058a4a2bc8e507d2c4b95405c17365",
+      "records": null,
+      "lines": 78,
+      "chunks": 1
+    },
+    {
+      "path": "examples/character_comprehensive.txt",
+      "sha256": "61937c001272fa7473355946dd3bfa8ac0a505192175fb5c623808648971730c",
+      "records": null,
+      "lines": 65,
+      "chunks": 1
+    },
+    {
+      "path": "examples/character_comprehensive_phase3.md",
+      "sha256": "7a06fba568388b57f1f4e8933009f3c4373ac1b3394e76a6eb7c5b2086bc0d1c",
+      "records": null,
+      "lines": 293,
+      "chunks": 2
+    },
+    {
+      "path": "examples/character_comprehensive_phase3.txt",
+      "sha256": "5b96fff038a37d4ca1731b7e5cfd0d1fdb18e3aa5d8ffc0a486337e484f84f17",
+      "records": null,
+      "lines": 239,
+      "chunks": 1
+    },
+    {
+      "path": "examples/character_detailed.md",
+      "sha256": "a7998a5e922d6794c5a5690f8ea5b2c9b008094e7e91558179a52594d8243467",
+      "records": null,
+      "lines": 74,
+      "chunks": 1
+    },
+    {
+      "path": "examples/character_detailed.txt",
+      "sha256": "e318d5b04aa6e5cc106acbfdb714fcdee4f4fe5eabb73a55c741f05702ad95f0",
+      "records": null,
+      "lines": 61,
+      "chunks": 1
+    },
+    {
+      "path": "examples/custom_profile.example.md",
+      "sha256": "7799b971c8de51cad14e5ccc27bc3c225a63d86a420a8c92990f0a7ad2169ac2",
+      "records": null,
+      "lines": 16,
+      "chunks": 1
+    },
+    {
+      "path": "examples/custom_schema.example.md",
+      "sha256": "feb0d5b46e2008fa342635986f694b58e7b3dddc127dd1ca5f2ecd2b01da3edf",
+      "records": null,
+      "lines": 19,
+      "chunks": 1
+    },
+    {
+      "path": "examples/example_project.json",
+      "sha256": "080e74cdab706e872a6c5caed94cc7c1d3b44cbe849095da1b2f87b7c6818e41",
+      "records": null,
+      "lines": 1046,
+      "chunks": 4
+    },
+    {
+      "path": "examples/example_project_phase3.json",
+      "sha256": "967c840f020ca8f2d4a4d322f0a37b6ae04eed2a3adbc500996782658c5c2dbc",
+      "records": null,
+      "lines": 1648,
+      "chunks": 7
+    },
+    {
+      "path": "examples/samples/sample_contemporary_basic_1001.md",
+      "sha256": "761f4ffa9fac97aafd86793bb220bc2d8b1c77d3c421dd84b6870e4781ccf7c0",
+      "records": null,
+      "lines": 40,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_contemporary_basic_1001.txt",
+      "sha256": "726348f29fd76a2d73c1445102283fa3b1a2e812125d55df12cf4ef7469d2923",
+      "records": null,
+      "lines": 31,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_contemporary_comprehensive_1004.md",
+      "sha256": "5eeb8bc388342fa0068b090ef3b3606da774ac4c17b1b356769ffce588e6aeb7",
+      "records": null,
+      "lines": 379,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_contemporary_comprehensive_1004.txt",
+      "sha256": "c7469afa5461357ef9d9038cd4214dc9f03e8654c87629f51d38c4aa85158d4b",
+      "records": null,
+      "lines": 323,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_contemporary_detailed_1003.md",
+      "sha256": "086c8b5ea13f316b93405344ab8f9e1c41464aa761878cdf7230a44dd9f4b86e",
+      "records": null,
+      "lines": 320,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_contemporary_detailed_1003.txt",
+      "sha256": "ba8aaa9c28f1c04bf6e85ed1bb889b04fa978d46eb2076c5803e2e79603d0c84",
+      "records": null,
+      "lines": 267,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_contemporary_minimal_1000.md",
+      "sha256": "68badad05bfb04f05b0d0f01236376d6e364fe7bb4bba86264c7ee7992edff12",
+      "records": null,
+      "lines": 19,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_contemporary_minimal_1000.txt",
+      "sha256": "fdffc91c302e8b704382c908dc4b71e973420daf25319c130543a6935c15ef8e",
+      "records": null,
+      "lines": 16,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_contemporary_standard_1002.md",
+      "sha256": "cb3a159b7bd8dcd692f7ed99acdb2804d62c643a941eec6787f47a46b93c9e12",
+      "records": null,
+      "lines": 204,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_contemporary_standard_1002.txt",
+      "sha256": "d743a07f5655a716f2607792868b98a9e924015a65e3629b6bab609f8e332397",
+      "records": null,
+      "lines": 163,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_fantasy_basic_1021.md",
+      "sha256": "5d79845ac4742795bbee97be3ed42b3d8641483480c3e032b7b642a517dbf538",
+      "records": null,
+      "lines": 57,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_fantasy_basic_1021.txt",
+      "sha256": "641dcc15833db7eb535f574bdc195c7303814b9d911840f0d67e491c227d20ce",
+      "records": null,
+      "lines": 48,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_fantasy_comprehensive_1024.md",
+      "sha256": "8cb4a9030a365939405c91dc1550f033ddb6f17db077dabbec4dbd2c48c1b99b",
+      "records": null,
+      "lines": 349,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_fantasy_comprehensive_1024.txt",
+      "sha256": "9e110c5acc323bc6e49cc3607713526b9e7fd83310fc66b8ddc09ec36d51d10b",
+      "records": null,
+      "lines": 295,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_fantasy_detailed_1023.md",
+      "sha256": "9af038a9732dceb18a51fcf69a4630d8674850a644524884f9122a81dbe832a1",
+      "records": null,
+      "lines": 320,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_fantasy_detailed_1023.txt",
+      "sha256": "4977ea7837341305dc7ff59e90b02fe1765ecffea40b6d2910f472818c89c879",
+      "records": null,
+      "lines": 267,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_fantasy_minimal_1020.md",
+      "sha256": "9fb6548a0b43078bfa1c296cd09787f72405b3431c4250f7b44169e6fe192d1d",
+      "records": null,
+      "lines": 19,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_fantasy_minimal_1020.txt",
+      "sha256": "dea0485661cc80c221e842a54fc31ab2023ab1bf9bf5b80faa1098aba5a6c477",
+      "records": null,
+      "lines": 16,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_fantasy_standard_1022.md",
+      "sha256": "308248efbda86da9e61e7d1c9d3821203284468aa1b6ad71a06257e8ec688a3d",
+      "records": null,
+      "lines": 203,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_fantasy_standard_1022.txt",
+      "sha256": "49236a78fa7f5bf8d6a46c5630b4ba91dde140a7c6742591e1f429671dcff6f3",
+      "records": null,
+      "lines": 162,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_historical_basic_1011.md",
+      "sha256": "8735639add6176efded5deebdf93337f6c5c2c99c2bb4e720e72e6d885a14a45",
+      "records": null,
+      "lines": 57,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_historical_basic_1011.txt",
+      "sha256": "638485cb015c9095db675355351e10e07cba0cf3c2ed0a0a4e06bbb7547049a3",
+      "records": null,
+      "lines": 48,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_historical_comprehensive_1014.md",
+      "sha256": "01cd187a9a2880c744fdc9536d787c57b555d58ef440d2ac5abce39e504a9eca",
+      "records": null,
+      "lines": 350,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_historical_comprehensive_1014.txt",
+      "sha256": "d5b71733469cc935fded137713267538f1c680ccb368b4d31432a3c25a284b85",
+      "records": null,
+      "lines": 296,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_historical_detailed_1013.md",
+      "sha256": "616495967948b16b549e6300aea4c9a649a8e1e4bad60968e67a8d4945c3093d",
+      "records": null,
+      "lines": 321,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_historical_detailed_1013.txt",
+      "sha256": "38379d52f0ae4c6a0e9a659c1ba95bea538e9bd9de85637e1c4bb0c78c93d498",
+      "records": null,
+      "lines": 268,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_historical_minimal_1010.md",
+      "sha256": "97bdcbabe4954e07a09912655d9254c9c2e027994a87ad9cb258272e9854d89f",
+      "records": null,
+      "lines": 19,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_historical_minimal_1010.txt",
+      "sha256": "dc7ed8062b86ae03011e8388f7c2e7242ad24b321c7b1a37860f779c45d44950",
+      "records": null,
+      "lines": 16,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_historical_standard_1012.md",
+      "sha256": "b2d64fe0f68b8294f7aa26dc28a6e42dadb41565fdb1dae9d1d992d5158cefef",
+      "records": null,
+      "lines": 203,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_historical_standard_1012.txt",
+      "sha256": "8772eee67514f8a87e93dc042cfb59d123a05e67c7782dd94cdf44f95eb294cd",
+      "records": null,
+      "lines": 162,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_basic_1031.md",
+      "sha256": "4b73d8dd3d5817ca5da62dd5c6d9574c9ef76c36821c49dd42ea321a6b98e31f",
+      "records": null,
+      "lines": 57,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_basic_1031.txt",
+      "sha256": "07cf67e421f4b3c88219e10c6061dfa9efd27ec70b1e034028cc3215440ae26d",
+      "records": null,
+      "lines": 48,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_comprehensive_1034.md",
+      "sha256": "df239c087c44858eea384668c060b2423901e34777e2dcd2fa5c1dd94bbf4116",
+      "records": null,
+      "lines": 395,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_comprehensive_1034.txt",
+      "sha256": "d59cb8ed89191752a1211e4473c1e4a06ae843d2cb122f93b3cbf782d69cd3df",
+      "records": null,
+      "lines": 338,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_detailed_1033.md",
+      "sha256": "d6f7d6f67545d790a3b8b9160093d4ce486007c0b4ba7e6a7577db634a68298b",
+      "records": null,
+      "lines": 305,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_detailed_1033.txt",
+      "sha256": "6664ae6f5d299776f8900c532c68c1e5535ca9e2dc8ab657d1110c4ecefaecd1",
+      "records": null,
+      "lines": 253,
+      "chunks": 2
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_minimal_1030.md",
+      "sha256": "ff7eaa5a79427111b99f2a264d83471f406c44454a6cafc101c386845de34fee",
+      "records": null,
+      "lines": 19,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_minimal_1030.txt",
+      "sha256": "03428aa1c7d9eb1c15dc0265dea8ca6c0f97f5ffc8089280fbcae12d7ba1ea82",
+      "records": null,
+      "lines": 16,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_standard_1032.md",
+      "sha256": "47a26d12dd75afda90aa58563743b286277697c67d8964d21e5cb8c685d4a0e6",
+      "records": null,
+      "lines": 190,
+      "chunks": 1
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_standard_1032.txt",
+      "sha256": "d383f5bf6af144e41fa5ca1c52a9d89e92061f5f48f8a83a4d16714fa0bc250d",
+      "records": null,
+      "lines": 150,
+      "chunks": 1
+    },
+    {
+      "path": "profiles/default.yaml",
+      "sha256": "ec85b29606e5dd2d42c96591e9917a8be34f1bfc0887e28aa5469b77f334e09e",
+      "records": null,
+      "lines": 73,
+      "chunks": 1
+    },
+    {
+      "path": "rules/cross_framework.yaml",
+      "sha256": "68a7eb3121a3b04617d5cd1b15e7bf811aaba3aaca1a453a69e36bf3702bca1e",
+      "records": null,
+      "lines": 35,
+      "chunks": 1
+    },
+    {
+      "path": "rules/narrative.yaml",
+      "sha256": "95193eeffc6fdbb5cc0b3443e59b1fc1924ec073d7685fb6d42157ebb83524b9",
+      "records": null,
+      "lines": 43,
+      "chunks": 1
+    },
+    {
+      "path": "rules/narrative_context.yaml",
+      "sha256": "241b9773903a8e44805d0213571ba77980d94d5ef07e6a0f26460d5584e787c5",
+      "records": null,
+      "lines": 34,
+      "chunks": 1
+    },
+    {
+      "path": "rules/occupation.yaml",
+      "sha256": "327e11496dadf3604df069a5e31237810ffacba60c1bad7566c5a92fea6445e2",
+      "records": null,
+      "lines": 56,
+      "chunks": 1
+    },
+    {
+      "path": "rules/personality.yaml",
+      "sha256": "9e9ba111749cc9ba27458cde190badfbfedfe550b0b60df90cbd2ac28ab4ba02",
+      "records": null,
+      "lines": 46,
+      "chunks": 1
+    },
+    {
+      "path": "rules/physical.yaml",
+      "sha256": "671fc5e32562f7ad102fa8d662786a988f94f0cc78d32444d0bab5bfbf041a98",
+      "records": null,
+      "lines": 13,
+      "chunks": 1
+    },
+    {
+      "path": "schemas/basic.yaml",
+      "sha256": "5de54ae654d9fa08367ac11e5fad4499bf7d85cbc8d0b230da697437122ab862",
+      "records": null,
+      "lines": 2166,
+      "chunks": 7
+    }
+  ],
+  "findings": [
+    {
+      "path": "examples/character_comprehensive_phase3.md",
+      "source": "static",
+      "severity": "medium",
+      "category": "duplicate_entity_title",
+      "line": 267,
+      "evidence": "A failing marriage",
+      "issue": "Repeated problem title also at line 237; verify distinct entities",
+      "recommendation": ""
+    },
+    {
+      "path": "examples/samples/sample_contemporary_comprehensive_1004.md",
+      "source": "static",
+      "severity": "medium",
+      "category": "duplicate_entity_title",
+      "line": 321,
+      "evidence": "A friend who betrayed their trust",
+      "issue": "Repeated problem title also at line 246; verify distinct entities",
+      "recommendation": ""
+    },
+    {
+      "path": "examples/samples/sample_contemporary_detailed_1003.md",
+      "source": "static",
+      "severity": "medium",
+      "category": "duplicate_entity_title",
+      "line": 262,
+      "evidence": "An unresolved feud with a sibling",
+      "issue": "Repeated problem title also at line 217; verify distinct entities",
+      "recommendation": ""
+    },
+    {
+      "path": "examples/samples/sample_fantasy_comprehensive_1024.md",
+      "source": "static",
+      "severity": "medium",
+      "category": "duplicate_entity_title",
+      "line": 276,
+      "evidence": "The burden of caring for an ill parent",
+      "issue": "Repeated problem title also at line 246; verify distinct entities",
+      "recommendation": ""
+    },
+    {
+      "path": "examples/samples/sample_historical_detailed_1013.md",
+      "source": "static",
+      "severity": "medium",
+      "category": "duplicate_entity_title",
+      "line": 248,
+      "evidence": "A friend who betrayed their trust",
+      "issue": "Repeated problem title also at line 218; verify distinct entities",
+      "recommendation": ""
+    },
+    {
+      "path": "examples/samples/sample_historical_detailed_1013.md",
+      "source": "static",
+      "severity": "medium",
+      "category": "duplicate_entity_title",
+      "line": 263,
+      "evidence": "A friend who betrayed their trust",
+      "issue": "Repeated problem title also at line 218; verify distinct entities",
+      "recommendation": ""
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_comprehensive_1034.md",
+      "source": "static",
+      "severity": "medium",
+      "category": "duplicate_entity_title",
+      "line": 307,
+      "evidence": "A legal dispute that threatens everything",
+      "issue": "Repeated problem title also at line 277; verify distinct entities",
+      "recommendation": ""
+    },
+    {
+      "path": "examples/samples/sample_science_fiction_comprehensive_1034.md",
+      "source": "static",
+      "severity": "medium",
+      "category": "duplicate_entity_title",
+      "line": 322,
+      "evidence": "Fear of losing their home",
+      "issue": "Repeated problem title also at line 262; verify distinct entities",
+      "recommendation": ""
+    }
+  ],
+  "errors": [],
+  "reviews": []
+}

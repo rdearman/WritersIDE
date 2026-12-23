@@ -1,0 +1,10 @@
+value,weight,category
+working class,40,social_classes
+lower-middle class,30,social_classes
+middle class,35,social_classes
+upper-middle class,20,social_classes
+upper class,8,social_classes
+aristocratic,4,social_classes
+self-made wealth,8,social_classes
+impoverished,6,social_classes
+comfortably well-off,15,social_classes

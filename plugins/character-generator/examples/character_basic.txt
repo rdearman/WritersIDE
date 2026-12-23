@@ -1,0 +1,23 @@
+Olivia Jones
+============
+
+Identity
+--------
+  Given name: Olivia
+  Surname: Jones
+  Full display name: Olivia Jones
+  Preferred name: Sam
+  Gender: female
+  Pronouns: she/her
+  Age: 26 years
+  Birth year: 2000
+
+Geography and culture
+---------------------
+  Nationality: German
+  Birthplace: San Francisco
+
+Physical
+--------
+  Height: 168.7 cm
+  Build: broad-shouldered

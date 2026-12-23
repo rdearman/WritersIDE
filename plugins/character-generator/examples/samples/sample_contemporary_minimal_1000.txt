@@ -1,0 +1,16 @@
+Eleanor Johnson
+===============
+
+Identity
+--------
+  Given name: Eleanor
+  Surname: Johnson
+  Full display name: Eleanor Johnson
+  Gender: female
+  Pronouns: she/her
+  Age: 67 years
+  Birth year: 1959
+
+Geography and culture
+---------------------
+  Nationality: German

@@ -1,0 +1,1046 @@
+{
+  "entities": [
+    {
+      "attributes": {
+        "_profile": {
+          "locked": true,
+          "provenance": {
+            "origin": "manual"
+          },
+          "stale": false,
+          "value": {
+            "depth": "basic",
+            "genre": "contemporary",
+            "probability_mode": "balanced",
+            "seed": 1
+          }
+        },
+        "_seed": {
+          "locked": true,
+          "provenance": {
+            "generator": "seed",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 1
+        },
+        "age": {
+          "locked": false,
+          "provenance": {
+            "generator": "integer_range",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 26
+        },
+        "birth_year": {
+          "locked": false,
+          "provenance": {
+            "generator": "derived",
+            "origin": "derived",
+            "parent": "age"
+          },
+          "stale": false,
+          "value": 2000
+        },
+        "birthplace": {
+          "locked": false,
+          "provenance": {
+            "dataset": "places",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "San Francisco"
+        },
+        "build": {
+          "locked": false,
+          "provenance": {
+            "dataset": "builds",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "broad-shouldered"
+        },
+        "full_name": {
+          "locked": false,
+          "provenance": {
+            "generator": "template",
+            "origin": "derived"
+          },
+          "stale": false,
+          "value": "Olivia Jones"
+        },
+        "gender": {
+          "locked": false,
+          "provenance": {
+            "dataset": "genders",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "female"
+        },
+        "given_name": {
+          "locked": false,
+          "provenance": {
+            "dataset": "given_names",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Olivia"
+        },
+        "height": {
+          "locked": false,
+          "provenance": {
+            "generator": "normal",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 168.7
+        },
+        "nationality": {
+          "locked": false,
+          "provenance": {
+            "dataset": "nationalities",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "German"
+        },
+        "preferred_name": {
+          "locked": false,
+          "provenance": {
+            "dataset": "preferred_names",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Sam"
+        },
+        "pronouns": {
+          "locked": false,
+          "provenance": {
+            "generator": "map",
+            "origin": "derived",
+            "parent": "gender"
+          },
+          "stale": false,
+          "value": "she/her"
+        },
+        "surname": {
+          "locked": false,
+          "provenance": {
+            "dataset": "surnames",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Jones"
+        }
+      },
+      "id": "180ae1a9-bdab-4104-be17-701f1d852cec",
+      "type": "character"
+    },
+    {
+      "attributes": {
+        "_profile": {
+          "locked": true,
+          "provenance": {
+            "origin": "manual"
+          },
+          "stale": false,
+          "value": {
+            "depth": "detailed",
+            "genre": "contemporary",
+            "probability_mode": "balanced",
+            "seed": 2
+          }
+        },
+        "_seed": {
+          "locked": true,
+          "provenance": {
+            "generator": "seed",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 2
+        },
+        "age": {
+          "locked": false,
+          "provenance": {
+            "generator": "integer_range",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 79
+        },
+        "birth_year": {
+          "locked": false,
+          "provenance": {
+            "generator": "derived",
+            "origin": "derived",
+            "parent": "age"
+          },
+          "stale": false,
+          "value": 1947
+        },
+        "birthplace": {
+          "locked": false,
+          "provenance": {
+            "dataset": "places",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Sydney"
+        },
+        "build": {
+          "locked": false,
+          "provenance": {
+            "dataset": "builds",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "broad-shouldered"
+        },
+        "career_background": {
+          "locked": false,
+          "provenance": {
+            "generator": "template",
+            "origin": "derived"
+          },
+          "stale": false,
+          "value": "lawyer"
+        },
+        "complexion": {
+          "locked": false,
+          "provenance": {
+            "dataset": "complexions",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "fair"
+        },
+        "cultural_locale": {
+          "locked": false,
+          "provenance": {
+            "dataset": "cultural_locales",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Welsh"
+        },
+        "distinctive_features": {
+          "locked": false,
+          "provenance": {
+            "dataset": "distinctive_features",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "a cleft chin"
+          ]
+        },
+        "education_level": {
+          "locked": false,
+          "provenance": {
+            "dataset": "education_levels",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "apprenticeship"
+        },
+        "employment_status": {
+          "locked": false,
+          "provenance": {
+            "dataset": "employment_statuses",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a student"
+        },
+        "eye_colour": {
+          "locked": false,
+          "provenance": {
+            "dataset": "eye_colours",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "blue"
+        },
+        "family_circumstances": {
+          "locked": false,
+          "provenance": {
+            "dataset": "family_circumstances",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a blended family"
+        },
+        "field_of_study": {
+          "locked": false,
+          "provenance": {
+            "dataset": "fields_of_study",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "biology"
+        },
+        "formative_background": {
+          "locked": false,
+          "provenance": {
+            "dataset": "formative_backgrounds",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "winning a formative competition"
+        },
+        "full_name": {
+          "locked": false,
+          "provenance": {
+            "generator": "template",
+            "origin": "derived"
+          },
+          "stale": false,
+          "value": "Harper Brown"
+        },
+        "gender": {
+          "locked": false,
+          "provenance": {
+            "dataset": "genders",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "female"
+        },
+        "given_name": {
+          "locked": false,
+          "provenance": {
+            "dataset": "given_names",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Harper"
+        },
+        "hair_colour": {
+          "locked": false,
+          "provenance": {
+            "dataset": "hair_colours",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "dark brown"
+        },
+        "hair_style": {
+          "locked": false,
+          "provenance": {
+            "dataset": "hair_styles",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "ponytail"
+        },
+        "height": {
+          "locked": false,
+          "provenance": {
+            "generator": "normal",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 190.0
+        },
+        "hobbies": {
+          "locked": false,
+          "provenance": {
+            "dataset": "hobbies",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "chess",
+            "woodworking",
+            "board games"
+          ]
+        },
+        "income_band": {
+          "locked": false,
+          "provenance": {
+            "dataset": "income_bands",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "lower-middle income"
+        },
+        "interests": {
+          "locked": false,
+          "provenance": {
+            "dataset": "interests_list",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "science",
+            "history",
+            "nature"
+          ]
+        },
+        "languages": {
+          "locked": false,
+          "provenance": {
+            "dataset": "languages",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "Tamil",
+            "Greek"
+          ]
+        },
+        "lifestyle": {
+          "locked": false,
+          "provenance": {
+            "dataset": "lifestyles",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a community-oriented lifestyle"
+        },
+        "nationality": {
+          "locked": false,
+          "provenance": {
+            "dataset": "nationalities",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Italian"
+        },
+        "nickname": {
+          "locked": false,
+          "provenance": {
+            "dataset": "nicknames",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Freddie"
+        },
+        "occupation": {
+          "locked": false,
+          "provenance": {
+            "dataset": "occupations",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "lawyer"
+        },
+        "preferred_name": {
+          "locked": false,
+          "provenance": {
+            "dataset": "preferred_names",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Sam"
+        },
+        "pronouns": {
+          "locked": false,
+          "provenance": {
+            "generator": "map",
+            "origin": "derived",
+            "parent": "gender"
+          },
+          "stale": false,
+          "value": "she/her"
+        },
+        "qualification": {
+          "locked": false,
+          "provenance": {
+            "dataset": "qualifications",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "A-levels"
+        },
+        "relationship_status": {
+          "locked": false,
+          "provenance": {
+            "dataset": "relationship_statuses",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "married"
+        },
+        "residence": {
+          "locked": false,
+          "provenance": {
+            "dataset": "places",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Liverpool"
+        },
+        "skills": {
+          "locked": false,
+          "provenance": {
+            "dataset": "skills",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "cooking",
+            "teaching",
+            "a foreign language"
+          ]
+        },
+        "social_class": {
+          "locked": false,
+          "provenance": {
+            "dataset": "social_classes",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "upper class"
+        },
+        "surname": {
+          "locked": false,
+          "provenance": {
+            "dataset": "surnames",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Brown"
+        },
+        "upbringing": {
+          "locked": false,
+          "provenance": {
+            "dataset": "upbringings",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a permissive liberal home"
+        },
+        "weight": {
+          "locked": false,
+          "provenance": {
+            "generator": "normal",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 70.9
+        }
+      },
+      "id": "bcc75130-3c18-435a-8726-03fcc8d89403",
+      "type": "character"
+    },
+    {
+      "attributes": {
+        "_profile": {
+          "locked": true,
+          "provenance": {
+            "origin": "manual"
+          },
+          "stale": false,
+          "value": {
+            "depth": "comprehensive",
+            "genre": "contemporary",
+            "probability_mode": "balanced",
+            "seed": 3
+          }
+        },
+        "_seed": {
+          "locked": true,
+          "provenance": {
+            "generator": "seed",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 3
+        },
+        "age": {
+          "locked": false,
+          "provenance": {
+            "generator": "integer_range",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 33
+        },
+        "basic_habits": {
+          "locked": false,
+          "provenance": {
+            "dataset": "habits",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "reads before bed",
+            "exercises most days"
+          ]
+        },
+        "birth_year": {
+          "locked": false,
+          "provenance": {
+            "generator": "derived",
+            "origin": "derived",
+            "parent": "age"
+          },
+          "stale": false,
+          "value": 1993
+        },
+        "birthplace": {
+          "locked": false,
+          "provenance": {
+            "dataset": "places",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Birmingham"
+        },
+        "build": {
+          "locked": false,
+          "provenance": {
+            "dataset": "builds",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "willowy"
+        },
+        "career_background": {
+          "locked": false,
+          "provenance": {
+            "generator": "template",
+            "origin": "derived"
+          },
+          "stale": false,
+          "value": "professor"
+        },
+        "complexion": {
+          "locked": false,
+          "provenance": {
+            "dataset": "complexions",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "olive"
+        },
+        "cultural_locale": {
+          "locked": false,
+          "provenance": {
+            "dataset": "cultural_locales",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Portuguese"
+        },
+        "distinctive_features": {
+          "locked": false,
+          "provenance": {
+            "dataset": "distinctive_features",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "freckles across the nose"
+          ]
+        },
+        "education_level": {
+          "locked": false,
+          "provenance": {
+            "dataset": "education_levels",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "secondary school"
+        },
+        "employment_status": {
+          "locked": false,
+          "provenance": {
+            "dataset": "employment_statuses",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a homemaker"
+        },
+        "eye_colour": {
+          "locked": false,
+          "provenance": {
+            "dataset": "eye_colours",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "blue"
+        },
+        "family_circumstances": {
+          "locked": false,
+          "provenance": {
+            "dataset": "family_circumstances",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "estranged from a parent"
+        },
+        "field_of_study": {
+          "locked": false,
+          "provenance": {
+            "dataset": "fields_of_study",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "architecture"
+        },
+        "financial_circumstances": {
+          "locked": false,
+          "provenance": {
+            "dataset": "financial_circumstances",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "saving carefully"
+        },
+        "formative_background": {
+          "locked": false,
+          "provenance": {
+            "dataset": "formative_backgrounds",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a love of the outdoors"
+        },
+        "full_name": {
+          "locked": false,
+          "provenance": {
+            "generator": "template",
+            "origin": "derived"
+          },
+          "stale": false,
+          "value": "Thomas Jones"
+        },
+        "gender": {
+          "locked": false,
+          "provenance": {
+            "dataset": "genders",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "male"
+        },
+        "general_appearance": {
+          "locked": false,
+          "provenance": {
+            "generator": "template",
+            "origin": "derived"
+          },
+          "stale": false,
+          "value": "willowy, brown hair, blue eyes"
+        },
+        "given_name": {
+          "locked": false,
+          "provenance": {
+            "dataset": "given_names",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Thomas"
+        },
+        "hair_colour": {
+          "locked": false,
+          "provenance": {
+            "dataset": "hair_colours",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "brown"
+        },
+        "hair_style": {
+          "locked": false,
+          "provenance": {
+            "dataset": "hair_styles",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "buzz cut"
+        },
+        "height": {
+          "locked": false,
+          "provenance": {
+            "generator": "normal",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 175.4
+        },
+        "hobbies": {
+          "locked": false,
+          "provenance": {
+            "dataset": "hobbies",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "astronomy",
+            "reading",
+            "writing"
+          ]
+        },
+        "income_band": {
+          "locked": false,
+          "provenance": {
+            "dataset": "income_bands",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "wealthy"
+        },
+        "interests": {
+          "locked": false,
+          "provenance": {
+            "dataset": "interests_list",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "music",
+            "science",
+            "food"
+          ]
+        },
+        "languages": {
+          "locked": false,
+          "provenance": {
+            "dataset": "languages",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "French",
+            "Norwegian"
+          ]
+        },
+        "lifestyle": {
+          "locked": false,
+          "provenance": {
+            "dataset": "lifestyles",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a health-conscious lifestyle"
+        },
+        "nationality": {
+          "locked": false,
+          "provenance": {
+            "dataset": "nationalities",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Brazilian"
+        },
+        "nickname": {
+          "locked": false,
+          "provenance": {
+            "dataset": "nicknames",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Ted"
+        },
+        "occupation": {
+          "locked": false,
+          "provenance": {
+            "dataset": "occupations",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "professor"
+        },
+        "preferred_name": {
+          "locked": false,
+          "provenance": {
+            "dataset": "preferred_names",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Robin"
+        },
+        "pronouns": {
+          "locked": false,
+          "provenance": {
+            "generator": "map",
+            "origin": "derived",
+            "parent": "gender"
+          },
+          "stale": false,
+          "value": "he/him"
+        },
+        "qualification": {
+          "locked": false,
+          "provenance": {
+            "dataset": "qualifications",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a master's degree"
+        },
+        "relationship_status": {
+          "locked": false,
+          "provenance": {
+            "dataset": "relationship_statuses",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "dating"
+        },
+        "relevant_training": {
+          "locked": false,
+          "provenance": {
+            "dataset": "training_types",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "a musical instrument"
+          ]
+        },
+        "residence": {
+          "locked": false,
+          "provenance": {
+            "dataset": "places",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Amsterdam"
+        },
+        "skills": {
+          "locked": false,
+          "provenance": {
+            "dataset": "skills",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "writing",
+            "teaching",
+            "communication"
+          ]
+        },
+        "social_class": {
+          "locked": false,
+          "provenance": {
+            "dataset": "social_classes",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "working class"
+        },
+        "surname": {
+          "locked": false,
+          "provenance": {
+            "dataset": "surnames",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Jones"
+        },
+        "upbringing": {
+          "locked": false,
+          "provenance": {
+            "dataset": "upbringings",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a single-parent household"
+        },
+        "weight": {
+          "locked": false,
+          "provenance": {
+            "generator": "normal",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 59.4
+        }
+      },
+      "id": "4e264263-1108-47da-b96f-7c96b1e09497",
+      "type": "character"
+    }
+  ],
+  "format_version": "1",
+  "id": "fc88f7c6-6793-4782-9605-8b2700aeeb12",
+  "name": "Untitled Project",
+  "profile": {
+    "depth": "standard",
+    "genre": "contemporary",
+    "probability_mode": "balanced"
+  },
+  "relationships": [],
+  "schema": {
+    "id": "basic",
+    "version": "1"
+  }
+}

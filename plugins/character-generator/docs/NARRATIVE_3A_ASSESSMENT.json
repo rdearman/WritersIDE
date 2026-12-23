@@ -1,0 +1,47 @@
+{
+  "problem_count_distribution": {
+    "minimal": {
+      "0": 100
+    },
+    "basic": {
+      "1": 58,
+      "0": 42
+    },
+    "standard": {
+      "3": 36,
+      "1": 25,
+      "2": 39
+    },
+    "detailed": {
+      "5": 36,
+      "3": 25,
+      "4": 39
+    },
+    "comprehensive": {
+      "7": 24,
+      "4": 19,
+      "5": 23,
+      "6": 34
+    }
+  },
+  "duplicate_problem_rates": {
+    "minimal": 0.0,
+    "basic": 0.0,
+    "standard": 0.0,
+    "detailed": 0.0,
+    "comprehensive": 0.0
+  },
+  "domain_distribution": {
+    "reputation": 64,
+    "friendship": 75,
+    "principles": 93,
+    "family": 281,
+    "financial": 221,
+    "career": 86,
+    "health": 95,
+    "legal": 81,
+    "identity": 104,
+    "aspiration": 64,
+    "romantic": 79
+  }
+}

@@ -1,0 +1,1648 @@
+{
+  "entities": [
+    {
+      "attributes": {
+        "_profile": {
+          "locked": true,
+          "provenance": {
+            "origin": "manual"
+          },
+          "stale": false,
+          "value": {
+            "coherence_mode": "coherent",
+            "depth": "comprehensive",
+            "frameworks": [
+              "mbti",
+              "bigfive",
+              "enneagram",
+              "temperaments"
+            ],
+            "genre": "contemporary",
+            "probability_mode": "balanced",
+            "seed": 42
+          }
+        },
+        "_seed": {
+          "locked": true,
+          "provenance": {
+            "generator": "seed",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 42
+        },
+        "achievements": {
+          "locked": false,
+          "provenance": {
+            "dataset": "achievements",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "overcoming a serious setback"
+          ]
+        },
+        "adaptability": {
+          "locked": false,
+          "provenance": {
+            "dataset": "adaptability_levels",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "adaptable"
+        },
+        "additional_nationalities": {
+          "locked": false,
+          "provenance": {
+            "dataset": "nationalities",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": []
+        },
+        "age": {
+          "locked": false,
+          "provenance": {
+            "generator": "integer_range",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 35
+        },
+        "agreeableness": {
+          "locked": false,
+          "provenance": {
+            "generator": "integer_range",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 31
+        },
+        "agreeableness_interpretation": {
+          "locked": false,
+          "provenance": {
+            "generator": "score_band",
+            "origin": "derived",
+            "parent": "agreeableness"
+          },
+          "stale": false,
+          "value": {
+            "description": "Cautious about cooperation; values fairness but is not quick to trust",
+            "label": "Independent-minded",
+            "score": 31.0
+          }
+        },
+        "ambitions": {
+          "locked": false,
+          "provenance": {
+            "dataset": "ambitions",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "to create something lasting",
+            "to overcome a defining limitation"
+          ]
+        },
+        "assertiveness": {
+          "locked": false,
+          "provenance": {
+            "dataset": "assertiveness_levels",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "deferential"
+        },
+        "attitude_to_authority": {
+          "locked": false,
+          "provenance": {
+            "dataset": "authority_attitudes",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "pragmatic"
+        },
+        "basic_habits": {
+          "locked": false,
+          "provenance": {
+            "dataset": "habits",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "a late-night person",
+            "keeps a tidy home"
+          ]
+        },
+        "beliefs": {
+          "locked": false,
+          "provenance": {
+            "dataset": "beliefs",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "people are basically good",
+            "fate plays a role"
+          ]
+        },
+        "birth_year": {
+          "locked": false,
+          "provenance": {
+            "generator": "derived",
+            "origin": "derived",
+            "parent": "age"
+          },
+          "stale": false,
+          "value": 1991
+        },
+        "birthplace": {
+          "locked": false,
+          "provenance": {
+            "dataset": "places",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Chicago"
+        },
+        "build": {
+          "locked": false,
+          "provenance": {
+            "dataset": "builds",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "lanky"
+        },
+        "career_background": {
+          "locked": false,
+          "provenance": {
+            "generator": "template",
+            "origin": "derived"
+          },
+          "stale": false,
+          "value": "student"
+        },
+        "classical_temperament": {
+          "locked": false,
+          "provenance": {
+            "dataset": "classical_temperaments",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Sanguine"
+        },
+        "complexion": {
+          "locked": false,
+          "provenance": {
+            "dataset": "complexions",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "light"
+        },
+        "conflict_handling": {
+          "locked": false,
+          "provenance": {
+            "dataset": "conflict_styles",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "withdraws"
+        },
+        "conscientiousness": {
+          "locked": false,
+          "provenance": {
+            "generator": "integer_range",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 69
+        },
+        "conscientiousness_interpretation": {
+          "locked": false,
+          "provenance": {
+            "generator": "score_band",
+            "origin": "derived",
+            "parent": "conscientiousness"
+          },
+          "stale": false,
+          "value": {
+            "description": "Organised",
+            "label": "Disciplined",
+            "score": 69.0
+          }
+        },
+        "contradictions": {
+          "locked": false,
+          "provenance": {
+            "dataset": "contradictions",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "believes in family loyalty but resents family obligations"
+          ]
+        },
+        "cultural_locale": {
+          "locked": false,
+          "provenance": {
+            "dataset": "cultural_locales",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Irish"
+        },
+        "decision_making_style": {
+          "locked": false,
+          "provenance": {
+            "dataset": "decision_making_styles",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "intuitive"
+        },
+        "desires": {
+          "locked": false,
+          "provenance": {
+            "dataset": "desires",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "to find peace of mind",
+            "to live without fear"
+          ]
+        },
+        "disposition_summary": {
+          "locked": false,
+          "provenance": {
+            "dataset": "disposition_summaries",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "friendly and approachable"
+        },
+        "distinctive_features": {
+          "locked": false,
+          "provenance": {
+            "dataset": "distinctive_features",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "a warm smile"
+          ]
+        },
+        "education_level": {
+          "locked": false,
+          "provenance": {
+            "dataset": "education_levels",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "some college"
+        },
+        "emotional_intelligence": {
+          "locked": false,
+          "provenance": {
+            "dataset": "emotional_intelligence_levels",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "high"
+        },
+        "emotional_tendencies": {
+          "locked": false,
+          "provenance": {
+            "dataset": "emotional_tendencies",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "slow to anger",
+            "prone to anxiety"
+          ]
+        },
+        "employment_status": {
+          "locked": false,
+          "provenance": {
+            "dataset": "employment_statuses",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "freelance"
+        },
+        "enneagram_core_desire": {
+          "locked": false,
+          "provenance": {
+            "generator": "record_map",
+            "origin": "derived",
+            "parent": "enneagram_type"
+          },
+          "stale": false,
+          "value": "to have security and support"
+        },
+        "enneagram_core_fear": {
+          "locked": false,
+          "provenance": {
+            "generator": "record_map",
+            "origin": "derived",
+            "parent": "enneagram_type"
+          },
+          "stale": false,
+          "value": "being without guidance or safety"
+        },
+        "enneagram_type": {
+          "locked": false,
+          "provenance": {
+            "dataset": "enneagram_types",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Type 6"
+        },
+        "extraversion": {
+          "locked": false,
+          "provenance": {
+            "generator": "range_map",
+            "origin": "derived",
+            "parent": "mbti_ei"
+          },
+          "stale": false,
+          "value": 21
+        },
+        "extraversion_interpretation": {
+          "locked": false,
+          "provenance": {
+            "generator": "score_band",
+            "origin": "derived",
+            "parent": "extraversion"
+          },
+          "stale": false,
+          "value": {
+            "description": "Comfortable alone or in small groups; sociable in measured doses",
+            "label": "Quiet",
+            "score": 21.0
+          }
+        },
+        "eye_colour": {
+          "locked": false,
+          "provenance": {
+            "dataset": "eye_colours",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "grey"
+        },
+        "failures": {
+          "locked": false,
+          "provenance": {
+            "dataset": "failures",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "a business venture that collapsed"
+          ]
+        },
+        "family_circumstances": {
+          "locked": false,
+          "provenance": {
+            "dataset": "family_circumstances",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "only child"
+        },
+        "fears": {
+          "locked": false,
+          "provenance": {
+            "dataset": "fears",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "poverty and financial ruin",
+            "being abandoned"
+          ]
+        },
+        "field_of_study": {
+          "locked": false,
+          "provenance": {
+            "dataset": "fields_of_study",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "law"
+        },
+        "financial_circumstances": {
+          "locked": false,
+          "provenance": {
+            "dataset": "financial_circumstances",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "frugal by habit"
+        },
+        "formative_background": {
+          "locked": false,
+          "provenance": {
+            "dataset": "formative_backgrounds",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "growing up around a family business"
+        },
+        "formative_experiences": {
+          "locked": false,
+          "provenance": {
+            "dataset": "formative_experiences",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "an early loss of a parent",
+            "childhood poverty"
+          ]
+        },
+        "full_name": {
+          "locked": false,
+          "provenance": {
+            "generator": "template",
+            "origin": "derived"
+          },
+          "stale": false,
+          "value": "Mary Evans"
+        },
+        "gender": {
+          "locked": false,
+          "provenance": {
+            "dataset": "genders",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "non_binary"
+        },
+        "general_appearance": {
+          "locked": false,
+          "provenance": {
+            "generator": "template",
+            "origin": "derived"
+          },
+          "stale": false,
+          "value": "lanky, chestnut hair, grey eyes"
+        },
+        "general_disposition": {
+          "locked": false,
+          "provenance": {
+            "dataset": "dispositions",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "optimistic"
+        },
+        "given_name": {
+          "locked": false,
+          "provenance": {
+            "dataset": "given_names",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Mary"
+        },
+        "grievances": {
+          "locked": false,
+          "provenance": {
+            "dataset": "grievances",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "a family inheritance unfairly denied"
+          ]
+        },
+        "hair_colour": {
+          "locked": false,
+          "provenance": {
+            "dataset": "hair_colours",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "chestnut"
+        },
+        "hair_style": {
+          "locked": false,
+          "provenance": {
+            "dataset": "hair_styles",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "curly"
+        },
+        "height": {
+          "locked": false,
+          "provenance": {
+            "generator": "normal",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 169.2
+        },
+        "hobbies": {
+          "locked": false,
+          "provenance": {
+            "dataset": "hobbies",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "knitting",
+            "board games",
+            "astronomy"
+          ]
+        },
+        "impulsiveness": {
+          "locked": false,
+          "provenance": {
+            "dataset": "impulsiveness_levels",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "cautious"
+        },
+        "income_band": {
+          "locked": false,
+          "provenance": {
+            "dataset": "income_bands",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "middle income"
+        },
+        "insecurities": {
+          "locked": false,
+          "provenance": {
+            "dataset": "insecurities",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "worries they are unlovable",
+            "worries about being disliked"
+          ]
+        },
+        "interests": {
+          "locked": false,
+          "provenance": {
+            "dataset": "interests_list",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "literature",
+            "psychology",
+            "technology"
+          ]
+        },
+        "languages": {
+          "locked": false,
+          "provenance": {
+            "dataset": "languages",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "German",
+            "Arabic"
+          ]
+        },
+        "lifestyle": {
+          "locked": false,
+          "provenance": {
+            "dataset": "lifestyles",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a frugal simple lifestyle"
+        },
+        "mannerisms": {
+          "locked": false,
+          "provenance": {
+            "dataset": "mannerisms",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "avoids eye contact when nervous",
+            "gestures broadly when speaking"
+          ]
+        },
+        "mbti_description": {
+          "locked": false,
+          "provenance": {
+            "generator": "record_map",
+            "origin": "derived",
+            "parent": "mbti_type"
+          },
+          "stale": false,
+          "value": "Analytical and curious, drawn to ideas, theory and logical exploration"
+        },
+        "mbti_ei": {
+          "locked": false,
+          "provenance": {
+            "generator": "char_at",
+            "origin": "derived",
+            "parent": "mbti_type"
+          },
+          "stale": false,
+          "value": "I"
+        },
+        "mbti_jp": {
+          "locked": false,
+          "provenance": {
+            "generator": "char_at",
+            "origin": "derived",
+            "parent": "mbti_type"
+          },
+          "stale": false,
+          "value": "P"
+        },
+        "mbti_sn": {
+          "locked": false,
+          "provenance": {
+            "generator": "char_at",
+            "origin": "derived",
+            "parent": "mbti_type"
+          },
+          "stale": false,
+          "value": "N"
+        },
+        "mbti_tf": {
+          "locked": false,
+          "provenance": {
+            "generator": "char_at",
+            "origin": "derived",
+            "parent": "mbti_type"
+          },
+          "stale": false,
+          "value": "T"
+        },
+        "mbti_type": {
+          "locked": false,
+          "provenance": {
+            "dataset": "mbti_types",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "INTP"
+        },
+        "moral_boundaries": {
+          "locked": false,
+          "provenance": {
+            "dataset": "moral_boundaries",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "refuses to break the law",
+            "draws the line at harming children"
+          ]
+        },
+        "moral_principles": {
+          "locked": false,
+          "provenance": {
+            "dataset": "moral_principles",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "keep your word",
+            "be fair to others"
+          ]
+        },
+        "nationality": {
+          "locked": false,
+          "provenance": {
+            "dataset": "nationalities",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Japanese"
+        },
+        "needs": {
+          "locked": false,
+          "provenance": {
+            "dataset": "needs",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "to feel competent and capable",
+            "a clear identity"
+          ]
+        },
+        "neuroticism": {
+          "locked": false,
+          "provenance": {
+            "generator": "integer_range",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 7
+        },
+        "neuroticism_interpretation": {
+          "locked": false,
+          "provenance": {
+            "generator": "score_band",
+            "origin": "derived",
+            "parent": "neuroticism"
+          },
+          "stale": false,
+          "value": {
+            "description": "Calm and emotionally stable; rarely unsettled by stress or setbacks",
+            "label": "Resilient",
+            "score": 7.0
+          }
+        },
+        "obligations": {
+          "locked": false,
+          "provenance": {
+            "dataset": "obligations",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "protecting a younger sibling",
+            "repaying a family debt"
+          ]
+        },
+        "obsessions": {
+          "locked": false,
+          "provenance": {
+            "dataset": "obsessions",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "financial security above all else"
+          ]
+        },
+        "occupation": {
+          "locked": false,
+          "provenance": {
+            "dataset": "occupations",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "student"
+        },
+        "openness": {
+          "locked": false,
+          "provenance": {
+            "generator": "integer_range",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 82
+        },
+        "openness_interpretation": {
+          "locked": false,
+          "provenance": {
+            "generator": "score_band",
+            "origin": "derived",
+            "parent": "openness"
+          },
+          "stale": false,
+          "value": {
+            "description": "Deeply curious and imaginative; drawn to novelty",
+            "label": "Highly creative",
+            "score": 82.0
+          }
+        },
+        "patience": {
+          "locked": false,
+          "provenance": {
+            "dataset": "patience_levels",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "impatient"
+        },
+        "personality_traits": {
+          "locked": false,
+          "provenance": {
+            "dataset": "personality_traits",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "curious",
+            "disciplined",
+            "patient"
+          ]
+        },
+        "prejudices": {
+          "locked": false,
+          "provenance": {
+            "dataset": "prejudices",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "distrusts authority"
+          ]
+        },
+        "principles_narrative": {
+          "locked": false,
+          "provenance": {
+            "dataset": "principles",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "self-reliance and independence",
+            "freedom above security"
+          ]
+        },
+        "pronouns": {
+          "locked": false,
+          "provenance": {
+            "generator": "map",
+            "origin": "derived",
+            "parent": "gender"
+          },
+          "stale": false,
+          "value": "they/them"
+        },
+        "qualification": {
+          "locked": false,
+          "provenance": {
+            "dataset": "qualifications",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a bachelor's degree"
+        },
+        "regrets": {
+          "locked": false,
+          "provenance": {
+            "dataset": "regrets",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "a path not taken"
+          ]
+        },
+        "relationship_status": {
+          "locked": false,
+          "provenance": {
+            "dataset": "relationship_statuses",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "in a long-term partnership"
+        },
+        "relevant_training": {
+          "locked": false,
+          "provenance": {
+            "dataset": "training_types",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "management training"
+          ]
+        },
+        "residence": {
+          "locked": false,
+          "provenance": {
+            "dataset": "places",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Liverpool"
+        },
+        "risk_tolerance": {
+          "locked": false,
+          "provenance": {
+            "dataset": "risk_tolerances",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "risk-averse"
+        },
+        "secrets": {
+          "locked": false,
+          "provenance": {
+            "dataset": "secrets",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "a concealed financial problem"
+          ]
+        },
+        "self_confidence": {
+          "locked": false,
+          "provenance": {
+            "dataset": "confidence_levels",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "insecure"
+        },
+        "sense_of_humour": {
+          "locked": false,
+          "provenance": {
+            "dataset": "humour_styles",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "deadpan"
+        },
+        "skills": {
+          "locked": false,
+          "provenance": {
+            "dataset": "skills",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "numeracy",
+            "problem solving",
+            "computer skills"
+          ]
+        },
+        "social_behaviour": {
+          "locked": false,
+          "provenance": {
+            "dataset": "social_behaviours",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "observant"
+        },
+        "social_class": {
+          "locked": false,
+          "provenance": {
+            "dataset": "social_classes",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "upper-middle class"
+        },
+        "speech_patterns": {
+          "locked": false,
+          "provenance": {
+            "dataset": "speech_patterns",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "tells long winding stories",
+            "speaks in short direct sentences"
+          ]
+        },
+        "strengths": {
+          "locked": false,
+          "provenance": {
+            "dataset": "strengths",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "courageous",
+            "creative"
+          ]
+        },
+        "surname": {
+          "locked": false,
+          "provenance": {
+            "dataset": "surnames",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Evans"
+        },
+        "temperament": {
+          "locked": false,
+          "provenance": {
+            "dataset": "temperament_terms",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "easygoing"
+        },
+        "temperament_description": {
+          "locked": false,
+          "provenance": {
+            "generator": "record_map",
+            "origin": "derived",
+            "parent": "classical_temperament"
+          },
+          "stale": false,
+          "value": "Optimistic, sociable and expressive, quick to warm to new people and ideas"
+        },
+        "temptations": {
+          "locked": false,
+          "provenance": {
+            "dataset": "temptations",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "to betray a confidence for personal gain"
+          ]
+        },
+        "upbringing": {
+          "locked": false,
+          "provenance": {
+            "dataset": "upbringings",
+            "generator": "weighted",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "an urban apartment"
+        },
+        "values": {
+          "locked": false,
+          "provenance": {
+            "dataset": "values",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "freedom",
+            "innovation",
+            "tradition"
+          ]
+        },
+        "vices": {
+          "locked": false,
+          "provenance": {
+            "dataset": "vices",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "deceitfulness",
+            "vanity"
+          ]
+        },
+        "virtues": {
+          "locked": false,
+          "provenance": {
+            "dataset": "virtues",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "compassion",
+            "loyalty"
+          ]
+        },
+        "vulnerabilities": {
+          "locked": false,
+          "provenance": {
+            "dataset": "vulnerabilities",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "a desperate need for approval",
+            "a past trauma that can be triggered"
+          ]
+        },
+        "weaknesses": {
+          "locked": false,
+          "provenance": {
+            "dataset": "weaknesses",
+            "generator": "multiple",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": [
+            "holds grudges",
+            "self-critical"
+          ]
+        },
+        "weight": {
+          "locked": false,
+          "provenance": {
+            "generator": "normal",
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 77.0
+        }
+      },
+      "id": "f918d53a-44af-42b9-8850-9dac2b94686d",
+      "type": "character"
+    },
+    {
+      "attributes": {
+        "category": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Romantic"
+        },
+        "controllability": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Minimal"
+        },
+        "description": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": ""
+        },
+        "desired_resolution": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": ""
+        },
+        "domain": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "romantic"
+        },
+        "emotional_investment": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 6
+        },
+        "obstacles": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": []
+        },
+        "origin": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Circumstantial"
+        },
+        "potential_consequences": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": []
+        },
+        "severity": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 6
+        },
+        "title": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "A failing marriage"
+        },
+        "urgency": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 8
+        },
+        "visibility": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Private"
+        }
+      },
+      "id": "bfdd2175-57d7-4fbb-8889-895b414244d5",
+      "owner_id": "f918d53a-44af-42b9-8850-9dac2b94686d",
+      "type": "problem"
+    },
+    {
+      "attributes": {
+        "category": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Health"
+        },
+        "controllability": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Full"
+        },
+        "description": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": ""
+        },
+        "desired_resolution": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": ""
+        },
+        "domain": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "health"
+        },
+        "emotional_investment": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 9
+        },
+        "obstacles": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": []
+        },
+        "origin": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Circumstantial"
+        },
+        "potential_consequences": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": []
+        },
+        "severity": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 4
+        },
+        "title": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "A health scare they are ignoring"
+        },
+        "urgency": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 6
+        },
+        "visibility": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Known to a few"
+        }
+      },
+      "id": "647dd83e-3772-4a2b-be49-cc57cb5141ef",
+      "owner_id": "f918d53a-44af-42b9-8850-9dac2b94686d",
+      "type": "problem"
+    },
+    {
+      "attributes": {
+        "category": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Romantic"
+        },
+        "controllability": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Partial"
+        },
+        "description": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": ""
+        },
+        "desired_resolution": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": ""
+        },
+        "domain": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "romantic"
+        },
+        "emotional_investment": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 6
+        },
+        "obstacles": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": []
+        },
+        "origin": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "External"
+        },
+        "potential_consequences": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": []
+        },
+        "severity": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 7
+        },
+        "title": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "A failing marriage"
+        },
+        "urgency": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 4
+        },
+        "visibility": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "Private"
+        }
+      },
+      "id": "61e3751d-d5b2-4b74-b364-883533fc176c",
+      "owner_id": "f918d53a-44af-42b9-8850-9dac2b94686d",
+      "type": "problem"
+    },
+    {
+      "attributes": {
+        "related_to": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "bfdd2175-57d7-4fbb-8889-895b414244d5"
+        },
+        "title": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "a concealed financial problem"
+        }
+      },
+      "id": "edc5b034-2dc2-4749-97be-396b852279fe",
+      "owner_id": "f918d53a-44af-42b9-8850-9dac2b94686d",
+      "type": "secret"
+    },
+    {
+      "attributes": {
+        "related_to": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "bfdd2175-57d7-4fbb-8889-895b414244d5"
+        },
+        "title": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "to conceal personal expenditure from a partner"
+        }
+      },
+      "id": "500b8926-67b6-403b-8e19-e8d3dffcd64f",
+      "owner_id": "f918d53a-44af-42b9-8850-9dac2b94686d",
+      "type": "temptation"
+    },
+    {
+      "attributes": {
+        "related_to": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "647dd83e-3772-4a2b-be49-cc57cb5141ef"
+        },
+        "severity": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": 9
+        },
+        "title": {
+          "locked": false,
+          "provenance": {
+            "origin": "generated"
+          },
+          "stale": false,
+          "value": "an institutional barrier"
+        }
+      },
+      "id": "264d08ce-8617-4b23-954b-cd259f6705eb",
+      "owner_id": "f918d53a-44af-42b9-8850-9dac2b94686d",
+      "type": "obstacle"
+    }
+  ],
+  "format_version": "1",
+  "id": "f65ce949-84d3-49d9-9aa8-8656adc33a42",
+  "name": "Untitled Project",
+  "profile": {
+    "coherence_mode": "coherent",
+    "depth": "standard",
+    "genre": "contemporary",
+    "probability_mode": "balanced"
+  },
+  "relationships": [],
+  "schema": {
+    "id": "basic",
+    "version": "1"
+  }
+}

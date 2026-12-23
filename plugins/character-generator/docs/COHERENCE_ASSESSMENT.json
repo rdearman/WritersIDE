@@ -1,0 +1,56 @@
+{
+  "locked_preservation": {
+    "preserved": 4000,
+    "total": 4000
+  },
+  "modes": {
+    "coherent": {
+      "age_occupation_violations": 0,
+      "count": 10000,
+      "education_occupation_mismatches": 4199,
+      "geo_matches": 7103,
+      "geo_mismatches": 22897,
+      "locked_preserved": 0,
+      "locked_total": 0,
+      "mode": "coherent",
+      "name_locale_matches": 5119,
+      "name_locale_mismatches": 4881,
+      "structural_inconsistencies": {},
+      "unset_nicknames": 6634,
+      "unset_preferred_names": 9065,
+      "unusual_combinations": {}
+    },
+    "contradictory": {
+      "age_occupation_violations": 0,
+      "count": 10000,
+      "education_occupation_mismatches": 5496,
+      "geo_matches": 2150,
+      "geo_mismatches": 27850,
+      "locked_preserved": 0,
+      "locked_total": 0,
+      "mode": "contradictory",
+      "name_locale_matches": 5576,
+      "name_locale_mismatches": 4424,
+      "structural_inconsistencies": {},
+      "unset_nicknames": 6824,
+      "unset_preferred_names": 8981,
+      "unusual_combinations": {}
+    },
+    "independent": {
+      "age_occupation_violations": 0,
+      "count": 10000,
+      "education_occupation_mismatches": 4742,
+      "geo_matches": 5039,
+      "geo_mismatches": 24961,
+      "locked_preserved": 0,
+      "locked_total": 0,
+      "mode": "independent",
+      "name_locale_matches": 5150,
+      "name_locale_mismatches": 4850,
+      "structural_inconsistencies": {},
+      "unset_nicknames": 6704,
+      "unset_preferred_names": 9027,
+      "unusual_combinations": {}
+    }
+  }
+}

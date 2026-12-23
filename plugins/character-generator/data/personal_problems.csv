@@ -1,0 +1,16 @@
+value,weight,category,associations
+Deteriorating relationship with a child,12,personal_problems,category=Family;domain=family
+Concealed gambling debts,8,personal_problems,category=Financial;domain=financial
+A failing marriage,11,personal_problems,category=Romantic;domain=romantic
+A professional rival undermining them at work,10,personal_problems,category=Career;domain=career
+An unresolved feud with a sibling,9,personal_problems,category=Family;domain=family
+The burden of caring for an ill parent,10,personal_problems,category=Family;domain=family
+A friend who betrayed their trust,9,personal_problems,category=Friendship;domain=friendship
+Fear of losing their home,8,personal_problems,category=Financial;domain=financial
+A health scare they are ignoring,9,personal_problems,category=Health;domain=health
+A crisis of identity and purpose,10,personal_problems,category=Identity;domain=identity
+A damaged reputation they cannot repair,8,personal_problems,category=Reputation;domain=reputation
+A legal dispute that threatens everything,7,personal_problems,category=Legal;domain=legal
+An obsession interfering with their goals,9,personal_problems,category=Personal;domain=aspiration
+A debt owed to someone dangerous,7,personal_problems,category=Financial;domain=financial
+A moral compromise they can no longer justify,9,personal_problems,category=Moral;domain=principles

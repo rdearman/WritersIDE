@@ -1,0 +1,24 @@
+- value: Sanguine
+  weight: 25
+  category: classical_temperaments
+  tags: [trait:extraverted, trait:optimistic, trait:spontaneous]
+  associations:
+    description: Optimistic, sociable and expressive, quick to warm to new people and ideas
+- value: Choleric
+  weight: 25
+  category: classical_temperaments
+  tags: [trait:extraverted, trait:assertive, trait:driven]
+  associations:
+    description: Ambitious, decisive and energetic, driven to lead and achieve
+- value: Melancholic
+  weight: 25
+  category: classical_temperaments
+  tags: [trait:introverted, trait:analytical, trait:emotional]
+  associations:
+    description: Thoughtful, sensitive and analytical, inclined toward depth and reflection
+- value: Phlegmatic
+  weight: 25
+  category: classical_temperaments
+  tags: [trait:introverted, trait:calm, trait:agreeable]
+  associations:
+    description: Calm, steady and agreeable, valuing peace and reliability

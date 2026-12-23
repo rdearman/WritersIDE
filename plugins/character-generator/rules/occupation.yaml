@@ -1,0 +1,56 @@
+rules:
+  - field: occupation
+    depends_on: [age, education_level]
+    conditions:
+      - when: {field: age, operator: lt, value: 18}
+        exclude_tags: [adult_only]
+      - when: {field: age, operator: gte, value: 65}
+        weight_multiplier: {retired: 8.0}
+      - when: {field: age, operator: lt, value: 22}
+        weight_multiplier: {student: 5.0, apprentice: 3.0}
+
+  - field: education_level
+    depends_on: [age]
+    conditions:
+      - when: {field: age, operator: lt, value: 16}
+        exclude_tags: [tier:advanced, tier:vocational]
+      - when: {field: age, operator: lt, value: 22}
+        weight_multiplier: {secondary school: 4.0, some college: 4.0, apprenticeship: 3.0}
+
+  - field: employment_status
+    depends_on: [age, occupation]
+    conditions:
+      - when: {field: age, operator: gte, value: 65}
+        weight_multiplier: {retired: 8.0}
+      - when: {field: age, operator: lt, value: 18}
+        weight_multiplier: {a student: 6.0}
+
+  - field: income_band
+    depends_on: [occupation]
+    conditions:
+      - when: {field: occupation, operator: eq, value: doctor}
+        weight_multiplier: {high income: 6.0, upper-middle income: 4.0}
+      - when: {field: occupation, operator: eq, value: professor}
+        weight_multiplier: {upper-middle income: 5.0, high income: 4.0}
+      - when: {field: occupation, operator: eq, value: waiter}
+        weight_multiplier: {low income: 5.0, lower-middle income: 4.0}
+      - when: {field: occupation, operator: eq, value: shop assistant}
+        weight_multiplier: {low income: 5.0, lower-middle income: 4.0}
+      - when: {field: occupation, operator: eq, value: retired}
+        weight_multiplier: {financially comfortable: 3.0}
+
+  - field: financial_circumstances
+    depends_on: [income_band]
+    conditions:
+      - when: {field: income_band, operator: eq, value: high income}
+        weight_multiplier: {comfortably secure: 6.0, financially independent: 5.0}
+      - when: {field: income_band, operator: eq, value: low income}
+        weight_multiplier: {living paycheque to paycheque: 6.0, burdened by debt: 4.0}
+
+  - field: lifestyle
+    depends_on: [income_band]
+    conditions:
+      - when: {field: income_band, operator: eq, value: high income}
+        weight_multiplier: {a busy social lifestyle: 3.0, a career-driven lifestyle: 3.0}
+      - when: {field: income_band, operator: eq, value: low income}
+        weight_multiplier: {a frugal simple lifestyle: 6.0}
