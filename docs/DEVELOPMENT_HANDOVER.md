@@ -10738,3 +10738,33 @@ blocked in `jbd2_log_wait_commit` (Linux D state). No application timeout or
 assertion was weakened. The PTY diagnostic now records backup transition and
 key traces. The P0 acceptance gate in #124 remains open pending a successful
 packaged critical gate and human acceptance.
+
+## Current pushed correction — Write or Die warning and Alpha 208 attribution
+
+The author clarified that every finding in #126 was observed on Alpha 208,
+after Alpha 202 was replaced for the UAT session. The prior Alpha 202
+attribution is superseded. `cb65f88c` corrected the challenge's semantic
+rendering, inline-style isolation, and formatted-word count/deletion. Follow-up
+`c4bc55c6` corrected a second common UI defect: the live challenge status was
+computed in a footer branch that the Editor never displays. The Editor now
+shows the challenge countdown, remaining grace count, next pause/deletion
+timer and a five-step progress bar. The focused challenge draft and status
+change from dark red to bright red as inactivity progresses. The production
+test removes Cargo's `NO_COLOR` environment so its ANSI assertions reflect a
+colour-capable terminal.
+
+Verification on `c4bc55c6`: `cargo test --offline -p writers-ide-terminal
+challenge -- --nocapture` passed 11 unit tests and 2 adjacent challenge PTYs;
+`write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_production_pty`
+passed 1/1 (65.62 s), verifying warning color, visible countdown after grace
+consumption, repeated deletions, resumed writing/re-arming, successive
+sessions, rendered formatting and untouched source prose. `cargo fmt --all
+-- --check`, strict terminal all-target Clippy, PTY Python syntax and scoped
+`git diff --check` passed. No full T4 or human acceptance is claimed.
+
+Next P0/P1 work must return to the remaining Alpha 208 findings and the
+retained Beta 1 register. In particular, the production spell-check source
+follow/cleanup workflow still needs author retest; the historical Alpha 208
+full critical regression failure remains unresolved. Existing user-owned
+character-generator plugin worktree changes and generated PTY bytecode were
+left unstaged and untouched.

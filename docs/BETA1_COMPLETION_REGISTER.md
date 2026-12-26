@@ -1429,3 +1429,23 @@ gate must still be rerun against a pushed revision before packaging.
 Package `test-builds/alpha-uat-197-5e7100b` was published from exact pushed source `5e7100b28f776705dc59685d6f052be4dcdbed26`; `current-test` points to it. The new schema bootstrap applies fresh-project migrations 1–72 in one SQLite transaction. Affected `story-storage` T3 passed 206/206, strict Clippy/format/diff checks passed, and the exact failed-backup close PTY passed twice in the warm local build. The package's 33-case critical gate did not complete: workflow 1 passed; workflow 2 failed before interaction because the terminal process was in `D` state waiting in `jbd2_log_wait_commit`, with blank screen at the 15 s startup bound. The gate exit was 101 and the failure log is included. Treat this as unresolved I/O/load-sensitive evidence; do not claim 33/33 or a full T4 pass. Offline release build, generated sample DB integrity, diagnostic PTY, launch/sample-open/clean-exit, prefix create/restore, relocation and SHA-256 checks passed. Human acceptance pending.
 
 **All-level metadata analytics regression coverage (22 December 2026):** The existing custom-metadata analytics test now also applies a shared typed field to Book, Section, Chapter and Scene and verifies Book's applicable-owner denominator and value row. Focused `analytics_custom_metadata_reports_applicable_owner_denominators` passed 1/1. Existing Outliner rendering tests cover Book/Section/Chapter custom columns and Scene custom columns; structural metadata filter PTY exists. This is added automated evidence, not a new feature and not human acceptance. All-level workflow acceptance remains open.
+
+## Alpha 208 UAT attribution and Write or Die warning — 26 December 2026
+
+The author clarified that all findings reported in #126 were observed on
+Alpha 208; Alpha 202 was used first and then replaced for the UAT session.
+Do not classify these as 202-only findings. The markup rendering, word-count
+and Kamikaze deletion accounting correction is pushed as `cb65f88c`. Commit
+`c4bc55c6` adds a visible live countdown and five-step progress indicator,
+progressive red/bright-red background on the active challenge draft, and keeps
+the status visible while the grace count changes. Production PTY coverage
+verifies emitted terminal color, repeated one-word penalties, resumed typing,
+re-arming, consecutive challenges and source-manuscript isolation.
+
+Verification on `c4bc55c6`: all 11 terminal challenge unit tests and the two
+challenge/recovery PTYs passed; the full repeated-inactivity production PTY
+passed 1/1 (65.62 s); terminal all-target strict Clippy, formatting, Python
+syntax and scoped diff checks passed. This is automated verification only.
+Write or Die human acceptance, Alpha 208 Spell Check acceptance, and the full
+T4/release gate remain open. The historical full-workspace regression failure
+on Alpha 208 remains unresolved and is not represented as passing.
