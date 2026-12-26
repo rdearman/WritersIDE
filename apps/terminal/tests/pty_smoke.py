@@ -14270,15 +14270,30 @@ def main():
                 order["Part One"] < order["Chapter Twelve"] < order["Chapter Thirteen"] < order["Part Two"]
             ):
                 raise AssertionError(f"reverse cross-parent movement produced the wrong hierarchy: {rows!r}")
-            request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
+            if not request_saved_quit():
+                raise AssertionError(
+                    "cross-parent movement reached the final save/quit step but no exit choice was shown; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            # The final save can launch a required verified project backup.
+            # Wait for the production process to finish that asynchronous
+            # exit path rather than treating five seconds as an exit contract.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("application did not exit cleanly after cross-parent movement")
+                raise AssertionError(
+                    "application did not exit cleanly after cross-parent movement; "
+                    f"waited for verified exit backup; child status={status}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
             print("PTY cross-parent movement passed: Shift+Down/Up moved a populated chapter between Sections.")
             return
 

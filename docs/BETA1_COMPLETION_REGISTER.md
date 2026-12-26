@@ -1485,3 +1485,16 @@ retry, 59.55 s). Formatting and strict Clippy for the affected crates pass.
 The intermittent menu result remains unclassified. This does not establish
 human acceptance or a new full T4 result. The finding remains open pending
 author retest of all four values, clearing, legacy-project display and grouping.
+
+## Critical-gate cross-parent exit wait — 26 December 2026
+
+The 35-case critical gate stopped at the cross-parent Outline move workflow
+after all visible movement and persistence assertions had completed; the
+process did not exit inside that test's 5-second post-save wait. The quit
+helper returns once it submits the Save choice, while the real application may
+still be completing its required asynchronous backup. The PTY now waits up to
+45 seconds for process termination and retains full screen/output diagnostics
+on timeout. The exact journey then passed 1/1 (8.51 s), including reopen
+checks. Classify the first result as a test synchronization defect candidate,
+not a demonstrated product failure. The complete critical gate must be rerun
+on the corrected committed revision; T4 and human acceptance remain pending.

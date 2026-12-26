@@ -10824,3 +10824,23 @@ scoped diff checks passed. This is automated evidence only: #126 Gender human
 acceptance remains open. No full T4 was run after this increment; the previous
 exact-source 35/35 critical gate remains evidence for its tested revision,
 not this change.
+
+## Critical-gate cross-parent exit synchronization — 26 December 2026
+
+The next 35-case critical-gate run passed its first 20 workflows, then the
+cross-parent Outline move workflow reported that the terminal had not exited
+within its 5-second post-save bound. The workflow had already verified the
+visible cross-parent moves and persisted hierarchy. Its shared quit helper
+returns immediately after confirming the Save choice; the case then imposed a
+separate 5-second process-exit limit even though save may start the required
+asynchronous project backup. This is a test-timing defect candidate, not a
+confirmed application defect. The case now waits up to 45 seconds for the
+real process to exit and prints the terminal screen and output tail on
+failure; no author assertions were removed or relaxed.
+
+The exact production PTY passed on the corrected harness (1/1, 8.51 s),
+including post-exit reopening and hierarchy checks. The gate attempt before
+this correction did not complete all 35 cases; rerun the complete critical
+gate on the exact committed harness revision. The prior 35/35 result on
+`9e7c88c6` is not evidence for the subsequent Gender changes or this test
+revision. Full T4 and human acceptance remain open.
