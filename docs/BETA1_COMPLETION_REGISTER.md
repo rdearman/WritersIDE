@@ -1460,3 +1460,26 @@ remain intact. Exact command: `./tools/test_critical_regressions.sh`.
 The failed Alpha 208 package record remains immutable and failed; this pass
 applies only to current source. Full workspace/PTY T4 and human acceptance
 remain outstanding. Details and sequence are in the current handover section.
+
+## Character Gender first-class choices — #126 / 132-005 — 26 December 2026
+
+**Implementation:** The standard optional Character Gender value is Male,
+Female, Other, or blank. It remains a field in the existing typed metadata
+service; no parallel character schema was added. Existing Gender enums gain
+the standard choices without losing their prior options or values. The
+profile's Gender row normalizes legacy Man/Woman values for display and treats
+the former `Unspecified` default as blank without silently rewriting stored
+data. Authors can assign and clear the field through the visible choice
+dialogue; grouping by Gender uses the same value.
+
+**Automated verification:** `standard_character_gender_choices_use_shared_metadata_and_remain_optional`
+and `standard_gender_choices_extend_legacy_schema_without_removing_existing_values`
+pass (1/1 each); `character_profile_opens_shared_custom_metadata_editor`
+passes (1/1); `production_pty_character_authoring_workflow_is_discoverable_and_persistent`
+passes (1/1, 46.49 s), including group filtering and save/reopen;
+`production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist`
+passes after one intermittent blank-screen/menu-navigation failure (1/1 on
+retry, 59.55 s). Formatting and strict Clippy for the affected crates pass.
+The intermittent menu result remains unclassified. This does not establish
+human acceptance or a new full T4 result. The finding remains open pending
+author retest of all four values, clearing, legacy-project display and grouping.

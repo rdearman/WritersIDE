@@ -128,8 +128,7 @@ def create_character(name):
     wait("Create a character record")
     send(name.encode() + b"\r")
     wait(name)
-    wait("Gender: Unspecified")  # first-class dossier attribute is directly visible
-    wait("Custom metadata: Gender=Unspecified")  # typed field values remain visible inline
+    wait("Gender: —")  # blank is the optional first-class default
 
 
 def save_and_quit():
@@ -166,9 +165,16 @@ try:
     wait("No characters yet")
 
     create_character("Ilyra Sen")
-    # Tab into the inspector; choose Role, then edit the long-text Goals field.
-    send(b"\t")
-    send(b"\x1b[B\r")
+    # Gender is a first-class dossier field with the agreed fixed choices.
+    # Start blank, choose Female through the visible keyboard picker, and
+    # retain the value for save/reopen assertions later in this journey.
+    send(b"\t\x1b[B\x1b[B\r")
+    wait("Character gender", "Male", "Female", "Other", "Clear value")
+    send(b"\x1b[A\x1b[A\r")  # Clear value → Female.
+    wait("Character gender set to Female", "Gender: Female")
+    # The choice dialogue returns to the focused inspector. Move to Role,
+    # edit it, then edit the long-text Goals field.
+    send(b"\x1b[A\r")
     wait("Character role")
     send(b"\r")  # Major
     send(b"\x1b[B" * 4 + b"\r")  # Goals
@@ -267,6 +273,8 @@ try:
     wait("Ilyra Sen", "Orin Hale", timeout=18)
     if not any("Find the lost atlas" in row for row in screen()):
         raise AssertionError(f"profile text did not persist: {screen()!r}")
+    if not any("Gender: Female" in row for row in screen()):
+        raise AssertionError(f"first-class Gender value did not persist: {screen()!r}")
     character_menu()
     send(b"\x1b[B" * 4 + b"\r")
     wait("Relationship Matrix", "Ilyra Sen", "Orin Hale")
@@ -288,8 +296,8 @@ try:
     wait("Supporting (2)", "Find the lost atlas")
     choose_character_menu("Group by Character Category")
     wait("Group Characters By", "Gender")
-    send(b"\r")  # Use the shared optional Gender Enum as an author category.
-    wait("Unspecified (2)", "Find the lost atlas")
+    send(b"\r")  # Use the standard Gender field as an author category.
+    wait("Female (1)", "Unassigned (1)", "Find the lost atlas")
     choose_character_menu("Group by Role")
     wait("Supporting (2)", "Find the lost atlas")
     send(b"\x1b[2~")  # Insert in the selected Supporting role group.

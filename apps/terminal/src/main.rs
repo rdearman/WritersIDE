@@ -33656,23 +33656,12 @@ impl AppState {
                 .collect(),
             CharacterChoiceField::Gender => {
                 self.app.ensure_standard_character_gender_field()?;
-                let definition = self
-                    .app
-                    .custom_field_definitions_for_owner(
-                        story_core::CustomFieldOwnerKind::Character,
-                    )?
-                    .into_iter()
-                    .find(|definition| definition.name.eq_ignore_ascii_case("Gender"))
-                    .ok_or("the standard Character Gender field is unavailable")?;
-                let mut choices = Vec::new();
-                for value in std::iter::once("Unspecified".to_owned()).chain(definition.enum_values)
-                {
-                    if !choices.iter().any(|(label, _)| label == &value) {
-                        choices.push((value.clone(), Some(value)));
-                    }
-                }
-                choices.push(("Clear value".to_owned(), None));
-                choices
+                vec![
+                    ("Male".into(), Some("Male".into())),
+                    ("Female".into(), Some("Female".into())),
+                    ("Other".into(), Some("Other".into())),
+                    ("Clear value".into(), None),
+                ]
             }
         };
         let selected = match field {
@@ -33700,12 +33689,23 @@ impl AppState {
                 .into_iter()
                 .find(|(definition, _)| definition.name.eq_ignore_ascii_case("Gender"))
                 .and_then(|(_, value)| match value {
-                    Some(story_core::FieldValue::Enum(value)) => choices
-                        .iter()
-                        .position(|(_, choice)| choice.as_deref() == Some(value.as_str())),
+                    Some(story_core::FieldValue::Enum(value)) => {
+                        let canonical = match value.to_ascii_lowercase().as_str() {
+                            "male" | "man" => "Male",
+                            "female" | "woman" => "Female",
+                            "other" => "Other",
+                            // Older projects may have the former default or
+                            // a custom value. Preserve it until the author
+                            // explicitly chooses a standard value.
+                            _ => return Some(choices.len().saturating_sub(1)),
+                        };
+                        choices
+                            .iter()
+                            .position(|(_, choice)| choice.as_deref() == Some(canonical))
+                    }
                     _ => Some(choices.len().saturating_sub(1)),
                 })
-                .unwrap_or(0),
+                .unwrap_or(choices.len().saturating_sub(1)),
         };
         self.character_choice_picker = Some(CharacterChoicePicker {
             character,
@@ -70178,11 +70178,22 @@ fn character_workspace_detail_for_pane(
                 .into_iter()
                 .find(|(definition, _)| definition.name.eq_ignore_ascii_case("Gender"))
                 .and_then(|(_, value)| match value {
-                    Some(story_core::FieldValue::Enum(value)) => Some(value),
+                    Some(story_core::FieldValue::Enum(value)) => {
+                        let canonical = match value.to_ascii_lowercase().as_str() {
+                            "male" | "man" => "Male",
+                            "female" | "woman" => "Female",
+                            "other" => "Other",
+                            // `Unspecified` was the former default for this
+                            // optional field. Treat it as blank in the
+                            // author-facing dossier without rewriting data.
+                            _ => "",
+                        };
+                        Some(canonical.to_owned())
+                    }
                     _ => None,
                 })
         })
-        .unwrap_or_else(|| "Unspecified".to_owned());
+        .unwrap_or_default();
     let field = |index: usize, label: &str, value: &str| {
         format!(
             "{}{}: {}",
@@ -70222,7 +70233,7 @@ fn character_workspace_detail_for_pane(
             "Role",
             character_role_label(&character.id, &s.app).as_str()
         ),
-        field(2, "Gender", &gender),
+        field(2, "Gender", if gender.is_empty() { "—" } else { &gender }),
         field(
             3,
             "Custom metadata",
@@ -99435,7 +99446,7 @@ mod tests {
         assert_eq!(state.help_panel.as_ref().unwrap().title, "Custom Metadata");
         assert_eq!(
             state.help_panel.as_ref().unwrap().lines[0],
-            "Gender: Unspecified"
+            "Gender: (not set)"
         );
         assert!(
             state
@@ -99468,14 +99479,14 @@ mod tests {
         .unwrap();
         let detail = character_workspace_detail(&state, state.selected);
         assert!(
-            detail.contains("Custom metadata: Gender=Unspecified · company=House Orin"),
+            detail.contains("Custom metadata: Gender=(not set) · company=House Orin"),
             "custom dossier values should be visible in the editable field row: {detail}"
         );
         assert!(
-            detail.contains("Custom metadata: Gender=Unspecified"),
+            detail.contains("Custom metadata: Gender=(not set)"),
             "{detail}"
         );
-        assert!(detail.contains("Gender: Unspecified"), "{detail}");
+        assert!(detail.contains("Gender: —"), "{detail}");
         assert!(detail.contains("company=House Orin"), "{detail}");
         let focused_detail = character_workspace_detail_for_pane(
             &state,
@@ -99487,7 +99498,7 @@ mod tests {
         );
         let gender_line = focused_detail
             .lines()
-            .position(|line| line.starts_with("› Gender: Unspecified"))
+            .position(|line| line.starts_with("› Gender: —"))
             .expect("Gender should be a selected profile row");
         assert!(
             gender_line < 8,
@@ -99498,11 +99509,7 @@ mod tests {
             0,
             "a visible Gender row should not need scrolling"
         );
-        assert!(
-            focused_detail
-                .lines()
-                .any(|line| line == "› Gender: Unspecified")
-        );
+        assert!(focused_detail.lines().any(|line| line == "› Gender: —"));
         state
             .focused_registered_pane_mut()
             .unwrap()
@@ -99525,14 +99532,22 @@ mod tests {
                 .iter()
                 .map(|(label, _)| label.as_str())
                 .collect::<Vec<_>>(),
-            vec!["Unspecified", "Clear value"]
+            vec!["Male", "Female", "Other", "Clear value"]
         );
+        // The optional field starts blank. Assign and clear it through the
+        // same keyboard choice dialogue used by an author.
+        handle(&mut state, KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)).unwrap();
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
         )
         .unwrap();
-        assert!(character_workspace_detail(&state, state.selected).contains("Gender: Unspecified"));
+        let assigned_gender = character_workspace_detail(&state, state.selected);
+        assert!(
+            assigned_gender.contains("Gender: Female"),
+            "keyboard assignment did not render Female: {assigned_gender}"
+        );
         let values = state
             .app
             .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character))
@@ -99544,6 +99559,39 @@ mod tests {
         assert_eq!(
             company,
             Some(Some(story_core::FieldValue::Enum("House Orin".into())))
+        );
+        state
+            .focused_registered_pane_mut()
+            .unwrap()
+            .outline_detail_field = 2;
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.character_choice_picker.as_ref().unwrap().selected,
+            1,
+            "the current Female value should be selected when editing again"
+        );
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(character_workspace_detail(&state, state.selected).contains("Gender: —"));
+        let gender_value = state
+            .app
+            .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(character))
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.name == "Gender")
+            .and_then(|(_, value)| value);
+        assert_eq!(
+            gender_value, None,
+            "Clear value persists an actually blank field"
         );
     }
 

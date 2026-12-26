@@ -6489,7 +6489,7 @@ def main():
                 raise AssertionError("reopened manuscript pane lost its return-point prose")
             if not wait_for_pane_fragments(
                 2,
-                ("Neris Vale", "Gender: Unspecified", "company=", "House Orin"),
+                ("Neris Vale", "Gender: Female", "company=", "House Orin"),
                 timeout=2.0,
             ):
                 raise AssertionError(
@@ -6707,21 +6707,21 @@ def main():
             # From Goals, move directly to the first-class Gender row.
             os.write(master, b"\x1b[A" * 3 + b"\r")
             if not wait_for_screen_fragments(
-                (b"Character gender", b"Unspecified", b"Clear value"), timeout=3.0
+                (b"Character gender", b"Male", b"Female", b"Other", b"Clear value"), timeout=3.0
             ):
                 raise AssertionError(
                     "the direct Gender dossier row did not open its typed choice dialogue; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"\r")
+            os.write(master, b"\x1b[A" * 2 + b"\r")
             if not wait_for_screen_fragments(
-                (b"Character gender set to Unspecified",), timeout=3.0
+                (b"Character gender set to Female",), timeout=3.0
             ):
                 raise AssertionError(
                     "direct Gender editing did not return to the selected Character dossier; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            if not wait_for_pane_fragments(2, ("› Gender: Unspecified",), timeout=3.0):
+            if not wait_for_pane_fragments(2, ("› Gender: Female",), timeout=3.0):
                 raise AssertionError(
                     "the active Gender dossier field was not visible after saving; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
@@ -6828,7 +6828,7 @@ def main():
                 raise AssertionError("pane focus did not return to the manuscript editor")
             if not wait_for_pane_fragments(
                 2,
-                ("Neris Vale", "Gender: Unspecified", "company=", "House Orin"),
+                ("Neris Vale", "Gender: Female", "company=", "House Orin"),
                 timeout=3.0,
             ):
                 raise AssertionError(

@@ -8711,15 +8711,35 @@ impl WriterApp {
     }
 
     /// Ensure the optional Character Gender field exists using the shared
-    /// typed metadata model. Only "Unspecified" is seeded because the
-    /// author's approved amendment leaves the choice vocabulary configurable.
+    /// typed metadata model. The author-facing standard choices are Male,
+    /// Female and Other; clearing the optional field represents blank. Keep
+    /// legacy choices in the schema so upgrading an existing project never
+    /// invalidates its stored values, while the Character inspector exposes
+    /// only the standard choices.
     pub fn ensure_standard_character_gender_field(&mut self) -> Result<bool> {
         let characters =
             self.custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)?;
-        if characters
+        if let Some(definition) = characters
             .iter()
-            .any(|definition| definition.name.eq_ignore_ascii_case("Gender"))
+            .find(|definition| definition.name.eq_ignore_ascii_case("Gender"))
         {
+            if definition.field_type != FieldType::Enum {
+                return Err(AppError::Domain(
+                    "the standard Character Gender field must be a choice field".into(),
+                ));
+            }
+            let mut choices = definition.enum_values.clone();
+            for choice in ["Male", "Female", "Other"] {
+                if !choices
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(choice))
+                {
+                    choices.push(choice.into());
+                }
+            }
+            if choices != definition.enum_values {
+                self.update_custom_field_enum_values(definition.id, &choices)?;
+            }
             return Ok(false);
         }
         if self
@@ -8738,8 +8758,8 @@ impl WriterApp {
                 name: "Gender".into(),
                 field_type: FieldType::Enum,
                 required: false,
-                default_value: Some(FieldValue::Enum("Unspecified".into())),
-                enum_values: vec!["Unspecified".into()],
+                default_value: None,
+                enum_values: vec!["Male".into(), "Female".into(), "Other".into()],
                 reference_kind: None,
             },
             &[CustomFieldOwnerKind::Character],
@@ -11854,7 +11874,7 @@ unexpected_prose = "must not be silently discarded"
     }
 
     #[test]
-    fn optional_character_gender_uses_shared_enum_metadata_and_defaults_existing_and_new_cast() {
+    fn standard_character_gender_choices_use_shared_metadata_and_remain_optional() {
         let directory = tempfile::tempdir().unwrap();
         let project_path = directory.path().join("Character Gender Metadata");
         let mut app = WriterApp::create_project(&project_path, "A Novel").unwrap();
@@ -11871,7 +11891,8 @@ unexpected_prose = "must not be silently discarded"
             .expect("standard optional Gender metadata is available to Characters");
         assert_eq!(field.field_type, FieldType::Enum);
         assert!(!field.required);
-        assert_eq!(field.enum_values, vec!["Unspecified"]);
+        assert_eq!(field.enum_values, vec!["Male", "Female", "Other"]);
+        assert_eq!(field.default_value, None);
         for character in [first, second] {
             assert_eq!(
                 app.custom_field_values_for_owner(CustomFieldOwner::Character(character))
@@ -11879,21 +11900,13 @@ unexpected_prose = "must not be silently discarded"
                     .into_iter()
                     .find(|(definition, _)| definition.id == field.id)
                     .and_then(|(_, value)| value),
-                Some(FieldValue::Enum("Unspecified".into()))
+                None
             );
         }
-
-        // Authors can define the category vocabulary through the existing
-        // custom-field manager; no gender taxonomy is imposed by WIDE.
-        app.update_custom_field_enum_values(
-            field.id,
-            &["Unspecified".into(), "Woman".into(), "Man".into()],
-        )
-        .unwrap();
         app.set_custom_field_for_owner(
             CustomFieldOwner::Character(first),
             field.id,
-            &FieldValue::Enum("Woman".into()),
+            &FieldValue::Enum("Female".into()),
         )
         .unwrap();
         let third = app.create_character("Noa").unwrap();
@@ -11903,7 +11916,7 @@ unexpected_prose = "must not be silently discarded"
                 .into_iter()
                 .find(|(definition, _)| definition.id == field.id)
                 .and_then(|(_, value)| value),
-            Some(FieldValue::Enum("Unspecified".into()))
+            None
         );
         drop(app);
 
@@ -11915,7 +11928,54 @@ unexpected_prose = "must not be silently discarded"
                 .into_iter()
                 .find(|(definition, _)| definition.id == field.id)
                 .and_then(|(_, value)| value),
-            Some(FieldValue::Enum("Woman".into()))
+            Some(FieldValue::Enum("Female".into()))
+        );
+    }
+
+    #[test]
+    fn standard_gender_choices_extend_legacy_schema_without_removing_existing_values() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app =
+            WriterApp::create_project(directory.path().join("Legacy Gender"), "A Novel").unwrap();
+        let character = app.create_character("Mara Vale").unwrap();
+        let legacy = CustomFieldDefinition {
+            id: FieldId::new(),
+            name: "Gender".into(),
+            field_type: FieldType::Enum,
+            required: false,
+            default_value: Some(FieldValue::Enum("Unspecified".into())),
+            enum_values: vec!["Unspecified".into(), "Woman".into(), "Man".into()],
+            reference_kind: None,
+        };
+        app.define_custom_field_for_owners(&legacy, &[CustomFieldOwnerKind::Character])
+            .unwrap();
+        app.set_custom_field_for_owner(
+            CustomFieldOwner::Character(character),
+            legacy.id,
+            &FieldValue::Enum("Woman".into()),
+        )
+        .unwrap();
+
+        assert!(!app.ensure_standard_character_gender_field().unwrap());
+        let updated = app
+            .custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)
+            .unwrap()
+            .into_iter()
+            .find(|field| field.id == legacy.id)
+            .unwrap();
+        assert!(updated.enum_values.iter().any(|value| value == "Woman"));
+        assert!(updated.enum_values.iter().any(|value| value == "Man"));
+        for standard in ["Male", "Female", "Other"] {
+            assert!(updated.enum_values.iter().any(|value| value == standard));
+        }
+        assert_eq!(
+            app.custom_field_values_for_owner(CustomFieldOwner::Character(character))
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == legacy.id)
+                .and_then(|(_, value)| value),
+            Some(FieldValue::Enum("Woman".into())),
+            "ensuring the standard field must preserve existing author metadata"
         );
     }
 
