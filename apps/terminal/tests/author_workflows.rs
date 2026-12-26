@@ -69,6 +69,14 @@ fn fiction_book_workflow_creates_orders_excludes_edits_reopens_and_compiles() {
     let (_, old_hash) = app.load_scene_text(first).unwrap();
     app.save_scene_text(first, Some(&old_hash), "The story opens here.")
         .unwrap();
+    let reordered = scenes[2];
+    let (_, reordered_hash) = app.load_scene_text(reordered).unwrap();
+    app.save_scene_text(
+        reordered,
+        Some(&reordered_hash),
+        "This reordered passage precedes the moved opening.",
+    )
+    .unwrap();
     app.set_scene_included(excluded, false).unwrap();
     app.move_scene(first, second_chapter, 0).unwrap();
     app.reorder_scene(scenes[2], 0).unwrap();
@@ -90,8 +98,12 @@ fn fiction_book_workflow_creates_orders_excludes_edits_reopens_and_compiles() {
         .unwrap();
     let manuscript = String::from_utf8(markdown.bytes).unwrap();
     assert!(manuscript.contains("The story opens here."));
+    assert!(manuscript.contains("This reordered passage precedes the moved opening."));
     assert!(!manuscript.contains("Scene 01"));
-    assert!(manuscript.find("Scene 02").unwrap() < manuscript.find("Scene 00").unwrap());
+    assert!(
+        manuscript.find("This reordered passage").unwrap()
+            < manuscript.find("The story opens here.").unwrap()
+    );
     if pandoc_available() {
         let epub = reopened
             .compile_artifact(CompileFormat::Epub, false)
