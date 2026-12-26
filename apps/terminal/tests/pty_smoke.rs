@@ -13514,6 +13514,10 @@ fn write_or_die_kamikaze_applies_repeated_real_inactivity_penalties_in_the_produ
         .arg(&isolated_home)
         .arg("challenge-kamikaze")
         .env("WIDE_RENDER_TRACE", &render_trace)
+        // Cargo sets NO_COLOR for its captured output. This journey checks
+        // the production warning gradient, so the child must inherit the
+        // PTY's normal colour capability.
+        .env_remove("NO_COLOR")
         .output()
         .expect("exercise repeated Kamikaze inactivity through the production PTY");
     assert!(

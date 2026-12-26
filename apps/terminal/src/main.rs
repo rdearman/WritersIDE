@@ -53938,7 +53938,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .map_or(s.scroll, |pane| pane.scroll);
         let continuous_render_scroll = focused_editor_scroll;
         let continuous_render_rows = s.editor_viewport_height;
-        let (content, editor_title) = if let Some(pane) = active_editor_view {
+        let (mut content, editor_title) = if let Some(pane) = active_editor_view {
             let title = pane.title.clone();
             if pane.source_key.starts_with("external-text:") {
                 let text = pane_text_buffer(&s.editor, pane);
@@ -54281,6 +54281,27 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             .as_ref()
             .and_then(|layout| layout.number(s.pane_states.focused_id()))
             .unwrap_or(1);
+        let challenge_background = s
+            .active_challenge
+            .as_ref()
+            .filter(|challenge| {
+                s.pane_states.focused_id() == challenge.previous_pane_id
+                    && challenge.mode == "kamikaze"
+            })
+            .map(|challenge| challenge_warning_background(challenge, Instant::now()));
+        if let Some(background) = challenge_background {
+            for line in &mut content {
+                for span in &mut line.spans {
+                    if span.style.bg.is_none() || span.style.bg == Some(Color::Reset) {
+                        span.style = span.style.bg(background);
+                    }
+                }
+            }
+        }
+        let mut editor_block = pane_frame(pane_number, &focused_title, true);
+        if let Some(background) = challenge_background {
+            editor_block = editor_block.style(Style::default().bg(background));
+        }
         let editor = Paragraph::new(content)
             .scroll((
                 if s.focused_registered_pane()
@@ -54293,7 +54314,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 0,
             ))
             .wrap(Wrap { trim: false })
-            .block(pane_frame(pane_number, &focused_title, true));
+            .block(editor_block);
         if let Some(layout) = s.pane_layout.clone() {
             let mut visible_layout = layout;
             if s.editor_focus_mode {
@@ -54905,11 +54926,11 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             let challenge = if challenge.is_empty() {
                 String::new()
             } else {
-                format!(" · {challenge}")
+                format!("{challenge} · ")
             };
             if let Some(tutorial) = tutorial_footer_status(s) {
                 format!(
-                    " {tutorial} · Ctrl+/ Menu · {}{}",
+                    " {challenge}{tutorial} · Ctrl+/ Menu · {}{}",
                     workspace_action_hint(s),
                     if s.message.is_empty() {
                         String::new()
@@ -54949,14 +54970,14 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 };
                 if s.message.is_empty() {
                     format!(
-                        " Active:{focus} · Menu {} · Help {} · Save {} · q quit{challenge}",
+                        " {challenge}Active:{focus} · Menu {} · Help {} · Save {} · q quit",
                         effective_shortcut_label(s, "menu.main", "F10"),
                         effective_shortcut_label(s, "help.context", "Help menu"),
                         effective_shortcut_label(s, "file.save", "unbound"),
                     )
                 } else {
                     format!(
-                        " {} · Active:{focus} · Save {}",
+                        " {challenge}{} · Active:{focus} · Save {}",
                         s.message,
                         effective_shortcut_label(s, "file.save", "unbound"),
                     )
@@ -55114,11 +55135,62 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             } else {
                 actions
             };
+            let challenge_status = s.active_challenge.as_ref().map(|challenge| {
+                s.editor
+                    .render_data(&challenge.buffer_id, true)
+                    .map(|(source, projection)| {
+                        let visible_text = projection
+                            .as_ref()
+                            .map_or(source.as_ref(), |projection| projection.text.as_str());
+                        let policy = s
+                            .app
+                            .get_project()
+                            .map(|project| project.word_count_policy)
+                            .unwrap_or_default();
+                        challenge_footer(challenge, visible_text, policy)
+                    })
+                    .unwrap_or_else(|| "WOD draft unavailable".to_owned())
+            });
+            let available_width = footer_rows[1].width.saturating_sub(2) as usize;
+            let action_line = if let Some(challenge_status) = challenge_status {
+                let status_width = challenge_status.width().min(available_width);
+                let status = truncate_display_cells(&challenge_status, status_width);
+                let remaining_width = available_width.saturating_sub(status.width());
+                let action_text = if remaining_width > 3 {
+                    format!(
+                        " · {}",
+                        truncate_display_cells(&actions, remaining_width - 3)
+                    )
+                } else {
+                    String::new()
+                };
+                let warning = s
+                    .active_challenge
+                    .as_ref()
+                    .map(|challenge| challenge_warning_background(challenge, Instant::now()))
+                    .unwrap_or(Color::Reset);
+                Line::from(vec![
+                    Span::styled(
+                        status,
+                        Style::default()
+                            .fg(Color::White)
+                            .bg(warning)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw(action_text),
+                ])
+            } else {
+                Line::from(truncate_display_cells(&actions, available_width))
+            };
+            let warning_style = s
+                .active_challenge
+                .as_ref()
+                .map(|challenge| {
+                    Style::default().bg(challenge_warning_background(challenge, Instant::now()))
+                })
+                .unwrap_or_default();
             f.render_widget(
-                Paragraph::new(truncate_display_cells(
-                    &actions,
-                    footer_rows[1].width.saturating_sub(2) as usize,
-                )),
+                Paragraph::new(action_line).style(warning_style),
                 footer_rows[1],
             );
         }
@@ -58882,9 +58954,16 @@ fn challenge_footer(
         let idle_remaining = challenge
             .kamikaze_idle_seconds
             .saturating_sub(challenge.last_activity.elapsed().as_secs());
+        let progress = challenge_idle_progress_percent(challenge, Instant::now());
+        let warning = challenge_warning_bar(progress);
+        let next_action = if challenge.grace_pauses_remaining > 0 {
+            "pause"
+        } else {
+            "delete"
+        };
         format!(
-            "Challenge {remaining}s · {written}/{} words · {} grace pause(s) · kamikaze in {idle_remaining}s",
-            challenge.target_words, challenge.grace_pauses_remaining
+            "Write or Die {remaining}s · {written}/{} · grace {} · {next_action} in {idle_remaining}s {warning}",
+            challenge.target_words, challenge.grace_pauses_remaining,
         )
     } else {
         format!(
@@ -58892,6 +58971,32 @@ fn challenge_footer(
             challenge.target_words, challenge.mode
         )
     }
+}
+
+fn challenge_idle_progress_percent(challenge: &ActiveWritingChallenge, now: Instant) -> u8 {
+    if challenge.mode != "kamikaze" || challenge.kamikaze_idle_seconds == 0 {
+        return 0;
+    }
+    let threshold_ms = challenge.kamikaze_idle_seconds.saturating_mul(1_000);
+    let elapsed_ms = now
+        .saturating_duration_since(challenge.last_activity)
+        .as_millis()
+        .min(u128::from(u64::MAX)) as u64;
+    ((elapsed_ms.saturating_mul(100) / threshold_ms).min(100)) as u8
+}
+
+fn challenge_warning_background(challenge: &ActiveWritingChallenge, now: Instant) -> Color {
+    match challenge_idle_progress_percent(challenge, now) {
+        0..=4 => Color::Reset,
+        5..=44 => Color::Red,
+        45..=100 => Color::LightRed,
+        _ => Color::LightRed,
+    }
+}
+
+fn challenge_warning_bar(progress: u8) -> String {
+    let filled = usize::from(progress.min(100)) / 20;
+    format!("[{}{}]", "█".repeat(filled), "·".repeat(5 - filled))
 }
 
 fn remove_last_words(source: &str, count: u32, policy: story_core::WordCountPolicy) -> String {
@@ -86021,8 +86126,29 @@ mod tests {
             "one two three",
             story_core::WordCountPolicy::default(),
         );
-        assert!(footer.contains("3/10 words"));
-        assert!(footer.contains("kamikaze in 2s"));
+        assert!(footer.contains("3/10"));
+        assert!(footer.contains("pause in 2s"));
+        assert!(footer.contains("[·····]"));
+        let challenge = state.active_challenge.as_mut().unwrap();
+        challenge.last_activity = Instant::now() - Duration::from_secs(1);
+        assert_eq!(
+            challenge_idle_progress_percent(challenge, Instant::now()),
+            50
+        );
+        assert_eq!(
+            challenge_warning_background(challenge, Instant::now()),
+            Color::Red
+        );
+        assert_eq!(challenge_warning_bar(50), "[██···]");
+        challenge.last_activity = Instant::now() - Duration::from_secs(2);
+        assert_eq!(
+            challenge_idle_progress_percent(challenge, Instant::now()),
+            100
+        );
+        assert_eq!(
+            challenge_warning_background(challenge, Instant::now()),
+            Color::LightRed
+        );
     }
 
     #[test]

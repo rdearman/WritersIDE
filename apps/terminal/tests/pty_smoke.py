@@ -211,6 +211,30 @@ def assert_sgr_style_before_any_occurrence(data, text, style_code, context):
     )
 
 
+def assert_indexed_background_before_any_occurrence(data, text, indexes, context):
+    encoded = text.encode("utf-8")
+    sgr = [
+        (match.start(), [int(value) for value in match.group(1).split(b";") if value])
+        for match in re.finditer(rb"\x1b\[([0-9;]*)m", bytes(data))
+    ]
+    wanted = set(indexes)
+    for occurrence in re.finditer(re.escape(encoded), bytes(data)):
+        active = False
+        for offset, codes in sgr:
+            if offset >= occurrence.start():
+                break
+            if not codes or 0 in codes or 49 in codes:
+                active = False
+            for index in range(max(0, len(codes) - 2)):
+                if codes[index : index + 2] == [48, 5]:
+                    active = codes[index + 2] in wanted
+        if active:
+            return
+    raise AssertionError(
+        f"{context}: no {text!r} occurrence used indexed background {sorted(wanted)}"
+    )
+
+
 def assert_sample_prose_visible(data, rows, columns, context):
     for sentence in (
         "The opening paragraph remains readable.",
@@ -11643,7 +11667,7 @@ def main():
                 expected_start = b"Writing Challenge"
             else:
                 os.write(master, b"\x10")
-                if not wait_for_screen_fragments((b"Search commands",), challenge_start, timeout=3.0):
+                if not wait_for_screen_fragments((b"Command Palette",), challenge_start, timeout=3.0):
                     raise AssertionError("command palette did not open for the writing challenge")
                 os.write(master, b"challenge-start 10 60 steady\r")
                 expected_start = b"Writing Challenge"
@@ -11730,7 +11754,7 @@ def main():
                         read_for(0.05)
 
                 os.write(master, b"\x10")
-                if not wait_for_screen_fragments((b"Search commands",), timeout=3.0):
+                if not wait_for_screen_fragments((b"Command Palette",), timeout=3.0):
                     raise AssertionError("the command palette did not open in the isolated challenge")
                 type_steadily("edit.italic-selection")
                 os.write(master, b"\r")
@@ -11754,8 +11778,11 @@ def main():
                 )
 
                 os.write(master, b"\x10")
-                if not wait_for_screen_fragments((b"Search commands",), timeout=3.0):
-                    raise AssertionError("the command palette did not reopen to disable challenge Italic")
+                if not wait_for_screen_fragments((b"Command Palette",), timeout=3.0):
+                    raise AssertionError(
+                        "the command palette did not reopen to disable challenge Italic; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 type_steadily("edit.italic-selection")
                 os.write(master, b"\r")
                 if not wait_for_screen_fragments((b"Typing: [plain]",), timeout=3.0):
@@ -11763,12 +11790,45 @@ def main():
                 type_steadily(" plain alpha beta gamma delta")
                 wait_for_challenge_text("styled plain alpha beta gamma delta", (), "initial draft")
 
+                # The real editor must warn before the configured idle
+                # threshold and the status must remain visible beside
+                # transient grace/penalty messages.
+                read_for(2.5)
+                warning_screen = "\n".join(
+                    terminal_snapshot(output, screen_rows, screen_columns)
+                )
+                if "Write or Die " not in warning_screen or "pause in" not in warning_screen:
+                    raise AssertionError(
+                        "Kamikaze did not show its live countdown before a penalty; screen: "
+                        + repr(warning_screen)
+                    )
+                assert_indexed_background_before_any_occurrence(
+                    output,
+                    "Write or Die",
+                    (1, 9),
+                    "progressive Kamikaze status background warning",
+                )
+                assert_indexed_background_before_any_occurrence(
+                    output,
+                    "styled",
+                    (1, 9),
+                    "progressive Kamikaze manuscript background warning",
+                )
+
                 # Grace notices are brief status messages and can be replaced
                 # by the next tick before a 100ms PTY poll sees them. Verify
                 # their observable effect: one full idle threshold passes
                 # without deleting text, then the next threshold deletes one
                 # word.
                 read_for(11.0)
+                grace_screen = "\n".join(
+                    terminal_snapshot(output, screen_rows, screen_columns)
+                )
+                if "Write or Die " not in grace_screen or "grace 0" not in grace_screen or "delete in" not in grace_screen:
+                    raise AssertionError(
+                        "the challenge countdown did not remain visible after consuming its grace pause; screen: "
+                        + repr(grace_screen)
+                    )
                 assert_challenge_text("styled plain alpha beta gamma delta", (), "after grace pause")
                 wait_for_challenge_text("styled plain alpha beta gamma", ("delta",), "after first penalty", timeout=11.5)
                 wait_for_challenge_text("styled plain alpha beta", ("gamma",), "after repeated inactivity", timeout=11.5)
@@ -11780,7 +11840,7 @@ def main():
                 wait_for_challenge_text("styled plain alpha beta", ("RESUMED",), "after re-armed penalty", timeout=11.5)
 
                 os.write(master, b"\x10")
-                if not wait_for_screen_fragments((b"Search commands",), timeout=3.0):
+                if not wait_for_screen_fragments((b"Command Palette",), timeout=3.0):
                     raise AssertionError("the command palette did not open to finish Kamikaze")
                 type_steadily("challenge-finish")
                 os.write(master, b"\r")
