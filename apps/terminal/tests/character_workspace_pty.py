@@ -154,6 +154,7 @@ try:
     send(b"\x1b[B" * 3)
     send(b"\r")
     wait("No characters yet", "Characters")
+    wait("Gender is optional", "Male, Female, Other or blank")
 
     # Provide an existing plotline, then verify the actual author workflow
     # starts with an empty cast and uses the visible contextual Characters menu.

@@ -1467,14 +1467,16 @@ remain outstanding. Details and sequence are in the current handover section.
 Female, Other, or blank. It remains a field in the existing typed metadata
 service; no parallel character schema was added. Existing Gender enums gain
 the standard choices without losing their prior options or values. The
-profile's Gender row normalizes legacy Man/Woman values for display and treats
-the former `Unspecified` default as blank without silently rewriting stored
-data. Authors can assign and clear the field through the visible choice
-dialogue; grouping by Gender uses the same value.
+one-time standard-field check removes the old `Unspecified` default and
+required flag, but does not rewrite stored character values. The profile's
+Gender row normalizes legacy Man/Woman values for display and treats stored
+former `Unspecified` values as blank. Authors can assign and clear the field
+through the visible choice dialogue; grouping by Gender uses the same value.
 
 **Automated verification:** `standard_character_gender_choices_use_shared_metadata_and_remain_optional`
 and `standard_gender_choices_extend_legacy_schema_without_removing_existing_values`
-pass (1/1 each); `character_profile_opens_shared_custom_metadata_editor`
+pass (1/1 each), with the latter also verifying new characters in upgraded
+projects start blank; `character_profile_opens_shared_custom_metadata_editor`
 passes (1/1); `production_pty_character_authoring_workflow_is_discoverable_and_persistent`
 passes (1/1, 46.49 s), including group filtering and save/reopen;
 `production_pty_three_pane_character_and_scene_metadata_workspaces_are_editable_and_persist`

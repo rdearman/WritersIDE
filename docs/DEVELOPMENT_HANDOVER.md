@@ -10804,11 +10804,16 @@ Female, Other, and Clear value. A new field has no default, so blank remains a
 real optional state. Existing projects retain legacy enum choices and stored
 values; the Character inspector maps legacy Man/Woman values to Male/Female
 and displays former `Unspecified` values as blank without silently rewriting
-them. Selection, assignment, clear, profile display, category grouping and
-save/reopen use the existing shared typed metadata service.
+them. The one-time field check removes the obsolete `Unspecified` default and
+required flag, so new characters in upgraded projects also start blank.
+Selection, assignment, clear, profile display, category grouping and
+save/reopen use the existing shared typed metadata service. The field-added
+status text now describes the four actual choices instead of directing authors
+to customise the standard field.
 
 Verification: both focused `story-app` tests passed (standard choices/optional
-blank and legacy schema/value preservation); the Character profile unit passed
+blank and legacy schema/value preservation, including new legacy-project
+characters starting blank); the Character profile unit passed
 with keyboard assign-to-Female and Clear; the production empty-cast Character
 authoring journey passed 1/1 (46.49 s), including grouping and persistence; the
 three-pane Character/Scene Metadata journey passed 1/1 (59.55 s) after one

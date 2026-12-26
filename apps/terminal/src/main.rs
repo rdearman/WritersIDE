@@ -35704,7 +35704,7 @@ impl AppState {
         self.message = format!("{} opened in the focused pane", workspace.title());
         match character_gender_field_status {
             Some(Ok(true)) => self.message.push_str(
-                " · optional Gender field added with Unspecified default; edit its categories in Custom Metadata",
+                " · Gender is optional: choose Male, Female, Other or blank in the profile",
             ),
             Some(Err(error)) => {
                 self.message

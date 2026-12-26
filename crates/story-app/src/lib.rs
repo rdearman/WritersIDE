@@ -8729,6 +8729,7 @@ impl WriterApp {
                 ));
             }
             let mut choices = definition.enum_values.clone();
+            let mut changed = false;
             for choice in ["Male", "Female", "Other"] {
                 if !choices
                     .iter()
@@ -8739,8 +8740,20 @@ impl WriterApp {
             }
             if choices != definition.enum_values {
                 self.update_custom_field_enum_values(definition.id, &choices)?;
+                changed = true;
             }
-            return Ok(false);
+            if definition.required {
+                self.update_custom_field_required(definition.id, false)?;
+                changed = true;
+            }
+            if matches!(
+                definition.default_value.as_ref(),
+                Some(FieldValue::Enum(value)) if value.eq_ignore_ascii_case("Unspecified")
+            ) {
+                self.update_custom_field_default(definition.id, None)?;
+                changed = true;
+            }
+            return Ok(changed);
         }
         if self
             .list_custom_field_definitions()?
@@ -11956,7 +11969,7 @@ unexpected_prose = "must not be silently discarded"
         )
         .unwrap();
 
-        assert!(!app.ensure_standard_character_gender_field().unwrap());
+        assert!(app.ensure_standard_character_gender_field().unwrap());
         let updated = app
             .custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)
             .unwrap()
@@ -11965,6 +11978,8 @@ unexpected_prose = "must not be silently discarded"
             .unwrap();
         assert!(updated.enum_values.iter().any(|value| value == "Woman"));
         assert!(updated.enum_values.iter().any(|value| value == "Man"));
+        assert!(!updated.required);
+        assert_eq!(updated.default_value, None);
         for standard in ["Male", "Female", "Other"] {
             assert!(updated.enum_values.iter().any(|value| value == standard));
         }
@@ -11976,6 +11991,16 @@ unexpected_prose = "must not be silently discarded"
                 .and_then(|(_, value)| value),
             Some(FieldValue::Enum("Woman".into())),
             "ensuring the standard field must preserve existing author metadata"
+        );
+        let later_character = app.create_character("Eli Vale").unwrap();
+        assert_eq!(
+            app.custom_field_values_for_owner(CustomFieldOwner::Character(later_character))
+                .unwrap()
+                .into_iter()
+                .find(|(definition, _)| definition.id == legacy.id)
+                .and_then(|(_, value)| value),
+            None,
+            "legacy Unspecified must not seed a non-empty value on new characters"
         );
     }
 
