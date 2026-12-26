@@ -1406,7 +1406,7 @@ mod tests {
         assert!(first.iter().all(|r| r.status == StageStatus::Complete));
         assert_eq!(
             fs::read_to_string(dir.path().join("exports/compiled.md")).unwrap(),
-            "## Opening\n\n### Opening\n\nFirst draft.\n\n"
+            "## Opening\n\nFirst draft.\n\n"
         );
         let cached = runner.run(&input("First draft.")).unwrap();
         assert!(cached.iter().all(|r| r.status == StageStatus::Cached));
@@ -1437,7 +1437,9 @@ mod tests {
         );
         let report =
             fs::read_to_string(dir.path().join(".writers-ide/processing/word-count.txt")).unwrap();
-        assert!(report.contains("5 words"), "{report}");
+        // The default publication shows Chapter headings but hides Scene
+        // headings, so the compiled-word count includes one structural title.
+        assert!(report.contains("4 words"), "{report}");
         manuscript.word_count_policy = story_core::WordCountPolicy::UnicodeWords;
         let changed = runner
             .run_selected(&manuscript, &[Stage::WordCount])
@@ -1452,7 +1454,7 @@ mod tests {
         );
         let report =
             fs::read_to_string(dir.path().join(".writers-ide/processing/word-count.txt")).unwrap();
-        assert!(report.contains("3 words"), "{report}");
+        assert!(report.contains("2 words"), "{report}");
         assert_eq!(analysis_input(&manuscript)[0].actual_words, 1);
         manuscript.scenes[0].word_count_policy =
             Some(story_core::WordCountPolicy::UnspacedScriptGraphemes);
@@ -1469,7 +1471,7 @@ mod tests {
         );
         let report =
             fs::read_to_string(dir.path().join(".writers-ide/processing/word-count.txt")).unwrap();
-        assert!(report.contains("5 words"), "{report}");
+        assert!(report.contains("4 words"), "{report}");
         assert_eq!(analysis_input(&manuscript)[0].actual_words, 3);
     }
 
@@ -1487,9 +1489,7 @@ mod tests {
             included: true,
         });
         let (compiled, _) = compile_ir(&novel).render_markdown();
-        assert!(compiled.starts_with(
-            "## Opening\n\nChapter-level introduction.\n\n### Opening\n\nScene prose."
-        ));
+        assert!(compiled.starts_with("## Opening\n\nChapter-level introduction.\n\nScene prose."));
         let mut nonfiction = novel;
         nonfiction.scenes.clear();
         let (compiled, _) = compile_ir(&nonfiction).render_markdown();
@@ -1534,11 +1534,8 @@ mod tests {
         let (compiled, _) = ir.render_markdown();
         let expected = [
             "## Opening",
-            "### Opening",
             "Parent scene prose.",
-            "# Nested section",
             "Section introduction.",
-            "## Nested scene",
             "Nested scene prose.",
         ];
         let mut prior = 0;
@@ -1901,7 +1898,7 @@ mod tests {
         assert_eq!(export.status, StageStatus::Complete);
         assert_eq!(
             fs::read_to_string(directory.path().join("exports/reader.md")).unwrap(),
-            "## Opening\n\n### Opening\n\nReader copy.\n\n"
+            "## Opening\n\nReader copy.\n\n"
         );
         assert!(
             directory
