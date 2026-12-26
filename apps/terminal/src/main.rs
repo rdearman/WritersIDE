@@ -58988,8 +58988,8 @@ fn challenge_idle_progress_percent(challenge: &ActiveWritingChallenge, now: Inst
 fn challenge_warning_background(challenge: &ActiveWritingChallenge, now: Instant) -> Color {
     match challenge_idle_progress_percent(challenge, now) {
         0..=4 => Color::Reset,
-        5..=44 => Color::Red,
-        45..=100 => Color::LightRed,
+        5..=50 => Color::Red,
+        51..=100 => Color::LightRed,
         _ => Color::LightRed,
     }
 }

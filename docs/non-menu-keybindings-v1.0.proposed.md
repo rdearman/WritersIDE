@@ -342,9 +342,14 @@ Regenerate this section with `cargo test --offline -p writers-ide-terminal --bin
 
 | Command ID / aliases | Operation | Context | Current binding | Proposed binding | Disposition | Conflict / implementation status |
 |---|---|---|---|---|---|---|
+| `chronology.deadline` | Add or Edit Story Deadline | Analysis | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `view.analytics`, `writing.stats` | Analytics | Analysis | F9 (declared/inherited; reachability unverified) | Alt+Y, g (menu) | Menu mnemonic candidate | Production menu availability and equivalent dialogue/effects require verification |
+| `chronology.settings` | Chronology Settings | Analysis | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
+| `scene.edit-time` | Edit Scene Chronology | Analysis | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `analysis.export` | Export Report… | Analysis | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `menu.analysis` | Open Analysis Menu | Analysis | None declared; implicit handlers unreviewed | Alt+Y (global) | Internal menu/search infrastructure or alias | Infrastructure; not counted as coverage for other actions |
+| `chronology.active-deadline` | Set Active Story Deadline | Analysis | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
+| `chronology.story-start` | Set Story Start Date and Time | Analysis | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 
 ### Buffer
 
@@ -578,7 +583,6 @@ Regenerate this section with `cargo test --offline -p writers-ide-terminal --bin
 | `document.new-content-unit` | Create Direct Prose Unit | Outline | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `document.delete-selected` | Delete | Outline | None declared; implicit handlers unreviewed | Alt+U, x (menu) | Menu mnemonic candidate | Production menu availability and equivalent dialogue/effects require verification |
 | `scene.field` | Edit Metadata… | Outline | None declared; implicit handlers unreviewed | Alt+U, e (menu) | Menu mnemonic candidate | Production menu availability and equivalent dialogue/effects require verification |
-| `scene.edit-time` | Edit Scene Chronology | Outline | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `outline.move-down` | Move Outline Item Down | Outline | Shift+Down (Outline/Cards) (declared/inherited; reachability unverified) | Alt+U, l (menu); Shift+Down (navigation) | Direct default candidate | Production menu availability and equivalent dialogue/effects require verification |
 | `outline.move-up` | Move Outline Item Up | Outline | Shift+Up (Outline/Cards) (declared/inherited; reachability unverified) | Alt+U, u (menu); Shift+Up (navigation) | Direct default candidate | Production menu availability and equivalent dialogue/effects require verification |
 | `document.remove-content-unit` | Move Prose Document to Removed | Outline | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
@@ -685,7 +689,6 @@ Regenerate this section with `cargo test --offline -p writers-ide-terminal --bin
 | `analysis.coverage-check` | Check Coverage Rules | Review | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `analysis.event-dependency-check` | Check Event Dependencies | Review | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
 | `analysis.location-rule-check` | Check Location Conflict Rules | Review | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Precedence, terminal delivery and actual effects require verification |
-| `chronology.settings` | Chronology Settings | Review | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `comment.create` | Comment on Selection | Review | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `revision.diff` | Compare Snapshot | Review | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |
 | `revision.snapshot` | Create Snapshot | Review | None declared; implicit handlers unreviewed | None explicit | Custom-bindable without explicit default; unverified | Argument dialogue, contextual availability and effects require verification |

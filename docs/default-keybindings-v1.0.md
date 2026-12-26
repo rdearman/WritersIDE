@@ -15,7 +15,7 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **459 IDs**, **456 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **462 IDs**, **459 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
@@ -27,7 +27,7 @@ Registry: **459 IDs**, **456 distinct dispatch actions**. Aliases sharing an act
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 104/456 (22.8%)** distinct registry actions have a proposed route, of which **46/456 (10.1%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/459 (22.7%)** distinct registry actions have a proposed route, of which **46/459 (10.0%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -732,7 +732,6 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Check Coverage Rules | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.coverage-check` — Evaluate saved coverage requirements without changing story data |
 | Check Event Dependencies | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.event-dependency-check` — Evaluate saved event-order assertions with uncertainty |
 | Check Location Conflict Rules | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.location-rule-check` — Inspect scenes against location rules |
-| Chronology Settings | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `chronology.settings` — Enable optional story-time analysis and missing-date prompts for this book |
 | Comment on Selection | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `comment.create` — Attach a personal note to selected manuscript text |
 | Compare Snapshot | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `revision.diff` — Compare current text to a snapshot |
 | Create Snapshot | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `revision.snapshot` — Create a labelled scene snapshot |
@@ -791,7 +790,12 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
+| Add or Edit Story Deadline | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `chronology.deadline` — Set a named fictional deadline as NAME \| YYYY-MM-DD HH:MM |
+| Chronology Settings | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `chronology.settings` — Enable optional story-time analysis and missing-date prompts for this book |
+| Edit Scene Chronology | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.edit-time` — Set start/end dates or story-time intervals for the selected scene |
 | Export Report… | **UNBOUND — no explicit proposal; author allocation needed** |  | `analysis.export` — Choose a tabular format for the current project's analysis report |
+| Set Active Story Deadline | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `chronology.active-deadline` — Choose the named deadline used by the Timeline story clock |
+| Set Story Start Date and Time | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `chronology.story-start` — Set the fictional calendar origin as YYYY-MM-DD HH:MM |
 
 ### Publish
 
@@ -1006,7 +1010,6 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Command | Proposed bindings (context) | Inherited alternatives | Notes / stable ID |
 |---|---|---|---|
 | Create Direct Prose Unit | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `document.new-content-unit` — Add chapter or section prose without creating scenes |
-| Edit Scene Chronology | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `scene.edit-time` — Set optional start and end story-time intervals for a scene |
 | Move Prose Document to Removed | **UNBOUND — no explicit proposal; author allocation needed** |  | `document.remove-content-unit` — Reversibly remove selected chapter or section prose while retaining its identity and text |
 | Move Scene Earlier | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.move-earlier` — Move the selected scene one position earlier in the manuscript |
 | Move Scene Later | **UNBOUND — no explicit proposal; author allocation needed** |  | `scene.move-later` — Move the selected scene one position later in the manuscript |

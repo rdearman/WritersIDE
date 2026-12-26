@@ -15421,7 +15421,7 @@ impl ProjectStore {
         Ok(())
     }
     pub fn list_issues(&self) -> Result<Vec<IssueSummary>> {
-        let mut q=self.conn.prepare("SELECT i.id,i.title,i.status,COUNT(DISTINCT si.scene_id) FROM story_issue i LEFT JOIN scene_issue si ON si.issue_id=i.id GROUP BY i.id,i.title,i.status ORDER BY CASE i.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'deferred' THEN 2 WHEN 'resolved' THEN 3 ELSE 4 END,i.created_at")?;
+        let mut q=self.conn.prepare("SELECT i.id,i.title,i.status,COUNT(DISTINCT si.scene_id) FROM story_issue i LEFT JOIN scene_issue si ON si.issue_id=i.id GROUP BY i.id,i.title,i.status ORDER BY CASE i.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'deferred' THEN 2 WHEN 'resolved' THEN 3 ELSE 4 END,i.created_at DESC,i.rowid DESC")?;
         let rows = q.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -26483,6 +26483,23 @@ mod tests {
                     filters: vec![SceneQueryFilter::IssueStatus("maybe".into())]
                 })
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn issue_list_is_newest_first_even_when_creation_timestamps_match() {
+        let directory = tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Issues"), "Issues").unwrap();
+        store.create_issue("First issue").unwrap();
+        store.create_issue("Second issue").unwrap();
+
+        let issues = store.list_issues().unwrap();
+        assert_eq!(
+            issues
+                .iter()
+                .map(|issue| issue.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Second issue", "First issue"]
         );
     }
 
