@@ -10856,3 +10856,19 @@ import, publication headings and chronology. The corrected cross-parent
 journey exited in 8.53 seconds. This is the critical release workflow gate,
 not full workspace/PTY T4, and does not close human acceptance. The full T4
 suite remains required for Beta 1 release qualification.
+
+## Recent-project discard/resume regression protection — 26 December 2026
+
+The Alpha 208 report says Resume Last Project sometimes opened a different
+project after discarding edits. The current production test
+`production_pty_discard_restores_saved_baseline_after_autosave_without_backup_trap`
+starts with two recent projects, edits and discards the active project's
+autosaved text, restarts, uses Resume Last Project, and verifies the exact
+project identity and saved manuscript bytes. It passes 1/1 (6.85 s) on the
+current pushed source. This does not reproduce the author's real-use
+recurrence, so human acceptance remains open.
+
+The test is now added to `tools/test_critical_regressions.sh` as a P0 data-
+integrity workflow. The complete 35-case gate result above predates this one
+additional case; the expanded 36-case list has targeted evidence for the new
+case but has not yet been run as a complete gate. Preserve that distinction.

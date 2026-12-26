@@ -1509,3 +1509,15 @@ headings and chronology. This resolves the current critical-gate failure
 classification on this exact source; Alpha 208's immutable failed log is
 unchanged. Full workspace/PTY T4 and human acceptance remain mandatory and
 open.
+
+## Discarded edits and exact project resume — #126 — 26 December 2026
+
+The author reported that Resume Last Project occasionally opened another
+project after discarding changes. `production_pty_discard_restores_saved_baseline_after_autosave_without_backup_trap`
+passes 1/1 on current source (6.85 s): it prepares two recent projects,
+changes and discards autosaved working text, restarts, resumes, and verifies
+the exact path, title and persisted manuscript baseline. This synthetic
+journey does not explain the author's repeated real-project observation;
+human acceptance is open. It is added to the critical P0 regression list.
+The 35-case pass above predates this addition; a full run of the expanded
+36-case gate is pending.
