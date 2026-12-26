@@ -1449,3 +1449,14 @@ syntax and scoped diff checks passed. This is automated verification only.
 Write or Die human acceptance, Alpha 208 Spell Check acceptance, and the full
 T4/release gate remain open. The historical full-workspace regression failure
 on Alpha 208 remains unresolved and is not represented as passing.
+
+## Critical gate correction on current source — 26 December 2026
+
+The current 35-workflow critical production gate now passes 35/35 after
+correcting a PTY sequencing gap in the 25-Chapter × 3-Scene test. That test
+waits for the quantity and Scene count to render before it submits the real
+dialogue operation; the batch, Undo/Redo and persisted hierarchy assertions
+remain intact. Exact command: `./tools/test_critical_regressions.sh`.
+The failed Alpha 208 package record remains immutable and failed; this pass
+applies only to current source. Full workspace/PTY T4 and human acceptance
+remain outstanding. Details and sequence are in the current handover section.

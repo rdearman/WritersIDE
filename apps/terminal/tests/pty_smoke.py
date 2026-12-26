@@ -16252,9 +16252,27 @@ def main():
                 timeout=3.0,
             ):
                 raise AssertionError("hierarchical bulk creation controls were not visible")
-            # Quantity 5 -> 25, then Tab through pattern and starting number
-            # to the nested Scene count. Set 0 -> 3; Enter performs one batch.
-            os.write(master, b"\t\x7f25\t\t\t\x7f3\t\r")
+            # Drive each input field as a visible author would. A single PTY
+            # write containing every Tab, edit and Enter was intermittently
+            # lost after earlier long workflows in the critical gate: the
+            # dialogue stayed open, and the test could not tell which field
+            # had actually received the final key. Synchronize on the values
+            # rendered by the production application before advancing.
+            os.write(master, b"\t\x7f25")
+            if not wait_for_screen_fragments((b"Quantity: 25",), dialog_start, timeout=2.0):
+                raise AssertionError(
+                    "Quantity did not accept the terminal Tab and typed value; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\t\t\t\x7f3")
+            if not wait_for_screen_fragments((b"Scenes per chapter: 3",), dialog_start, timeout=2.0):
+                raise AssertionError(
+                    "Scenes per chapter did not accept the terminal Tab and typed value; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\t")
+            read_for(0.1)
+            os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Inserted 25 chapters and 75 scenes",), dialog_start, timeout=8.0):
                 raise AssertionError(
                     "25 chapter / 75 scene generation did not complete atomically; screen: "

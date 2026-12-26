@@ -10768,3 +10768,32 @@ follow/cleanup workflow still needs author retest; the historical Alpha 208
 full critical regression failure remains unresolved. Existing user-owned
 character-generator plugin worktree changes and generated PTY bytecode were
 left unstaged and untouched.
+
+## Critical regression gate follow-up — 26 December 2026
+
+The 35-workflow critical production PTY gate initially passed workflows 1–12
+and stopped at the 25-Chapter × 3-Scene bulk Outline journey. That journey
+passed alone. The failure was in PTY input sequencing: the test submitted all
+Tab, field-edit and Enter bytes in one write and then waited for completion
+without verifying the values rendered by the active production dialogue.
+The test now waits for the visible quantity and nested Scene count before
+submitting the operation. This retains the actual menu/dialogue path, batch
+operation, Undo/Redo and persisted hierarchy assertions; no product assertion
+was removed or relaxed.
+
+On the current development tree based on `c5eb8320` plus this PTY harness
+correction, `./tools/test_critical_regressions.sh` completed all 35 exact
+production workflows: 35 passed, zero failed, zero ignored; each invocation
+reported the other 265 tests filtered out. This is the critical production
+gate, not full workspace/PTY T4. It supersedes the historical current-source
+gate failure classification from Alpha 208, but does not change Alpha 208's
+immutable failed package evidence. It also does not establish human
+acceptance. The run included the failed-backup exit and external-conflict
+Save All journeys, multi-pane editing, bulk generation, structural movement,
+conversion, spelling, Write or Die, import, publication and chronology.
+
+Current staged work for this checkpoint is limited to
+`apps/terminal/tests/pty_smoke.py`; the author's separate, uncommitted
+`plugins/character-generator/` work was not touched. Python syntax and scoped
+diff checks passed before the complete critical-gate rerun. Full T4 and the
+remaining Alpha 208 UAT findings are still outstanding.
