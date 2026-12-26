@@ -10844,3 +10844,15 @@ this correction did not complete all 35 cases; rerun the complete critical
 gate on the exact committed harness revision. The prior 35/35 result on
 `9e7c88c6` is not evidence for the subsequent Gender changes or this test
 revision. Full T4 and human acceptance remain open.
+
+**Complete critical-gate rerun on `bb673b09`:**
+`./tools/test_critical_regressions.sh` completed all 35 production PTY
+workflows, 35 passed, zero failed, zero ignored. This includes all three
+backup/exit choice workflows, external-conflict Save All, independent and
+three-pane workspaces, character editing, the corrected cross-parent movement
+exit, Outline operations and B33 conversion, formatting, Spell Check source
+follow/Escape, Write or Die, search, sustained typing/autosave, Scrivener
+import, publication headings and chronology. The corrected cross-parent
+journey exited in 8.53 seconds. This is the critical release workflow gate,
+not full workspace/PTY T4, and does not close human acceptance. The full T4
+suite remains required for Beta 1 release qualification.

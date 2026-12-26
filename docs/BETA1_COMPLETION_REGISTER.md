@@ -1498,3 +1498,14 @@ on timeout. The exact journey then passed 1/1 (8.51 s), including reopen
 checks. Classify the first result as a test synchronization defect candidate,
 not a demonstrated product failure. The complete critical gate must be rerun
 on the corrected committed revision; T4 and human acceptance remain pending.
+
+**Rerun on `bb673b09`:** `./tools/test_critical_regressions.sh` completed
+35/35 production PTY workflows, zero failures and zero ignored tests. The
+suite includes backup/exit choices, conflict-safe Save All, Scratch discard,
+multi-pane and three-pane authoring, Character workspace, Outline bulk and
+structural operations including B33, formatting, Spell Check, Write or Die,
+search, sustained typing/autosave, Scrivener import/compile, publication
+headings and chronology. This resolves the current critical-gate failure
+classification on this exact source; Alpha 208's immutable failed log is
+unchanged. Full workspace/PTY T4 and human acceptance remain mandatory and
+open.
