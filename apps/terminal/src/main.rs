@@ -19669,10 +19669,11 @@ impl AppState {
                     .is_some_and(|layout| layout.panes().contains(&pane_id))
             {
                 let needs_restore = self.pane_layout.as_ref().is_some_and(|layout| {
-                    layout.pane_count() == 1
-                        && self.restore_pane_layout.as_ref().is_some_and(|restore| {
-                            restore.pane_count() > 1 && restore.panes().contains(&pane_id)
-                        })
+                    self.restore_pane_layout.as_ref().is_some_and(|restore| {
+                        layout.pane_count() < restore.pane_count()
+                            && layout.panes().contains(&pane_id)
+                            && restore.panes().contains(&pane_id)
+                    })
                 });
                 if needs_restore {
                     self.pane_layout = self.restore_pane_layout.take();
@@ -23925,11 +23926,11 @@ impl AppState {
         pane_id: u64,
     ) -> Result<(), pane_layout::LayoutError> {
         let bounds = self.pane_bounds;
-        let layout = self
-            .pane_layout
-            .as_mut()
-            .ok_or(pane_layout::LayoutError::UnknownPane)?;
         let focused = self.pane_states.focused_id();
+        let mut layout = self
+            .pane_layout
+            .clone()
+            .ok_or(pane_layout::LayoutError::UnknownPane)?;
         let rect = layout
             .rectangles(focused, bounds, 18, 6)
             .into_iter()
@@ -23944,7 +23945,35 @@ impl AppState {
             18,
             6,
             pane_id,
-        )
+        )?;
+
+        // A maximised workspace keeps its full layout as a restoration tree.
+        // Any activity pane added to the visible reduced tree must also be
+        // present in that saved tree; otherwise pane identity validation
+        // rejects focus and Escape cannot restore/close the activity safely.
+        let restore = if let Some(mut restore) = self.restore_pane_layout.clone() {
+            let rect = restore
+                .rectangles(focused, bounds, 18, 6)
+                .into_iter()
+                .find(|(id, _)| *id == focused)
+                .map(|(_, rect)| rect)
+                .ok_or(pane_layout::LayoutError::UnknownPane)?;
+            restore.split_with_existing_id(
+                focused,
+                pane_layout::Orientation::Vertical,
+                5_000,
+                rect,
+                18,
+                6,
+                pane_id,
+            )?;
+            Some(restore)
+        } else {
+            None
+        };
+        self.pane_layout = Some(layout);
+        self.restore_pane_layout = restore;
+        Ok(())
     }
     fn open_external_text_file(
         &mut self,
@@ -75565,10 +75594,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     });
                     if temporary_review {
                         if let Some(restored) = s.restore_pane_layout.clone() {
-                            let review_pane_id = s
-                                .focused_registered_pane()
-                                .map(|pane| pane.pane_id)
-                                .ok_or("Spell Check pane is not attached to its layout")?;
+                            let review_pane_id = s.pane_states.focused_id();
                             restored.validate_focus(review_pane_id).map_err(
                                 |_| "The originating spell-check pane is no longer available",
                             )?;
@@ -75576,8 +75602,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             s.pane_layout = Some(restored);
                             s.restore_pane_layout = None;
                             s.editor_focus_mode = false;
+                        } else {
+                            s.close_focused_window()?;
                         }
-                        s.close_focused_window()?;
                     }
                     if !s.focus_manual_pane(target) {
                         s.message = "The originating manuscript pane is no longer available".into();
@@ -75949,7 +75976,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         s.request_quit();
         return Ok(s.quit_requested);
     }
-    if s.workspace == Workspace::Editor && k.code == KeyCode::Esc {
+    if s.workspace == Workspace::Editor && k.code == KeyCode::Esc && !spell_check_owns_escape {
         // Only Enter on an Outline/Scene Cards item sets this one-shot return.
         // Directly opening a prose document keeps the established idle-Esc
         // behavior and cannot infer a return target from generic history.

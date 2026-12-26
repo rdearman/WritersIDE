@@ -10485,6 +10485,7 @@ fn production_pty_discard_restores_saved_baseline_after_autosave_without_backup_
 
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Discard Baseline Project");
+    let older_project = root.path().join("Older Recent Project");
     let home = root.path().join("isolated-home");
     std::fs::create_dir_all(&home).unwrap();
     let mut app = WriterApp::create_project(&project, "Discard Baseline Project").unwrap();
@@ -10494,6 +10495,19 @@ fn production_pty_discard_restores_saved_baseline_after_autosave_without_backup_
     app.save_scene_text(scene, Some(&hash), "Original saved version.")
         .unwrap();
     drop(app);
+    let older = WriterApp::create_project(&older_project, "Older Recent Project").unwrap();
+    drop(older);
+    let recent_path = home.join("config/writers-ide/recent-projects.json");
+    std::fs::create_dir_all(recent_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &recent_path,
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "paths": [older_project.canonicalize().unwrap(), project.canonicalize().unwrap()]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
 
     let unsafe_destination = project.join("forbidden-backups");
     std::fs::write(
@@ -10507,7 +10521,7 @@ fn production_pty_discard_restores_saved_baseline_after_autosave_without_backup_
     let manuscript_path = project.join("manuscript").join(format!("{scene}.md"));
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")
-        .arg(harness)
+        .arg(&harness)
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(&home)
@@ -10526,6 +10540,42 @@ fn production_pty_discard_restores_saved_baseline_after_autosave_without_backup_
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
         "Original saved version."
+    );
+    drop(reopened);
+
+    let recent: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&recent_path).unwrap()).unwrap();
+    assert_eq!(
+        recent["paths"][0].as_str(),
+        Some(project.canonicalize().unwrap().to_string_lossy().as_ref()),
+        "opening the explicit project must make that exact project the resume target"
+    );
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\nbackup_on_close = false\n",
+    )
+    .unwrap();
+    let resumed = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg("-")
+        .arg(&home)
+        .arg("startup-resume-existing")
+        .env(
+            "WIDE_PTY_EXPECTED_PROJECT_TITLE",
+            "Discard Baseline Project",
+        )
+        .env(
+            "WIDE_PTY_EXPECTED_MANUSCRIPT_TEXT",
+            "Original saved version.",
+        )
+        .output()
+        .expect("reopen through Resume Last Project after explicit discard");
+    assert!(
+        resumed.status.success(),
+        "exact-project resume PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&resumed.stdout),
+        String::from_utf8_lossy(&resumed.stderr)
     );
 }
 
@@ -14914,6 +14964,55 @@ fn spell_check_from_a_shared_second_pane_keeps_source_and_activity_identity() {
     assert!(
         result.status.success(),
         "shared-origin Spell Check PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.load_scene_text(scene).unwrap().0, "Baad word.");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn spell_check_opens_after_another_author_pane_is_maximised() {
+    let _guard = lock_pty_test();
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Maximised Pane Spell Check Project");
+    let mut app =
+        WriterApp::create_project(&project, "Maximised Pane Spell Check Project").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Baad word.")
+        .unwrap();
+    drop(app);
+
+    let mock_aspell = root.path().join("aspell-mock");
+    std::fs::write(
+        &mock_aspell,
+        "#!/bin/sh\ntext=$(cat)\ncase \"$*\" in *pipe*) case \"$text\" in *Baad*) echo '& Baad 4 1: bad, bead, band, bat';; esac;; *) case \"$text\" in *Baad*) echo Baad;; esac;; esac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&mock_aspell, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("spellcheck-maximized-other-pane")
+        .env("WIDE_ASPELL", &mock_aspell)
+        .env_remove("NO_COLOR")
+        .output()
+        .expect("exercise Spell Check after maximising the other author pane");
+    assert!(
+        result.status.success(),
+        "maximised-pane Spell Check PTY failed\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );

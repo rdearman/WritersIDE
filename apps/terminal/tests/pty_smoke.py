@@ -490,9 +490,11 @@ def main():
     character_role_label = modes == ["character-role-label"]
     character_custom_group = modes == ["character-custom-group"]
     review_spellcheck_shared_origin = modes == ["spellcheck-shared-origin"]
+    review_spellcheck_maximized_other_pane = modes == ["spellcheck-maximized-other-pane"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
         ["spellcheck-shared-origin"],
+        ["spellcheck-maximized-other-pane"],
         ["spellcheck-suggestions"],
         ["spellcheck-dictionary-add"],
         ["spellcheck-dictionary-recheck"],
@@ -551,6 +553,7 @@ def main():
     rendered_newlines = modes == ["rendered-newlines"]
     startup_chooser = modes == ["startup-chooser"]
     startup_auto_resume = modes == ["startup-auto-resume"]
+    startup_resume_existing = modes == ["startup-resume-existing"]
     latency_probe = modes == ["latency-probe"]
     cursor_timeout_delayed = modes == ["cursor-timeout-delayed"]
     cursor_timeout_missing = modes == ["cursor-timeout-missing"]
@@ -696,6 +699,14 @@ def main():
             state_file.write(
                 '{"version":1,"welcome_seen":true,"show_startup_chooser":true,'
                 '"tutorial_dismissed":false,"tutorial_completed":false,"active_tutorial":null}'
+            )
+    if startup_resume_existing:
+        onboarding = os.path.join(isolated_home, "config", "writers-ide")
+        os.makedirs(onboarding, exist_ok=True)
+        with open(os.path.join(onboarding, "tutorial-state.json"), "w", encoding="utf-8") as state_file:
+            state_file.write(
+                '{"version":1,"welcome_seen":true,"show_startup_chooser":false,'
+                '"tutorial_dismissed":true,"tutorial_completed":false,"active_tutorial":null}'
             )
     if recent_projects or startup_chooser or startup_auto_resume or recent_confirmation:
         recent_path = os.environ.get("WIDE_PTY_RECENT_PROJECT")
@@ -8433,6 +8444,29 @@ def main():
                 raise AssertionError("application did not exit after auto-resuming the previous project")
             print("PTY auto-resume passed: a persisted opt-out opens the last project without the chooser.")
             return
+        if startup_resume_existing:
+            expected_title = os.environ["WIDE_PTY_EXPECTED_PROJECT_TITLE"]
+            expected_text = os.environ["WIDE_PTY_EXPECTED_MANUSCRIPT_TEXT"]
+            if not wait_for_screen_fragments(
+                (expected_title.encode(), expected_text.encode()), timeout=8.0
+            ):
+                raise AssertionError(
+                    "Resume Last Project did not restore the exact project identity and saved manuscript: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after exact project auto-resume")
+            print("PTY project resume passed: explicit discard, restart, and automatic resume retained the exact saved project identity.")
+            return
         if cursor_timeout_delayed or cursor_timeout_missing:
             if not wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=5.0):
                 raise AssertionError(
@@ -10148,6 +10182,31 @@ def main():
                 os.write(master, b"\r")
                 if not wait_for_focused_pane(2, ("Editor", "Baad"), timeout=4.0):
                     raise AssertionError("pane 2 did not open the shared Arrival manuscript")
+                if not wait_for_pane_title(2, "Editor", timeout=3.0):
+                    raise AssertionError("the second author pane was not retained before maximisation")
+            elif review_spellcheck_maximized_other_pane:
+                os.write(master, b"\x1cV")
+                if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
+                    raise AssertionError("side-by-side split did not create pane 2")
+                os.write(master, b"\x1c2")
+                if not wait_for_focused_pane(2, ("Scratch buffer",), timeout=3.0):
+                    raise AssertionError("could not focus pane 2 before maximising pane 1")
+                choose_pane_view(2, "Outline")
+                if not move_outline_selection_until_in_pane(
+                    2, lambda row: "Arrival" in row, "down"
+                ):
+                    raise AssertionError("pane 2 Outline could not select Arrival")
+                os.write(master, b"\r")
+                if not wait_for_focused_pane(2, ("Editor", "Baad"), timeout=4.0):
+                    raise AssertionError("pane 2 did not open the shared Arrival manuscript")
+                if not wait_for_pane_title(2, "Editor", timeout=3.0):
+                    raise AssertionError("the second author pane was not retained before maximisation")
+                os.write(master, b"\x1c1")
+                if not wait_for_focused_pane(1, ("Editor", "Baad"), timeout=3.0):
+                    raise AssertionError("could not focus pane 1 before maximising it")
+                os.write(master, b"\x1cM")
+                if not wait_for_screen_fragments((b"Focused window maximized",), timeout=3.0):
+                    raise AssertionError("pane 1 did not enter its maximised layout")
             menu_start = open_global_menu_category("Review")
             select_visible_menu_item("Spell Check")
             read_for(0.25)
@@ -10200,7 +10259,7 @@ def main():
                     (b"Enter [(0x0)] -> Enter",), follow_started_at, timeout=3.0
                 ):
                     raise AssertionError("Spell Check did not receive the Follow text command")
-                if not wait_for_focused_pane(3, ("Spell Check",), timeout=3.0):
+                if wait_for_focused_title("Spell Check", timeout=3.0) is None:
                     raise AssertionError("following the spelling finding did not retain pane 3 focus")
                 read_for(0.3)
                 if not wait_for_pane_fragments(2, ("> Baad",), timeout=3.0):
@@ -10269,6 +10328,52 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit cleanly after shared-origin Spell Check")
                 print("PTY shared-origin Spell Check passed from side-by-side Pane 2 and top-to-bottom Pane 3, with independent review focus, source highlighting, Escape return and shared-buffer visibility.")
+                return
+            if review_spellcheck_maximized_other_pane:
+                if not wait_for_screen_fragments(
+                    (b"Spell Check", b"Arrival", b"Baad", b"remaining"), menu_start, timeout=40.0
+                ):
+                    raise AssertionError(
+                        "Spell Check could not open after maximising the other author pane; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                if not wait_for_pane_fragments(1, ("Baad",), timeout=3.0):
+                    raise AssertionError("Spell Check did not follow the finding in the maximised source pane")
+                if wait_for_focused_title("Spell Check", timeout=0.5) is None:
+                    raise AssertionError(
+                        "Spell Check did not retain activity input focus after following the finding; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                os.write(master, b"\x1b")
+                if not wait_for_screen_fragments((b"Activity closed",), timeout=3.0):
+                    raise AssertionError(
+                        "Escape did not close the activity after pane maximisation; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                if not wait_for_pane_title(2, "Editor", timeout=0.5):
+                    raise AssertionError(
+                        "Escape closed Spell Check without restoring pane 2; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                # Spell Check should return to the previously maximised pane.
+                # Restoring the split afterwards must reveal the untouched
+                # second author pane rather than the retired activity buffer.
+                os.write(master, b"\x1cM")
+                if not wait_for_pane_title(2, "Editor", timeout=3.0):
+                    raise AssertionError(
+                        "closing Spell Check did not restore the preserved author-pane layout; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                request_saved_quit()
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after maximised-pane Spell Check")
+                print("PTY maximised-pane Spell Check passed: activity opened, followed the source and closed cleanly.")
                 return
             if review_spellcheck_suggestions and not wait_for_screen_fragments(
                 (
