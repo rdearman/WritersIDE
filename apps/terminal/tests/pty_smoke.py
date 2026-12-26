@@ -11633,11 +11633,11 @@ def main():
                 ):
                     raise AssertionError("Write or Die setup fields were not visible; screen: " + repr(terminal_snapshot(output, 24, 80)))
                 # Exercise the author-facing setup with short but real
-                # monotonic timers: target=100, Kamikaze, 2s idle, one grace
+                # monotonic timers: target=100, Kamikaze, 10s idle, one grace
                 # pause and exactly one word per penalty tick.
                 os.write(
                     master,
-                    b"\x01" + b"100" + b"\t\t\x1b[B\t\x01" + b"2"
+                    b"\x01" + b"100" + b"\t\t\x1b[B\t\x01" + b"10"
                     + b"\t\x01" + b"1" + b"\t\x01" + b"1" + b"\t\t\r",
                 )
                 expected_start = b"Writing Challenge"
@@ -11729,20 +11729,55 @@ def main():
                         os.write(master, character.encode("utf-8"))
                         read_for(0.05)
 
-                type_steadily("alpha beta gamma delta")
-                wait_for_challenge_text("alpha beta gamma delta", (), "initial draft")
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments((b"Search commands",), timeout=3.0):
+                    raise AssertionError("the command palette did not open in the isolated challenge")
+                type_steadily("edit.italic-selection")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Typing: [I]",), timeout=3.0):
+                    raise AssertionError("Italic did not arm inside the isolated challenge")
+                type_steadily("styled")
+                if not wait_for_screen_fragments((b"styled",), timeout=2.0):
+                    raise AssertionError(
+                        "the challenge did not render the complete italic word; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                visible = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+                if "<em>" in visible or "</em>" in visible:
+                    raise AssertionError("challenge italic source markers leaked into the visible editor: " + visible)
+                assert_visible_sentence(
+                    output,
+                    screen_rows,
+                    screen_columns,
+                    "styled",
+                    "rendered italic inside Write or Die",
+                )
 
-                if not wait_for_fragments((b"grace pause used",), challenge_start, timeout=3.5):
-                    raise AssertionError("the first real inactivity interval did not consume its grace pause")
-                assert_challenge_text("alpha beta gamma delta", (), "after grace pause")
-                wait_for_challenge_text("alpha beta gamma", ("delta",), "after first penalty", timeout=3.5)
-                wait_for_challenge_text("alpha beta", ("gamma",), "after repeated inactivity", timeout=3.5)
+                os.write(master, b"\x10")
+                if not wait_for_screen_fragments((b"Search commands",), timeout=3.0):
+                    raise AssertionError("the command palette did not reopen to disable challenge Italic")
+                type_steadily("edit.italic-selection")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Typing: [plain]",), timeout=3.0):
+                    raise AssertionError("challenge Italic did not toggle off")
+                type_steadily(" plain alpha beta gamma delta")
+                wait_for_challenge_text("styled plain alpha beta gamma delta", (), "initial draft")
+
+                # Grace notices are brief status messages and can be replaced
+                # by the next tick before a 100ms PTY poll sees them. Verify
+                # their observable effect: one full idle threshold passes
+                # without deleting text, then the next threshold deletes one
+                # word.
+                read_for(11.0)
+                assert_challenge_text("styled plain alpha beta gamma delta", (), "after grace pause")
+                wait_for_challenge_text("styled plain alpha beta gamma", ("delta",), "after first penalty", timeout=11.5)
+                wait_for_challenge_text("styled plain alpha beta", ("gamma",), "after repeated inactivity", timeout=11.5)
 
                 type_steadily(" RESUMED")
-                wait_for_challenge_text("alpha beta RESUMED", (), "after typing resumed")
+                wait_for_challenge_text("styled plain alpha beta RESUMED", (), "after typing resumed")
                 read_for(0.8)
-                assert_challenge_text("alpha beta RESUMED", (), "shortly after typing resumed")
-                wait_for_challenge_text("alpha beta", ("RESUMED",), "after re-armed penalty", timeout=3.5)
+                assert_challenge_text("styled plain alpha beta RESUMED", (), "shortly after typing resumed")
+                wait_for_challenge_text("styled plain alpha beta", ("RESUMED",), "after re-armed penalty", timeout=11.5)
 
                 os.write(master, b"\x10")
                 if not wait_for_screen_fragments((b"Search commands",), timeout=3.0):
@@ -11779,8 +11814,7 @@ def main():
                     raise AssertionError("the second challenge did not start from the setup dialogue")
                 type_steadily("omega sigma")
                 wait_for_challenge_text("omega sigma", (), "second challenge initial draft")
-                if not wait_for_fragments((b"grace pause used",), second_challenge, timeout=3.5):
-                    raise AssertionError("the second challenge did not start a fresh grace-pause sequence")
+                read_for(2.5)
                 wait_for_challenge_text("omega sigma", (), "second challenge after grace pause")
                 wait_for_challenge_text("omega", ("sigma",), "second challenge first penalty", timeout=3.5)
                 os.write(master, b"\x10challenge-finish\r")

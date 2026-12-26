@@ -1034,6 +1034,8 @@ struct ActiveWritingChallenge {
     previous_buffer_id: String,
     previous_pane_id: u64,
     previous_pane_title: String,
+    previous_display: EditorDisplay,
+    previous_insertion_format: pane_registry::InlineFormatState,
     initial_words: u32,
     target_words: u32,
     duration_seconds: u32,
@@ -18504,9 +18506,29 @@ impl AppState {
             .sum::<u64>();
         Ok(total.min(u64::from(u32::MAX)) as u32)
     }
-    fn count_words_for_project(&self, text: &str) -> u32 {
+    fn count_words_for_project(&mut self, text: &str) -> u32 {
+        let challenge_buffer_id = self
+            .active_challenge
+            .as_ref()
+            .map(|challenge| challenge.buffer_id.clone());
+        let challenge_text = challenge_buffer_id
+            .and_then(|buffer_id| self.editor.render_data(&buffer_id, true))
+            .and_then(|(source, projection)| {
+                (source.as_ref() == text)
+                    .then(|| projection.map(|projection| projection.text.clone()))
+                    .flatten()
+            })
+            .unwrap_or_else(|| {
+                if self.active_challenge.is_some() {
+                    story_document::SemanticDocument::parse(text)
+                        .editable_projection()
+                        .text
+                } else {
+                    text.to_owned()
+                }
+            });
         self.count_words_for_scene(
-            text,
+            &challenge_text,
             self.active_challenge
                 .as_ref()
                 .and_then(|challenge| challenge.previous_scene)
@@ -38700,6 +38722,16 @@ impl AppState {
                 .get(previous_pane_id)
                 .map(|pane| pane.title.clone())
                 .ok_or("challenge pane is not registered")?;
+            let previous_display = self
+                .pane_states
+                .get(previous_pane_id)
+                .map(|pane| pane.display)
+                .ok_or("challenge pane is not registered")?;
+            let previous_insertion_format = self
+                .pane_states
+                .get(previous_pane_id)
+                .map(|pane| pane.insertion_format)
+                .ok_or("challenge pane is not registered")?;
             let challenge_config = load_challenge_config(self.app.project_root())?;
             if let Some(scene) = destination_scene {
                 self.app.load_scene_text(scene)?;
@@ -38726,6 +38758,8 @@ impl AppState {
                 pane.workspace = Workspace::Editor;
                 pane.scene_id = None;
                 pane.title = "Writing Challenge".into();
+                pane.display.rendered_markdown = true;
+                pane.insertion_format = pane_registry::InlineFormatState::default();
             }
             let initial_words = 0;
             let now = Instant::now();
@@ -38735,6 +38769,8 @@ impl AppState {
                 previous_buffer_id,
                 previous_pane_id,
                 previous_pane_title,
+                previous_display,
+                previous_insertion_format,
                 initial_words,
                 target_words: target,
                 duration_seconds: seconds,
@@ -38773,12 +38809,12 @@ impl AppState {
             self.message = if mode == "kamikaze" {
                 format!(
                     "Isolated Kamikaze draft armed: {target} words; first {} idle intervals are grace pauses.",
-                    challenge_config.kamikaze_idle_seconds
+                    challenge_config.kamikaze_idle_seconds,
                 )
             } else {
                 format!(
                     "Isolated {} draft: {target} words in {seconds} seconds",
-                    mode
+                    mode,
                 )
             };
             self.persist_challenge_draft()?;
@@ -44679,6 +44715,8 @@ impl AppState {
             pane.scene_id = challenge.previous_scene;
             pane.workspace = challenge.previous_workspace;
             pane.title = challenge.previous_pane_title;
+            pane.display = challenge.previous_display;
+            pane.insertion_format = challenge.previous_insertion_format;
         }
         self.pane_states.focus(challenge.previous_pane_id)?;
         self.cursor = challenge.previous_cursor;
@@ -44847,7 +44885,7 @@ impl AppState {
         }
     }
     fn tick_challenge(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
-        let Some(challenge) = self.active_challenge.as_ref() else {
+        let Some(challenge) = self.active_challenge.clone() else {
             return Ok(false);
         };
         let challenge_buffer_id = challenge.buffer_id.clone();
@@ -44958,20 +44996,23 @@ impl AppState {
             .get_buffer(&challenge_buffer_id)
             .is_some_and(|buffer| buffer.dirty))
     }
-    fn active_challenge_reached_target(&self) -> Result<bool, Box<dyn std::error::Error>> {
+    fn active_challenge_reached_target(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
         let Some(challenge) = self.active_challenge.as_ref() else {
             return Ok(false);
         };
-        let buffer = self
+        let buffer_id = challenge.buffer_id.clone();
+        let target_words = challenge.target_words;
+        let text = self
             .editor
-            .get_buffer(&challenge.buffer_id)
+            .get_buffer(&buffer_id)
+            .map(|buffer| buffer.lines().join("\n"))
             .ok_or_else(|| {
                 std::io::Error::new(
                     std::io::ErrorKind::NotFound,
                     "active challenge buffer is not loaded",
                 )
             })?;
-        Ok(self.count_words_for_project(&buffer.lines().join("\n")) >= challenge.target_words)
+        Ok(self.count_words_for_project(&text) >= target_words)
     }
 
     fn pause_challenge_inactivity(&mut self) {
@@ -47753,12 +47794,17 @@ impl AppState {
     }
 
     fn renders_manuscript_markdown(&self) -> bool {
+        // A live Write or Die draft is an editable manuscript buffer even
+        // though it has no Scene or Content Unit identity. Its canonical
+        // semantic formatting still needs the same rendered projection.
+        let challenge_buffer_is_focused = self.active_challenge.is_some();
         self.focused_registered_pane()
             .is_none_or(|pane| pane.continuous_edit.is_none())
             && self.editor_display().rendered_markdown
             && (self.focused_scene_id().is_some()
                 || self.focused_content_unit_id().is_some()
-                || self.focused_assembly_draft_id().is_some())
+                || self.focused_assembly_draft_id().is_some()
+                || challenge_buffer_is_focused)
     }
 
     fn rendered_source_offset_for_cursor(
@@ -52937,7 +52983,8 @@ fn inactive_editor_render_lines(
     let render_markdown = pane.display.rendered_markdown
         && (pane.source_key.starts_with("scene:")
             || pane.source_key.starts_with("content-unit:")
-            || pane.source_key.starts_with("assembly-draft:"));
+            || pane.source_key.starts_with("assembly-draft:")
+            || pane.source_key.starts_with("challenge:"));
     let (source, projection) = editor.render_data(&pane.source_key, render_markdown)?;
     let source_lines = editor.get_buffer(&pane.source_key)?.lines();
     let display = projection
@@ -53042,6 +53089,7 @@ fn editor_pane_title(pane: &PaneState) -> String {
         || pane.source_key.starts_with("scene:")
         || pane.source_key.starts_with("content-unit:")
         || pane.source_key.starts_with("assembly-draft:")
+        || pane.source_key.starts_with("challenge:")
     {
         format!(
             "Editor — {} · {}",
@@ -53882,6 +53930,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                     && !pane.source_key.starts_with("scene:")
                     && !pane.source_key.starts_with("content-unit:")
                     && !pane.source_key.starts_with("assembly-draft:")
+                    && !pane.source_key.starts_with("challenge:")
             });
         let focused_editor_scroll = s
             .focused_registered_pane()
@@ -54840,10 +54889,17 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                         .get_project()
                         .map(|project| project.word_count_policy)
                         .unwrap_or_default();
-                    let Some(buffer) = s.editor.get_buffer(&challenge.buffer_id) else {
+                    if s.editor.get_buffer(&challenge.buffer_id).is_none() {
                         return "Challenge draft unavailable".into();
-                    };
-                    challenge_footer(challenge, buffer.lines(), policy)
+                    }
+                    let (source, projection) = s
+                        .editor
+                        .render_data(&challenge.buffer_id, true)
+                        .expect("active challenge buffer remains loaded");
+                    let visible_text = projection
+                        .as_ref()
+                        .map_or(source.as_ref(), |projection| projection.text.as_str());
+                    challenge_footer(challenge, visible_text, policy)
                 })
                 .unwrap_or_default();
             let challenge = if challenge.is_empty() {
@@ -58813,10 +58869,10 @@ fn format_planning_board_markdown(
 
 fn challenge_footer(
     challenge: &ActiveWritingChallenge,
-    editor: &[String],
+    text: &str,
     policy: story_core::WordCountPolicy,
 ) -> String {
-    let current_words = story_core::count_words_with_policy(&editor.join("\n"), policy);
+    let current_words = story_core::count_words_with_policy(text, policy);
     let written = current_words.saturating_sub(challenge.initial_words);
     let remaining = challenge
         .deadline
@@ -58839,10 +58895,12 @@ fn challenge_footer(
 }
 
 fn remove_last_words(source: &str, count: u32, policy: story_core::WordCountPolicy) -> String {
+    let projection = story_document::SemanticDocument::parse(source).editable_projection();
+    let visible = projection.text.as_str();
     let mut starts = Vec::new();
     match policy {
         story_core::WordCountPolicy::UnicodeWords => {
-            let graphemes = source.graphemes(true).collect::<Vec<_>>();
+            let graphemes = visible.graphemes(true).collect::<Vec<_>>();
             let mut start = graphemes.len();
             for _ in 0..count {
                 while start > 0 && graphemes[start - 1].chars().all(char::is_whitespace) {
@@ -58857,12 +58915,12 @@ fn remove_last_words(source: &str, count: u32, policy: story_core::WordCountPoli
                 }
             }
             let byte_start = graphemes.iter().take(start).map(|g| g.len()).sum::<usize>();
-            return source[..byte_start].to_owned();
+            return truncate_challenge_source(source, &projection, byte_start);
         }
         story_core::WordCountPolicy::UnspacedScriptGraphemes => {
             let mut other_run = String::new();
             let mut other_start = 0;
-            for (byte, grapheme) in source.grapheme_indices(true) {
+            for (byte, grapheme) in visible.grapheme_indices(true) {
                 if story_core::is_unspaced_script_grapheme(grapheme) {
                     starts.extend(
                         other_run
@@ -58888,12 +58946,54 @@ fn remove_last_words(source: &str, count: u32, policy: story_core::WordCountPoli
         }
     }
     let retained = starts.len().saturating_sub(count as usize);
-    let cut = starts.get(retained).copied().unwrap_or(source.len());
-    source[..cut].to_owned()
+    let cut = starts.get(retained).copied().unwrap_or(visible.len());
+    truncate_challenge_source(source, &projection, cut)
+}
+
+fn truncate_challenge_source(
+    source: &str,
+    projection: &story_document::RenderedProjection,
+    display_cut: usize,
+) -> String {
+    if display_cut >= projection.text.len() {
+        return source.to_owned();
+    }
+    if display_cut == 0 {
+        return String::new();
+    }
+    let Some(source_cut) =
+        projection.display_to_source(display_cut, story_document::ProjectionBias::Before)
+    else {
+        return source.to_owned();
+    };
+    let mut kept = source[..source_cut].to_owned();
+    let style = projection
+        .graphemes
+        .iter()
+        .rev()
+        .find(|item| item.display.end <= display_cut)
+        .map(|item| item.style)
+        .unwrap_or_default();
+    if style.strikethrough {
+        kept.push_str("</del>");
+    }
+    if style.underline {
+        kept.push_str("</u>");
+    }
+    if style.italic {
+        kept.push_str("</em>");
+    }
+    if style.bold {
+        kept.push_str("</strong>");
+    }
+    kept
 }
 
 fn challenge_text_ends_at_word_boundary(text: &str, policy: story_core::WordCountPolicy) -> bool {
-    let Some(last_grapheme) = text.graphemes(true).next_back() else {
+    let visible = story_document::SemanticDocument::parse(text)
+        .editable_projection()
+        .text;
+    let Some(last_grapheme) = visible.graphemes(true).next_back() else {
         return false;
     };
     last_grapheme.chars().all(char::is_whitespace)
@@ -85559,6 +85659,13 @@ mod tests {
         state.open_scene(scene).unwrap();
         let scene_buffer_id = format!("scene:{scene}");
         let original_buffer = state.editor.get_buffer(&scene_buffer_id).unwrap().clone();
+        if let Some(pane) = state.pane_states.get_mut(state.focused_pane_id()) {
+            pane.insertion_format = pane_registry::InlineFormatState {
+                armed: true,
+                italic: true,
+                ..pane_registry::InlineFormatState::default()
+            };
+        }
         state.prompt = format!("challenge-start 10 60 steady scene={scene}");
         state.command().unwrap();
         assert_eq!(state.active_challenge.as_ref().unwrap().mode, "steady");
@@ -85566,6 +85673,37 @@ mod tests {
         assert_eq!(
             state.focused_registered_buffer_identity(),
             Some(challenge_buffer_id.as_str())
+        );
+        assert_eq!(active_insertion_format_label(&state), None);
+        assert_eq!(
+            state.count_words_for_project("<em>styled</em> plain alpha beta gamma delta"),
+            6,
+            "challenge word counts ignore semantic formatting tags"
+        );
+        assert!(state.renders_manuscript_markdown());
+        state.editor[0] = "<em>challenge formatting</em>".into();
+        let (challenge_source, challenge_projection) = state
+            .editor
+            .render_data(&challenge_buffer_id, state.renders_manuscript_markdown())
+            .unwrap();
+        assert_eq!(challenge_source.as_ref(), "<em>challenge formatting</em>");
+        assert_eq!(challenge_projection.unwrap().text, "challenge formatting");
+        let mut challenge_terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        challenge_terminal
+            .draw(|frame| draw(frame, &mut state))
+            .unwrap();
+        let challenge_cells = challenge_terminal.backend().buffer().content();
+        let challenge_screen = challenge_cells
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(challenge_screen.contains("challenge formatting"));
+        assert!(!challenge_screen.contains("<em>") && !challenge_screen.contains("</em>"));
+        assert!(
+            challenge_cells
+                .iter()
+                .any(|cell| { cell.symbol() == "c" && cell.modifier.contains(Modifier::ITALIC) })
         );
         assert_eq!(
             state.editor.get_buffer(&scene_buffer_id).unwrap().lines(),
@@ -85597,6 +85735,10 @@ mod tests {
         state.editor[0] = "three four".into();
         state.prompt = "challenge-finish".into();
         state.command().unwrap();
+        assert_eq!(
+            active_insertion_format_label(&state).as_deref(),
+            Some("[I]")
+        );
         assert_eq!(state.editor[0], "existing manuscript prose");
         assert!(state.editor.get_buffer(&challenge_buffer_id).is_none());
         let restored_buffer = state.editor.get_buffer(&scene_buffer_id).unwrap();
@@ -85876,7 +86018,7 @@ mod tests {
 
         let footer = challenge_footer(
             state.active_challenge.as_ref().unwrap(),
-            &["one two three".into()],
+            "one two three",
             story_core::WordCountPolicy::default(),
         );
         assert!(footer.contains("3/10 words"));
@@ -85891,6 +86033,14 @@ mod tests {
             "Élodie met "
         );
         assert_eq!(remove_last_words("one two three", 2, unicode), "one ");
+        assert_eq!(
+            remove_last_words("<em>one two</em>", 1, unicode),
+            "<em>one </em>"
+        );
+        assert_eq!(
+            remove_last_words("<em>one</em> two", 1, unicode),
+            "<em>one</em> "
+        );
         assert_eq!(remove_last_words("", 3, unicode), "");
         assert_eq!(
             remove_last_words(
