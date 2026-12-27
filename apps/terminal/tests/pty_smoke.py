@@ -9159,6 +9159,12 @@ def main():
                         if os.path.exists(backup_key_trace)
                         else "no key event recorded"
                     )
+                    + "; menu dispatch trace: "
+                    + repr(
+                        open(backup_menu_trace, encoding="utf-8").read()
+                        if os.path.exists(backup_menu_trace)
+                        else "no menu input recorded"
+                    )
                 )
             # The prompt is rendered after an asynchronous backup failure.
             # Require it to remain present across another terminal-input poll

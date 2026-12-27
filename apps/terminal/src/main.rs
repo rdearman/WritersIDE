@@ -49224,6 +49224,30 @@ fn trace_test_menu_enter(menu: MenuState, entries: &[CommandSpec]) {
     }
 }
 
+fn trace_test_menu_input(stage: &str, state: &AppState, key: KeyEvent) {
+    if !matches!(key.code, KeyCode::Enter | KeyCode::Esc | KeyCode::F(10)) {
+        return;
+    }
+    let Some(path) = env::var_os("WIDE_TEST_MENU_TRACE").map(PathBuf::from) else {
+        return;
+    };
+    let menu = state
+        .menu
+        .map(|menu| format!("{}/{}", menu.top, menu.selected))
+        .unwrap_or_else(|| "closed".into());
+    use std::io::Write;
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(
+            file,
+            "key stage={stage} code={:?} menu={menu} mode={:?} file_browser={} close_prompt={}",
+            key.code,
+            state.mode,
+            state.file_browser.is_some(),
+            state.prompt.contains("Close Anyway")
+        );
+    }
+}
+
 fn trace_backup_transition(stage: &str, state: &AppState, elapsed: Option<Duration>) {
     let Some(path) = env::var_os("WIDE_TEST_BACKUP_KEY_TRACE").map(PathBuf::from) else {
         return;
@@ -50229,6 +50253,7 @@ fn run(
             match terminal_event {
                 Event::Key(k) => {
                     diagnostics::key(s, k);
+                    trace_test_menu_input("received", s, k);
                     let previous_mode = s.mode;
                     let discard_temporary = matches!(s.mode, Some('q' | 'c'))
                         && matches!(k.code, KeyCode::Char('d' | 'D'))
@@ -50243,6 +50268,7 @@ fn run(
                         backup_transition_bypass,
                     );
                     let should_quit = handle_interactive_key(s, k);
+                    trace_test_menu_input("handled", s, k);
                     if previous_mode == Some('b') {
                         match k.code {
                             KeyCode::Esc => {
