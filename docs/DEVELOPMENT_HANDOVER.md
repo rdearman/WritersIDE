@@ -1,5 +1,35 @@
 # Beta 1 development handover — 22 December 2026
 
+## Alpha 209 continuation — 28 December 2026
+
+Latest pushed commit: `027b576b` (`test(terminal): retain backup close
+retry dispatch diagnostics`). The preceding `a0c8b69d` added render/input
+poll boundaries after cancelling a failed project-close backup. A focused
+production PTY rerun passes 1/1 in 6.87 seconds; the retry-failure diagnostic
+now reports received/handled menu Enter state, alongside the backup-choice
+trace. Strict terminal Clippy, rustfmt, Python syntax and scoped whitespace
+checks pass. This is not a complete critical-gate pass; the earlier package
+gate stopped at workflow 3, and the cause remains a test-synchronization
+candidate rather than an established application defect.
+
+`a01d6046` exposes File → New External Text File and File → Export Current
+Scene, using existing named-buffer save and safe no-clobber file publication.
+`d3a6eaa1` wraps OSC 52 copy for tmux passthrough; external host clipboard
+access still depends on tmux and outer-terminal policy. Human acceptance of
+the SSH/Windows Terminal path, project resume, Spell Check source-highlight
+progression/dismissal, and character dossier remains open. Whole-book Markdown
+output is available through the existing Compile workflow; there is not a
+separate direct File → Export Manuscript command.
+
+`tools/ALPHA_209_UAT_CHECKLIST.md` records focused author retests and exact
+known limits. Alpha 208 remains the latest published fallback; no package was
+published by the recent failed critical gate. Next, attempt a fresh exact
+critical gate/package from a pushed checkpoint. If it fails, keep its complete
+log and classify each failure without weakening assertions; use the explicit
+exploratory packaging override only if the build/integrity/startup/clean-exit
+smokes pass, and label the critical gate failure in the package manifest.
+Continue the Beta 1 backlog after packaging; human UAT is not a blocker.
+
 ## Latest continuation checkpoint — 27 December 2026
 
 The exact serial T4 baseline is `a1f360845f640df1fa5b823be19b52d62a3cbe5d`

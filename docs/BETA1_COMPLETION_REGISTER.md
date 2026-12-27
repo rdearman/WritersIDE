@@ -1,5 +1,28 @@
 # Beta 1 completion register
 
+## Alpha 209 continuation — 28 December 2026
+
+The external text workflows, tmux OSC 52 passthrough, and backup-close PTY
+diagnostics are in `origin/master` through `027b576b` (preceded by the
+synchronization change in `a0c8b69d`). A focused rerun of
+`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`
+passes 1/1 (6.87 seconds) on `a0c8b69d` plus a diagnostics-only working-tree
+change. The PTY retry-failure message now includes the menu input trace as
+well as backup-choice trace. `cargo fmt --all -- --check`, Python syntax,
+scoped diff check and strict terminal Clippy pass. A repository-wide
+`git diff --check` is intentionally not treated as evidence because the
+author-owned `plugins/character-generator/` worktree contains unrelated
+existing whitespace; those files were not edited or staged.
+
+The expanded clean-package critical gate has not passed as a whole since the
+recent intermittent case-3 failure. The focused exact-case pass does not
+classify that earlier failure as fixed application behavior. Alpha 208 remains
+the last published UAT fallback until a new package's exact gate/build/smoke
+evidence is recorded. Direct single-Scene external export and new external
+text authoring are available; whole-book Markdown output remains available
+through Publish → Compile, not a dedicated direct File export action. The
+latest focused author checklist is `tools/ALPHA_209_UAT_CHECKLIST.md`.
+
 ## Regression and external-document continuation — 27 December 2026
 
 Exact T4 source `a1f360845f640df1fa5b823be19b52d62a3cbe5d` completed all
