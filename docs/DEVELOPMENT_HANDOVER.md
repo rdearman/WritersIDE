@@ -10909,3 +10909,31 @@ was built by this qualification run. Preserve the author's uncommitted
 the plugin workspace. The next product correction must be chosen from a
 retained Beta 1 requirement or an unresolved Alpha 208 author-visible defect;
 the recursive-Scene cases remain deferred under #120.
+
+## Alpha 208 character dossier presentation correction — 27 December 2026
+
+The #126 character UAT report listed basic information missing from the
+profile. Inspection showed that most corresponding values already existed in
+the shared `Character` model but were not available from the author-facing
+Characters inspector. The inspector now presents and edits canonical Full
+name separately from Preferred name, aliases/nicknames, existing physical
+description and background, plus existing secrets and internal/external
+conflict fields. It retains Goals, Motivations, Public mask, Role, Gender,
+Primary plotline, Vulnerability/leverage, Moral boundary and Notes. The alias
+editor is one alias per line, uses the existing alias vector and rejects
+case-insensitive duplicates before updating.
+
+Pronunciation, initials, age, pronouns, occupation/function and personality
+remain optional author-defined Character custom metadata; the profile's
+existing custom-field row now explicitly directs authors there. No new
+character storage model or required schema was introduced.
+
+Verification: `story-app` character-profile/alias use-case test 1/1;
+terminal Character profile/custom-metadata unit test 1/1; production empty-cast
+Character authoring PTY 1/1, which exercises create, field navigation, editing
+and persistence of full name, preferred name, alias, physical description
+and background through Save/Quit/reopen. `cargo fmt --all -- --check`,
+`python3 -m py_compile apps/terminal/tests/character_workspace_pty.py`, and
+strict Clippy for `story-app` and terminal all targets passed. Human
+acceptance remains pending. Existing #121 profile, association, role, Gender,
+custom category, relationships, search and three-pane flows are retained.

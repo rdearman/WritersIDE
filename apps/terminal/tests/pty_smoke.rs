@@ -44,8 +44,11 @@ fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() 
         "Insert inherits its selected role group"
     );
     let mara_record = reopened.get_character(mara.id).unwrap();
-    assert_eq!(mara_record.full_name, "Mara Vale");
+    assert_eq!(mara_record.full_name, "Mara Vale (canonical)");
     assert_eq!(mara_record.preferred_name, "Mara");
+    assert_eq!(mara_record.aliases, vec!["The Mapmaker"]);
+    assert_eq!(mara_record.description, "Grey eyes and a sea-worn coat");
+    assert_eq!(mara_record.background, "Raised in the tidal gardens");
     let ilyra = characters
         .iter()
         .find(|character| character.name == "Ilyra Sen")

@@ -31,6 +31,29 @@ scene-linked Character Reference menu-navigation workflow; that exact test
 then passed alone and in the full sequential rerun. This targeted gate is not
 a substitute for T4. Human acceptance of Alpha 208 findings remains pending.
 
+### Alpha 208 character dossier fields — current implementation increment
+
+The reported missing basic dossier information was partly a presentation
+gap: canonical name, aliases, description, background, secrets and conflict
+fields already existed in the shared Character model, but the Characters
+inspector exposed only a subset. The inspector now displays and edits full
+name, preferred name, aliases/nicknames, Gender, public mask, goals,
+motivations, vulnerability, moral boundary, primary plotline, physical
+description, background, secrets, internal/external conflict and notes.
+Aliases use a one-per-line editor backed by the existing alias collection,
+with trimmed case-insensitive duplicate rejection. Age, pronouns,
+pronunciation, initials, occupation and personality remain author-defined
+fields managed through the existing custom metadata service; the inspector
+now tells the author this directly. No parallel character schema was added.
+
+Focused evidence: the `story-app` character profile/alias use-case test passes
+1/1; terminal shared custom-metadata/profile unit test passes 1/1; the
+production empty-cast Character authoring PTY passes 1/1 and now edits full
+name, preferred name, aliases, physical description and background through
+the visible profile, then quits, reopens and verifies exact persisted values.
+`cargo fmt --all -- --check`, Python harness syntax and strict Clippy for
+`story-app`/terminal all targets pass. Human acceptance remains pending.
+
 ## Historical UAT baseline — Alpha 208
 
 Packaged exact pushed revision `c0fc2ce9fcefaa3fd071603daf36e23c6291305e`

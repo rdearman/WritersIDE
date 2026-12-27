@@ -6981,6 +6981,27 @@ impl WriterApp {
         character.aliases.remove(index);
         self.update_character(&character)
     }
+    pub fn set_character_aliases(&mut self, id: CharacterId, aliases: &[String]) -> Result<()> {
+        let mut character = self.get_character(id)?;
+        let mut normalized = Vec::with_capacity(aliases.len());
+        for alias in aliases {
+            let alias = alias.trim();
+            if alias.is_empty() {
+                continue;
+            }
+            if normalized
+                .iter()
+                .any(|existing: &String| existing.eq_ignore_ascii_case(alias))
+            {
+                return Err(AppError::Domain(format!(
+                    "character aliases must be unique; ‘{alias}’ appears more than once"
+                )));
+            }
+            normalized.push(alias.to_owned());
+        }
+        character.aliases = normalized;
+        self.update_character(&character)
+    }
     pub fn create_location(&mut self, name: &str) -> Result<LocationId> {
         let id = LocationId::new();
         self.store.add_location(id, name)?;
@@ -16054,6 +16075,15 @@ unexpected_prose = "must not be silently discarded"
             .unwrap();
         app.add_character_alias(id, "The Cartographer").unwrap();
         assert!(app.add_character_alias(id, "the cartographer").is_err());
+        app.set_character_aliases(
+            id,
+            &["  The Cartographer  ".into(), "Mapmaker".into(), "".into()],
+        )
+        .unwrap();
+        assert!(
+            app.set_character_aliases(id, &["Mara".into(), " mara ".into()])
+                .is_err()
+        );
         app.remove_character_alias(id, "THE CARTOGRAPHER").unwrap();
         assert!(app.remove_character_alias(id, "unknown").is_err());
         assert!(app.set_character_field(id, "unknown", "value").is_err());
@@ -16062,7 +16092,7 @@ unexpected_prose = "must not be silently discarded"
         assert_eq!(character.goals, "Find the atlas");
         assert_eq!(character.role, "walk_on");
         assert_eq!(character.primary_plotline_id, Some(plotline));
-        assert!(character.aliases.is_empty());
+        assert_eq!(character.aliases, vec!["Mapmaker"]);
         drop(app);
         let app = WriterApp::open_project(dir.path().join("Novel")).unwrap();
         assert_eq!(app.get_character(id).unwrap(), character);

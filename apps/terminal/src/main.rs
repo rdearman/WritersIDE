@@ -1817,6 +1817,28 @@ enum CharacterChoiceField {
     Gender,
 }
 
+const CHARACTER_PROFILE_FIELD_COUNT: usize = 18;
+const CHARACTER_PROFILE_FIELD_LABELS: [&str; CHARACTER_PROFILE_FIELD_COUNT] = [
+    "Full name:",
+    "Preferred name:",
+    "Gender:",
+    "Role:",
+    "Custom metadata:",
+    "Aliases / nicknames:",
+    "Public mask:",
+    "Goals:",
+    "Motivations:",
+    "Vulnerability / leverage:",
+    "Moral boundary:",
+    "Primary plotline:",
+    "Physical description:",
+    "Background:",
+    "Secrets:",
+    "Internal conflict:",
+    "External conflict:",
+    "Notes:",
+];
+
 const MENU_CATEGORIES: [&str; 14] = [
     "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish", "Tools", "Help",
     "Outline", "Research", "Buffer", "Analysis",
@@ -33516,11 +33538,11 @@ impl AppState {
         }
         let character = character_workspace_selected_id(self, pane, self.selected)
             .ok_or("select a character first")?;
-        if field == 1 {
+        if field == 3 {
             self.open_character_choice_picker(character, CharacterChoiceField::Role)?;
             return Ok(());
         }
-        if field == 9 {
+        if field == 11 {
             self.open_character_choice_picker(character, CharacterChoiceField::PrimaryPlotline)?;
             return Ok(());
         }
@@ -33528,19 +33550,30 @@ impl AppState {
             self.open_character_choice_picker(character, CharacterChoiceField::Gender)?;
             return Ok(());
         }
-        if field == 3 {
+        if field == 4 {
             self.open_outline_item_custom_metadata_picker();
+            self.message = "Character Custom Metadata · use fields for age, pronouns, pronunciation, initials, occupation or personality · Enter edits or adds".into();
             return Ok(());
         }
         let record = self.app.get_character(character)?;
         let (label, value) = match field {
-            0 => ("Preferred name", record.preferred_name),
-            4 => ("Public mask", record.public_mask),
-            5 => ("Goals", record.goals),
-            6 => ("Motivations", record.motivations),
-            7 => ("Vulnerability / leverage", record.vulnerability),
-            8 => ("Moral boundary", record.moral_boundary),
-            10 => ("Notes", record.notes),
+            0 => ("Full name", record.full_name),
+            1 => ("Preferred name", record.preferred_name),
+            5 => (
+                "Aliases / nicknames · one per line",
+                record.aliases.join("\n"),
+            ),
+            6 => ("Public mask", record.public_mask),
+            7 => ("Goals", record.goals),
+            8 => ("Motivations", record.motivations),
+            9 => ("Vulnerability / leverage", record.vulnerability),
+            10 => ("Moral boundary", record.moral_boundary),
+            12 => ("Physical description", record.description),
+            13 => ("Background", record.background),
+            14 => ("Secrets", record.secrets),
+            15 => ("Internal conflict", record.internal_conflict),
+            16 => ("External conflict", record.external_conflict),
+            17 => ("Notes", record.notes),
             _ => {
                 self.message = "Select a character profile field".into();
                 return Ok(());
@@ -33611,17 +33644,28 @@ impl AppState {
             self.app.set_character_relationship(&relationship)?;
         } else {
             let character = character_to_restore.expect("profile path has a selected character");
-            let field = match field {
-                0 => "preferred_name",
-                4 => "public_mask",
-                5 => "goals",
-                6 => "motivations",
-                7 => "vulnerability",
-                8 => "moral_boundary",
-                10 => "notes",
-                _ => return Ok(()),
-            };
-            self.app.set_character_field(character, field, value)?;
+            if field == 5 {
+                let aliases = value.lines().map(str::to_owned).collect::<Vec<_>>();
+                self.app.set_character_aliases(character, &aliases)?;
+            } else {
+                let field = match field {
+                    0 => "full_name",
+                    1 => "preferred_name",
+                    6 => "public_mask",
+                    7 => "goals",
+                    8 => "motivations",
+                    9 => "vulnerability",
+                    10 => "moral_boundary",
+                    12 => "description",
+                    13 => "background",
+                    14 => "secrets",
+                    15 => "internal_conflict",
+                    16 => "external_conflict",
+                    17 => "notes",
+                    _ => return Ok(()),
+                };
+                self.app.set_character_field(character, field, value)?;
+            }
         }
         self.refresh()?;
         if let Some(character) = character_to_restore {
@@ -33775,8 +33819,8 @@ impl AppState {
         if let Some(pane) = self.focused_registered_pane_mut() {
             pane.outline_detail_focused = true;
             pane.outline_detail_field = match picker.field {
-                CharacterChoiceField::Role => 1,
-                CharacterChoiceField::PrimaryPlotline => 9,
+                CharacterChoiceField::Role => 3,
+                CharacterChoiceField::PrimaryPlotline => 11,
                 CharacterChoiceField::Gender => 2,
             };
         }
@@ -52351,20 +52395,7 @@ fn character_profile_scroll_offset(
     visible_lines: usize,
     width: u16,
 ) -> u16 {
-    const FIELD_LABELS: [&str; 11] = [
-        "Preferred name:",
-        "Role:",
-        "Gender:",
-        "Custom metadata:",
-        "Public mask:",
-        "Goals:",
-        "Motivations:",
-        "Vulnerability / leverage:",
-        "Moral boundary:",
-        "Primary plotline:",
-        "Notes:",
-    ];
-    let Some(label) = FIELD_LABELS.get(selected_field) else {
+    let Some(label) = CHARACTER_PROFILE_FIELD_LABELS.get(selected_field) else {
         return 0;
     };
     let lines = detail.lines().collect::<Vec<_>>();
@@ -70223,19 +70254,29 @@ fn character_workspace_detail_for_pane(
                 .join(" · ")
         })
         .unwrap_or_else(|_| "Unavailable".to_owned());
-    format!(
-        "{} · {}\n\nProfile · Tab to focus fields · ↑/↓ select · Enter edit · Esc return\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{} directional relationship(s)\nAssociated scenes: {}\n\nCharacters menu: New Character · Edit Selected Character · Character Relationship Matrix · Browse Scenes",
-        character.preferred_name,
-        character_role_label(&character.id, &s.app),
-        field(0, "Preferred name", &character.preferred_name),
-        field(
-            1,
-            "Role",
-            character_role_label(&character.id, &s.app).as_str()
+    let associated_scenes = if scenes.is_empty() {
+        "None".into()
+    } else {
+        scenes.join(", ")
+    };
+    [
+        format!(
+            "{} · {}",
+            character.preferred_name,
+            character_role_label(&character.id, &s.app)
         ),
+        String::new(),
+        "Profile · Tab to focus fields · ↑/↓ select · Enter edit · Esc return".into(),
+        field(0, "Full name", &character.full_name),
+        field(1, "Preferred name", &character.preferred_name),
         field(2, "Gender", if gender.is_empty() { "—" } else { &gender }),
         field(
             3,
+            "Role",
+            character_role_label(&character.id, &s.app).as_str()
+        ),
+        field(
+            4,
             "Custom metadata",
             if show_custom_values {
                 &custom_fields
@@ -70243,28 +70284,53 @@ fn character_workspace_detail_for_pane(
                 "Enter to view or edit"
             },
         ),
-        field(4, "Public mask", empty_as_dash(&character.public_mask)),
-        field(5, "Goals", empty_as_dash(&character.goals)),
-        field(6, "Motivations", empty_as_dash(&character.motivations)),
         field(
-            7,
+            5,
+            "Aliases / nicknames",
+            if character.aliases.is_empty() {
+                "—".into()
+            } else {
+                character.aliases.join(" · ")
+            }
+            .as_str(),
+        ),
+        field(6, "Public mask", empty_as_dash(&character.public_mask)),
+        field(7, "Goals", empty_as_dash(&character.goals)),
+        field(8, "Motivations", empty_as_dash(&character.motivations)),
+        field(
+            9,
             "Vulnerability / leverage",
             empty_as_dash(&character.vulnerability)
         ),
         field(
-            8,
+            10,
             "Moral boundary",
             empty_as_dash(&character.moral_boundary)
         ),
-        field(9, "Primary plotline", &plotline),
-        field(10, "Notes", empty_as_dash(&character.notes)),
-        relations.len(),
-        if scenes.is_empty() {
-            "None".into()
-        } else {
-            scenes.join(", ")
-        }
-    )
+        field(11, "Primary plotline", &plotline),
+        field(
+            12,
+            "Physical description",
+            empty_as_dash(&character.description)
+        ),
+        field(13, "Background", empty_as_dash(&character.background)),
+        field(14, "Secrets", empty_as_dash(&character.secrets)),
+        field(
+            15,
+            "Internal conflict",
+            empty_as_dash(&character.internal_conflict)
+        ),
+        field(
+            16,
+            "External conflict",
+            empty_as_dash(&character.external_conflict)
+        ),
+        field(17, "Notes", empty_as_dash(&character.notes)),
+        format!("{} directional relationship(s)", relations.len()),
+        format!("Associated scenes: {associated_scenes}"),
+        "Characters menu: New Character · Edit Selected Character · Character Relationship Matrix · Browse Scenes".into(),
+    ]
+    .join("\n")
 }
 
 fn empty_as_dash(value: &str) -> &str {
@@ -77091,7 +77157,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 let count = if pane.source_key == "workspace:character-matrix" {
                     6
                 } else {
-                    11
+                    CHARACTER_PROFILE_FIELD_COUNT
                 };
                 pane.outline_detail_field =
                     pane.outline_detail_field.saturating_sub(1).min(count - 1);
@@ -77106,7 +77172,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 let count = if pane.source_key == "workspace:character-matrix" {
                     6
                 } else {
-                    11
+                    CHARACTER_PROFILE_FIELD_COUNT
                 };
                 pane.outline_detail_field = (pane.outline_detail_field + 1).min(count - 1);
             }
@@ -99431,7 +99497,7 @@ mod tests {
         let pane = state.focused_registered_pane_mut().unwrap();
         pane.selected = selected;
         pane.outline_detail_focused = true;
-        pane.outline_detail_field = 3;
+        pane.outline_detail_field = 4;
         state.selected = selected;
         assert_eq!(
             state.selected_custom_metadata_owner(),

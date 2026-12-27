@@ -175,7 +175,7 @@ try:
     wait("Character gender set to Female", "Gender: Female")
     # The choice dialogue returns to the focused inspector. Move to Role,
     # edit it, then edit the long-text Goals field.
-    send(b"\x1b[A\r")
+    send(b"\x1b[B\r")
     wait("Character role")
     send(b"\r")  # Major
     send(b"\x1b[B" * 4 + b"\r")  # Goals
@@ -202,7 +202,7 @@ try:
     create_character("Orin Hale")
     # Edit the second character's dossier through the same Tab/arrow/Enter UI.
     send(b"\t")
-    send(b"\x1b[B" * 10 + b"\r")  # Notes
+    send(b"\x1b[B" * 17 + b"\r")  # Notes
     wait("Notes")
     send(b"Keeps the harbour")
     send(b"\r")
@@ -324,10 +324,26 @@ try:
     # Name. The list uses the preferred display name; persistence keeps both.
     send(b"\t\x1b[B\t")  # Return to cast list, select Mara, focus dossier.
     wait("Mara Vale")
-    send(b"\r")
+    send(b"\r")  # Full name is independently editable from the preferred name.
+    wait("Full name")
+    send(b"\x01Mara Vale (canonical)\x13")
+    wait("Mara Vale (canonical)")
+    send(b"\x1b[B\r")
     wait("Preferred name")
     send(b"\x01Mara\x13")  # Replace the preferred display name and save.
     wait("Mara · Supporting")
+    send(b"\x1b[B" * 4 + b"\r")  # Aliases / nicknames.
+    wait("Aliases / nicknames")
+    send(b"\x01The Mapmaker\x13")
+    wait("The Mapmaker")
+    send(b"\x1b[B" * 7 + b"\r")  # Physical description.
+    wait("Physical description")
+    send(b"\x01Grey eyes and a sea-worn coat\x13")
+    wait("Grey eyes and a sea-worn coat")
+    send(b"\x1b[B\r")  # Background.
+    wait("Background")
+    send(b"\x01Raised in the tidal gardens\x13")
+    wait("Raised in the tidal gardens")
 
     status = save_and_quit()
     if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
