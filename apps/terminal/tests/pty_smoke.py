@@ -1019,6 +1019,25 @@ def main():
         visible = "".join("".join(rows).split())
         return all(marker.decode("utf-8").replace(" ", "") in visible for marker in markers)
 
+    def type_text_and_wait_for_field(text, field_label, start=0, timeout=2.0):
+        """Type like a person at the terminal and acknowledge each rendered character.
+
+        One PTY write containing a whole field can outrun the production event
+        loop during a long serial regression run. Feeding characters separately
+        and waiting for each visible update exercises real key dispatch without
+        weakening the field-content assertions.
+        """
+        typed = ""
+        for character in text:
+            typed += character
+            os.write(master, character.encode("utf-8"))
+            marker = (field_label + typed).encode("utf-8")
+            if not wait_for_screen_fragments((marker,), start, timeout=timeout):
+                raise AssertionError(
+                    f"typed text was not rendered in {field_label!r}: {typed!r}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+
     def wait_for_any_screen_fragment(markers, timeout=5.0):
         """Return the currently visible choice without waiting for absent options."""
         deadline = time.monotonic() + timeout
@@ -15819,10 +15838,13 @@ def main():
             os.write(master, b"\t")  # replacement is editable before any search runs
             if not wait_for_screen_fragments((b"Replace with: \xe2\x96\x8f",), search_start, timeout=3.0):
                 raise AssertionError("the empty replacement field did not show its insertion caret")
-            os.write(master, b"fox")
+            type_text_and_wait_for_field("fox", "Replace with: ", search_start)
             if not wait_for_screen_fragments((b"Replace with: fox\xe2\x96\x8f",), search_start, timeout=3.0):
                 raise AssertionError("typing before a search did not update the replacement field")
-            os.write(master, b"\tcat")  # move to Find, then enter the search term
+            os.write(master, b"\t")  # move to Find, then enter the search term
+            if not wait_for_screen_fragments((b"Find: ",), search_start, timeout=3.0):
+                raise AssertionError("Tab did not return focus to the Find field")
+            type_text_and_wait_for_field("cat", "Find: ", search_start)
             if not wait_for_screen_fragments((b"Find: cat\xe2\x96\x8f",), search_start, timeout=3.0):
                 raise AssertionError("Tab did not focus Find and place its caret after typed text")
             os.write(master, b"\x1b")  # close without searching or modifying the manuscript
@@ -15946,15 +15968,11 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), case_word_start, timeout=3.0):
                 raise AssertionError("Find and Replace did not open for case/whole-word verification")
-            os.write(master, b"cat")
-            if not wait_for_screen_fragments((b"Find: cat",), case_word_start, timeout=2.0):
-                raise AssertionError("case/whole-word query was not rendered before replacement entry")
+            type_text_and_wait_for_field("cat", "Find: ", case_word_start)
             os.write(master, b"\t")
             if not wait_for_screen_fragments((b"Replace with: ",), case_word_start, timeout=2.0):
                 raise AssertionError("Find and Replace did not focus its replacement field")
-            os.write(master, b"DOG")
-            if not wait_for_screen_fragments((b"Replace with: DOG",), case_word_start, timeout=2.0):
-                raise AssertionError("replacement text was not rendered before changing options")
+            type_text_and_wait_for_field("DOG", "Replace with: ", case_word_start)
             os.write(master, b"\x1bc")  # Case-insensitive.
             if not wait_for_screen_fragments((b"Case-sensitive matching: [ ]",), case_word_start, timeout=2.0):
                 raise AssertionError("Alt+C did not toggle case sensitivity in the dialog")
@@ -15998,7 +16016,12 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), undo_start, timeout=3.0):
                 raise AssertionError("Find and Replace did not open for Replace All undo verification")
-            os.write(master, b"cat\tfox\r")
+            type_text_and_wait_for_field("cat", "Find: ", undo_start)
+            os.write(master, b"\t")
+            if not wait_for_screen_fragments((b"Replace with: ",), undo_start, timeout=3.0):
+                raise AssertionError("Replace All did not focus the replacement field")
+            type_text_and_wait_for_field("fox", "Replace with: ", undo_start)
+            os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Match 1/2", b"The cat waits. The cat sleeps.", b"The fox waits. The fox sleeps."),
                 undo_start,
@@ -16096,7 +16119,12 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), review_start, timeout=3.0):
                 raise AssertionError("Find and Replace did not open for occurrence review")
-            os.write(master, b"cat\tfox\r")  # Find, replacement, then preview.
+            type_text_and_wait_for_field("cat", "Find: ", review_start)
+            os.write(master, b"\t")
+            if not wait_for_screen_fragments((b"Replace with: ",), review_start, timeout=3.0):
+                raise AssertionError("Find and Replace review did not focus the replacement field")
+            type_text_and_wait_for_field("fox", "Replace with: ", review_start)
+            os.write(master, b"\r")  # Preview after both rendered fields are complete.
             if not wait_for_screen_fragments(
                 (b"Match 1/3", b"current occurrence highlighted"), review_start, timeout=3.0
             ):
@@ -16187,7 +16215,18 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Find: ", b"Replace with:"), regex_start, timeout=3.0):
                 raise AssertionError("Find and Replace did not open for regex replacement")
-            os.write(master, b"(cat)\x1bt\x1bt\t[$1]\r")  # Regex mode, capture replacement preview.
+            os.write(master, b"\x1bt")  # Normal -> Wildcard.
+            if not wait_for_screen_fragments((b"Wildcard",), regex_start, timeout=2.0):
+                raise AssertionError("Find and Replace did not enter Wildcard mode")
+            os.write(master, b"\x1bt")  # Wildcard -> Regex.
+            if not wait_for_screen_fragments((b"Regex",), regex_start, timeout=2.0):
+                raise AssertionError("Find and Replace did not enter Regex mode")
+            type_text_and_wait_for_field("(cat)", "Find: ", regex_start)
+            os.write(master, b"\t")
+            if not wait_for_screen_fragments((b"Replace with: ",), regex_start, timeout=2.0):
+                raise AssertionError("Regex mode did not focus the replacement field")
+            type_text_and_wait_for_field("[$1]", "Replace with: ", regex_start)
+            os.write(master, b"\r")  # Preview the capture replacement.
             if not wait_for_screen_fragments(
                 (b"Match 1/1", b"Original", b"The cat waits.", b"The [cat] waits."),
                 regex_start,
