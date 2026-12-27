@@ -1264,6 +1264,30 @@ def main():
         rows = terminal_snapshot(output, screen_rows, screen_columns)
         return matches_title(rows)
 
+    def dismiss_startup_welcome_if_present(timeout=5.0):
+        """Dismiss the first-run panel once it is actually rendered.
+
+        A short fixed startup probe can miss the asynchronously rendered
+        welcome panel. Later steps then send authoring keys to the modal and
+        report misleading pane or command failures. Observe the current
+        reconstructed screen and dismiss only the visible panel.
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            if any("Welcome to Writer's IDE" in row for row in rows):
+                os.write(master, b"\x1b")
+                if not wait_for_screen_absence(b"Welcome to Writer's IDE", timeout=3.0):
+                    raise AssertionError(
+                        "Escape did not dismiss the visible startup welcome panel; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                return True
+            if any(re.search(r"Pane [1-4] · .*?(?:Editor|Outline)", row) for row in rows):
+                return False
+            read_for(0.1)
+        return False
+
     def move_outline_selection_until(predicate, direction, attempts=180):
         """Navigate by rendered row labels, not fixture-specific row offsets."""
         key = b"\x1b[A" if direction == "up" else b"\x1b[B"
@@ -1404,7 +1428,12 @@ def main():
             select_visible_menu_item("Show Outline Tree")
             os.write(master, b"\r")
             if not wait_for_workspace_title("Outline", timeout=3.0):
-                raise AssertionError("View > Show Outline Tree did not restore the tree presentation")
+                raise AssertionError(
+                    "View > Show Outline Tree did not restore the tree presentation; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "\noutput tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
             return
         open_global_menu_category("View")
         active = wait_for_any_screen_fragment(
@@ -1832,8 +1861,7 @@ def main():
         if grammar_unfocused_outline or grammar_shared_origin or grammar_nested_origin or grammar_delete_line_above:
             set_size(master, 50, 180)
             screen_rows, screen_columns = 50, 180
-            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
-                os.write(master, b"\x1b")
+            dismiss_startup_welcome_if_present()
             show_outline_tree_presentation()
             if not move_outline_selection_until(
                 lambda row: "Arrival" in row, "down"
@@ -1928,7 +1956,7 @@ def main():
                 if not wait_for_screen_absence(b"Preamble.", timeout=2.0):
                     raise AssertionError("the preceding line remained after the selection deletion")
                 os.write(master, b"\x13")
-                if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
+                if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                     raise AssertionError("the line deletion was not saved before reanchoring")
                 os.write(master, b"\x1c3a")
                 if not wait_for_pane_fragments(1, ("They are ready."), timeout=5.0):
@@ -1936,7 +1964,7 @@ def main():
                         "Grammar applied its stale finding at the wrong location or failed to re-anchor"
                     )
                 os.write(master, b"\x13")
-                if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
+                if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                     raise AssertionError("the re-anchored Grammar correction was not saved")
                 os.write(master, b"\x1b")
                 if not wait_for_focused_pane(1, ("Editor", "They are ready."), timeout=3.0):
@@ -7414,6 +7442,7 @@ def main():
             return
 
         if split_workspace_switch:
+            dismiss_startup_welcome_if_present()
             if not wait_for_workspace_title("Editor", timeout=0.25):
                 show_outline_tree_presentation()
                 os.write(master, b"\r")
@@ -8275,8 +8304,7 @@ def main():
             return
 
         if desktop_paste:
-            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
-                os.write(master, b"\x1b")
+            dismiss_startup_welcome_if_present()
             if not wait_for_workspace_title("Editor", timeout=5.0):
                 raise AssertionError("desktop-paste fixture did not open in the manuscript editor")
             # This is the bracketed-paste protocol emitted by terminal desktop
@@ -8306,8 +8334,19 @@ def main():
                 output, "italic", 3, "Italic after bracketed desktop paste with fallback content"
             )
             os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"[SAVED]",), timeout=4.0):
-                raise AssertionError("desktop-pasted manuscript text did not save")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
+                raise AssertionError(
+                    "desktop-pasted manuscript text did not save; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "\noutput tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            current_screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "buffers UNSAVED" in current_screen:
+                raise AssertionError(
+                    "Save confirmed but the pasted manuscript buffer is still dirty: "
+                    + repr(current_screen)
+                )
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -15169,15 +15208,19 @@ def main():
             return
 
         if editor_preferences_dialog:
-            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
-                os.write(master, b"\x1b")
+            dismiss_startup_welcome_if_present()
             if not wait_for_workspace_title("Editor", timeout=0.2):
                 if wait_for_workspace_title("Outline", timeout=3.0):
                     if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
                         raise AssertionError("the Opening manuscript document was not selectable")
                     os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=5.0):
-                    raise AssertionError("project did not open its manuscript editor")
+                    raise AssertionError(
+                        "project did not open its manuscript editor; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                        + "\noutput tail: "
+                        + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                    )
             open_global_menu_category("Tools")
             select_visible_menu_item("Editor Preferences")
             os.write(master, b"\r")
@@ -17041,7 +17084,12 @@ def main():
                     menu_start,
                     timeout=3.0,
                 ):
-                    raise AssertionError("the view containing the custom column was not saved")
+                    raise AssertionError(
+                        "the view containing the custom column was not saved; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                        + "\noutput tail: "
+                        + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                    )
                 menu_start = open_named_menu("Outline")
                 select_visible_menu_item("Configure Outliner Columns…")
                 os.write(master, b"\r" + b"\x1b[B" * 7 + b" ")

@@ -11525,9 +11525,26 @@ fn a_split_pane_keeps_the_full_interactive_outline_and_independent_editor_view()
         .arg("split-workspace-switch")
         .output()
         .expect("run the split workspace author workflow through the Linux PTY");
+    let failure_context = if result.status.success() {
+        String::new()
+    } else {
+        let persisted_scenes = WriterApp::open_project(&project)
+            .and_then(|reopened| reopened.list_scenes(false))
+            .map(|scenes| {
+                scenes
+                    .into_iter()
+                    .map(|scene| scene.scene.title)
+                    .collect::<Vec<_>>()
+            })
+            .map_or_else(
+                |error| format!("unavailable: {error}"),
+                |scenes| format!("{scenes:?}"),
+            );
+        format!("\npersisted Scene rows after failed interaction: {persisted_scenes:?}")
+    };
     assert!(
         result.status.success(),
-        "split workspace PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        "split workspace PTY workflow failed{failure_context}\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
