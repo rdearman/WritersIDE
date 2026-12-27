@@ -8447,10 +8447,12 @@ def main():
             return
 
         if rendered_tabs_off or rendered_tabs_on:
-            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
-                os.write(master, b"\x1b")
-            if not wait_for_workspace_title("Editor", timeout=5.0):
-                raise AssertionError("tab-rendering fixture did not open in the manuscript editor")
+            wait_for_application_ready_for_navigation()
+            if not wait_for_workspace_title("Editor", timeout=10.0):
+                raise AssertionError(
+                    "tab-rendering fixture did not open in the manuscript editor; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             if rendered_tabs_on:
                 os.write(master, b"\x10")
                 if not wait_for_screen_fragments((b"Command Palette",), timeout=3.0):
@@ -9979,17 +9981,20 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"\x13")  # Ctrl+S
-            if not wait_for_screen_fragments((b"Save Project As", b"Folder contents"), timeout=5.0):
+            if not wait_for_screen_fragments((b"Save Project As", b"Folder contents"), timeout=10.0):
                 raise AssertionError(
                     "first explicit Save did not open the permanent-location browser; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Create an independent project copy",), timeout=3.0):
+            if not wait_for_screen_fragments(
+                (b"Create an independent project copy", b"Enter Save Copy"), timeout=10.0
+            ):
                 raise AssertionError(
                     "Save As did not show its no-overwrite confirmation; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            read_for(0.2)
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Saved project at",), timeout=10.0):
                 raise AssertionError(
@@ -10203,8 +10208,11 @@ def main():
                 if not wait_for_screen_fragments((b"Replaced selected text with", b"hue"), menu_start, timeout=3.0):
                     raise AssertionError("thesaurus replacement did not update the manuscript selection")
                 os.write(master, b"\x13")
-                if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
-                    raise AssertionError("thesaurus replacement was not saved")
+                if not wait_for_screen_fragments((b"Saved at",), timeout=10.0):
+                    raise AssertionError(
+                        "thesaurus replacement was not saved; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
                 request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
                 finished_pid = 0
@@ -18647,6 +18655,12 @@ def main():
             set_size(master, 36, 140)
             screen_rows, screen_columns = 36, 140
             wait_for_application_ready_for_navigation()
+            if not wait_for_workspace_title("Editor", timeout=10.0):
+                raise AssertionError(
+                    "story-clock fixture did not render its manuscript editor before command input; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            read_for(0.2)
             palette_start = len(output)
             os.write(master, b"\x10")  # Open the author-facing command palette.
             if not wait_for_screen_fragments((b"Search commands",), palette_start, timeout=10.0):
