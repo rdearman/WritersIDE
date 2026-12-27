@@ -6544,13 +6544,33 @@ def main():
                 raise AssertionError("reopened manuscript pane lost its return-point prose")
             if not wait_for_pane_fragments(
                 2,
-                ("Neris Vale", "Gender: Female", "company=", "House Orin"),
+                ("Neris Vale", "Gender: Female"),
                 timeout=2.0,
             ):
                 raise AssertionError(
                     "reopened Characters pane lost the saved dossier; pane: "
                     + repr(current_pane_text(2))
                     + "; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            # The expanded dossier may place custom values below the initial
+            # viewport. Select the actual Custom Metadata field so the
+            # production pane scrolls its complete wrapped value into view.
+            os.write(master, b"\x1c2")
+            if not wait_for_focused_pane(2, ("Characters",), timeout=3.0):
+                raise AssertionError("the restored Characters pane could not receive focus")
+            os.write(master, b"\t" + b"\x1b[B" * 4)
+            if not wait_for_pane_fragments(2, ("company=House Orin",), timeout=3.0):
+                raise AssertionError(
+                    "the persisted custom dossier value was not visible after selecting its field; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1c1")
+            if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
+                raise AssertionError("the manuscript pane could not regain focus")
+            if not wait_for_pane_fragments(2, ("company=House Orin",), timeout=3.0):
+                raise AssertionError(
+                    "the selected custom dossier field stopped rendering after focus moved away; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             if not wait_for_pane_fragments(3, ("Synopsis", "Scene One"), timeout=2.0):
@@ -6738,9 +6758,15 @@ def main():
                     "new character was not selected in Pane 2; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"\t\x1b[B\r")
+            # The dossier now exposes Full name, Preferred name and Gender
+            # before Role. Follow the rendered inspector order rather than
+            # the pre-dossier-extension field index.
+            os.write(master, b"\t" + b"\x1b[B" * 3 + b"\r")
             if not wait_for_screen_fragments((b"Character role",), timeout=3.0):
-                raise AssertionError("the role field did not open its choice dialogue")
+                raise AssertionError(
+                    "the visible Role field did not open its choice dialogue after navigating the current dossier order; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\r")
             read_for(0.25)
             os.write(master, b"\x1b[B" * 4 + b"\r")
@@ -6759,8 +6785,10 @@ def main():
             # store and field dialogue as the Outliner. Select its custom
             # metadata row, assign a categorical value, and verify it is
             # immediately visible before leaving the pane.
-            # From Goals, move directly to the first-class Gender row.
-            os.write(master, b"\x1b[A" * 3 + b"\r")
+            # From Goals, move directly to the first-class Gender row. The
+            # current dossier order places Custom Metadata, Aliases and Role
+            # between Gender and Goals.
+            os.write(master, b"\x1b[A" * 5 + b"\r")
             if not wait_for_screen_fragments(
                 (b"Character gender", b"Male", b"Female", b"Other", b"Clear value"), timeout=3.0
             ):
@@ -6781,7 +6809,8 @@ def main():
                     "the active Gender dossier field was not visible after saving; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"\x1b[B\r")
+            # Move from Gender past Role to Custom Metadata.
+            os.write(master, b"\x1b[B" * 2 + b"\r")
             if not wait_for_screen_fragments((b"Custom Metadata", b"company:"), timeout=3.0):
                 raise AssertionError(
                     "the character profile did not open its custom metadata fields; screen: "

@@ -1818,6 +1818,7 @@ enum CharacterChoiceField {
 }
 
 const CHARACTER_PROFILE_FIELD_COUNT: usize = 18;
+const CHARACTER_PROFILE_CUSTOM_METADATA_FIELD: usize = 4;
 const CHARACTER_PROFILE_FIELD_LABELS: [&str; CHARACTER_PROFILE_FIELD_COUNT] = [
     "Full name:",
     "Preferred name:",
@@ -52464,8 +52465,12 @@ fn character_profile_scroll_offset(
         .iter()
         .map(|line| UnicodeWidthStr::width(*line).max(1).div_ceil(line_width))
         .sum::<usize>();
+    let selected_rows = UnicodeWidthStr::width(lines[target])
+        .max(1)
+        .div_ceil(line_width);
     preceding_rows
-        .saturating_sub(visible_lines.saturating_sub(1))
+        .saturating_add(selected_rows)
+        .saturating_sub(visible_lines)
         .min(u16::MAX as usize) as u16
 }
 
@@ -73255,7 +73260,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.restore_character_selection(character);
                         if let Some(pane) = s.focused_registered_pane_mut() {
                             pane.outline_detail_focused = true;
-                            pane.outline_detail_field = 3;
+                            pane.outline_detail_field = CHARACTER_PROFILE_CUSTOM_METADATA_FIELD;
                         }
                     }
                     s.message = format!("{} saved", definition.name);
@@ -99751,6 +99756,35 @@ mod tests {
             gender_value, None,
             "Clear value persists an actually blank field"
         );
+    }
+
+    #[test]
+    fn character_profile_scroll_keeps_wrapped_selected_metadata_visible() {
+        let detail = concat!(
+            "Full name: Neris Vale\n",
+            "Preferred name: Neris Vale\n",
+            "Gender: Female\n",
+            "Role: Supporting\n",
+            "Custom metadata: Gender=Female · company=House Orin\n",
+        );
+        let visible_lines = 6;
+        let width = 20;
+        let lines = detail.lines().collect::<Vec<_>>();
+        let preceding_rows = lines[..4]
+            .iter()
+            .map(|line| UnicodeWidthStr::width(*line).max(1).div_ceil(width))
+            .sum::<usize>();
+        let selected_rows = UnicodeWidthStr::width(lines[4]).max(1).div_ceil(width);
+
+        let offset = usize::from(character_profile_scroll_offset(
+            detail,
+            CHARACTER_PROFILE_CUSTOM_METADATA_FIELD,
+            visible_lines,
+            width as u16,
+        ));
+
+        assert!(offset <= preceding_rows);
+        assert!(preceding_rows + selected_rows <= offset + visible_lines);
     }
 
     #[test]
