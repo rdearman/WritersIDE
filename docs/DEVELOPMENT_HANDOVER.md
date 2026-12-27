@@ -18,15 +18,34 @@ authoring PTY, formatting and strict affected-crate Clippy passed; human
 acceptance is pending.
 
 The pushed follow-up `ef36edd124525e8b75cc65c070f2235749d2d2e4` hardens
-discard cleanup for temporary projects. Startup cleanup now removes an exact discarded project from Recent
-Projects before deleting its data, rejects unsafe staging paths/markers, and
-retains recoverable data if recent-history persistence fails. The production
-Recent Projects confirmation PTY now checks the persisted history, and focused
-unit tests cover successful cleanup and failure preservation. Verification is
-currently limited to those focused tests, terminal Clippy, formatting and
-diff checks; no full critical gate or T4 has run on this follow-up. The
-author-owned `plugins/character-generator/` working tree is untouched and must
-not be staged.
+discard cleanup for temporary projects. Startup cleanup removes an exact
+discarded project from Recent Projects before deleting its data, rejects
+unsafe staging paths/markers, and retains recoverable data if recent-history
+persistence fails. The production Recent Projects confirmation PTY checks the
+persisted history; focused unit tests cover successful cleanup and failure
+preservation.
+
+The next pushed source is `da3a732759ca90c4ed870b15470a52f63e7f95c3`. Its
+production three-pane Character workflow exposed stale field-position
+assumptions after dossier expansion and a real scroll defect: selecting Custom
+Metadata restored the old Role row, while a wrapped custom value could be
+clipped from the narrow pane. The PTY now navigates the visible field order and
+checks that the full custom value remains visible after pane focus changes.
+The application restores the Custom Metadata row and scrolls the entire
+selected wrapped row into view. Focused scroll unit passes 1/1; complete
+three-pane Character/Scene Metadata production workflow passes 1/1 (66.82 s).
+Strict terminal Clippy, formatting, Python syntax and scoped diff checks pass.
+The complete critical production gate passes 36/36, zero failed and zero
+ignored on `da3a7327`; log: `/tmp/wide-critical-da3a7327.log`.
+
+The only complete T4 result still applies to `875feef0`, not these newer
+commits: it failed with 1,420 workspace passes/4 ignored and 252 production
+PTY passes/13 failures/1 ignored. Three are explicitly deferred B34 recursive
+Scene tests; the other ten passed their individual serial reruns but remain
+unclassified suite-context failures. No T4 pass or human acceptance is
+claimed on `da3a7327`. The author-owned
+`plugins/character-generator/` working tree remains untouched and must not be
+staged.
 
 Outstanding high-priority human checks include the repeated discard/resume
 project identity report (#126), Spell Check source-follow/highlight lifecycle,

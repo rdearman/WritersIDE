@@ -14,6 +14,18 @@ Focused checks pass: the two unit tests, the production Recent Projects PTY
 follow-up is not yet a complete critical-gate or T4 qualification, and human
 acceptance of #126 remains open.
 
+On `da3a732759ca90c4ed870b15470a52f63e7f95c3`, the three-pane Character
+journey uncovered and corrected a custom-metadata presentation regression: the
+custom-field editor restored the obsolete Role field index, and the narrow
+profile pane clipped wrapped metadata. Selection now returns to the actual
+Custom Metadata row and its wrapped content is brought into view. The focused
+scroll unit passes 1/1 and the complete three-pane authoring production PTY
+passes 1/1 (66.82 s); formatting, Python syntax and strict terminal Clippy
+pass. The complete critical production gate passes 36/36 (0 failed, 0
+ignored), log `/tmp/wide-critical-da3a7327.log`. Human acceptance remains
+pending. The full T4 result is still failed on older exact source `875feef0`;
+it has not been rerun on `da3a7327`.
+
 ## Current qualification checkpoint — 27 December 2026
 
 The latest committed source is `875feef0f31ebd762db7d0ce3206d2c873790a94`
