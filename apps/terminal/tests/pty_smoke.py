@@ -9135,8 +9135,19 @@ def main():
                 (b"Project close cancelled", b"Current Scene"), timeout=3.0
             ):
                 raise AssertionError("Cancel Close did not retain the current project")
+            # Cancel retires an asynchronous backup transition as well as its
+            # modal prompt. Let that completed state redraw before opening a
+            # fresh menu so the retry key cannot overlap the previous modal's
+            # final event-loop cycle.
+            read_for(0.3)
             os.write(master, b"\x1b[21~")
+            if not wait_for_screen_fragments((b"Close Project",), timeout=3.0):
+                raise AssertionError("the File menu did not reopen after cancelling Close")
             select_visible_menu_item("Close Project")
+            # `select_visible_menu_item` confirms the highlighted row. Keep a
+            # separate poll boundary after the preceding Escape/menu change
+            # before dispatching this P0 retry command.
+            read_for(0.2)
             os.write(master, b"\r")
             if not wait_for_screen_fragments(failure_choice, timeout=5.0):
                 raise AssertionError(

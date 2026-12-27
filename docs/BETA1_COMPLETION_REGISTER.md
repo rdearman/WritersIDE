@@ -1659,3 +1659,20 @@ routes and the tmux prerequisite.
 Targeted Spell Check production PTY currently exercises first and second
 highlighted findings and Escape cleanup successfully. Human acceptance remains
 open; no claim is made that this reproduces every Alpha 208 host/pane layout.
+
+## Package-gate backup-close synchronization — 27 December 2026
+
+The first Alpha 209 packaging attempt stopped before publication. Its 36-case
+critical production gate passed the first two P0 backup-exit workflows, then
+`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`
+timed out while reopening File → Close Project after Cancel Close. The app
+screen still showed the menu, and the diagnostic trace recorded the first
+close command but not a second Enter dispatch. On a serial exact-case rerun,
+the workflow passed (1/1, 6.65 s); the trace showed Cancel, a second close
+command, explicit Close Anyway, and clean start-screen transition. The PTY
+now waits for the cancelled modal state and a fresh menu render, then polls
+after the selected row settles before sending the retry. This is classified
+as a test synchronization defect candidate, not a confirmed application fix.
+The failed package did not publish or advance retention. Rerun the full
+critical gate through the safe packager against the next pushed revision;
+retain Alpha 208 as the last published fallback until then.

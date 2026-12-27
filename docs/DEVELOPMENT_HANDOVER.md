@@ -11061,3 +11061,25 @@ retained character/profile requirements and the remaining Beta 1 register,
 then produce a coherent UAT package at a pushed checkpoint. Do not run T4
 until known targeted issues are resolved and retained functionality is
 substantially complete. Preserve all author-owned plugin and UAT data.
+
+## Alpha 209 packaging gate stopped safely — 27 December 2026
+
+The safe packager fetched and built exact `d3a6eaa122154e239a259fd88c413006253bf2b9`
+in an isolated worktree, then stopped at case 3 of its 36-workflow critical
+gate. The first two backup-exit PTYs passed. The close-backup Cancel/retry PTY
+timed out with the File menu visible; trace recorded only the first menu
+dispatch. Packaging correctly refused publication and retention did not
+advance. The temporary staging directory was removed by the packager; captured
+failure evidence is `/tmp/wide-alpha209-close-backup-rerun1.log` plus the
+failure details from the build session.
+
+The exact workflow then passed alone on current source after the PTY added
+render synchronization after Cancel Close and before retry Enter
+(`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`,
+1/1, 6.65 s; `/tmp/wide-alpha209-close-backup-rerun2.log`). The classification
+is an intermittent test input/render synchronization issue candidate, not a
+confirmed application correction. The package gate has not yet passed as a
+complete 36-workflow sequence on this fix. Next: format/syntax/diff checks,
+commit and push this harness-only correction, then retry the safe package
+build, which will rerun the full critical gate before publication. No Alpha
+209 bundle was published; Alpha 208 remains the last available fallback.
