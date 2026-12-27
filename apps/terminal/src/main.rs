@@ -79,11 +79,26 @@ const MAX_OSC52_PAYLOAD_BYTES: usize = 100 * 1024;
 const CHALLENGE_SUCCESS_IDLE_GRACE: Duration = Duration::from_millis(500);
 
 fn terminal_clipboard_sequence(text: &str) -> Option<String> {
+    terminal_clipboard_sequence_for(text, std::env::var_os("TMUX").is_some())
+}
+
+fn terminal_clipboard_sequence_for(text: &str, inside_tmux: bool) -> Option<String> {
     let encoded = STANDARD.encode(text.as_bytes());
     if encoded.len() > MAX_OSC52_PAYLOAD_BYTES {
         return None;
     }
-    Some(format!("\x1b]52;c;{encoded}\x07"))
+    let osc = format!("\x1b]52;c;{encoded}\x07");
+    if inside_tmux {
+        // tmux filters terminal control sequences emitted by applications.
+        // Its passthrough wrapper requires each ESC in the inner sequence to
+        // be doubled and the complete OSC to be terminated with DCS ST.
+        Some(format!(
+            "\x1bPtmux;{}\x1b\\",
+            osc.replace('\x1b', "\x1b\x1b")
+        ))
+    } else {
+        Some(osc)
+    }
 }
 
 fn manual_save_confirmation() -> String {
@@ -119667,11 +119682,19 @@ mod tests {
             Some("* Research note\n\nA copied paragraph stays external.")
         );
         assert_eq!(
-            terminal_clipboard_sequence("A ✓"),
+            terminal_clipboard_sequence_for("A ✓", false),
             Some("\x1b]52;c;QSDinJM=\x07".into())
         );
+        assert_eq!(
+            terminal_clipboard_sequence_for("A ✓", true),
+            Some("\x1bPtmux;\x1b\x1b]52;c;QSDinJM=\x07\x1b\\".into())
+        );
         assert!(
-            terminal_clipboard_sequence(&"x".repeat(MAX_OSC52_PAYLOAD_BYTES * 3 / 4 + 1)).is_none()
+            terminal_clipboard_sequence_for(
+                &"x".repeat(MAX_OSC52_PAYLOAD_BYTES * 3 / 4 + 1),
+                false
+            )
+            .is_none()
         );
         handle(
             &mut state,

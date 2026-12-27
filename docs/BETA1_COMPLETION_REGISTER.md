@@ -1637,3 +1637,25 @@ journey does not explain the author's repeated real-project observation;
 human acceptance is open. It is added to the critical P0 regression list.
 The 35-case pass above predates this addition; a full run of the expanded
 36-case gate is pending.
+
+## External text authoring and tmux OSC 52 — #126 — 27 December 2026
+
+File → New External Text File creates an unnamed Scratch buffer and opens the
+existing safe Save Buffer As flow. File → Export Current Scene saves the
+focused Scene to a new Markdown file outside the project; it refuses overwrite
+and does not switch or mutate the source buffer. Targeted production PTYs
+verify create/edit/Ctrl+S and export/overwrite refusal with persisted checks.
+Committed and pushed as `a01d6046`; human acceptance remains pending.
+
+WIDE's internal Ctrl+C/Ctrl+V cross-pane clipboard is independent of host
+clipboard access. When `TMUX` is present, OSC 52 copy output now uses the tmux
+DCS passthrough envelope. Exact-sequence unit coverage and a production PTY
+with a tmux environment pass. This still depends on tmux allowing passthrough
+and the outer terminal allowing OSC 52. The author must retest Windows Terminal
+over SSH; synthetic Linux PTY evidence cannot establish host policy or key
+interception. The author guide documents internal versus terminal clipboard
+routes and the tmux prerequisite.
+
+Targeted Spell Check production PTY currently exercises first and second
+highlighted findings and Escape cleanup successfully. Human acceptance remains
+open; no claim is made that this reproduces every Alpha 208 host/pane layout.

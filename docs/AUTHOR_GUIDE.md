@@ -88,6 +88,20 @@ focus the pane that should hold it and choose **File → Open Text File**. You
 can select and copy reference text; editing commands do not change the
 external file.
 
+### Copy and paste between panes and terminals
+
+WIDE's manuscript **Ctrl+C** and **Ctrl+V** copy and paste through WIDE's
+internal clipboard, so they work between WIDE panes. Copying also asks the
+terminal to update its host clipboard using OSC 52. In tmux, that terminal
+clipboard request is wrapped for tmux passthrough; tmux must permit passthrough
+(`set -g allow-passthrough on`) and the terminal must permit OSC 52 clipboard
+writes. If the terminal intercepts a key, use **Edit → Copy** or **Edit →
+Paste**. To paste text from the desktop/host clipboard into WIDE, use the
+terminal's paste action, commonly **Shift+Insert**; it arrives as a terminal
+paste event. WIDE cannot force a terminal or SSH client to grant clipboard
+access, so test the host-terminal path separately from WIDE's internal
+cross-pane clipboard.
+
 To inspect planning information beside a manuscript, open a scene in an
 Editor pane, then choose **View → Open Scene Metadata Pane**. The linked
 inspector follows the scene shown by the focused manuscript pane. Its fields

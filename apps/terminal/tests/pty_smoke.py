@@ -263,6 +263,7 @@ def main():
     binary, project, isolated_home, *modes = sys.argv[1:]
     create_fiction = modes == ["create-fiction"]
     create_fiction_paste = modes == ["create-fiction-paste"]
+    clipboard_tmux_only = modes == ["clipboard-tmux-only"]
     create_nonfiction = modes == ["create-nonfiction"]
     locked_project = modes == ["locked-project"]
     continue_fiction = modes == ["continue-fiction"]
@@ -1748,6 +1749,43 @@ def main():
         return False
 
     try:
+        if clipboard_tmux_only:
+            dismiss_startup_welcome_if_present()
+            if wait_for_workspace_title("Outline", timeout=4.0):
+                if not move_outline_selection_until(
+                    lambda row: "Clipboard Sample" in row, "down"
+                ):
+                    raise AssertionError("the pre-created clipboard sample Scene was not selectable")
+                os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=4.0):
+                raise AssertionError(
+                    "the pre-created clipboard sample did not open for editing; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            copy_start = len(output)
+            os.write(master, b"\x01\x03")  # Ctrl+A, then WIDE's application Copy.
+            osc52 = b"\x1b]52;c;" + base64.b64encode(b"clipboard sample") + b"\x07"
+            expected = b"\x1bPtmux;" + osc52.replace(b"\x1b", b"\x1b\x1b") + b"\x1b\\"
+            copy_deadline = time.monotonic() + 3.0
+            while expected not in output[copy_start:] and time.monotonic() < copy_deadline:
+                read_for(0.1)
+            if expected not in output[copy_start:]:
+                raise AssertionError(
+                    "WIDE Copy did not emit tmux-wrapped OSC 52; "
+                    f"screen={terminal_snapshot(output, 24, 80)!r}; tail={output[-600:]!r}"
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("tmux clipboard PTY did not exit cleanly")
+            print("PTY tmux clipboard passed: selected manuscript text emitted through wrapped OSC 52.")
+            return
+
         if character_custom_group:
             set_size(master, 42, 140)
             screen_rows, screen_columns = 42, 140
@@ -19990,11 +20028,12 @@ def main():
             if create_fiction_paste:
                 copy_start = len(output)
                 os.write(master, b"\x01\x03")  # Ctrl+A, then application Copy.
-                expected_osc52 = (
+                osc52 = (
                     b"\x1b]52;c;"
                     + base64.b64encode(b"First passage.")
                     + b"\x07"
                 )
+                expected_osc52 = osc52
                 copy_deadline = time.monotonic() + 3.0
                 while expected_osc52 not in output[copy_start:] and time.monotonic() < copy_deadline:
                     read_for(0.1)

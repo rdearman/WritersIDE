@@ -11026,3 +11026,38 @@ and background through Save/Quit/reopen. `cargo fmt --all -- --check`,
 strict Clippy for `story-app` and terminal all targets passed. Human
 acceptance remains pending. Existing #121 profile, association, role, Gender,
 custom category, relationships, search and three-pane flows are retained.
+
+## Current continuation — external text workflow and SSH/tmux clipboard — 27 December 2026
+
+Pushed application milestone `a01d6046` adds File → New External Text File
+and File → Export Current Scene. The first reuses the existing safe Save
+Buffer As flow. The second writes only to a new Markdown destination outside
+the project, using a synced temporary file and no-clobber publication. Focused
+production PTYs verify file content, Ctrl+S, refusal to overwrite, and that
+exporting leaves the open project Scene unchanged. Menu/registry unit tests,
+formatting, strict terminal Clippy, Python syntax and scoped diff checks pass.
+The exact two new PTYs pass individually. Human acceptance remains open.
+
+Follow-up for #126: WIDE's internal Ctrl+C/Ctrl+V is the cross-pane path;
+copying a selection also sends OSC 52 for the terminal host clipboard. When
+running under tmux, that request now uses tmux's DCS passthrough encoding.
+Focused production PTY checks the exact wrapped sequence while still running
+the real author copy flow. Tmux must have passthrough enabled, and Windows
+Terminal/SSH must allow OSC 52. Host clipboard paste arrives separately as a
+terminal paste event (often Shift+Insert). This environment cannot prove the
+author's Windows Terminal SSH configuration, so #126 remains open for human
+retest. `docs/AUTHOR_GUIDE.md` now distinguishes those routes and prerequisites.
+
+The current-source production Spell Check PTY was also rerun: it follows two
+different findings with yellow source highlights, retains review focus, and
+clears the transient source highlight on Escape (1/1, 9.10 s). This is
+automated evidence only, not closure of the author's Alpha 208 acceptance gate.
+
+Next: run the deterministic OSC 52 unit and tmux-wrapped clipboard PTY, then
+the plain OSC 52 clipboard PTY and core terminal lint/format checks. Commit and
+push the coherent clipboard change, update #126, then continue the backlog:
+verify the exact human-reported project-resume case, inspect outstanding
+retained character/profile requirements and the remaining Beta 1 register,
+then produce a coherent UAT package at a pushed checkpoint. Do not run T4
+until known targeted issues are resolved and retained functionality is
+substantially complete. Preserve all author-owned plugin and UAT data.
