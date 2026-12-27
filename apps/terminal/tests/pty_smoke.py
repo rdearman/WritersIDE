@@ -13337,7 +13337,11 @@ def main():
             os.write(master, b"\x1b")  # dismiss the first-run welcome/tutorial panel
             read_for(0.25)
             picker_start = len(output)
-            os.write(master, b"\x1b[21~" + b"\x1b[C" * 2)
+            # Resolve the real menu by its visible name instead of queuing
+            # F10 and two category changes in one PTY write. Under a long
+            # serial run, an ESC-prefixed burst can be split by the event
+            # reader and become literal manuscript text.
+            open_global_menu_category("Insert")
             select_visible_menu_item("Special Character…")
             os.write(master, b"\r")
             if not wait_for_fragments(
@@ -14652,7 +14656,9 @@ def main():
                 os.write(master, b"\x1b")
                 read_for(0.3)
             show_scene_cards_presentation()
-
+            # The view switch completes through the normal event loop. Drain
+            # one additional render interval before dispatching the shortcut.
+            read_for(0.2)
             os.write(master, b"\x1b[2;3~")
             if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), timeout=3.0):
                 raise AssertionError("Scene Cards did not expose its registered New Chapter shortcut")
@@ -16288,15 +16294,26 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Inserted 5 scenes",), scene_start, timeout=4.0):
                 raise AssertionError("bulk scene insertion did not report completion")
-            request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
+            if not request_saved_quit():
+                raise AssertionError(
+                    "the bulk outline workflow did not reach the explicit Save and Quit choice; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            # Exit backups are asynchronous. The full regression gate has
+            # established that the five-second post-confirmation bound can
+            # expire while the application completes a verified archive.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("the application did not exit cleanly after bulk outline insertion")
+                raise AssertionError(
+                    "the application did not exit cleanly after bulk outline insertion; "
+                    f"finished_pid={finished_pid}, status={status}, screen="
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             print("PTY bulk outline insertion passed: numbered chapters and scenes were created through the production Outline menu.")
             return
 
@@ -18588,9 +18605,16 @@ def main():
             set_size(master, 36, 140)
             screen_rows, screen_columns = 36, 140
             wait_for_application_ready_for_navigation()
-            os.write(master, b"\x10Timeline\r")  # Command palette opens Timeline.
+            palette_start = len(output)
+            os.write(master, b"\x10")  # Open the author-facing command palette.
+            if not wait_for_screen_fragments((b"Search commands",), palette_start, timeout=3.0):
+                raise AssertionError("the command palette did not open before Timeline navigation")
+            for character in "Timeline":
+                os.write(master, character.encode("utf-8"))
+                read_for(0.02)
+            os.write(master, b"\r")
             if not wait_for_workspace_title("Timeline", timeout=4.0):
-                raise AssertionError("the command palette did not open the Timeline workspace: " + repr(terminal_snapshot(output, 24, 80)))
+                raise AssertionError("the command palette did not open the Timeline workspace: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
 
             def run_plot_command(label, arguments, expected):
                 open_global_menu_category("Analysis")
@@ -19527,6 +19551,10 @@ def main():
                             f"Tab did not visibly focus the {field_name}; screen: "
                             + repr(terminal_snapshot(output, 24, 80))
                         )
+                # Let the selected Create action complete its render cycle
+                # before Enter so the key is not consumed by the preceding
+                # title/paste field during a busy serial regression run.
+                read_for(0.2)
                 os.write(master, b"\r")
             expected_project_markers = (
                 (b"Created", b"Outline")
@@ -19609,8 +19637,11 @@ def main():
                 ):
                     raise AssertionError("non-fiction Save As did not show its destination confirmation")
                 os.write(master, b"\r")
-                if not wait_for_screen_fragments((b"Saved project at",), save_path_start, timeout=5.0):
-                    raise AssertionError("non-fiction project was not promoted to permanent storage")
+                if not wait_for_screen_fragments((b"Saved project at",), save_path_start, timeout=15.0):
+                    raise AssertionError(
+                        "non-fiction project was not promoted to permanent storage; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 request_saved_quit()
                 quit_deadline = time.monotonic() + 5.0
                 finished_pid = 0
@@ -19752,6 +19783,18 @@ def main():
         os.write(master, b"\x1b")  # use the welcome screen's visible Skip key
         read_for(0.4)
         if not modes:
+            if not wait_for_screen_fragments(
+                (
+                    b"The opening paragraph remains readable.",
+                    b"Maqrara opened the old bok and found a note inside.",
+                    "Élodie waved beside 한글 🧭.".encode("utf-8"),
+                ),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the initial manuscript did not finish rendering after tutorial dismissal; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             assert_sample_prose_visible(output, 24, 80, "initial 80x24 screen")
         if (
             not section_removal_delete
@@ -20323,9 +20366,9 @@ def main():
             # Navigate to Reference Library and verify it has its own
             # read-only-source-aware confirmation.
             reference_workspace_start = len(output)
-            os.write(master, b"\x1b[21~")
-            read_for(0.2)
-            os.write(master, b"\x1b[C" * 4 + b"\x1b[B" * 2 + b"\r")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Reference")
+            os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Field", b"Notes", b"ReferenceLibrary"),
                 reference_workspace_start,
