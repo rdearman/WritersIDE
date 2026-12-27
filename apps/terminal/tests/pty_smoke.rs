@@ -2645,7 +2645,7 @@ fn selectable_book_root_builds_a_mixed_hierarchy_through_the_production_pty() {
         String::from_utf8_lossy(&result.stderr)
     );
 
-    let reopened = WriterApp::open_project(&project).unwrap();
+    let mut reopened = WriterApp::open_project(&project).unwrap();
     let nodes = reopened.list_structural_nodes().unwrap();
     let section = nodes
         .iter()
@@ -2670,11 +2670,27 @@ fn selectable_book_root_builds_a_mixed_hierarchy_through_the_production_pty() {
     assert_eq!(book_scene.chapter_id, None);
     assert_eq!(book_scene.position, Some(0));
     assert_eq!(chapter_scene.chapter_id, Some(chapter.id));
+    let (_, book_hash) = reopened.load_scene_text(book_scene.scene.id).unwrap();
+    reopened
+        .save_scene_text(book_scene.scene.id, Some(&book_hash), "BOOK-ROOT-PROSE")
+        .unwrap();
+    let (_, chapter_hash) = reopened.load_scene_text(chapter_scene.scene.id).unwrap();
+    reopened
+        .save_scene_text(
+            chapter_scene.scene.id,
+            Some(&chapter_hash),
+            "CHAPTER-CHILD-PROSE",
+        )
+        .unwrap();
     let markdown = reopened
         .compile_artifact(story_document::CompileFormat::Markdown, false)
         .unwrap();
     let manuscript = String::from_utf8(markdown.bytes).unwrap();
-    assert!(manuscript.find("Book Opening").unwrap() < manuscript.find("Chapter Opening").unwrap());
+    assert!(
+        manuscript.find("BOOK-ROOT-PROSE").unwrap()
+            < manuscript.find("CHAPTER-CHILD-PROSE").unwrap(),
+        "compilation must preserve Book-level content before descendant content"
+    );
 }
 
 #[cfg(target_os = "linux")]

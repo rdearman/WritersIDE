@@ -1512,11 +1512,21 @@ def main():
             if menu_left < 0:
                 menu_left = title.rfind("╔", 0, title_position)
             menu_left = max(menu_left, 0)
+            menu_right = title.find("┐", title_position)
+            if menu_right < 0:
+                menu_right = title.find("╗", title_position)
+            if menu_right < 0:
+                menu_right = len(title)
             for row in rows[title_row + 1:]:
-                marker = row.find("▸ ", menu_left)
+                # Bound parsing to the dropdown itself. In split layouts an
+                # unfocused pane can contain its own selected ▸ row to the
+                # right or below the menu and must not be mistaken for the
+                # menu selection.
+                segment = row[menu_left:menu_right]
+                marker = segment.find("▸ ")
                 if marker >= 0:
-                    end = row.find("│", marker + len("▸ "))
-                    return row[marker + len("▸ "):end if end >= 0 else None].strip()
+                    end = segment.find("│", marker + len("▸ "))
+                    return segment[marker + len("▸ "):end if end >= 0 else None].strip()
             return None
 
         for _ in range(64):
@@ -1539,13 +1549,20 @@ def main():
             # Acknowledge each navigation key from the rendered selection
             # before sending another. A fixed sleep allowed queued Down keys to
             # outlive the target selection and activate a different command.
-            deadline = time.monotonic() + 1.0
+            # A full-suite failure captured the requested menu selection in
+            # the final screen snapshot just after this one-second deadline.
+            # Keep the visible acknowledgement requirement, but allow the
+            # production terminal a modest additional redraw interval.
+            deadline = time.monotonic() + 2.0
             while time.monotonic() < deadline:
                 read_for(0.05)
                 following = selected_menu_item()
                 if following is not None and following != selected:
                     break
             else:
+                following = selected_menu_item()
+                if following is not None and following != selected:
+                    continue
                 raise AssertionError(
                     f"menu selection did not advance after Down toward {label!r}; "
                     f"selected was {selected!r}; screen: "
@@ -1558,11 +1575,36 @@ def main():
             + repr(terminal_snapshot(output, screen_rows, screen_columns))
         )
 
+    def select_visible_panel_item(label):
+        """Select a row in a HelpPanel and acknowledge each rendered move."""
+        for _ in range(64):
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            target = next((row for row in rows if label in row), None)
+            if target is not None:
+                label_start = target.find(label)
+                selected_marker = target.find("›")
+                if 0 <= selected_marker < label_start:
+                    return
+            os.write(master, b"\x1b[B")
+            read_for(0.12)
+        raise AssertionError(
+            f"panel item {label!r} did not become selected; screen: "
+            + repr(terminal_snapshot(output, screen_rows, screen_columns))
+        )
+
     def wait_for_application_ready_for_navigation():
         """Do not send menu keys until the production PTY has rendered state."""
         marker = wait_for_any_screen_fragment(
             (b"Welcome to Writer's IDE", b"Project:"), timeout=10.0
         )
+        # The tutorial workflow calls this after it has already entered and
+        # verified the sample Editor. Its tutorial status panel can temporarily
+        # replace the normal project footer, so the active pane title is the
+        # correct visible readiness signal at that point.
+        if marker is None and tutorial_navigation and wait_for_any_screen_fragment(
+            (b"Pane 1 ", "Tutorial ·".encode("utf-8")), timeout=1.0
+        ):
+            return
         if marker is None:
             raise AssertionError(
                 "the production terminal did not render Welcome or project status before menu input; "
@@ -9159,6 +9201,8 @@ def main():
                 raise AssertionError(
                     "the author-facing command palette did not confirm the named snapshot; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
+                    + "; raw terminal tail: "
+                    + repr(output[-2400:])
                 )
 
             if revision_unsaved:
@@ -16791,8 +16835,11 @@ def main():
                     timeout=3.0,
                 ):
                     raise AssertionError("the custom field was not available as a named Outliner column")
-                # Four introductory rows precede eleven standard columns.
-                os.write(master, b"\x1b[B" * 15)
+                # Navigate by the visible option name; chronology added more
+                # standard columns after the original fixed row offset was
+                # written. The assertion below still verifies the rendered
+                # selection, not only that the command was dispatched.
+                select_visible_panel_item("Story priority (custom field)")
                 if not wait_for_screen_fragments(
                     ("› [ ] Story priority (custom field)".encode("utf-8"),),
                     menu_start,
@@ -19221,15 +19268,32 @@ def main():
             if not wait_for_screen_fragments((b"Publication Profiles", "Edit · markdown".encode("utf-8")), profile_start, timeout=4.0):
                 raise AssertionError("the publication profile chooser did not open from Publish")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments(("Edit Publication Profile · markdown".encode("utf-8"), b"Section headings: Show"), profile_start, timeout=4.0):
-                raise AssertionError("named publication heading controls did not open")
-            os.write(master, b"\r")  # Section headings: Show -> Hide
+            if not wait_for_screen_fragments(("Edit Publication Profile · markdown".encode("utf-8"), b"Section headings: Hide"), profile_start, timeout=4.0):
+                raise AssertionError("named publication heading controls did not open with the approved hidden Section default")
+            # Verify that the independent heading control toggles while
+            # restoring the approved Beta default (Sections hidden).
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Section headings: Show",), profile_start, timeout=3.0):
+                raise AssertionError("the profile could not show Section headings on override")
+            os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Section headings: Hide",), profile_start, timeout=3.0):
-                raise AssertionError("the profile could not hide Section headings")
-            os.write(master, b"\x1b[B\x1b[B\r")  # Scene headings: Show -> Hide
+                raise AssertionError("the profile could not restore hidden Section headings")
+            os.write(master, b"\x1b[B")  # Chapter headings default to visible.
+            if not wait_for_screen_fragments((b"Chapter headings: Show",), profile_start, timeout=3.0):
+                raise AssertionError("new profiles did not retain the approved visible Chapter default")
+            os.write(master, b"\x1b[B")  # Scene headings default to hidden.
             if not wait_for_screen_fragments((b"Scene headings: Hide",), profile_start, timeout=3.0):
-                raise AssertionError("the profile could not hide Scene headings")
-            os.write(master, b"\x1b[B\r")  # Contents page: Omit -> Include
+                raise AssertionError("new profiles did not retain the approved hidden Scene default")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Scene headings: Show",), profile_start, timeout=3.0):
+                raise AssertionError("the profile could not show Scene headings on override")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Scene headings: Hide",), profile_start, timeout=3.0):
+                raise AssertionError("the profile could not restore hidden Scene headings")
+            os.write(master, b"\x1b[B")  # Contents page: Omit -> Include.
+            if not wait_for_screen_fragments((b"Contents page: Omit",), profile_start, timeout=3.0):
+                raise AssertionError("the profile did not expose independent contents-page inclusion")
+            os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Contents page: Include",), profile_start, timeout=3.0):
                 raise AssertionError("the profile could not enable its contents page")
             os.write(master, b"\x1b\x1b")  # profile list, then close it
