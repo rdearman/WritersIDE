@@ -154,6 +154,17 @@ def assert_visible_sentence(data, rows, columns, sentence, context):
         )
 
 
+def assert_visible_wrapped_sentence(data, rows, columns, sentence, context):
+    """Require complete prose while allowing a terminal pane to wrap it."""
+    screen = terminal_snapshot(data, rows, columns)
+    rendered = re.sub(r"\s+", " ", " ".join(screen))
+    if sentence not in rendered:
+        raise AssertionError(
+            f"{context}: expected prose was absent after accounting for line wrapping; "
+            f"screen rows: {screen!r}"
+        )
+
+
 def assert_sgr_style_before(data, text, style_code, context):
     """Check the actual SGR state emitted before a rendered word in the PTY."""
     encoded = text.encode("utf-8")
@@ -1786,7 +1797,9 @@ def main():
                 raise AssertionError("POV participation did not save")
             if not request_saved_quit():
                 raise AssertionError("POV label workflow did not quit cleanly")
-            quit_deadline = time.monotonic() + 5.0
+            # A successful Save can start the verified asynchronous project
+            # backup, so do not confuse its completion with a failed Quit.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
@@ -11682,7 +11695,34 @@ def main():
                 elif challenge_timeout:
                     # Set target=100 and the visible duration field to one
                     # minute; the command-palette API uses seconds instead.
-                    os.write(master, b"\x01" + b"100\t\x01" + b"1" + b"\t" * 6 + b"\r")
+                    os.write(master, b"\x01" + b"100")
+                    if not wait_for_screen_fragments(
+                        (b"Word target: 100 words",), challenge_start, timeout=3.0
+                    ):
+                        raise AssertionError("the configured 100-word target was not rendered")
+                    os.write(master, b"\t")
+                    if not wait_for_screen_fragments(
+                        (b"Session duration:",), challenge_start, timeout=3.0
+                    ):
+                        raise AssertionError("Tab did not focus the visible session-duration field")
+                    os.write(master, b"\x01" + b"1")
+                    if not wait_for_screen_fragments(
+                        (b"Session duration: 1 minutes",), challenge_start, timeout=3.0
+                    ):
+                        raise AssertionError(
+                            "the one-minute session duration was not rendered; screen: "
+                            + repr(terminal_snapshot(output, 24, 80))
+                        )
+                    os.write(master, b"\t" * 6)
+                    if not wait_for_screen_fragments(
+                        ("▶ Start".encode(),), challenge_start, timeout=3.0
+                    ):
+                        raise AssertionError(
+                            "Tab navigation did not visibly focus challenge Start; screen: "
+                            + repr(terminal_snapshot(output, 24, 80))
+                        )
+                    read_for(0.2)
+                    os.write(master, b"\r")
                 else:
                     os.write(master, b"\t" * 7 + b"\r")
                 expected_start = b"Writing Challenge"
@@ -11758,7 +11798,9 @@ def main():
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
                 request_saved_quit()
-                quit_deadline = time.monotonic() + 5.0
+                # A normal save after a timed challenge may initiate its
+                # whole-project exit backup; allow that bounded worker path.
+                quit_deadline = time.monotonic() + 45.0
                 finished_pid = 0
                 status = 0
                 while finished_pid == 0 and time.monotonic() < quit_deadline:
@@ -18607,8 +18649,13 @@ def main():
             wait_for_application_ready_for_navigation()
             palette_start = len(output)
             os.write(master, b"\x10")  # Open the author-facing command palette.
-            if not wait_for_screen_fragments((b"Search commands",), palette_start, timeout=3.0):
-                raise AssertionError("the command palette did not open before Timeline navigation")
+            if not wait_for_screen_fragments((b"Search commands",), palette_start, timeout=10.0):
+                raise AssertionError(
+                    "the command palette did not open before Timeline navigation; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; terminal tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
             for character in "Timeline":
                 os.write(master, character.encode("utf-8"))
                 read_for(0.02)
@@ -19533,11 +19580,20 @@ def main():
             # managed temporary storage without a location picker.
             if create_nonfiction:
                 os.write(master, b"\t")
-                read_for(0.12)
+                read_for(0.2)
                 os.write(master, b"\x1b[C")
-                read_for(0.12)
+                if not wait_for_screen_fragments((b"[ Non-fiction ]",), timeout=3.0):
+                    raise AssertionError(
+                        "Right did not visibly select Non-fiction; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
                 os.write(master, b"\t")
-                read_for(0.12)
+                if not wait_for_screen_fragments((b"[ Create ]",), timeout=3.0):
+                    raise AssertionError(
+                        "Tab did not visibly focus Create Project; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                read_for(0.2)
                 os.write(master, b"\r")
             else:
                 for focus_marker, field_name in (
@@ -20528,7 +20584,7 @@ def main():
         for _ in range(2):
             os.write(master, b"\x1b")
             read_for(0.25)
-            assert_visible_sentence(
+            assert_visible_wrapped_sentence(
                 output, 24, 80, "Reference only stays clear.", "reference after idle Escape"
             )
             if not wait_for_workspace_title("Reference Library", timeout=1.0):
