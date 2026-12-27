@@ -17,8 +17,8 @@ fields in the Characters inspector. Its focused app/terminal tests, production
 authoring PTY, formatting and strict affected-crate Clippy passed; human
 acceptance is pending.
 
-The current uncommitted follow-up hardens discard cleanup for temporary
-projects. Startup cleanup now removes an exact discarded project from Recent
+The pushed follow-up `ef36edd124525e8b75cc65c070f2235749d2d2e4` hardens
+discard cleanup for temporary projects. Startup cleanup now removes an exact discarded project from Recent
 Projects before deleting its data, rejects unsafe staging paths/markers, and
 retains recoverable data if recent-history persistence fails. The production
 Recent Projects confirmation PTY now checks the persisted history, and focused

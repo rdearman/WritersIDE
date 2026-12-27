@@ -3,7 +3,8 @@
 ## Current follow-up — 27 December 2026
 
 After the `ba149127` Character dossier checkpoint, temporary-project discard
-cleanup was tightened so startup cleanup removes a discarded project's exact
+cleanup was tightened in pushed commit `ef36edd124525e8b75cc65c070f2235749d2d2e4`
+so startup cleanup removes a discarded project's exact
 Recent Projects entry before deleting it. If recent-history persistence fails,
 the marked project is retained for recovery. The production Recent Projects
 confirmation test now checks the persisted list after discard; two focused
