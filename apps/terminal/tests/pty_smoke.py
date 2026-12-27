@@ -10971,7 +10971,9 @@ def main():
             if not wait_for_screen_fragments((b"SAVED",), menu_start, timeout=3.0):
                 raise AssertionError("the accepted proofreading correction did not report saved state")
             request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
+            # Proofreading saves manuscript text before the verified project
+            # exit backup; keep that operation inside the test's wait window.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
@@ -18586,7 +18588,9 @@ def main():
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
             request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
+            # Saving these selected-scene associations on quit may schedule
+            # the verified project backup used by other 45-second exit tests.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
@@ -20268,7 +20272,8 @@ def main():
             if not wait_for_screen_fragments((b"External editor version remains on disk.",), timeout=3.0):
                 raise AssertionError("explicit Use Saved Version did not adopt the external version")
             request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
+            # Saving a recovered external conflict also runs verified exit backup.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
