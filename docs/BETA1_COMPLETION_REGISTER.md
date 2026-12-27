@@ -1,5 +1,18 @@
 # Beta 1 completion register
 
+## Current follow-up — 27 December 2026
+
+After the `ba149127` Character dossier checkpoint, temporary-project discard
+cleanup was tightened so startup cleanup removes a discarded project's exact
+Recent Projects entry before deleting it. If recent-history persistence fails,
+the marked project is retained for recovery. The production Recent Projects
+confirmation test now checks the persisted list after discard; two focused
+terminal unit tests cover cleanup success and the persistence-failure path.
+Focused checks pass: the two unit tests, the production Recent Projects PTY
+(1/1), terminal strict Clippy, formatting and scoped diff checks. This
+follow-up is not yet a complete critical-gate or T4 qualification, and human
+acceptance of #126 remains open.
+
 ## Current qualification checkpoint — 27 December 2026
 
 The latest committed source is `875feef0f31ebd762db7d0ce3206d2c873790a94`

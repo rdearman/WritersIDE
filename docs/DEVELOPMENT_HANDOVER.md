@@ -1,5 +1,38 @@
 # Beta 1 development handover — 22 December 2026
 
+## Latest continuation checkpoint — 27 December 2026
+
+The latest pushed implementation before this checkpoint is `ba149127`
+(`feat(characters): expose basic dossier fields in profile`). It followed the
+full T4 run on `875feef0`, which completed but failed: workspace 1,420 passed,
+0 failed, 4 ignored; production PTY 252 passed, 13 failed, 1 ignored. Three
+failures are deferred B34 recursive-Scene cases. The other ten failed only in
+the full run and passed their serial targeted reruns; they remain unresolved
+suite-context-sensitive cases. The 36-workflow critical production gate
+passed on `875feef0`. These results do not qualify `ba149127` or later source.
+
+The character dossier correction on `ba149127` exposes the existing canonical
+name, preferred name, aliases, gender, description, background and narrative
+fields in the Characters inspector. Its focused app/terminal tests, production
+authoring PTY, formatting and strict affected-crate Clippy passed; human
+acceptance is pending.
+
+The current uncommitted follow-up hardens discard cleanup for temporary
+projects. Startup cleanup now removes an exact discarded project from Recent
+Projects before deleting its data, rejects unsafe staging paths/markers, and
+retains recoverable data if recent-history persistence fails. The production
+Recent Projects confirmation PTY now checks the persisted history, and focused
+unit tests cover successful cleanup and failure preservation. Verification is
+currently limited to those focused tests, terminal Clippy, formatting and
+diff checks; no full critical gate or T4 has run on this follow-up. The
+author-owned `plugins/character-generator/` working tree is untouched and must
+not be staged.
+
+Outstanding high-priority human checks include the repeated discard/resume
+project identity report (#126), Spell Check source-follow/highlight lifecycle,
+SSH clipboard interoperability, and the Alpha 208 author workflow. Keep all
+human acceptance gates open until retested by the author.
+
 ## Current implementation — B33 direct conversion history
 
 Commit `c0fc2ce9fcefaa3fd071603daf36e23c6291305e` is pushed. Alpha UAT 208

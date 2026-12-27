@@ -10574,21 +10574,75 @@ fn mark_staged_project_for_discard(path: &Path) -> Result<(), Box<dyn std::error
 }
 
 fn cleanup_staged_project_discards() -> Vec<String> {
-    let Ok(entries) = fs::read_dir(staged_projects_root()) else {
+    cleanup_staged_project_discards_from(&staged_projects_root(), &user_recent_projects_path())
+}
+
+fn cleanup_staged_project_discards_from(root: &Path, recent_projects_path: &Path) -> Vec<String> {
+    let Ok(root_metadata) = fs::symlink_metadata(root) else {
         return Vec::new();
     };
-    entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            (path.is_dir() && path.join(".writers-ide/discard-on-exit").is_file()).then_some(path)
-        })
-        .filter_map(|path| {
-            fs::remove_dir_all(&path)
-                .err()
-                .map(|error| format!("{}: {error}", path.display()))
-        })
-        .collect()
+    if !root_metadata.is_dir() || root_metadata.file_type().is_symlink() {
+        return vec![format!(
+            "WIDE staging location {} is not a safe directory; discarded temporary projects were left untouched",
+            root.display()
+        )];
+    }
+    let Ok(entries) = fs::read_dir(root) else {
+        return vec![format!(
+            "WIDE could not inspect staging location {}; discarded temporary projects were left untouched",
+            root.display()
+        )];
+    };
+    let mut failures = Vec::new();
+    for entry in entries {
+        let Ok(entry) = entry else {
+            failures.push(format!(
+                "WIDE could not inspect an entry in {}; discarded temporary projects were left untouched",
+                root.display()
+            ));
+            continue;
+        };
+        let path = entry.path();
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
+            failures.push(format!(
+                "WIDE could not inspect {}; discarded temporary project was left untouched",
+                path.display()
+            ));
+            continue;
+        };
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            continue;
+        }
+        let marker = path.join(".writers-ide/discard-on-exit");
+        let Ok(marker_metadata) = fs::symlink_metadata(&marker) else {
+            continue;
+        };
+        if !marker_metadata.is_file() || marker_metadata.file_type().is_symlink() {
+            continue;
+        }
+
+        if let Err(error) = forget_recent_project(recent_projects_path, &path) {
+            failures.push(format!(
+                "WIDE could not remove {} from Recent Projects; its discarded project data were left untouched: {error}",
+                path.display()
+            ));
+            continue;
+        }
+        if let Err(error) = fs::remove_dir_all(&path) {
+            let restore = remember_recent_project(recent_projects_path, &path);
+            failures.push(match restore {
+                Ok(()) => format!(
+                    "WIDE removed {} from Recent Projects but could not remove its discarded project data; it remains available for recovery: {error}",
+                    path.display()
+                ),
+                Err(restore_error) => format!(
+                    "WIDE could not remove discarded project data at {} ({error}) or restore its Recent Projects entry ({restore_error})",
+                    path.display()
+                ),
+            });
+        }
+    }
+    failures
 }
 
 fn cleanup_incomplete_staged_projects() -> Vec<String> {
@@ -79818,6 +79872,44 @@ mod tests {
             recent.iter().filter(|path| *path == &projects[7]).count(),
             1
         );
+    }
+
+    #[test]
+    fn staged_discard_cleanup_removes_recent_entry_before_removing_project() {
+        let root = tempfile::tempdir().unwrap();
+        let staging = root.path().join("staging");
+        let project = staging.join(format!("{}-Discarded", uuid::Uuid::new_v4()));
+        let recent_path = root.path().join("prefs/recent-projects.json");
+        fs::create_dir_all(&staging).unwrap();
+        WriterApp::create_project(&project, "Discarded").unwrap();
+        write_staged_project_marker(&project).unwrap();
+        mark_staged_project_for_discard(&project).unwrap();
+        remember_recent_project(&recent_path, &project).unwrap();
+
+        assert!(cleanup_staged_project_discards_from(&staging, &recent_path).is_empty());
+
+        assert!(!project.exists());
+        assert!(load_recent_projects(&recent_path).unwrap().is_empty());
+    }
+
+    #[test]
+    fn staged_discard_cleanup_preserves_project_when_recent_history_cannot_be_updated() {
+        let root = tempfile::tempdir().unwrap();
+        let staging = root.path().join("staging");
+        let project = staging.join(format!("{}-Discarded", uuid::Uuid::new_v4()));
+        let recent_path = root.path().join("prefs/recent-projects.json");
+        fs::create_dir_all(&staging).unwrap();
+        WriterApp::create_project(&project, "Discarded").unwrap();
+        write_staged_project_marker(&project).unwrap();
+        mark_staged_project_for_discard(&project).unwrap();
+        fs::create_dir_all(&recent_path).unwrap();
+
+        let failures = cleanup_staged_project_discards_from(&staging, &recent_path);
+
+        assert_eq!(failures.len(), 1);
+        assert!(failures[0].contains("left untouched"));
+        assert!(project.join("project.toml").is_file());
+        assert!(project.join(".writers-ide/discard-on-exit").is_file());
     }
 
     #[test]

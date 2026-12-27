@@ -3262,6 +3262,7 @@ fn recent_projects_confirmation_routes_the_first_response_through_the_production
             .unwrap();
         target.save_project_state().unwrap();
         drop(target);
+        let project_identity = project.canonicalize().unwrap();
         let result = Command::new("python3")
             .arg(&harness)
             .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
@@ -3281,6 +3282,18 @@ fn recent_projects_confirmation_routes_the_first_response_through_the_production
             assert!(
                 !project.exists(),
                 "discarded temporary project was not retired"
+            );
+            let recent_path = root
+                .path()
+                .join("home/config/writers-ide/recent-projects.json");
+            let recent: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(recent_path).unwrap()).unwrap();
+            let recent_paths = recent["paths"].as_array().unwrap();
+            assert!(
+                !recent_paths.iter().any(|path| {
+                    path.as_str() == Some(project_identity.to_string_lossy().as_ref())
+                }),
+                "discarded temporary project remained in Recent Projects: {recent_paths:?}"
             );
         } else {
             let current = WriterApp::open_project(&project).unwrap();
