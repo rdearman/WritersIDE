@@ -1,6 +1,37 @@
 # Beta 1 completion register
 
-## Current UAT checkpoint — Alpha 208
+## Current qualification checkpoint — 27 December 2026
+
+The latest committed source is `875feef0f31ebd762db7d0ce3206d2c873790a94`
+(`origin/master`). The exact-revision full T4 run completed all required
+workspace and production PTY phases. Workspace crates passed 1,420 tests,
+with 4 ignored. Production PTY completed 266 tests: 252 passed, 13 failed,
+and 1 was ignored. The full T4 therefore **failed**. Its complete output is
+`/tmp/wide-t4-875feef0-loopback.log`.
+
+Three PTY failures exercise B34 recursive Scene behavior, explicitly outside
+Beta 1 acceptance scope: nested Scene outline, nested Scene subtree removal,
+and movement across nested Scene parents. No further implementation is
+authorised for these cases; retain them as separately identified deferred
+failures.
+
+The other ten T4-failed PTYs all passed in serial individual reruns on this
+same source, including editor scroll/resize, editor preferences, collapsed
+branch movement, snapshot, Previous Position, three-pane authoring, bulk POV,
+bulk character participation, Write or Die and populated subtree conversion.
+This classifies them as suite-context-sensitive/unresolved; isolated passes
+do not establish a full-suite pass or prove whether resource pressure, shared
+state or terminal synchronization is responsible. The exact per-test rerun
+log is `/tmp/wide-t4-targeted-reruns.log`.
+
+The expanded 36-workflow critical production regression gate passed 36/36,
+zero failed and zero ignored on this revision, twice run at
+`/tmp/wide-critical-875feef0-rerun.log`. The first attempt stopped at the
+scene-linked Character Reference menu-navigation workflow; that exact test
+then passed alone and in the full sequential rerun. This targeted gate is not
+a substitute for T4. Human acceptance of Alpha 208 findings remains pending.
+
+## Historical UAT baseline — Alpha 208
 
 Packaged exact pushed revision `c0fc2ce9fcefaa3fd071603daf36e23c6291305e`
 at `test-builds/alpha-uat-208-c0fc2ce`; `current-test` points to it. Package

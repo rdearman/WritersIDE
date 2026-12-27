@@ -10872,3 +10872,40 @@ The test is now added to `tools/test_critical_regressions.sh` as a P0 data-
 integrity workflow. The complete 35-case gate result above predates this one
 additional case; the expanded 36-case list has targeted evidence for the new
 case but has not yet been run as a complete gate. Preserve that distinction.
+
+## Alpha 208 attribution and current regression qualification — 27 December 2026
+
+The author's clarification is controlling: all findings recorded in #126
+were observed on Alpha 208, after Alpha 202 was tried first. They are not
+Alpha 202-only findings. Implementations and automated results after that
+package remain distinct from human acceptance.
+
+At exact pushed source `875feef0f31ebd762db7d0ce3206d2c873790a94`, a full T4
+run completed every phase. The workspace passed 1,420 tests (4 ignored).
+Production PTY finished 266 tests with 252 passed, 13 failed and 1 ignored;
+therefore T4 failed. Full output: `/tmp/wide-t4-875feef0-loopback.log`.
+Three failures are the explicitly deferred B34 recursive-Scene expectations.
+The other ten failed PTYs each passed a serial individual rerun on the same
+source. The rerun log is `/tmp/wide-t4-targeted-reruns.log`. This indicates
+suite-context sensitivity but does not identify whether shared state, system
+load or terminal synchronization is responsible, so those ten cases remain
+unclassified as application versus harness/resource failures. No test or
+assertion was weakened.
+
+The exact source then passed the 36-case critical production gate twice as a
+complete sequence (`/tmp/wide-critical-875feef0-rerun.log` is the successful
+run). The first attempt stopped at the scene-linked Character Reference
+workflow, which subsequently passed alone and in the complete successful
+rerun. The 36/36 result protects critical retained workflows, including P0
+backup/discard/resume, panes, structural operations, spelling, Write or Die,
+search, import, publication and chronology. It does not erase the failed T4
+result, the three deferred failures, or pending human acceptance.
+
+The preceding exact-revision test-only change is pushed as `875feef0` and
+expanded timeout diagnostics for slow manuscript status and compile PTY
+journeys. Alpha 208 remains the latest human UAT baseline; no new UAT package
+was built by this qualification run. Preserve the author's uncommitted
+`plugins/character-generator/` work and all existing UAT data. Do not stage
+the plugin workspace. The next product correction must be chosen from a
+retained Beta 1 requirement or an unresolved Alpha 208 author-visible defect;
+the recursive-Scene cases remain deferred under #120.
