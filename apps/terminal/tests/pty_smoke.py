@@ -18569,14 +18569,22 @@ def main():
             if not wait_for_screen_fragments((b"status set to Third Draft", b"Third Draft"), outline_start, timeout=3.0):
                 raise AssertionError("the author could not assign the custom status from the scene picker")
             request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
+            # Saving may schedule a verified whole-project backup before
+            # process exit. Keep the author-visible assertions above and allow
+            # the normal close worker to finish here.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("the application did not exit cleanly after status configuration")
+                raise AssertionError(
+                    "the application did not exit cleanly after status configuration; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "\nterminal tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
+                )
             print("PTY manuscript status configuration passed: renamed, disabled, added and saved project statuses.")
             return
 
@@ -19417,14 +19425,21 @@ def main():
                     + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
                 )
             request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
+            # Compilation is followed by the normal verified exit-backup
+            # lifecycle; give that asynchronous worker its documented bound.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("application did not exit cleanly after compiling")
+                raise AssertionError(
+                    "application did not exit cleanly after compiling; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "\nterminal tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
+                )
             print("PTY compile configuration workflow passed.")
             return
 
@@ -19442,8 +19457,13 @@ def main():
             if not wait_for_screen_fragments((b"Quick Compile", b"Book Metadata"), timeout=3.0):
                 raise AssertionError("Book Metadata did not expose Quick Compile format")
             os.write(master, b"\x1b[B" * 4 + b"\r")
-            if not wait_for_screen_fragments((b"Edit Quick Compile format",), timeout=3.0):
-                raise AssertionError("Quick Compile format field was not editable from Book Metadata")
+            if not wait_for_screen_fragments((b"Edit Quick Compile format",), timeout=10.0):
+                raise AssertionError(
+                    "Quick Compile format field was not editable from Book Metadata; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "\nterminal tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
+                )
             os.write(master, b"\x01docx\r")
             if not wait_for_screen_fragments((b"Quick Compile format set to docx",), timeout=3.0):
                 raise AssertionError(
@@ -19476,7 +19496,9 @@ def main():
                     "Quick Compile application did not reach a clean quit; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            quit_deadline = time.monotonic() + 5.0
+            # Keep Quick Compile's result and actual output assertions above;
+            # this bound covers its asynchronous verified backup on exit.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
