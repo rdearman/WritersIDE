@@ -9621,8 +9621,13 @@ def main():
             return
 
         if save_as_populated:
-            os.write(master, b"\x1b")  # dismiss first-run help if present
-            read_for(0.2)
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=2.0):
+                os.write(master, b"\x1b")  # dismiss first-run help if present
+                if not wait_for_screen_absence(b"Welcome to Writer's IDE", timeout=3.0):
+                    raise AssertionError(
+                        "the startup Welcome overlay did not close before opening File > Save As; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10, File menu
             read_for(0.2)
@@ -9644,7 +9649,8 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             request_saved_quit()
-            quit_deadline = time.monotonic() + 8.0
+            # Save As is followed by a verified whole-project exit backup.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
@@ -14310,7 +14316,8 @@ def main():
                 raise AssertionError(f"returned Chapter was not left selected in Part One: {rows!r}")
             if not request_saved_quit():
                 raise AssertionError("Save and Quit was unavailable after cross-parent movement")
-            quit_deadline = time.monotonic() + 5.0
+            # Structural edits are saved before the verified project-exit backup.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
@@ -15149,7 +15156,8 @@ def main():
             if not wait_for_screen_fragments((b"X Y", b"SAVED"), timeout=5.0):
                 raise AssertionError("project normalisation policy was not applied to actual manuscript typing: " + repr(terminal_snapshot(output, 24, 80)))
             request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
+            # Policy and manuscript changes are saved before the verified exit backup.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
