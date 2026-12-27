@@ -9619,6 +9619,93 @@ fn desktop_bracketed_clipboard_paste_renders_and_persists_multiline_manuscript_t
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_creates_and_saves_a_new_external_text_document() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let project = root.path().join("External Text Authoring");
+    let mut app = WriterApp::create_project(&project, "External Text Authoring").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Original Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The manuscript stays untouched.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("new-external-text")
+        .output()
+        .expect("exercise new external text creation through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "new external text PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.join("Untitled.txt")).unwrap(),
+        "NOTES-OUTSIDE-PROJECT"
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The manuscript stays untouched."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn production_pty_exports_the_focused_scene_without_replacing_or_overwriting_it() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let project = root.path().join("Scene Export");
+    let mut app = WriterApp::create_project(&project, "Scene Export").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Export Source", 0).unwrap();
+    let source = "Exported paragraph.\nSecond paragraph remains in the source.";
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), source).unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("export-current-scene")
+        .output()
+        .expect("exercise current Scene export through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "current Scene export PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.join("Export Source.md")).unwrap(),
+        source
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(reopened.load_scene_text(scene).unwrap().0, source);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scrivener_current_project_preview_exclusion_is_honoured_in_production() {
     let _guard = lock_pty_test();
     use std::{fs, process::Command};

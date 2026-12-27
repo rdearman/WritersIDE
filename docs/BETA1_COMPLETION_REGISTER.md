@@ -1,5 +1,41 @@
 # Beta 1 completion register
 
+## Regression and external-document continuation — 27 December 2026
+
+Exact T4 source `a1f360845f640df1fa5b823be19b52d62a3cbe5d` completed all
+workspace and production PTY phases. Workspace: 1,423 passed, 0 failed, 4
+ignored. Production PTY: 253 passed, 12 failed, 1 ignored. T4 failed; output:
+`/tmp/wide-t4-a1f36084.log`. Two failures are B34 recursive-Scene tests,
+deferred by #120. Ten remaining failure cases passed their individual serial
+reruns, including the five most recently retested after the PTY helper fix;
+suite-context sensitivity is still unclassified. No full T4 pass is claimed.
+
+Commit `1b2ebc2d` repairs PTY startup and Outline/Scene Cards helper behavior
+and strengthens the desktop-paste assertion to check the Save confirmation
+and cleared dirty state. The following production PTYs pass individually on
+that commit: split-pane/Outline workflow, desktop bracketed paste, editor
+preferences, individual custom-metadata Outliner view restoration, and
+grammar re-anchoring after deleting a preceding line. These are targeted
+reruns, not a repeat T4 qualification.
+
+The current uncommitted increment exposes two requested external-file
+workflows from #126: File → New External Text File creates an editable UTF-8
+file outside the project using the existing Save Buffer As mechanism; File →
+Export Current Scene writes the focused manuscript buffer to a new external
+Markdown file without replacing the pane. Writes use a temporary file,
+`sync_all`, no-clobber publication and parent-directory sync. Ctrl+S routes to
+the focused named external scratch file. Production PTYs pass 1/1 for each
+workflow and verify the output bytes, preserved source manuscript, unchanged
+editor identity and refusal to overwrite. `cargo check -p
+writers-ide-terminal --locked`, formatting, Python syntax and scoped diff
+checks pass. Product changes still require commit, push and package evidence.
+
+The following remain open and are not human accepted: #126's exact
+discard/resume project-identity recurrence, Spell Check highlight progression
+and dismissal, Windows Terminal over SSH clipboard behavior, and expanded
+character dossier usability. Recent automated tests do not close those UAT
+gates.
+
 ## Current follow-up — 27 December 2026
 
 After the `ba149127` Character dossier checkpoint, temporary-project discard

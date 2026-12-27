@@ -1336,6 +1336,7 @@ enum FileBrowserPurpose {
     NewProject,
     SaveProjectAs,
     SaveBufferAs,
+    ExportCurrentScene,
     BackupProjectArchive,
     RestoreProjectBackupSource,
     RestoreProjectBackupDestination,
@@ -1887,6 +1888,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "file.import-scrivener-current",
         "series.import-scrivener",
         "file.open-text",
+        "file.new-external-text",
+        "file.export-current-scene",
         "file.close-reference",
         "file.import-document",
         "series.remove-selected-book",
@@ -3290,8 +3293,10 @@ enum CommandAction {
     OpenBufferChooser,
     CycleBuffer(bool),
     NewScratchBuffer,
+    NewExternalTextFile,
     SaveBuffer,
     SaveBufferAs,
+    ExportCurrentScene,
     SplitCurrentDocument,
     MergeSelectedScenes,
     OpenMenuCategory(usize),
@@ -3631,9 +3636,39 @@ fn command_registry() -> Vec<CommandSpec> {
             palette_prefix: None,
             takes_arguments: false,
             task_group: "Projects & Files",
-            menu_priority: 8,
+            menu_priority: 9,
             advanced: false,
             action: CommandAction::OpenTextFile,
+        },
+        CommandSpec {
+            id: "file.new-external-text",
+            label: "New External Text File…",
+            description: "Create a UTF-8 text file outside the project and open it for editing",
+            category: "File",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["new text file", "create external text", "new external document"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Projects & Files",
+            menu_priority: 10,
+            advanced: false,
+            action: CommandAction::NewExternalTextFile,
+        },
+        CommandSpec {
+            id: "file.export-current-scene",
+            label: "Export Current Scene…",
+            description: "Write the focused manuscript Scene to a new external Markdown file without changing the open buffer",
+            category: "File",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["export scene", "save scene to file", "export manuscript scene"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Projects & Files",
+            menu_priority: 11,
+            advanced: false,
+            action: CommandAction::ExportCurrentScene,
         },
         CommandSpec {
             id: "file.close-reference",
@@ -15958,6 +15993,20 @@ impl AppState {
         Ok(())
     }
 
+    fn start_current_scene_export(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(buffer_id) = self.focused_registered_buffer_identity() else {
+            self.message =
+                "Focus a manuscript Scene or structural document before exporting".into();
+            return Ok(());
+        };
+        if !(buffer_id.starts_with("scene:") || buffer_id.starts_with("content-unit:")) {
+            self.message =
+                "Focus a manuscript Scene or structural document before exporting".into();
+            return Ok(());
+        }
+        self.start_file_browser(FileBrowserPurpose::ExportCurrentScene)
+    }
+
     fn start_file_browser(
         &mut self,
         purpose: FileBrowserPurpose,
@@ -15966,12 +16015,12 @@ impl AppState {
         let default_dir = match purpose {
             FileBrowserPurpose::Compile(_) => self.app.project_root().to_owned(),
             FileBrowserPurpose::NewProject => staged_projects_root(),
-            FileBrowserPurpose::SaveProjectAs | FileBrowserPurpose::SaveBufferAs => {
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .filter(|path| path.is_dir())
-                    .unwrap_or(fallback)
-            }
+            FileBrowserPurpose::SaveProjectAs
+            | FileBrowserPurpose::SaveBufferAs
+            | FileBrowserPurpose::ExportCurrentScene => std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_dir())
+                .unwrap_or(fallback),
             FileBrowserPurpose::BackupProjectArchive => std::env::var_os("HOME")
                 .map(PathBuf::from)
                 .filter(|path| path.is_dir())
@@ -16017,6 +16066,10 @@ impl AppState {
                 .map(|project| safe_filename(&project.title))
                 .unwrap_or_else(|_| "My Book".to_owned()),
             FileBrowserPurpose::SaveBufferAs => "Untitled.txt".into(),
+            FileBrowserPurpose::ExportCurrentScene => self
+                .focused_registered_pane()
+                .map(|pane| format!("{}.md", safe_filename(&pane.title)))
+                .unwrap_or_else(|| "Scene.md".into()),
             FileBrowserPurpose::BackupProjectArchive => self
                 .app
                 .get_project()
@@ -16059,9 +16112,12 @@ impl AppState {
         self.command_palette = None;
         self.file_browser = Some(FileBrowserState {
             close_buffer_after_save: None,
-            save_buffer_id: (purpose == FileBrowserPurpose::SaveBufferAs)
-                .then(|| self.focused_registered_buffer_identity().map(str::to_owned))
-                .flatten(),
+            save_buffer_id: matches!(
+                purpose,
+                FileBrowserPurpose::SaveBufferAs | FileBrowserPurpose::ExportCurrentScene
+            )
+            .then(|| self.focused_registered_buffer_identity().map(str::to_owned))
+            .flatten(),
             target_pane_id: (purpose == FileBrowserPurpose::OpenTextFile)
                 .then_some(self.pane_states.focused_id()),
             restore_archive: None,
@@ -16075,6 +16131,7 @@ impl AppState {
                 FileBrowserPurpose::NewProject
                     | FileBrowserPurpose::SaveProjectAs
                     | FileBrowserPurpose::SaveBufferAs
+                    | FileBrowserPurpose::ExportCurrentScene
                     | FileBrowserPurpose::BackupProjectArchive
                     | FileBrowserPurpose::RestoreProjectBackupDestination
                     | FileBrowserPurpose::ImportScrivenerDestination
@@ -16114,6 +16171,8 @@ impl AppState {
             "Temporary workspace is stored privately by WIDE · enter a title and choose Fiction or Non-fiction · Save later to choose a permanent location".into()
         } else if purpose == FileBrowserPurpose::SaveProjectAs {
             "Choose a parent folder and new project folder name · existing projects are never overwritten".into()
+        } else if purpose == FileBrowserPurpose::ExportCurrentScene {
+            "Export the focused manuscript document as a new Markdown file outside the project · existing files are never overwritten".into()
         } else if purpose == FileBrowserPurpose::BackupProjectArchive {
             "Choose a separate destination for a checksummed whole-project archive · existing files are never overwritten".into()
         } else if purpose == FileBrowserPurpose::RestoreProjectBackupSource {
@@ -17431,6 +17490,32 @@ impl AppState {
                             Err(error) => {
                                 self.message = format!(
                                     "Project copy failed; the current project remains open: {error}"
+                                );
+                                self.retain_file_browser(browser);
+                                return Ok(());
+                            }
+                        }
+                    }
+                    FileBrowserPurpose::ExportCurrentScene => {
+                        let buffer_id = browser
+                            .save_buffer_id
+                            .as_deref()
+                            .ok_or("manuscript export lost its source buffer identity")?;
+                        let Some(buffer) = self.editor.get_buffer(buffer_id) else {
+                            self.message = "The manuscript buffer is no longer available; nothing was exported".into();
+                            self.retain_file_browser(browser);
+                            return Ok(());
+                        };
+                        let text = buffer.join("\n");
+                        match self.write_new_external_text_file(&destination, &text) {
+                            Ok(path) => {
+                                self.message =
+                                    format!("Manuscript document exported to {}", path.display());
+                                close = true;
+                            }
+                            Err(error) => {
+                                self.message = format!(
+                                    "Manuscript was not exported; the open document is unchanged: {error}"
                                 );
                                 self.retain_file_browser(browser);
                                 return Ok(());
@@ -27796,6 +27881,43 @@ impl AppState {
         })
     }
 
+    fn write_new_external_text_file(
+        &self,
+        destination: &Path,
+        text: &str,
+    ) -> Result<PathBuf, Box<dyn std::error::Error>> {
+        use std::io::Write as _;
+
+        let parent = destination
+            .parent()
+            .ok_or("choose a destination folder")?
+            .canonicalize()?;
+        let project_root = self.app.project_root().canonicalize()?;
+        if parent.starts_with(&project_root) {
+            return Err("Choose a folder outside the project so the export remains independent of manuscript storage".into());
+        }
+        let file_name = destination
+            .file_name()
+            .filter(|name| !name.is_empty())
+            .ok_or("enter a filename")?;
+        let destination = parent.join(file_name);
+        if fs::symlink_metadata(&destination).is_ok() {
+            return Err(format!(
+                "{} already exists; choose another filename. Existing files are never overwritten",
+                destination.display()
+            )
+            .into());
+        }
+        let mut output = tempfile::NamedTempFile::new_in(&parent)?;
+        output.write_all(text.as_bytes())?;
+        output.as_file().sync_all()?;
+        output
+            .persist_noclobber(&destination)
+            .map_err(|error| error.error)?;
+        fs::File::open(parent)?.sync_all()?;
+        Ok(destination)
+    }
+
     fn save_named_buffer_impl(
         &mut self,
         id: &str,
@@ -36190,8 +36312,19 @@ impl AppState {
                     .ok_or("new scratch buffer is unavailable")?;
                 self.switch_to_buffer(&choice)?;
             }
+            CommandAction::NewExternalTextFile => {
+                let id = self.editor.create_scratch_buffer();
+                let choice = self
+                    .loaded_buffer_choices()
+                    .into_iter()
+                    .find(|choice| choice.id == id)
+                    .ok_or("new external text buffer is unavailable")?;
+                self.switch_to_buffer(&choice)?;
+                self.start_file_browser(FileBrowserPurpose::SaveBufferAs)?;
+            }
             CommandAction::SaveBuffer => self.save_buffer(false)?,
             CommandAction::SaveBufferAs => self.save_buffer(true)?,
+            CommandAction::ExportCurrentScene => self.start_current_scene_export()?,
             CommandAction::SplitCurrentDocument => {
                 if let Err(error) = self.start_split_current_document() {
                     self.message = format!("Document was not split: {error}");
@@ -36274,6 +36407,14 @@ impl AppState {
             CommandAction::Save => {
                 if self.active_challenge.is_some() {
                     self.save()?;
+                } else if self
+                    .focused_registered_buffer_identity()
+                    .and_then(|id| self.editor.get_buffer(id).map(|buffer| (id, buffer)))
+                    .is_some_and(|(id, buffer)| {
+                        id.starts_with("scratch-buffer:") && buffer.named_path.is_some()
+                    })
+                {
+                    self.save_buffer(false)?;
                 } else if self.temporary_project {
                     if let Err(error) = self.start_save_project_as()
                         && !self.message.starts_with("Save conflict/error:")
@@ -60478,6 +60619,7 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         }
         FileBrowserPurpose::SaveProjectAs => "Save Project As · create an independent project copy",
         FileBrowserPurpose::SaveBufferAs => "Save Buffer As · choose a destination",
+        FileBrowserPurpose::ExportCurrentScene => "Export Current Scene · create a Markdown copy",
         FileBrowserPurpose::BackupProjectArchive => "Back Up Project · choose archive destination",
         FileBrowserPurpose::RestoreProjectBackupSource => {
             "Restore Project Backup · choose a verified .wide.zip archive"

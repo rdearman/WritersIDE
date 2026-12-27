@@ -567,6 +567,8 @@ def main():
     editor_viewport = modes == ["editor-viewport"]
     editor_viewport_restore = modes == ["editor-viewport-restore"]
     desktop_paste = modes == ["desktop-paste"]
+    new_external_text = modes == ["new-external-text"]
+    export_current_scene = modes == ["export-current-scene"]
     rendered_tabs_off = modes == ["rendered-tabs-off"]
     rendered_tabs_on = modes == ["rendered-tabs-on"]
     rendered_markdown_default = modes == ["rendered-markdown-default"]
@@ -8360,6 +8362,100 @@ def main():
                 "PTY desktop clipboard paste passed: inline formatting rendered with SGR, "
                 "unsupported table/entity source preserved, and manuscript saved."
             )
+            return
+
+        if new_external_text:
+            dismiss_startup_welcome_if_present()
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                raise AssertionError("new external text fixture did not open its manuscript editor")
+            open_global_menu_category("File")
+            select_visible_menu_item("New External Text File…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Save Buffer As", b"Untitled.txt"), timeout=3.0):
+                raise AssertionError(
+                    "File > New External Text File did not open the safe destination dialogue: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_pane_title(1, "Untitled.txt", timeout=3.0):
+                raise AssertionError("the newly created external file did not open in its originating pane")
+            os.write(master, b"NOTES-OUTSIDE-PROJECT")
+            if not wait_for_screen_fragments((b"NOTES-OUTSIDE-PROJECT",), timeout=3.0):
+                raise AssertionError("the new external text document did not accept normal typing")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Buffer saved",), timeout=4.0):
+                raise AssertionError(
+                    "Ctrl+S did not save the named external text buffer: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after saving the external text file")
+            print("PTY external text creation passed: File menu creates a new file, opens it for editing, and Ctrl+S saves it outside the project.")
+            return
+
+        if export_current_scene:
+            dismiss_startup_welcome_if_present()
+            if not wait_for_workspace_title("Editor", timeout=5.0):
+                if not wait_for_workspace_title("Outline", timeout=3.0):
+                    raise AssertionError("export fixture did not open a manuscript workspace")
+                if not move_outline_selection_until(lambda row: "Export Source" in row, "down"):
+                    raise AssertionError("the export source Scene was not selectable")
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0):
+                    raise AssertionError("the selected export source Scene did not open")
+            open_global_menu_category("File")
+            select_visible_menu_item("Export Current Scene…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Export Source.md", b"Export the focused manuscript document"), timeout=3.0):
+                raise AssertionError("the current Scene export dialogue did not show its default Markdown filename")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Manuscript document exported to",), timeout=4.0):
+                raise AssertionError(
+                    "current Scene export did not report its resolved output path: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_pane_title(1, "Editor", timeout=1.0):
+                raise AssertionError("export unexpectedly replaced the open manuscript pane")
+            open_global_menu_category("File")
+            select_visible_menu_item("Export Current Scene…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Export Source.md",), timeout=3.0):
+                raise AssertionError("repeat export did not open its destination dialogue")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Manuscript was not exported",), timeout=4.0):
+                raise AssertionError(
+                    "repeated export did not refuse to overwrite the existing file: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_absence(b"Export Current Scene", timeout=3.0):
+                raise AssertionError("Escape did not close the failed export dialogue")
+            if not request_saved_quit():
+                raise AssertionError(
+                    "clean project did not accept the normal Quit action after a refused export: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError(
+                    "application did not exit cleanly after exporting the current Scene; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "\noutput tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            print("PTY current Scene export passed: exported a Markdown copy without changing the open buffer and refused overwrite.")
             return
         if rendered_newlines:
             if not wait_for_workspace_title("Editor", timeout=5.0):

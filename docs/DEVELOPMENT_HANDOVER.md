@@ -2,6 +2,43 @@
 
 ## Latest continuation checkpoint — 27 December 2026
 
+The exact serial T4 baseline is `a1f360845f640df1fa5b823be19b52d62a3cbe5d`
+(`origin/master` before this continuation). It completed the workspace (1,423
+passed, 0 failed, 4 ignored) and production PTY phases (253 passed, 12 failed,
+1 ignored); therefore T4 failed. The full log is
+`/tmp/wide-t4-a1f36084.log`. Two failed PTYs exercise deferred B34 recursive
+Scene behavior. All ten other failed PTYs have passed serial individual
+reruns, but suite-context sensitivity remains unclassified and no complete
+T4 pass is claimed.
+
+Commit `1b2ebc2d` (`test(terminal): stabilize startup and save assertions in
+PTY regressions`) is pushed. It fixes a PTY helper control-flow error in
+Outline/Scene Cards restoration, waits for the rendered startup welcome before
+dismissing it, and requires visible Save confirmation plus a clean buffer
+indicator after bracketed paste. On that source, the five T4-sensitive
+workflows for split panes, desktop paste, editor preferences, custom Outliner
+metadata and grammar re-anchoring passed individually. Other five non-B34
+failures had already passed individual reruns on the T4 source. This focused
+evidence does not replace T4.
+
+The current uncommitted product increment adds File → New External Text File
+and File → Export Current Scene. New text starts in an isolated scratch buffer
+and uses the existing no-overwrite Save Buffer As path; Ctrl+S saves its named
+external file. Scene export writes the focused Scene/content-unit buffer as a
+new Markdown file outside the project, atomically and without overwriting an
+existing file or replacing the open pane. Production PTYs for both workflows
+pass (1/1 each), including save/reopen checks, manuscript preservation and
+export overwrite refusal. T0 formatting, Python syntax, scoped whitespace
+checks and `cargo check -p writers-ide-terminal --locked` pass. The changes
+have not yet been committed or pushed; rerun focused PTYs after final review.
+
+Human acceptance remains pending for the #126 wrong-project-after-discard
+sequence, spell-check highlight lifecycle, SSH clipboard interoperability,
+and the Alpha 208 workflows. Do not close those gates based on automated
+results.
+
+## Latest continuation checkpoint — 27 December 2026
+
 The latest pushed implementation before this checkpoint is `ba149127`
 (`feat(characters): expose basic dossier fields in profile`). It followed the
 full T4 run on `875feef0`, which completed but failed: workspace 1,420 passed,
