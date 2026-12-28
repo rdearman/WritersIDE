@@ -57,6 +57,13 @@ buffer identity, requires an active Scene, and has the same 192 KiB cap. The
 production PTY exercises Scene read after switching through the Plugins menu;
 human acceptance remains pending.
 
+**Active-Scene metadata extension:** `scene.read/active_scene` now includes
+the selected Scene's applicable custom field definitions and values through
+the existing metadata application service. The synthetic PTY creates a typed
+Scene field, confirms its value reaches the SDK-backed plugin, and confirms no
+buffer identity is present. This is an additive API v1 context field; it does
+not grant metadata access for other owners or project items.
+
 Keep each row's implementation evidence, automated results and human acceptance
 separate. Completing the SDK or any single row does not close B67.
 

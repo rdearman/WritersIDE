@@ -51620,6 +51620,7 @@ fn invoke_external_plugin(
             "characters": state.app.scene_character_participation(scene_id)?,
             "plotlines": state.app.scene_plotline_links(scene_id)?,
             "events": state.app.scene_event_links(scene_id)?,
+            "custom_metadata": state.app.scene_custom_field_values(scene_id)?,
         });
         let encoded_size = serde_json::to_vec(&scene)?.len();
         if encoded_size > 192 * 1024 {

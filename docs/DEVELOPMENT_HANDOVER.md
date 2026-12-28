@@ -11754,3 +11754,16 @@ used `--exact` without the module prefix and matched zero tests; that run is
 not counted). `cargo fmt --all`, strict Clippy for terminal/plugin host, and
 scoped diff checks pass. B67 is still partial and human acceptance remains
 open.
+
+## B67 active-Scene custom-metadata checkpoint — 28 December 2026
+
+Extended the separately granted `scene.read/active_scene` context with the
+focused Scene's existing custom-field definitions and values from
+`WriterApp::scene_custom_field_values`. This remains limited to that Scene;
+it does not expose prose, buffer identity, or other project owners. The
+synthetic production PTY creates a typed Scene field (`Scene plan note`),
+checks its exact value in the Python plugin response, and verifies the read
+has no buffer identity. The earlier assertion was too long for the rendered
+status line; shortening the synthetic response preserved the actual value
+assertion and the PTY then passed 1/1 (28.96 s). Formatting and strict Clippy
+still need to run for this increment. Human acceptance is pending.

@@ -85,6 +85,10 @@ fn production_pty_previews_and_applies_undoable_plugin_buffer_insertion() {
     use std::fs;
     use std::process::Command;
     use story_core::CharacterRelationship;
+    use story_core::{
+        CustomFieldDefinition, CustomFieldOwner, CustomFieldOwnerKind, FieldId, FieldType,
+        FieldValue,
+    };
     use story_plugin_host::{PermissionRequest, PluginHost};
 
     let root = tempfile::tempdir().unwrap();
@@ -106,6 +110,23 @@ fn production_pty_previews_and_applies_undoable_plugin_buffer_insertion() {
     .unwrap();
     let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
     let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let field = CustomFieldDefinition {
+        id: FieldId::new(),
+        name: "Scene plan note".into(),
+        field_type: FieldType::Text,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: None,
+    };
+    app.define_custom_field_for_owners(&field, &[CustomFieldOwnerKind::Scene])
+        .unwrap();
+    app.set_custom_field_for_owner(
+        CustomFieldOwner::Scene(scene),
+        field.id,
+        &FieldValue::Text("Protect the atlas".into()),
+    )
+    .unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "The gate was open.")
         .unwrap();
@@ -226,9 +247,13 @@ def handle(request):
         )
         return {"message": "RELATIONSHIPS:" + labels}
     if command_id == "read-scene":
-        scene = context["values"]["scene"]["scene"]
         buffer_id = str(context.get("buffer_id") or "none")
-        return {"message": "SCENE:" + scene["title"] + ":" + scene["synopsis"] + ":BUFFER:" + buffer_id}
+        custom_value = next(
+            metadata[1]["Text"]
+            for metadata in context["values"]["scene"]["custom_metadata"]
+            if metadata[0]["name"] == "Scene plan note"
+        )
+        return {"message": "SCENE:CUSTOM:" + custom_value + ":BUFFER:" + buffer_id}
     if command_id == "read-outline":
         items = context["values"]["outline"]["items"]
         titles = ",".join(item["title"] for item in items)

@@ -1981,10 +1981,10 @@ def main():
             select_visible_menu_item("Read Current Scene")
             os.write(master, b"\r")
             if not wait_for_normalized_fragments(
-                (b"SCENE:Opening:Mara discovers the hidden map.:BUFFER:none",), timeout=5.0
+                (b"SCENE:CUSTOM:Protect the atlas:BUFFER:none",), timeout=5.0
             ):
                 raise AssertionError(
-                    "the separately granted active-scene read did not return planning metadata without a buffer identity; screen: "
+                    "the separately granted active-scene read did not return planning/custom metadata without a buffer identity; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             open_global_menu_category("Plugins")

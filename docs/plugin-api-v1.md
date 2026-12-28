@@ -114,10 +114,11 @@ implicitly grant character dossier or manuscript access. WIDE limits the
 serialized relationship payload to 192 KiB and refuses an oversized request.
 
 `scene.read/active_scene` is separately granted and returns the currently
-focused Scene's core planning record, structural placement, word count and
-character/plotline/event associations. It does not include manuscript prose,
-custom metadata or a buffer ID. WIDE refuses invocation without an active
-Scene and caps the serialized payload at 192 KiB.
+focused Scene's core planning record, structural placement, word count,
+character/plotline/event associations, and that Scene's custom field
+definitions and values. It does not include manuscript prose or a buffer ID.
+WIDE refuses invocation without an active Scene and caps the serialized
+payload at 192 KiB.
 
 `outline.read/current_project` is a separate permission for the active
 project's structural outline. `context.values.outline` has schema version 1
