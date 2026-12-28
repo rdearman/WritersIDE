@@ -32,12 +32,13 @@ entrypoint = "main.py"
 [[commands]]
 id = "write-marker"
 label = "Write a marker"
+terminal_access = true
 "#,
     )
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        "import json, os, pathlib, sys\nrequest = json.loads(sys.stdin.readline())\npathlib.Path(os.environ['WIDE_PLUGIN_DATA_DIR'], 'ran.txt').write_text(request['command_id'], encoding='utf-8')\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'PLUGIN-PTY-COMPLETED', 'proposals': []}))\n",
+        "import json, os, pathlib, sys\nrequest = json.loads(sys.stdin.readline())\npathlib.Path(os.environ['WIDE_PLUGIN_DATA_DIR'], 'ran.txt').write_text(request['command_id'], encoding='utf-8')\nwith open('/dev/tty', 'w', encoding='utf-8') as terminal:\n    terminal.write('PLUGIN-INTERACTIVE-TTY\\n')\n    terminal.flush()\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'PLUGIN-PTY-COMPLETED', 'proposals': []}))\n",
     )
     .unwrap();
     let plugin_config = home.join("config/writers-ide/plugins.toml");

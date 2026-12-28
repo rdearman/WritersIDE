@@ -8416,6 +8416,10 @@ def main():
                     + "\noutput tail: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
+            if b"PLUGIN-INTERACTIVE-TTY" not in output:
+                raise AssertionError(
+                    "the trusted terminal plugin could not open and write to the controlling terminal"
+                )
             current_screen = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
             if "buffers UNSAVED" in current_screen:
                 raise AssertionError(

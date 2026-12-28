@@ -20,6 +20,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
+#[cfg(unix)]
+use std::{fs::OpenOptions, os::fd::AsRawFd};
 use thiserror::Error;
 
 pub const HOST_API_VERSION: u32 = 1;
@@ -59,7 +61,7 @@ pub struct PluginManifest {
     pub commands: Vec<PluginCommand>,
     #[serde(default)]
     pub permissions: Vec<PermissionRequest>,
-    #[serde(default)]
+    #[serde(default = "empty_object")]
     pub configuration_schema: serde_json::Value,
 }
 
@@ -94,6 +96,11 @@ pub struct PluginCommand {
     /// these through WIDE's ordinary contextual keybinding resolver.
     #[serde(default)]
     pub default_shortcuts: Vec<String>,
+    /// Requests direct use of the controlling terminal, for plugins that are
+    /// themselves terminal applications. Enabling this command requires the
+    /// author to trust the plugin for unsandboxed execution.
+    #[serde(default)]
+    pub terminal_access: bool,
     #[serde(default)]
     pub requires: Vec<String>,
     #[serde(default)]
@@ -181,6 +188,8 @@ pub struct PluginInvocation {
     pub invocation_id: String,
     pub command_id: String,
     pub parameters: serde_json::Value,
+    #[serde(default = "empty_object")]
+    pub configuration: serde_json::Value,
     /// The host sends only data covered by explicit grants. This object must
     /// contain stable IDs and revisions, never project paths or DB handles.
     pub context: ScopedContext,
@@ -412,7 +421,8 @@ impl PluginHost {
         plugin_id: &str,
         configuration: serde_json::Value,
     ) -> Result<(), PluginError> {
-        self.plugin(plugin_id)?;
+        let plugin = self.plugin(plugin_id)?;
+        validate_configuration(&plugin.manifest.configuration_schema, &configuration)?;
         self.update_state(|state| {
             state
                 .plugins
@@ -445,10 +455,12 @@ impl PluginHost {
             .plugins
             .get(plugin_id)
             .ok_or_else(|| PluginError::Permission("plugin has not been reviewed".into()))?;
+        let mut captured_invocation = invocation.clone();
+        captured_invocation.configuration = settings.configuration.clone();
         let mut execution = run_plugin(
             plugin,
             settings,
-            invocation,
+            &captured_invocation,
             &data_dir,
             config,
             cancellation,
@@ -458,7 +470,7 @@ impl PluginHost {
             &self.state,
             command,
             context_name,
-            invocation,
+            &captured_invocation,
             execution.response,
         )?;
         Ok(execution)
@@ -590,6 +602,11 @@ pub fn validate_manifest(root: &Path, manifest: &PluginManifest) -> Result<(), P
             identity.api_version, HOST_API_VERSION
         )));
     }
+    if !manifest.configuration_schema.is_object() {
+        return Err(PluginError::Manifest(
+            "configuration_schema must be a JSON object".into(),
+        ));
+    }
     validate_relative_path(&identity.entrypoint)?;
     let entrypoint = root.join(&identity.entrypoint);
     let entry_meta = fs::symlink_metadata(&entrypoint)
@@ -661,6 +678,83 @@ pub fn validate_manifest(root: &Path, manifest: &PluginManifest) -> Result<(), P
             return Err(PluginError::Manifest(format!(
                 "invalid or duplicate permission request '{} / {}'",
                 permission.capability, permission.scope
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Validate the deliberately small, deterministic configuration schema used
+/// by the author-facing terminal editor. An empty schema is an opaque object
+/// for API compatibility; declared properties use JSON Schema scalar types,
+/// optional enum values and required-field names.
+pub fn validate_configuration(
+    schema: &serde_json::Value,
+    configuration: &serde_json::Value,
+) -> Result<(), PluginError> {
+    let object = configuration.as_object().ok_or_else(|| {
+        PluginError::Protocol("plugin configuration must be a JSON object".into())
+    })?;
+    let Some(properties) = schema
+        .get("properties")
+        .and_then(serde_json::Value::as_object)
+    else {
+        if schema.as_object().is_some_and(serde_json::Map::is_empty) {
+            return Ok(());
+        }
+        return Err(PluginError::Manifest(
+            "configuration_schema.properties must be an object".into(),
+        ));
+    };
+    if object.keys().any(|key| !properties.contains_key(key)) {
+        return Err(PluginError::Protocol(
+            "plugin configuration contains an undeclared field".into(),
+        ));
+    }
+    if let Some(required) = schema.get("required").and_then(serde_json::Value::as_array) {
+        for field in required {
+            let field = field.as_str().ok_or_else(|| {
+                PluginError::Manifest("configuration_schema.required values must be strings".into())
+            })?;
+            if !object.contains_key(field) {
+                return Err(PluginError::Protocol(format!(
+                    "required plugin configuration field '{field}' is missing"
+                )));
+            }
+        }
+    }
+    for (field, value) in object {
+        let property = properties
+            .get(field)
+            .and_then(serde_json::Value::as_object)
+            .ok_or_else(|| {
+                PluginError::Manifest(format!(
+                    "configuration property '{field}' must be an object"
+                ))
+            })?;
+        let kind = property.get("type").and_then(serde_json::Value::as_str);
+        let valid_type = match kind {
+            Some("string") => value.is_string(),
+            Some("integer") => value.as_i64().is_some() || value.as_u64().is_some(),
+            Some("number") => value.is_number(),
+            Some("boolean") => value.is_boolean(),
+            Some(other) => {
+                return Err(PluginError::Manifest(format!(
+                    "configuration property '{field}' uses unsupported type '{other}'"
+                )));
+            }
+            None => true,
+        };
+        if !valid_type {
+            return Err(PluginError::Protocol(format!(
+                "plugin configuration field '{field}' has the wrong type"
+            )));
+        }
+        if let Some(choices) = property.get("enum").and_then(serde_json::Value::as_array)
+            && !choices.contains(value)
+        {
+            return Err(PluginError::Protocol(format!(
+                "plugin configuration field '{field}' is not an allowed choice"
             )));
         }
     }
@@ -923,6 +1017,13 @@ pub fn run_plugin(
             "unsandboxed execution requires an explicit trust decision".into(),
         ));
     }
+    if config.terminal_mode == PluginTerminalMode::ControllingTerminal
+        && config.isolation != IsolationMode::TrustedUnsandboxed
+    {
+        return Err(PluginError::SandboxUnavailable(
+            "interactive plugins need a controlling terminal and must be explicitly trusted for unsandboxed execution".into(),
+        ));
+    }
     if invocation.api_version != HOST_API_VERSION {
         return Err(PluginError::Protocol(
             "request API version is unsupported".into(),
@@ -962,6 +1063,27 @@ pub fn run_plugin(
         command.process_group(0);
     }
     let mut child = command.spawn()?;
+    #[cfg(unix)]
+    let _terminal_foreground = if config.terminal_mode == PluginTerminalMode::ControllingTerminal {
+        match TerminalForeground::take(child.id() as libc::pid_t) {
+            Ok(guard) => Some(guard),
+            Err(error) => {
+                terminate_child(&mut child);
+                let _ = child.wait();
+                return Err(PluginError::Io(error));
+            }
+        }
+    } else {
+        None
+    };
+    #[cfg(not(unix))]
+    if config.terminal_mode == PluginTerminalMode::ControllingTerminal {
+        terminate_child(&mut child);
+        let _ = child.wait();
+        return Err(PluginError::SandboxUnavailable(
+            "controlling-terminal handoff is not implemented on this platform".into(),
+        ));
+    }
     let stdin = child
         .stdin
         .take()
@@ -1046,6 +1168,7 @@ pub struct RunnerConfig {
     pub max_response_bytes: usize,
     pub max_stderr_bytes: usize,
     pub isolation: IsolationMode,
+    pub terminal_mode: PluginTerminalMode,
 }
 
 impl Default for RunnerConfig {
@@ -1055,7 +1178,82 @@ impl Default for RunnerConfig {
             max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
             max_stderr_bytes: 64 * 1024,
             isolation: IsolationMode::Required,
+            terminal_mode: PluginTerminalMode::ProtocolOnly,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginTerminalMode {
+    /// Plugin interaction is entirely through the versioned JSON protocol.
+    ProtocolOnly,
+    /// Temporarily place the child process group in the controlling terminal
+    /// foreground. Plugins must still use the JSON pipes for IPC; interactive
+    /// terminal applications may open `/dev/tty` for their own UI.
+    ControllingTerminal,
+}
+
+#[cfg(unix)]
+struct TerminalForeground {
+    terminal: std::fs::File,
+    previous_group: libc::pid_t,
+}
+
+#[cfg(unix)]
+impl TerminalForeground {
+    fn take(child_group: libc::pid_t) -> std::io::Result<Self> {
+        let terminal = OpenOptions::new().read(true).write(true).open("/dev/tty")?;
+        let descriptor = terminal.as_raw_fd();
+        // SAFETY: tcgetpgrp only observes the foreground process group of the
+        // open controlling terminal and does not retain the file descriptor.
+        let previous_group = unsafe { libc::tcgetpgrp(descriptor) };
+        if previous_group < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        set_terminal_foreground(descriptor, child_group)?;
+        Ok(Self {
+            terminal,
+            previous_group,
+        })
+    }
+}
+
+#[cfg(unix)]
+impl Drop for TerminalForeground {
+    fn drop(&mut self) {
+        let _ = set_terminal_foreground(self.terminal.as_raw_fd(), self.previous_group);
+    }
+}
+
+#[cfg(unix)]
+fn set_terminal_foreground(
+    descriptor: libc::c_int,
+    process_group: libc::pid_t,
+) -> std::io::Result<()> {
+    // tcsetpgrp raises SIGTTOU when its caller is in a background group. The
+    // WIDE parent is intentionally backgrounded while the plugin owns the
+    // terminal, so ignore and restore the prior disposition only around this
+    // single controlling-terminal operation.
+    // SAFETY: both sigaction structures are initialized before use and the
+    // previous disposition is restored immediately after tcsetpgrp.
+    unsafe {
+        let mut ignore: libc::sigaction = std::mem::zeroed();
+        ignore.sa_sigaction = libc::SIG_IGN;
+        libc::sigemptyset(&mut ignore.sa_mask);
+        let mut previous: libc::sigaction = std::mem::zeroed();
+        if libc::sigaction(libc::SIGTTOU, &ignore, &mut previous) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let result = libc::tcsetpgrp(descriptor, process_group);
+        let operation_error = (result != 0).then(std::io::Error::last_os_error);
+        let restore_result = libc::sigaction(libc::SIGTTOU, &previous, std::ptr::null_mut());
+        if let Some(error) = operation_error {
+            return Err(error);
+        }
+        if restore_result != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
     }
 }
 
@@ -1476,6 +1674,7 @@ reason = "Insert author-approved generated text"
             invocation_id: "invoke-1".into(),
             command_id: command.id.clone(),
             parameters: serde_json::json!({}),
+            configuration: empty_object(),
             context: ScopedContext {
                 project_id: Some("project-a".into()),
                 project_revision: Some("project-r1".into()),
@@ -1565,6 +1764,7 @@ reason = "Insert author-approved generated text"
             invocation_id: "invoke-2".into(),
             command_id: "insert-text".into(),
             parameters: serde_json::json!({}),
+            configuration: empty_object(),
             context: ScopedContext::default(),
         };
         let result = run_plugin(
@@ -1594,6 +1794,7 @@ reason = "Insert author-approved generated text"
                 invocation_id: "invoke-3".into(),
                 command_id: "insert-text".into(),
                 parameters: serde_json::json!({}),
+                configuration: empty_object(),
                 context: ScopedContext::default(),
             },
             &temp.path().join("data"),
@@ -1651,6 +1852,7 @@ reason = "Insert author-approved generated text"
                 invocation_id: "invoke-4".into(),
                 command_id: "insert-text".into(),
                 parameters: serde_json::json!({}),
+                configuration: empty_object(),
                 context: ScopedContext::default(),
             },
             &data,
@@ -1681,6 +1883,7 @@ reason = "Insert author-approved generated text"
             contexts: vec![],
             requires: vec![],
             default_shortcuts: vec![],
+            terminal_access: false,
             parameters: vec![PluginParameter {
                 id: "mode".into(),
                 label: "Mode".into(),
@@ -1712,6 +1915,7 @@ reason = "Insert author-approved generated text"
                 invocation_id: "trust-test".into(),
                 command_id: "insert-text".into(),
                 parameters: serde_json::json!({}),
+                configuration: empty_object(),
                 context: ScopedContext::default(),
             },
             &temp.path().join("data"),
@@ -1730,7 +1934,7 @@ reason = "Insert author-approved generated text"
         let plugins_root = temp.path().join("plugins");
         let plugin = synthetic_plugin(
             &plugins_root,
-            "import json\nprint(json.dumps({'api_version':1,'status':'ok','proposals':[]}))\n",
+            "import json, sys\nrequest=json.loads(sys.stdin.readline())\nprint(json.dumps({'api_version':1,'status':'ok','message':request['configuration'].get('locale','missing'),'proposals':[]}))\n",
         );
         let plugin_id = plugin.manifest.plugin.id.clone();
         let command_id = plugin.manifest.commands[0].id.clone();
@@ -1748,6 +1952,7 @@ reason = "Insert author-approved generated text"
             invocation_id: "host-test".into(),
             command_id: command_id.clone(),
             parameters: serde_json::json!({}),
+            configuration: empty_object(),
             context: ScopedContext::default(),
         };
         assert!(matches!(
@@ -1786,6 +1991,7 @@ reason = "Insert author-approved generated text"
             )
             .unwrap();
         assert_eq!(execution.response.status, PluginResponseStatus::Ok);
+        assert_eq!(execution.response.message.as_deref(), Some("en-GB"));
         host.disable(&plugin_id).unwrap();
         assert!(matches!(
             host.invoke(
@@ -1808,6 +2014,38 @@ reason = "Insert author-approved generated text"
         assert_eq!(
             reopened.settings(&plugin_id).unwrap().configuration["locale"],
             "en-GB"
+        );
+    }
+
+    #[test]
+    fn configuration_schema_validates_required_scalar_fields_and_choices() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "locale": { "type": "string", "enum": ["en-GB", "fr-FR"] },
+                "enabled": { "type": "boolean" }
+            },
+            "required": ["locale"]
+        });
+        assert!(
+            validate_configuration(
+                &schema,
+                &serde_json::json!({ "locale": "en-GB", "enabled": true })
+            )
+            .is_ok()
+        );
+        assert!(validate_configuration(&schema, &empty_object()).is_err());
+        assert!(
+            validate_configuration(&schema, &serde_json::json!({ "locale": "not-supported" }))
+                .is_err()
+        );
+        assert!(validate_configuration(&schema, &serde_json::json!({ "locale": false })).is_err());
+        assert!(
+            validate_configuration(
+                &schema,
+                &serde_json::json!({ "locale": "en-GB", "extra": 1 })
+            )
+            .is_err()
         );
     }
 
@@ -1839,6 +2077,7 @@ reason = "Insert author-approved generated text"
                     invocation_id: "symlink-test".into(),
                     command_id: "insert-text".into(),
                     parameters: serde_json::json!({}),
+                    configuration: empty_object(),
                     context: ScopedContext::default(),
                 },
                 &data_link,

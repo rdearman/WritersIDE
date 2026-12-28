@@ -38,7 +38,7 @@ use story_app::WriterApp;
 use story_core::{NodeId, SceneId, SceneStatus};
 use story_plugin_host::{
     CancellationToken, HOST_API_VERSION, IsolationMode, PermissionRequest, PluginHost,
-    PluginInvocation, RunnerConfig,
+    PluginInvocation, PluginTerminalMode, RunnerConfig,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -872,7 +872,8 @@ struct AppState {
     plugin_host_error: Option<String>,
     plugin_permission_review: Option<PluginPermissionReview>,
     plugin_command_choices: Vec<PluginCommandChoice>,
-    pending_plugin_run: Option<(String, String, String, serde_json::Value)>,
+    plugin_parameter_dialog: Option<PluginParameterDialog>,
+    pending_plugin_run: Option<PendingPluginInvocation>,
 }
 
 struct PendingCloseStartScreen {
@@ -1605,6 +1606,24 @@ struct PluginCommandChoice {
     label: String,
     context: String,
     parameters: Vec<story_plugin_host::PluginParameter>,
+    terminal_access: bool,
+}
+
+struct PendingPluginInvocation {
+    plugin_id: String,
+    command_id: String,
+    context_name: String,
+    parameters: serde_json::Value,
+    terminal_access: bool,
+}
+
+#[derive(Clone, Debug)]
+struct PluginParameterDialog {
+    choice: PluginCommandChoice,
+    values: Vec<serde_json::Value>,
+    selected: usize,
+    edit_buffer: Option<String>,
+    configure: bool,
 }
 
 const COMPILE_CONFIGURATION_PRESETS: &[(&str, &str)] = &[
@@ -12109,6 +12128,7 @@ impl AppState {
             plugin_host_error,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings,
             command_bindings: Vec::new(),
@@ -30170,11 +30190,11 @@ impl AppState {
             scroll: 0,
         });
         self.plugin_permission_review = None;
-        self.message =
-            "Plugin Manager · ↑/↓ select · Enter review or disable · R rescan · Esc close".into();
+        self.message = "Plugin Manager · ↑/↓ select · Enter review/disable · C configure · R rescan · Esc close".into();
     }
     fn open_plugin_command_picker(&mut self) {
         self.plugin_command_choices.clear();
+        self.plugin_parameter_dialog = None;
         let context = match focused_workspace(self) {
             Workspace::Editor => "manuscript",
             Workspace::Outline | Workspace::Cards => "outline",
@@ -30200,6 +30220,7 @@ impl AppState {
                             label: format!("{} · {}", plugin.manifest.plugin.name, command.label),
                             context: context.into(),
                             parameters: command.parameters.clone(),
+                            terminal_access: command.terminal_access,
                         });
                     }
                 }
@@ -30247,18 +30268,6 @@ impl AppState {
                     .get(selected)
                     .cloned()
                     .ok_or("selected plugin command is no longer available")?;
-                let mut parameters = serde_json::Map::new();
-                for parameter in &choice.parameters {
-                    if let Some(default) = &parameter.default {
-                        parameters.insert(parameter.id.clone(), default.clone());
-                    } else if parameter.required {
-                        self.message = format!(
-                            "{} needs author input for ‘{}’; parameter dialogue is not connected yet",
-                            choice.label, parameter.label
-                        );
-                        return Ok(());
-                    }
-                }
                 let requires_capabilities = self
                     .plugin_host
                     .as_ref()
@@ -30281,17 +30290,429 @@ impl AppState {
                     );
                     return Ok(());
                 }
-                self.pending_plugin_run = Some((
-                    choice.plugin_id,
-                    choice.command_id,
-                    choice.context,
-                    serde_json::Value::Object(parameters),
-                ));
-                self.help_panel = None;
-                self.plugin_command_choices.clear();
+                if choice.parameters.is_empty() {
+                    self.start_plugin_command(choice, serde_json::Map::new());
+                } else {
+                    let values = choice
+                        .parameters
+                        .iter()
+                        .map(|parameter| {
+                            parameter
+                                .default
+                                .clone()
+                                .unwrap_or_else(|| match parameter.kind {
+                                    story_plugin_host::ParameterKind::Text
+                                    | story_plugin_host::ParameterKind::Integer
+                                    | story_plugin_host::ParameterKind::Number => {
+                                        serde_json::Value::Null
+                                    }
+                                    story_plugin_host::ParameterKind::Boolean => {
+                                        serde_json::Value::Bool(false)
+                                    }
+                                    story_plugin_host::ParameterKind::Choice => parameter
+                                        .choices
+                                        .first()
+                                        .cloned()
+                                        .map(serde_json::Value::String)
+                                        .unwrap_or(serde_json::Value::Null),
+                                })
+                        })
+                        .collect();
+                    self.plugin_parameter_dialog = Some(PluginParameterDialog {
+                        choice,
+                        values,
+                        selected: 0,
+                        edit_buffer: None,
+                        configure: false,
+                    });
+                    self.refresh_plugin_parameter_panel();
+                }
             }
             _ => {}
         }
+        Ok(())
+    }
+    fn open_plugin_configuration(&mut self, plugin_id: &str) {
+        let Some(host) = self.plugin_host.as_ref() else {
+            self.message = self
+                .plugin_host_error
+                .clone()
+                .unwrap_or_else(|| "Plugin host is unavailable".into());
+            return;
+        };
+        let Some(plugin) = host
+            .plugins()
+            .find(|plugin| plugin.manifest.plugin.id == plugin_id)
+        else {
+            self.message = "Selected plugin is no longer available; rescan the list".into();
+            return;
+        };
+        let Some(properties) = plugin
+            .manifest
+            .configuration_schema
+            .get("properties")
+            .and_then(serde_json::Value::as_object)
+        else {
+            self.message = format!(
+                "{} does not declare configurable fields",
+                plugin.manifest.plugin.name
+            );
+            return;
+        };
+        if properties.is_empty() {
+            self.message = format!(
+                "{} does not declare configurable fields",
+                plugin.manifest.plugin.name
+            );
+            return;
+        }
+        let required = plugin
+            .manifest
+            .configuration_schema
+            .get("required")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<BTreeSet<_>>();
+        let mut parameters = Vec::new();
+        let mut values = Vec::new();
+        let saved = host
+            .settings(plugin_id)
+            .map(|settings| settings.configuration.clone())
+            .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
+        for (id, definition) in properties {
+            let Some(definition) = definition.as_object() else {
+                self.message = format!("Configuration schema for {id} is not an object");
+                return;
+            };
+            let enum_choices = definition
+                .get("enum")
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let (kind, choices) = if !enum_choices.is_empty() {
+                let Some(choices) = enum_choices
+                    .iter()
+                    .map(|choice| choice.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    self.message = format!("Configuration choices for {id} must be text values");
+                    return;
+                };
+                (story_plugin_host::ParameterKind::Choice, choices)
+            } else {
+                let kind = match definition
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("string")
+                {
+                    "string" => story_plugin_host::ParameterKind::Text,
+                    "integer" => story_plugin_host::ParameterKind::Integer,
+                    "number" => story_plugin_host::ParameterKind::Number,
+                    "boolean" => story_plugin_host::ParameterKind::Boolean,
+                    other => {
+                        self.message = format!(
+                            "Configuration type ‘{other}’ is not supported by the terminal editor"
+                        );
+                        return;
+                    }
+                };
+                (kind, Vec::new())
+            };
+            let default = saved
+                .get(id)
+                .cloned()
+                .or_else(|| definition.get("default").cloned())
+                .unwrap_or_else(|| match kind {
+                    story_plugin_host::ParameterKind::Text
+                    | story_plugin_host::ParameterKind::Integer
+                    | story_plugin_host::ParameterKind::Number => serde_json::Value::Null,
+                    story_plugin_host::ParameterKind::Boolean => serde_json::Value::Bool(false),
+                    story_plugin_host::ParameterKind::Choice => choices
+                        .first()
+                        .cloned()
+                        .map(serde_json::Value::String)
+                        .unwrap_or(serde_json::Value::Null),
+                });
+            parameters.push(story_plugin_host::PluginParameter {
+                id: id.clone(),
+                label: definition
+                    .get("title")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(id)
+                    .to_owned(),
+                kind,
+                required: required.contains(id.as_str()),
+                default: None,
+                choices,
+            });
+            values.push(default);
+        }
+        let name = plugin.manifest.plugin.name.clone();
+        self.plugin_parameter_dialog = Some(PluginParameterDialog {
+            choice: PluginCommandChoice {
+                plugin_id: plugin_id.to_owned(),
+                command_id: String::new(),
+                label: name,
+                context: String::new(),
+                parameters,
+                terminal_access: false,
+            },
+            values,
+            selected: 0,
+            edit_buffer: None,
+            configure: true,
+        });
+        self.refresh_plugin_parameter_panel();
+    }
+    fn start_plugin_command(
+        &mut self,
+        choice: PluginCommandChoice,
+        parameters: serde_json::Map<String, serde_json::Value>,
+    ) {
+        self.pending_plugin_run = Some(PendingPluginInvocation {
+            plugin_id: choice.plugin_id,
+            command_id: choice.command_id,
+            context_name: choice.context,
+            parameters: serde_json::Value::Object(parameters),
+            terminal_access: choice.terminal_access,
+        });
+        self.help_panel = None;
+        self.plugin_command_choices.clear();
+        self.plugin_parameter_dialog = None;
+    }
+    fn refresh_plugin_parameter_panel(&mut self) {
+        let Some(dialog) = self.plugin_parameter_dialog.as_ref() else {
+            return;
+        };
+        let mut lines = dialog
+            .choice
+            .parameters
+            .iter()
+            .enumerate()
+            .map(|(index, parameter)| {
+                let value = &dialog.values[index];
+                let display = match value {
+                    serde_json::Value::Null => "(not set)".to_owned(),
+                    serde_json::Value::String(value) if value.is_empty() => "(empty)".into(),
+                    serde_json::Value::String(value) => value.clone(),
+                    other => other.to_string(),
+                };
+                let display = if index == dialog.selected {
+                    dialog.edit_buffer.as_ref().unwrap_or(&display)
+                } else {
+                    &display
+                };
+                format!(
+                    "{}: {}{}",
+                    parameter.label,
+                    display,
+                    if parameter.required {
+                        " · required"
+                    } else {
+                        ""
+                    }
+                )
+            })
+            .collect::<Vec<_>>();
+        lines.push("Run command".into());
+        if let Some(panel) = self.help_panel.as_mut() {
+            panel.title = if dialog.configure {
+                format!("Plugin Configuration · {}", dialog.choice.label)
+            } else {
+                format!("Plugin Parameters · {}", dialog.choice.label)
+            };
+            panel.lines = lines;
+            panel.scroll = dialog.selected;
+        }
+        self.message = if dialog.edit_buffer.is_some() {
+            "Type a value · Enter accepts · Esc cancels this field".into()
+        } else {
+            if dialog.configure {
+                "Plugin configuration · ↑/↓ select · Enter edit/save · Esc cancel".into()
+            } else {
+                "Plugin parameters · ↑/↓ select · Enter edit/run · Esc back".into()
+            }
+        };
+    }
+    fn handle_plugin_parameter_dialog_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(mut dialog) = self.plugin_parameter_dialog.take() else {
+            return Ok(());
+        };
+        if let Some(buffer) = dialog.edit_buffer.as_mut() {
+            match key.code {
+                KeyCode::Esc => dialog.edit_buffer = None,
+                KeyCode::Enter => {
+                    let index = dialog.selected;
+                    let parameter = dialog
+                        .choice
+                        .parameters
+                        .get(index)
+                        .ok_or("plugin parameter selection is invalid")?;
+                    let input = buffer.trim().to_owned();
+                    let parsed = match parameter.kind {
+                        story_plugin_host::ParameterKind::Text => {
+                            Ok(serde_json::Value::String(buffer.clone()))
+                        }
+                        story_plugin_host::ParameterKind::Integer => input
+                            .parse::<i64>()
+                            .map(serde_json::Value::from)
+                            .map_err(|_| "Enter a whole number"),
+                        story_plugin_host::ParameterKind::Number => input
+                            .parse::<f64>()
+                            .ok()
+                            .filter(|number| number.is_finite())
+                            .map(serde_json::Value::from)
+                            .ok_or("Enter a valid number"),
+                        story_plugin_host::ParameterKind::Boolean => match input.as_str() {
+                            "true" | "yes" | "1" => Ok(serde_json::Value::Bool(true)),
+                            "false" | "no" | "0" => Ok(serde_json::Value::Bool(false)),
+                            _ => Err("Enter true or false"),
+                        },
+                        story_plugin_host::ParameterKind::Choice => {
+                            if parameter.choices.iter().any(|choice| choice == &input) {
+                                Ok(serde_json::Value::String(input))
+                            } else {
+                                Err("Choose one of the declared options")
+                            }
+                        }
+                    };
+                    match parsed {
+                        Ok(value) => {
+                            dialog.values[index] = value;
+                            dialog.edit_buffer = None;
+                        }
+                        Err(error) => self.message = error.into(),
+                    }
+                }
+                KeyCode::Backspace => {
+                    buffer.pop();
+                }
+                KeyCode::Char(character)
+                    if !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    buffer.push(character);
+                }
+                _ => {}
+            }
+            self.plugin_parameter_dialog = Some(dialog);
+            self.refresh_plugin_parameter_panel();
+            return Ok(());
+        }
+        let parameter_count = dialog.choice.parameters.len();
+        match key.code {
+            KeyCode::Esc => {
+                self.plugin_command_choices.clear();
+                self.help_panel = None;
+                self.message = "Plugin command cancelled · authoring focus restored".into();
+                return Ok(());
+            }
+            KeyCode::Up => dialog.selected = dialog.selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Tab => {
+                dialog.selected = (dialog.selected + 1).min(parameter_count)
+            }
+            KeyCode::BackTab => dialog.selected = dialog.selected.saturating_sub(1),
+            KeyCode::Left | KeyCode::Right if dialog.selected < parameter_count => {
+                let parameter = &dialog.choice.parameters[dialog.selected];
+                if parameter.kind == story_plugin_host::ParameterKind::Choice {
+                    let current = dialog.values[dialog.selected]
+                        .as_str()
+                        .and_then(|value| {
+                            parameter.choices.iter().position(|choice| choice == value)
+                        })
+                        .unwrap_or(0);
+                    let next = if key.code == KeyCode::Right {
+                        (current + 1) % parameter.choices.len()
+                    } else {
+                        current
+                            .checked_sub(1)
+                            .unwrap_or(parameter.choices.len() - 1)
+                    };
+                    dialog.values[dialog.selected] =
+                        serde_json::Value::String(parameter.choices[next].clone());
+                }
+            }
+            KeyCode::Char(' ') if dialog.selected < parameter_count => {
+                let parameter = &dialog.choice.parameters[dialog.selected];
+                if parameter.kind == story_plugin_host::ParameterKind::Boolean {
+                    dialog.values[dialog.selected] = serde_json::Value::Bool(
+                        !dialog.values[dialog.selected].as_bool().unwrap_or(false),
+                    );
+                }
+            }
+            KeyCode::Enter if dialog.selected < parameter_count => {
+                let parameter = &dialog.choice.parameters[dialog.selected];
+                match parameter.kind {
+                    story_plugin_host::ParameterKind::Boolean => {
+                        dialog.values[dialog.selected] = serde_json::Value::Bool(
+                            !dialog.values[dialog.selected].as_bool().unwrap_or(false),
+                        );
+                    }
+                    story_plugin_host::ParameterKind::Choice => {
+                        let current = dialog.values[dialog.selected]
+                            .as_str()
+                            .and_then(|value| {
+                                parameter.choices.iter().position(|choice| choice == value)
+                            })
+                            .unwrap_or(0);
+                        dialog.values[dialog.selected] = serde_json::Value::String(
+                            parameter.choices[(current + 1) % parameter.choices.len()].clone(),
+                        );
+                    }
+                    _ => {
+                        let value = &dialog.values[dialog.selected];
+                        dialog.edit_buffer = Some(match value {
+                            serde_json::Value::String(text) => text.clone(),
+                            serde_json::Value::Null => String::new(),
+                            other => other.to_string(),
+                        });
+                    }
+                }
+            }
+            KeyCode::Enter => {
+                let mut parameters = serde_json::Map::new();
+                for (parameter, value) in dialog.choice.parameters.iter().zip(dialog.values.iter())
+                {
+                    if parameter.required
+                        && (value.is_null() || value.as_str().is_some_and(str::is_empty))
+                    {
+                        self.message = format!("Enter a value for {}", parameter.label);
+                        self.plugin_parameter_dialog = Some(dialog);
+                        self.refresh_plugin_parameter_panel();
+                        return Ok(());
+                    }
+                    if !value.is_null() {
+                        parameters.insert(parameter.id.clone(), value.clone());
+                    }
+                }
+                if dialog.configure {
+                    let configuration = serde_json::Value::Object(parameters);
+                    let result = self
+                        .plugin_host
+                        .as_mut()
+                        .ok_or("Plugin host became unavailable")?
+                        .set_configuration(&dialog.choice.plugin_id, configuration);
+                    self.help_panel = None;
+                    self.plugin_parameter_dialog = None;
+                    self.message = match result {
+                        Ok(()) => format!("Saved configuration for {}", dialog.choice.label),
+                        Err(error) => format!("Plugin configuration was not saved: {error}"),
+                    };
+                } else {
+                    self.start_plugin_command(dialog.choice, parameters);
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
+        self.plugin_parameter_dialog = Some(dialog);
+        self.refresh_plugin_parameter_panel();
         Ok(())
     }
     fn handle_plugin_manager_key(
@@ -30319,10 +30740,11 @@ impl AppState {
                 KeyCode::Char(' ') => {
                     if review.selected == review.permissions.len() {
                         review.trust_unsandboxed = !review.trust_unsandboxed;
-                    } else if let Some(permission) = review.permissions.get(review.selected).cloned()
+                    } else if let Some(permission) =
+                        review.permissions.get(review.selected).cloned()
                         && !review.approved.remove(&permission)
                     {
-                            review.approved.insert(permission);
+                        review.approved.insert(permission);
                     }
                     self.refresh_plugin_permission_panel();
                 }
@@ -30388,6 +30810,17 @@ impl AppState {
                     } else {
                         (panel.scroll + 1).min(plugin_count - 1)
                     };
+                }
+            }
+            KeyCode::Char('c' | 'C') if plugin_count > 0 => {
+                let selected = self.help_panel.as_ref().map_or(0, |panel| panel.scroll);
+                let plugin_id = self
+                    .plugin_host
+                    .as_ref()
+                    .and_then(|host| host.plugins().nth(selected))
+                    .map(|plugin| plugin.manifest.plugin.id.clone());
+                if let Some(plugin_id) = plugin_id {
+                    self.open_plugin_configuration(&plugin_id);
                 }
             }
             KeyCode::Enter | KeyCode::Char(' ') if plugin_count > 0 => {
@@ -50376,10 +50809,7 @@ fn invoke_external_plugin(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     state: &mut AppState,
     raw_mode: &mut RawModeGuard,
-    plugin_id: &str,
-    command_id: &str,
-    context_name: &str,
-    parameters: serde_json::Value,
+    request: PendingPluginInvocation,
 ) -> Result<story_plugin_host::PluginExecution, Box<dyn std::error::Error>> {
     let host = state.plugin_host.as_ref().ok_or_else(|| {
         state
@@ -50388,13 +50818,14 @@ fn invoke_external_plugin(
             .unwrap_or_else(|| "Plugin host is unavailable".into())
     })?;
     let trusted_unsandboxed = host
-        .settings(plugin_id)
+        .settings(&request.plugin_id)
         .is_some_and(|settings| settings.trusted_unsandboxed);
     let invocation = PluginInvocation {
         api_version: HOST_API_VERSION,
         invocation_id: uuid::Uuid::new_v4().to_string(),
-        command_id: command_id.to_owned(),
-        parameters,
+        command_id: request.command_id.clone(),
+        parameters: request.parameters,
+        configuration: serde_json::Value::Object(serde_json::Map::new()),
         context: story_plugin_host::ScopedContext::default(),
     };
     let isolation = if trusted_unsandboxed {
@@ -50410,12 +50841,17 @@ fn invoke_external_plugin(
         .as_ref()
         .ok_or("Plugin host became unavailable")?
         .invoke(
-            plugin_id,
-            command_id,
-            context_name,
+            &request.plugin_id,
+            &request.command_id,
+            &request.context_name,
             &invocation,
             RunnerConfig {
                 isolation,
+                terminal_mode: if request.terminal_access {
+                    PluginTerminalMode::ControllingTerminal
+                } else {
+                    PluginTerminalMode::ProtocolOnly
+                },
                 ..RunnerConfig::default()
             },
             &CancellationToken::default(),
@@ -50958,18 +51394,8 @@ fn run(
                         backup_transition_bypass,
                     );
                     let should_quit = handle_interactive_key(s, k);
-                    if let Some((plugin_id, command_id, context_name, parameters)) =
-                        s.pending_plugin_run.take()
-                    {
-                        let outcome = invoke_external_plugin(
-                            t,
-                            s,
-                            raw_mode,
-                            &plugin_id,
-                            &command_id,
-                            &context_name,
-                            parameters,
-                        );
+                    if let Some(request) = s.pending_plugin_run.take() {
+                        let outcome = invoke_external_plugin(t, s, raw_mode, request);
                         mouse_capture_enabled = false;
                         s.message = match outcome {
                             Ok(execution) => {
@@ -57705,6 +58131,8 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let scene_sort_chooser = panel.title == "Sort Scene Rows";
     let plugin_manager = panel.title == "Plugin Manager";
     let plugin_permission_review = panel.title.starts_with("Review Plugin Permissions · ");
+    let plugin_parameters = panel.title.starts_with("Plugin Parameters · ");
+    let plugin_configuration = panel.title.starts_with("Plugin Configuration · ");
     let saved_query_chooser = panel.title == "Filter Outline"
         || panel.title == "Save Scene Query Filter"
         || panel.title.starts_with("Query by ");
@@ -57773,7 +58201,11 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 }
             })
             .collect::<Text>()
-    } else if plugin_manager || plugin_permission_review {
+    } else if plugin_manager
+        || plugin_permission_review
+        || plugin_parameters
+        || plugin_configuration
+    {
         panel
             .lines
             .iter()
@@ -57874,9 +58306,13 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 } else if scene_sort_chooser {
                     " Sort Scene Rows · ↑/↓ select · Enter apply · Esc cancel ".into()
                 } else if plugin_manager {
-                    " Plugin Manager · ↑/↓ select · Enter review/disable · R rescan · Esc close ".into()
+                    " Plugin Manager · ↑/↓ select · Enter review/disable · C configure · R rescan · Esc close ".into()
                 } else if plugin_permission_review {
                     " Review Plugin Permissions · ↑/↓ select · Space toggle · Enter enables · Esc cancel ".into()
+                } else if plugin_parameters {
+                    " Plugin Parameters · ↑/↓ select · Enter edit/run · Esc cancel ".into()
+                } else if plugin_configuration {
+                    " Plugin Configuration · ↑/↓ select · Enter edit/save · Esc cancel ".into()
                 } else if scene_planning_field_chooser {
                     " Edit Metadata · ↑/↓ select · Enter edit · Esc cancel ".into()
                 } else if scene_plotline_chooser {
@@ -73646,6 +74082,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.handle_plugin_command_picker_key(k)?;
             return Ok(false);
         }
+        if panel_title.is_some_and(|title| {
+            title.starts_with("Plugin Parameters · ")
+                || title.starts_with("Plugin Configuration · ")
+        }) {
+            s.handle_plugin_parameter_dialog_key(k)?;
+            return Ok(false);
+        }
         if let Some(title) = panel_title
             .filter(|title| {
                 *title == "Publication Profiles"
@@ -85527,6 +85970,14 @@ api_version = 1
 runtime = "python3"
 entrypoint = "main.py"
 
+[configuration_schema]
+type = "object"
+
+[configuration_schema.properties.locale]
+type = "string"
+title = "Locale"
+default = "en-GB"
+
 [[commands]]
 id = "count-selection"
 label = "Count Selection"
@@ -85537,6 +85988,17 @@ requires = ["selection.read"]
 id = "about"
 label = "Plugin Information"
 contexts = ["project"]
+
+[[commands]]
+id = "greet"
+label = "Greet"
+contexts = ["project"]
+
+[[commands.parameters]]
+id = "name"
+label = "Name"
+kind = "text"
+required = true
 
 [[permissions]]
 capability = "selection.read"
@@ -85635,9 +86097,58 @@ reason = "Read the selected passage to count its words"
             "plugin was not enabled: {}",
             state.message
         );
+        state
+            .handle_plugin_manager_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
+            .unwrap();
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .title
+                .starts_with("Plugin Configuration")
+        );
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        for _ in 0.."en-GB".len() {
+            state
+                .handle_plugin_parameter_dialog_key(KeyEvent::new(
+                    KeyCode::Backspace,
+                    KeyModifiers::NONE,
+                ))
+                .unwrap();
+        }
+        for character in "fr-FR".chars() {
+            state
+                .handle_plugin_parameter_dialog_key(KeyEvent::new(
+                    KeyCode::Char(character),
+                    KeyModifiers::NONE,
+                ))
+                .unwrap();
+        }
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(
+            state
+                .plugin_host
+                .as_ref()
+                .unwrap()
+                .settings("example.words")
+                .unwrap()
+                .configuration["locale"],
+            "fr-FR"
+        );
         state.open_plugin_command_picker();
         assert_eq!(state.help_panel.as_ref().unwrap().title, "Plugin Commands");
-        assert_eq!(state.plugin_command_choices.len(), 1);
+        assert_eq!(state.plugin_command_choices.len(), 2);
         assert!(
             state.plugin_command_choices[0]
                 .label
@@ -85647,9 +86158,52 @@ reason = "Read the selected passage to count its words"
             .handle_plugin_command_picker_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
             .unwrap();
         assert_eq!(
-            state.pending_plugin_run.as_ref().map(|run| run.1.as_str()),
+            state
+                .pending_plugin_run
+                .as_ref()
+                .map(|run| run.command_id.as_str()),
             Some("about")
         );
+        state.pending_plugin_run = None;
+        state.open_plugin_command_picker();
+        state
+            .handle_plugin_command_picker_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_plugin_command_picker_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .title
+                .starts_with("Plugin Parameters")
+        );
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        for character in "Mara".chars() {
+            state
+                .handle_plugin_parameter_dialog_key(KeyEvent::new(
+                    KeyCode::Char(character),
+                    KeyModifiers::NONE,
+                ))
+                .unwrap();
+        }
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        let request = state.pending_plugin_run.take().unwrap();
+        assert_eq!(request.command_id, "greet");
+        assert_eq!(request.parameters["name"], "Mara");
+        assert!(!request.terminal_access);
     }
 
     #[test]
@@ -94449,6 +95003,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -108043,6 +108598,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -108211,6 +108767,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -108499,6 +109056,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -108671,6 +109229,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -108998,6 +109557,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -109170,6 +109730,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -111518,6 +112079,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -111907,6 +112469,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -116538,6 +117101,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -116720,6 +117284,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -116954,6 +117519,7 @@ reason = "Read the selected passage to count its words"
             plugin_host_error: None,
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
+            plugin_parameter_dialog: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),

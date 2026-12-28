@@ -40,10 +40,12 @@ bounded external command execution. The runner leaves the fullscreen/raw
 terminal before launching a plugin and re-enters it after success or failure.
 A production PTY journey now passes for external Python command dispatch,
 terminal restoration and clean quit.
-Only parameter-free commands without project capabilities are currently
-runnable. Parameters, configuration UI, dynamic individual command menu and
-keybinding routes, scoped project context and proposal approval/application
-remain outstanding; no plugin project mutation is enabled. Linux sandbox
+Typed command parameters and manifest-schema-backed plugin configuration are
+supported in the terminal UI. Commands which request project capabilities or
+return mutations remain unavailable; no plugin project mutation is enabled.
+Dynamic individual command menu and keybinding routes, and scoped project
+context remain outstanding. Interactive terminal access is declared in the
+command manifest and requires explicit unsandboxed trust. Linux sandbox
 execution remains unavailable here: `/usr/bin/bwrap --unshare-all ...` failed
 with `loopback: Failed to create NETLINK_ROUTE socket: Operation not
 permitted`. The host fails closed unless a plugin has explicit persisted

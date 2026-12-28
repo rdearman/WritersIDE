@@ -2,11 +2,12 @@
 
 **Status:** API v1 contract and partial terminal integration. Plugins can be
 discovered, permission-reviewed, enabled or disabled from Tools → Plugin
-Manager. The Plugins menu exposes a context-filtered command picker, and
-parameter-free commands with no project capabilities can run through the
-bounded IPC host. Capability-scoped context, parameter/configuration dialogues,
-transactional proposal review/application, and per-command menu/keybinding
-registration remain incomplete.
+Manager. The flat Plugins menu exposes a context-filtered command picker;
+parameter and manifest-schema-backed configuration editors are available.
+Commands without project capabilities run through the bounded IPC host.
+Capability-scoped context, transactional proposal review/application, dynamic
+per-command menu registration and configurable plugin shortcuts remain
+incomplete.
 
 ## Process boundary
 
@@ -51,11 +52,18 @@ scope = "selection"
 reason = "Count the selected passage"
 ```
 
-The host owns plugin enablement, reviewed permissions, command shortcuts,
-configuration and per-plugin writable data. Project access is not implied by
+The host owns plugin enablement, reviewed permissions, command shortcut
+settings, configuration and per-plugin writable data. Project access is not implied by
 installation. Requests contain stable identities and captured document
 revisions only when their permission scope permits it. They never contain a
 database path or database handle.
+
+Set `terminal_access = true` only for a command that must use the controlling
+terminal (for example, a Python curses application). WIDE temporarily restores
+the terminal and gives that plugin process group foreground ownership, then
+restores WIDE's terminal and prior process group. Interactive terminal access
+requires explicit unsandboxed trust because the current Linux sandbox runs in a
+separate session. Protocol-only commands do not receive terminal access.
 
 ## IPC shape
 
@@ -97,12 +105,13 @@ No competing AI-specific project mutation or host protocol is permitted.
 
 The `story-plugin-host` crate implements manifest discovery and validation, a
 lifecycle manager API for review/enable/disable/configuration, persisted host
-settings, bounded process execution, permission checks, parameter validation
-and typed project/buffer-revision-bound proposal validation. The terminal now
-provides Plugin Manager, permission review, a Plugins command picker, and
-external process execution with terminal restoration. The PTY test covers a
-trusted, parameter-free, no-capability command. Dynamic per-command menu and
-keybinding registration, typed parameter/configuration UI, capability-scoped
-context extraction, proposal preview and canonical transactional application
-with Undo/Redo remain mandatory B67 work. Commands which ask for project data or
+settings, bounded process execution, permission checks, parameter and
+configuration validation, and typed project/buffer-revision-bound proposal
+validation. The terminal provides Plugin Manager, permission review, a Plugins
+command picker, typed parameter and configuration editing, and external
+process execution with terminal restoration. The PTY test covers a trusted
+Python terminal command with direct terminal access. Dynamic per-command menu
+and keybinding registration, capability-scoped context extraction, proposal
+preview and canonical transactional application with Undo/Redo remain mandatory
+B67 work. Commands which ask for project data or
 return proposals are not presented as supported authoring operations yet.
