@@ -12,13 +12,14 @@ project to verify that both original Scene documents remain unchanged. The
 new whole-Book export PTY and the existing safe current-Scene export PTY each
 pass 1/1. Formatting, terminal `cargo check --locked` and strict all-target
 terminal Clippy pass. Commit `18559970f0ff3c3081f2bf1df478152cf3cc2b00` is
-pushed. Alpha 211 is packaged from that commit at
-`test-builds/alpha-uat-211-1855997`; its 37-workflow critical gate and
-checksums pass, and `current-test` targets it. A checklist wording error
-incorrectly refers to Alpha 210's gate rather than Alpha 211's own passing
-gate. The immutable package remains untouched; the next package will carry
-the corrected checklist. Human acceptance remains pending. Full T4 is
-outstanding.
+pushed. Alpha 212 is packaged from
+`b01b25097abda347bca78cfcd352752bf1e0ce39` at
+`test-builds/alpha-uat-212-b01b250`; its 37-workflow critical gate, release
+build, launch/sample-open/clean-exit smoke and checksums pass, and
+`current-test` points to it. Alpha 212's builder omitted the focused numbered
+checklist because only an Alpha 211 checklist was present. Alpha 212 remains
+immutable; Alpha 213 is being prepared with a correctly numbered checklist.
+Human acceptance remains pending. Full T4 is outstanding.
 
 ## Active P0 close/backup follow-up — 28 December 2026
 

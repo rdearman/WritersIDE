@@ -12,11 +12,13 @@ generated Markdown, confirms the authoring pane remains available, and
 reopens the project to verify both source documents are unchanged. The new
 whole-book PTY and the existing scene-export PTY pass 1/1 each. `cargo fmt
 --all -- --check`, terminal `cargo check --locked`, and strict terminal
-all-target Clippy pass. Alpha 211 packages exact commit `18559970` and passes
+all-target Clippy pass. Alpha 212 packages exact commit `b01b2509` and passes
 the 37-workflow critical gate, release build, launcher/synthetic-project
-smoke and checksums. Its checklist has a wording error naming Alpha 210's
-gate; the immutable package remains preserved and the next package will
-correct that line. Human acceptance is pending; full T4 is outstanding.
+smoke and checksums. The Alpha 212 package builder omitted the focused
+numbered checklist because the source checklist filename was Alpha 211;
+Alpha 212 remains immutable and Alpha 213 is being prepared with its own
+correctly numbered checklist. Human acceptance is pending; full T4 is
+outstanding.
 
 ## P0 close/backup preflight correction — 28 December 2026
 
