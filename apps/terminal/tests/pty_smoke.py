@@ -265,6 +265,7 @@ def main():
     create_fiction_paste = modes == ["create-fiction-paste"]
     clipboard_tmux_only = modes == ["clipboard-tmux-only"]
     plugin_run = modes == ["plugin-run"]
+    plugin_failure = modes == ["plugin-failure"]
     plugin_insert = modes == ["plugin-insert"]
     create_nonfiction = modes == ["create-nonfiction"]
     locked_project = modes == ["locked-project"]
@@ -1819,6 +1820,45 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("WIDE did not accept keyboard input and exit after plugin return")
             print("PTY plugin run passed: menu dispatch, external process, terminal restoration and clean quit.")
+            return
+        if plugin_failure:
+            dismiss_startup_welcome_if_present()
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
+                raise AssertionError("plugin failure test scene was not selectable")
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=4.0):
+                raise AssertionError("plugin failure test scene did not open")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Crash Plugin")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Plugin command failed safely",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the plugin crash was not isolated and reported; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"X")
+            if not wait_for_normalized_fragments((b"XThe gate was open.",), timeout=4.0):
+                raise AssertionError(
+                    "editing input did not return to the original manuscript after plugin failure; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
+                raise AssertionError("the author could not save after the plugin failure")
+            if not request_saved_quit():
+                raise AssertionError("the author could not exit after the plugin failure")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("authoring did not exit normally after plugin failure")
+            print("PTY plugin failure passed: terminal restored and manuscript remained editable/saveable.")
             return
         if plugin_insert:
             dismiss_startup_welcome_if_present()

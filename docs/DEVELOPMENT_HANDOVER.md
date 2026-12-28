@@ -11701,3 +11701,14 @@ caps output at 192 KiB. The production PTY verifies this after plugin
 insertion, exact-selection replacement, Character and sparse relationship
 reads. PTY passes 1/1 (23.90 s). Human acceptance remains open; strict Clippy
 and final diff checks are still to run for this increment.
+
+## B67 external-process failure isolation checkpoint — 28 December 2026
+
+Added a production PTY journey that launches a synthetic external command
+which exits with status 23. WIDE reports the failure, returns keyboard input
+to the original manuscript editor, accepts a new character, saves and exits;
+the reopened scene text is checked exactly. The focused PTY passed 1/1
+(7.28 s). This demonstrates one process-failure path only; malformed output,
+terminal-mode restoration for an interactive crash, timeout/cancellation from
+the production UI and runtime-unavailable paths remain unverified. Strict
+Clippy and final diff checks are still due for this increment.

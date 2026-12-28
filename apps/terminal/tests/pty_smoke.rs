@@ -323,6 +323,79 @@ if __name__ == "__main__":
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_restores_editing_after_external_plugin_crash() {
+    let _guard = lock_pty_test();
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::process::Command;
+    use story_plugin_host::{PermissionRequest, PluginHost};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    let project = root.path().join("Plugin Failure Project");
+    let mut app = story_app::WriterApp::create_project(&project, "Plugin Failure Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The gate was open.")
+        .unwrap();
+    drop(app);
+    fs::create_dir_all(&home).unwrap();
+    let plugin_root = project.join(".writers-ide/plugins/example-crash");
+    fs::create_dir_all(&plugin_root).unwrap();
+    fs::write(
+        plugin_root.join("plugin.toml"),
+        r#"[plugin]
+id = "example.crash"
+name = "Example Crash"
+version = "1.0.0"
+api_version = 1
+runtime = "python3"
+entrypoint = "main.py"
+
+[[commands]]
+id = "crash"
+label = "Crash Plugin"
+contexts = ["manuscript"]
+"#,
+    )
+    .unwrap();
+    fs::write(plugin_root.join("main.py"), "raise SystemExit(23)\n").unwrap();
+    let mut host = PluginHost::open(
+        vec![project.join(".writers-ide/plugins")],
+        home.join("config/writers-ide/plugins.toml"),
+        home.join("data/writers-ide/plugin-data"),
+    )
+    .unwrap();
+    host.review_permissions("example.crash", &BTreeSet::<PermissionRequest>::new(), true)
+        .unwrap();
+    drop(host);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("plugin-failure")
+        .output()
+        .expect("run plugin failure through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "plugin failure PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = story_app::WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "XThe gate was open.",
+        "the original manuscript must remain editable and saveable after the plugin exits abnormally"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() {
     let _guard = lock_pty_test();
     use std::process::Command;
