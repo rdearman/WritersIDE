@@ -109,6 +109,8 @@ fn production_pty_previews_and_applies_undoable_plugin_buffer_insertion() {
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "The gate was open.")
         .unwrap();
+    app.update_scene_synopses(&[scene], "Mara discovers the hidden map.")
+        .unwrap();
     drop(app);
     fs::create_dir_all(&home).unwrap();
     let plugin_root = project.join(".writers-ide/plugins/example-insert");
@@ -151,6 +153,12 @@ label = "Read Relationships"
 requires = ["character.relationship.read"]
 
 [[commands]]
+id = "read-scene"
+label = "Read Current Scene"
+contexts = ["manuscript"]
+requires = ["scene.read"]
+
+[[commands]]
 id = "replace-selection"
 label = "Replace Selection"
 contexts = ["manuscript"]
@@ -175,6 +183,11 @@ reason = "Read character dossiers for duplicate detection"
 capability = "character.relationship.read"
 scope = "current_project"
 reason = "Read sparse directed relationships for this project"
+
+[[permissions]]
+capability = "scene.read"
+scope = "active_scene"
+reason = "Read current Scene planning metadata without manuscript prose"
 
 [[permissions]]
 capability = "manuscript.replace"
@@ -202,6 +215,10 @@ def handle(request):
             relationship["public_relationship"] for relationship in relationships
         )
         return {"message": "RELATIONSHIPS:" + labels}
+    if command_id == "read-scene":
+        scene = context["values"]["scene"]["scene"]
+        buffer_id = str(context.get("buffer_id") or "none")
+        return {"message": "SCENE:" + scene["title"] + ":" + scene["synopsis"] + ":BUFFER:" + buffer_id}
     if command_id == "replace-selection":
         proposal = {
             "type": "replace_text",
@@ -261,6 +278,11 @@ if __name__ == "__main__":
         scope: "active_selection".into(),
         reason: "Replace only the selected text after author review".into(),
     };
+    let scene_permission = PermissionRequest {
+        capability: "scene.read".into(),
+        scope: "active_scene".into(),
+        reason: "Read current Scene planning metadata without manuscript prose".into(),
+    };
     host.review_permissions(
         "example.insert",
         &BTreeSet::from([
@@ -269,6 +291,7 @@ if __name__ == "__main__":
             character_permission,
             relationship_permission,
             replace_permission,
+            scene_permission,
         ]),
         true,
     )

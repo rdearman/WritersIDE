@@ -11690,3 +11690,14 @@ synthetic asymmetric relationship and reads it through a direct Plugins menu
 command after the Python SDK insertion/replacement workflows. The PTY passes
 1/1 (19.54 s), `story-plugin-host` passes 17/17, strict Clippy passes for host
 and terminal, and formatting/diff checks pass. Human acceptance remains open.
+
+## B67 active-Scene read checkpoint — 28 December 2026
+
+Added `scene.read/active_scene`, a separate explicit grant that serializes the
+currently focused Scene's core planning record, placement, actual word count,
+and persisted character/plotline/event associations. It excludes prose,
+custom metadata and buffer ID, refuses execution without a focused Scene, and
+caps output at 192 KiB. The production PTY verifies this after plugin
+insertion, exact-selection replacement, Character and sparse relationship
+reads. PTY passes 1/1 (23.90 s). Human acceptance remains open; strict Clippy
+and final diff checks are still to run for this increment.

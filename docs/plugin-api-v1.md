@@ -114,6 +114,12 @@ the author's relationship fields; no dense matrix is allocated and it does not
 implicitly grant character dossier or manuscript access. WIDE limits the
 serialized relationship payload to 192 KiB and refuses an oversized request.
 
+`scene.read/active_scene` is separately granted and returns the currently
+focused Scene's core planning record, structural placement, word count and
+character/plotline/event associations. It does not include manuscript prose,
+custom metadata or a buffer ID. WIDE refuses invocation without an active
+Scene and caps the serialized payload at 192 KiB.
+
 Set `terminal_access = true` only for a command that must use the controlling
 terminal (for example, a Python curses application). WIDE temporarily restores
 the terminal and gives that plugin process group foreground ownership, then

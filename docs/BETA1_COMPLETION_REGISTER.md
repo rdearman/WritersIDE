@@ -50,6 +50,13 @@ and rejects serialized payloads above 192 KiB. The production PTY verifies the
 synthetic relationship read alongside character read and plugin manuscript
 operations. This is not human acceptance.
 
+`scene.read/active_scene` is now separately permission-reviewed and exposes a
+focused Scene's core planning fields, placement, word count and existing
+character/plotline/event associations. It excludes prose, custom metadata and
+buffer identity, requires an active Scene, and has the same 192 KiB cap. The
+production PTY exercises Scene read after switching through the Plugins menu;
+human acceptance remains pending.
+
 Keep each row's implementation evidence, automated results and human acceptance
 separate. Completing the SDK or any single row does not close B67.
 

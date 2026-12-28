@@ -1896,6 +1896,16 @@ def main():
                     "the separately granted sparse relationship read did not return the synthetic directional record; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Read Current Scene")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"SCENE:Opening:Mara discovers the hidden map.:BUFFER:none",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the separately granted active-scene read did not return planning metadata without a buffer identity; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("plugin insertion did not save through the normal project save")

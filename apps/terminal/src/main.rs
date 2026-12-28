@@ -30430,6 +30430,7 @@ impl AppState {
                                 | "selection.read"
                                 | "character.read"
                                 | "character.relationship.read"
+                                | "scene.read"
                         )
                     });
                     let approved = choice.requires.iter().all(|capability| {
@@ -30439,6 +30440,7 @@ impl AppState {
                             "selection.read" => "selection",
                             "character.read" => "current_project",
                             "character.relationship.read" => "current_project",
+                            "scene.read" => "active_scene",
                             _ => return false,
                         };
                         plugin.manifest.permissions.iter().any(|permission| {
@@ -51361,6 +51363,7 @@ fn capture_plugin_buffer(
                 | "selection.read"
                 | "character.read"
                 | "character.relationship.read"
+                | "scene.read"
         )
     }) {
         return Err("plugin requested a capability not yet supported by the WIDE host".into());
@@ -51504,6 +51507,7 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
             "selection.read" => "selected-text read",
             "character.read" => "current-project character read",
             "character.relationship.read" => "current-project directional relationship read",
+            "scene.read" => "active-scene metadata read",
             _ => capability.as_str(),
         })
         .collect::<Vec<_>>()
@@ -51591,6 +51595,36 @@ fn invoke_external_plugin(
             .context
             .values
             .insert("relationships".into(), relationship_value);
+    }
+    if request
+        .requires
+        .iter()
+        .any(|capability| capability == "scene.read")
+    {
+        let scene_id = state
+            .focused_scene_id()
+            .ok_or("focus a manuscript Scene before running this plugin command")?;
+        let project = state.app.get_project()?;
+        let (cache_instance, cache_revision) = state.app.cache_revision();
+        let record = state.app.get_scene(scene_id)?;
+        let scene = serde_json::json!({
+            "scene": record.scene,
+            "chapter_id": record.chapter_id,
+            "parent_scene_id": record.parent_scene_id,
+            "position": record.position,
+            "actual_words": record.actual_words,
+            "characters": state.app.scene_character_participation(scene_id)?,
+            "plotlines": state.app.scene_plotline_links(scene_id)?,
+            "events": state.app.scene_event_links(scene_id)?,
+        });
+        let encoded_size = serde_json::to_vec(&scene)?.len();
+        if encoded_size > 192 * 1024 {
+            return Err("the authorised Scene context exceeds the 192 KiB plugin limit".into());
+        }
+        invocation.context.project_id = Some(project.id.to_string());
+        invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
+        invocation.context.scene_id = Some(scene_id.to_string());
+        invocation.context.values.insert("scene".into(), scene);
     }
     let isolation = if trusted_unsandboxed {
         IsolationMode::TrustedUnsandboxed
