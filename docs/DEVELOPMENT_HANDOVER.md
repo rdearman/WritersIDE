@@ -11679,3 +11679,14 @@ proposals, broader reads, installation/removal, complete failure/revocation
 coverage, sandbox end-to-end, B60 credential/provider brokering and sample
 plugins remain in the B67 backlog. Author-owned plugin/workbook files remain
 unstaged.
+
+## B67 sparse relationship-read checkpoint — 28 December 2026
+
+Added `character.relationship.read/current_project` as a separate opt-in
+capability from dossier access. The terminal serializes only the persisted
+sparse directional relationship records and rejects a payload above 192 KiB;
+it does not provide manuscript prose or a buffer ID. The production PTY uses a
+synthetic asymmetric relationship and reads it through a direct Plugins menu
+command after the Python SDK insertion/replacement workflows. The PTY passes
+1/1 (19.54 s), `story-plugin-host` passes 17/17, strict Clippy passes for host
+and terminal, and formatting/diff checks pass. Human acceptance remains open.

@@ -84,13 +84,26 @@ fn production_pty_previews_and_applies_undoable_plugin_buffer_insertion() {
     use std::collections::BTreeSet;
     use std::fs;
     use std::process::Command;
+    use story_core::CharacterRelationship;
     use story_plugin_host::{PermissionRequest, PluginHost};
 
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("isolated-home");
     let project = root.path().join("Plugin Insert Project");
     let mut app = story_app::WriterApp::create_project(&project, "Plugin Insert Project").unwrap();
-    app.create_character("Mara Venn").unwrap();
+    let mara = app.create_character("Mara Venn").unwrap();
+    let orin = app.create_character("Orin Hale").unwrap();
+    app.set_character_relationship(&CharacterRelationship {
+        source_character_id: mara,
+        target_character_id: orin,
+        public_relationship: "former colleagues".into(),
+        private_attitude: "Mara distrusts Orin".into(),
+        hidden_agenda: "Protect the atlas".into(),
+        leverage: "Knows his old route".into(),
+        trust: Some(25),
+        notes: "Synthetic directional test record".into(),
+    })
+    .unwrap();
     let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
     let scene = app.create_scene(chapter, "Opening", 0).unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
@@ -133,6 +146,11 @@ label = "Read Cast"
 requires = ["character.read"]
 
 [[commands]]
+id = "read-relationships"
+label = "Read Relationships"
+requires = ["character.relationship.read"]
+
+[[commands]]
 id = "replace-selection"
 label = "Replace Selection"
 contexts = ["manuscript"]
@@ -154,6 +172,11 @@ scope = "current_project"
 reason = "Read character dossiers for duplicate detection"
 
 [[permissions]]
+capability = "character.relationship.read"
+scope = "current_project"
+reason = "Read sparse directed relationships for this project"
+
+[[permissions]]
 capability = "manuscript.replace"
 scope = "active_selection"
 reason = "Replace only the selected text after author review"
@@ -173,6 +196,12 @@ def handle(request):
         names = ",".join(character["full_name"] for character in context["values"]["characters"])
         buffer_id = str(context.get("buffer_id") or "none")
         return {"message": "CAST:" + names + ":BUFFER:" + buffer_id}
+    if command_id == "read-relationships":
+        relationships = context["values"]["relationships"]
+        labels = ",".join(
+            relationship["public_relationship"] for relationship in relationships
+        )
+        return {"message": "RELATIONSHIPS:" + labels}
     if command_id == "replace-selection":
         proposal = {
             "type": "replace_text",
@@ -222,6 +251,11 @@ if __name__ == "__main__":
         scope: "current_project".into(),
         reason: "Read character dossiers for duplicate detection".into(),
     };
+    let relationship_permission = PermissionRequest {
+        capability: "character.relationship.read".into(),
+        scope: "current_project".into(),
+        reason: "Read sparse directed relationships for this project".into(),
+    };
     let replace_permission = PermissionRequest {
         capability: "manuscript.replace".into(),
         scope: "active_selection".into(),
@@ -233,6 +267,7 @@ if __name__ == "__main__":
             permission,
             selection_permission,
             character_permission,
+            relationship_permission,
             replace_permission,
         ]),
         true,

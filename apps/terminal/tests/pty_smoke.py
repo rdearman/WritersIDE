@@ -1880,10 +1880,20 @@ def main():
             select_visible_menu_item("Read Cast")
             os.write(master, b"\r")
             if not wait_for_normalized_fragments(
-                (b"CAST:Mara Venn:BUFFER:none",), timeout=5.0
+                (b"CAST:Mara Venn,Orin Hale:BUFFER:none",), timeout=5.0
             ):
                 raise AssertionError(
                     "the current-project character.read grant did not provide the synthetic cast; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Read Relationships")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"RELATIONSHIPS:former colleagues",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the separately granted sparse relationship read did not return the synthetic directional record; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x13")

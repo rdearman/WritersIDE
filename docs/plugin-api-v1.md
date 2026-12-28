@@ -107,6 +107,13 @@ cast inspection such as duplicate-name detection; it does not grant any create,
 update, association or manuscript capability. Other project reads remain
 unsupported.
 
+`character.relationship.read/current_project` is a separate opt-in capability
+for sparse directed relationship records. It returns only relationships that
+are stored for the current project, including source/target character IDs and
+the author's relationship fields; no dense matrix is allocated and it does not
+implicitly grant character dossier or manuscript access. WIDE limits the
+serialized relationship payload to 192 KiB and refuses an oversized request.
+
 Set `terminal_access = true` only for a command that must use the controlling
 terminal (for example, a Python curses application). WIDE temporarily restores
 the terminal and gives that plugin process group foreground ownership, then

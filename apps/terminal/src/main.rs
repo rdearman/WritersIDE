@@ -30429,6 +30429,7 @@ impl AppState {
                                 | "manuscript.replace"
                                 | "selection.read"
                                 | "character.read"
+                                | "character.relationship.read"
                         )
                     });
                     let approved = choice.requires.iter().all(|capability| {
@@ -30437,6 +30438,7 @@ impl AppState {
                             "manuscript.replace" => "active_selection",
                             "selection.read" => "selection",
                             "character.read" => "current_project",
+                            "character.relationship.read" => "current_project",
                             _ => return false,
                         };
                         plugin.manifest.permissions.iter().any(|permission| {
@@ -51354,7 +51356,11 @@ fn capture_plugin_buffer(
     if request.requires.iter().any(|capability| {
         !matches!(
             capability.as_str(),
-            "manuscript.insert" | "manuscript.replace" | "selection.read" | "character.read"
+            "manuscript.insert"
+                | "manuscript.replace"
+                | "selection.read"
+                | "character.read"
+                | "character.relationship.read"
         )
     }) {
         return Err("plugin requested a capability not yet supported by the WIDE host".into());
@@ -51497,6 +51503,7 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
             "manuscript.replace" => "selected manuscript replacement",
             "selection.read" => "selected-text read",
             "character.read" => "current-project character read",
+            "character.relationship.read" => "current-project directional relationship read",
             _ => capability.as_str(),
         })
         .collect::<Vec<_>>()
@@ -51556,6 +51563,34 @@ fn invoke_external_plugin(
             .context
             .values
             .insert("characters".into(), character_value);
+    }
+    if request
+        .requires
+        .iter()
+        .any(|capability| capability == "character.relationship.read")
+    {
+        let project = state.app.get_project()?;
+        let (cache_instance, cache_revision) = state.app.cache_revision();
+        invocation.context.project_id = Some(project.id.to_string());
+        invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
+        let relationships = state
+            .app
+            .list_characters()?
+            .into_iter()
+            .map(|summary| state.app.character_relationships(summary.id))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        let relationship_value = serde_json::to_value(relationships)?;
+        let encoded_size = serde_json::to_vec(&relationship_value)?.len();
+        if encoded_size > 192 * 1024 {
+            return Err("the authorised relationship context exceeds the 192 KiB plugin limit; narrow the requested context".into());
+        }
+        invocation
+            .context
+            .values
+            .insert("relationships".into(), relationship_value);
     }
     let isolation = if trusted_unsandboxed {
         IsolationMode::TrustedUnsandboxed

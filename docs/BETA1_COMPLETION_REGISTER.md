@@ -43,6 +43,13 @@ boundary still requires implementation and automated verification.
 | 6 | B60 optional AI through B67, reusing `story-ollama` provider configuration and credential brokering; no direct plugin credential access or competing project mutation route. | **Not implemented.** Define a narrow broker contract and test with a synthetic provider executable before connecting optional AI workflows. |
 | 7 | External compatibility and author acceptance: API version policy, SDK examples, standalone plugin contract checks, and representative real author workflows. | **Partial.** API v1 docs, Python SDK and synthetic production PTY exist. Sample plugins and human acceptance remain open; author-owned plugin trees must stay untouched. |
 
+**Additional scoped-read checkpoint:** `character.relationship.read/current_project`
+is now a separate grant from `character.read`. It returns only persisted,
+sparse directional relationship records, carries no manuscript buffer identity,
+and rejects serialized payloads above 192 KiB. The production PTY verifies the
+synthetic relationship read alongside character read and plugin manuscript
+operations. This is not human acceptance.
+
 Keep each row's implementation evidence, automated results and human acceptance
 separate. Completing the SDK or any single row does not close B67.
 
