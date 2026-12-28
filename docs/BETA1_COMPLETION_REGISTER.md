@@ -20,6 +20,14 @@ acceptance remains pending; this is not a full regression qualification.
 Private Ranperen workbooks and all author-owned plugin changes remain
 unstaged.
 
+The Alpha 202 report that moved Chapters were not visually indented beneath
+their destination Section (#126) is now asserted in the production
+cross-Section movement PTY. It checks the moved Chapter's displayed column
+against its destination sibling after a real Shift+Down move, while retaining
+subtree order and Undo/Redo checks. Current-source PTY passes 1/1 (8.51 s).
+The original report remains awaiting human retest; automated current-source
+rendering does not close that acceptance gate.
+
 ## Latest T4 and critical regression status — 28 December 2026
 
 Full serial T4 ran on exact pushed source `3f21f6ebde1720e9d32422838d67440f7f502c0c`

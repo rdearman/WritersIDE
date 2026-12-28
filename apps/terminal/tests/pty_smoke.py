@@ -14651,6 +14651,29 @@ def main():
             ):
                 raise AssertionError(f"Chapter Thirteen was not visible before Chapter Fourteen with its scene: {rows!r}")
 
+            # Move focus off the Chapter before comparing its rendered column;
+            # Ratatui's selection glyph occupies two cells on the active row.
+            os.write(master, b"\x1b[B")
+            if not wait_for_screen_fragments((b"Scene Thirteen",), timeout=2.0):
+                raise AssertionError("moving the cursor off the Chapter lost its child Scene")
+            rows = terminal_snapshot(output, 24, 80)
+
+            def outline_label_column(title):
+                line = next(row for row in rows if title in row)
+                return line.index("[ ]")
+
+            moved_column = outline_label_column("Chapter Thirteen")
+            sibling_column = outline_label_column("Chapter Fourteen")
+            if moved_column != sibling_column:
+                raise AssertionError(
+                    "the moved Chapter must render at the same hierarchy depth as its sibling under Part Two; "
+                    f"columns were moved={moved_column}, sibling={sibling_column}; "
+                    f"screen: {rows!r}"
+                )
+            os.write(master, b"\x1b[A")  # Restore Chapter selection for Undo/Redo checks.
+            if not wait_for_screen_fragments((b"Chapter Thirteen",), timeout=2.0):
+                raise AssertionError("the moved Chapter could not be reselected for Undo")
+
             undo_start = len(output)
             os.write(master, b"\x1a")
             if not wait_for_screen_fragments((b"Selected outline movement undone atomically",), undo_start, timeout=4.0):
