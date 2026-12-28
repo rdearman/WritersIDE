@@ -126,19 +126,22 @@ plus the identified harness failure. It is not a clean T4 pass. Retained
 Beta 1 implementation and human acceptance remain separately tracked in
 `docs/BETA1_COMPLETION_REGISTER.md`; current author acceptance is pending.
 
-**Retained import gap:** #120 B15 names both Scrivener and Ranperen import.
-The current Scrivener implementation handles modern and legacy layouts and
-has a shared CLI, but the sanitized 26-folder run in
-`docs/SCRIVENER_COLLECTION_IMPORT_RESULTS_2026-12-22.md` marks all 24
-manifest-bearing imports incomplete because importer warnings/unsupported
-items remain; two folders lacked manifests. Matching token counts do not
-prove hierarchy, formatting, synopsis, notes or metadata fidelity. No
-Ranperen workbook is present in `fixtures/` (excluding the protected
-Scrivener symlink), and the design requires inspecting three actual workbook
-schemas before mappings can be specified. Ranperen import therefore remains
-**not implemented and blocked on representative source workbooks/mapping
-clarification**; do not describe B15 as complete. No private fixture content
-was copied or committed.
+**Retained import gap:** #120 B15 names Scrivener and Ranperen import. The
+sanitized Scrivener collection report marks all 24 manifest-bearing projects
+incomplete because warnings/unsupported items remain; two folders lacked
+manifests. Matching token counts do not prove hierarchy, formatting, synopsis,
+notes or metadata fidelity. The author-provided workbooks are available under
+the untracked local `ranperen/` directory; they were opened read-only and were
+not staged. The current worktree adds a Ranperen XLSX/ODS inventory, shared
+application-service mapping and the CLI command:
+`writers-ide import-ranperen <workbook.xlsx|workbook.ods> <new-project-directory> [title]`.
+Synthetic import and source-immutability tests pass. Exploratory imports of
+the three local samples created 21, 61 and 62 Scenes in isolated `/tmp`
+destinations, but each reports `incomplete` and returns nonzero due to
+merged-layout, chart-rendering and source-cast diagnostics. These counts are
+not fidelity evidence. The source workbooks and generated copies are private
+and must never be staged. B15 remains incomplete; no human acceptance or
+full T4 is claimed for these uncommitted changes.
 
 ## T4 regression qualification — 28 December 2026
 

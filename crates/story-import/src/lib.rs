@@ -5,6 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+mod ranperen;
+
+pub use ranperen::{RanperenCell, RanperenSheet, RanperenWorkbook, inspect_ranperen_workbook};
+
 const MAX_SOURCE_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_SOURCE_TREE_FILES: usize = 100_000;
 const MAX_SOURCE_TREE_ENTRIES: usize = 200_000;

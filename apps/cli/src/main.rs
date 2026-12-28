@@ -54,6 +54,45 @@ fn print_scrivener_import_result(
     }
 }
 
+fn print_ranperen_import_result(destination: &Path, result: &story_app::RanperenImportResult) {
+    println!(
+        "Ranperen import status: {} · {} source rows · {} scenes · {} characters · {} plotlines · {} locations",
+        result.status,
+        result.source_rows,
+        result.scenes.len(),
+        result.characters,
+        result.plotlines,
+        result.locations
+    );
+    println!("Imported project: {}", destination.display());
+    println!(
+        "Detailed diagnostics: {}",
+        destination
+            .join("exports/ranperen-import-report.json")
+            .display()
+    );
+    for (label, details) in [
+        ("Warning", result.warnings.as_slice()),
+        ("Unsupported source content", result.unsupported.as_slice()),
+    ] {
+        if details.is_empty() {
+            continue;
+        }
+        println!("{label} diagnostics: {}", details.len());
+        for detail in details.iter().take(5) {
+            println!("  - {detail}");
+        }
+        if details.len() > 5 {
+            println!("  - … {} more; see the detailed report", details.len() - 5);
+        }
+    }
+    if result.status != "completed" {
+        println!(
+            "Review required: import diagnostics indicate that some workbook data needs review."
+        );
+    }
+}
+
 fn parse_scrivener_import_options(
     tokens: Vec<String>,
 ) -> Result<ScrivenerImportCliOptions, Box<dyn std::error::Error>> {
@@ -2690,6 +2729,58 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
         }
+        "import-ranperen" => {
+            let source = PathBuf::from(args.next().ok_or("missing .xlsx or .ods workbook path")?);
+            let destination = PathBuf::from(args.next().ok_or("missing new project directory")?);
+            let title = args.next();
+            if args.next().is_some() {
+                return Err(
+                    "import-ranperen accepts source, destination, and optional title".into(),
+                );
+            }
+            if destination.exists() {
+                return Err(format!(
+                    "refusing to overwrite existing destination: {}",
+                    destination.display()
+                )
+                .into());
+            }
+            let workbook = story_import::inspect_ranperen_workbook(&source)?;
+            let parent = destination
+                .parent()
+                .filter(|path| !path.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            fs::create_dir_all(parent)?;
+            let staging_parent = tempfile::tempdir_in(parent)?;
+            let staging_project = staging_parent.path().join("book");
+            let project_title = title
+                .as_deref()
+                .or_else(|| source.file_stem().and_then(|name| name.to_str()))
+                .unwrap_or("Imported Ranperen Project");
+            let mut app = WriterApp::create_project(&staging_project, project_title)?;
+            let result = app.import_ranperen_workbook(&workbook)?;
+            app.validate_project()?;
+            atomic_write(
+                &staging_project.join("exports/ranperen-import-report.json"),
+                &serde_json::to_vec_pretty(&serde_json::json!({
+                    "source": workbook.source_identifier,
+                    "source_fingerprint": workbook.source_fingerprint,
+                    "format": workbook.format,
+                    "result": result,
+                    "source_warnings": workbook.warnings,
+                    "source_unsupported": workbook.unsupported,
+                    "verification": "project validation passed; source workbook was read-only"
+                }))?,
+            )?;
+            drop(app);
+            story_storage::publish_project_directory(&staging_project, &destination)?;
+            print_ranperen_import_result(&destination, &result);
+            if result.status != "completed" {
+                return Err(
+                    "Ranperen import completed with fidelity warnings; review its report".into(),
+                );
+            }
+        }
         "series-create" => {
             let root = args.next().ok_or("missing series directory")?;
             let title = args.next().ok_or("missing series title")?;
@@ -3708,6 +3799,9 @@ fn usage() {
     eprintln!("writers-ide thesaurus <local-MyThes-data.dat> <word> (offline lookup)");
     eprintln!(
         "writers-ide import-scrivener <source> <new-project-directory> [mapping.json] [title] [--book-type=fiction|nonfiction|custom] [--editable]"
+    );
+    eprintln!(
+        "writers-ide import-ranperen <workbook.xlsx|workbook.ods> <new-project-directory> [title]"
     );
     eprintln!("writers-ide series-create <series-directory> <title>");
     eprintln!("writers-ide series-list <series-directory>");
