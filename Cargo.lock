@@ -6688,6 +6688,7 @@ dependencies = [
  "story-import",
  "story-ollama",
  "story-pipeline",
+ "story-plugin-host",
  "story-reading",
  "story-series",
  "story-storage",

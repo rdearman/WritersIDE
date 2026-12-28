@@ -36,6 +36,10 @@ use ratatui::{
 };
 use story_app::WriterApp;
 use story_core::{NodeId, SceneId, SceneStatus};
+use story_plugin_host::{
+    CancellationToken, HOST_API_VERSION, IsolationMode, PermissionRequest, PluginHost,
+    PluginInvocation, RunnerConfig,
+};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -864,6 +868,11 @@ struct AppState {
     last_file_browser_directory: Option<PathBuf>,
     file_browser: Option<FileBrowserState>,
     grammar_worker: Option<GrammarBackgroundWorker>,
+    plugin_host: Option<PluginHost>,
+    plugin_host_error: Option<String>,
+    plugin_permission_review: Option<PluginPermissionReview>,
+    plugin_command_choices: Vec<PluginCommandChoice>,
+    pending_plugin_run: Option<(String, String, String, serde_json::Value)>,
 }
 
 struct PendingCloseStartScreen {
@@ -1580,6 +1589,24 @@ struct HelpPanel {
     scroll: usize,
 }
 
+#[derive(Clone, Debug)]
+struct PluginPermissionReview {
+    plugin_id: String,
+    permissions: Vec<PermissionRequest>,
+    approved: BTreeSet<PermissionRequest>,
+    trust_unsandboxed: bool,
+    selected: usize,
+}
+
+#[derive(Clone, Debug)]
+struct PluginCommandChoice {
+    plugin_id: String,
+    command_id: String,
+    label: String,
+    context: String,
+    parameters: Vec<story_plugin_host::PluginParameter>,
+}
+
 const COMPILE_CONFIGURATION_PRESETS: &[(&str, &str)] = &[
     ("plain", "Plain text"),
     ("markdown", "Markdown"),
@@ -1863,11 +1890,11 @@ const CHARACTER_PROFILE_FIELD_LABELS: [&str; CHARACTER_PROFILE_FIELD_COUNT] = [
     "Notes:",
 ];
 
-const MENU_CATEGORIES: [&str; 14] = [
+const MENU_CATEGORIES: [&str; 15] = [
     "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish", "Tools", "Help",
-    "Outline", "Research", "Buffer", "Analysis",
+    "Outline", "Research", "Buffer", "Analysis", "Plugins",
 ];
-const MENU_CATEGORY_COMMAND_IDS: [&str; 14] = [
+const MENU_CATEGORY_COMMAND_IDS: [&str; 15] = [
     "menu.file",
     "menu.edit",
     "menu.insert",
@@ -1882,8 +1909,9 @@ const MENU_CATEGORY_COMMAND_IDS: [&str; 14] = [
     "menu.research",
     "menu.buffer",
     "menu.analysis",
+    "menu.plugins",
 ];
-const MENU_CATEGORY_DEFAULT_SHORTCUTS: [&[&str]; 14] = [
+const MENU_CATEGORY_DEFAULT_SHORTCUTS: [&[&str]; 15] = [
     &["Alt+F"],
     &["Alt+E"],
     &["Alt+I"],
@@ -1898,8 +1926,9 @@ const MENU_CATEGORY_DEFAULT_SHORTCUTS: [&[&str]; 14] = [
     &["Alt+S"],
     &["Alt+B"],
     &["Alt+Y"],
+    &["Alt+G"],
 ];
-const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
+const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
     &[
         "file.new-project",
         "file.open-project",
@@ -2043,6 +2072,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "analysis.inspect-unicode",
         "analysis.unicode-policy",
         "settings.keybinding-manager",
+        "plugin.manager",
         "project.manuscript-statuses",
         "project.book-metadata",
         "edit.preferences",
@@ -2134,6 +2164,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "chronology.active-deadline",
         "scene.edit-time",
     ],
+    &["plugin.run-command"],
 ];
 
 const CHARACTER_MENU_COMMANDS: &[&str] = &[
@@ -3535,6 +3566,7 @@ fn command_registry() -> Vec<CommandSpec> {
                     "View" => "Open View Menu",
                     "Buffer" => "Open Buffer Menu",
                     "Analysis" => "Open Analysis Menu",
+                    "Plugins" => "Open Plugins Menu",
                     _ => "Open Menu",
                 },
                 description: "Open this top-level menu directly",
@@ -3546,6 +3578,8 @@ fn command_registry() -> Vec<CommandSpec> {
                     Some('s')
                 } else if *category == "Analysis" {
                     Some('y')
+                } else if *category == "Plugins" {
+                    Some('g')
                 } else {
                     category.chars().next()
                 },
@@ -6047,6 +6081,22 @@ fn command_registry() -> Vec<CommandSpec> {
             false,
         ),
         legacy_command(
+            "plugin.manager",
+            "Plugin Manager…",
+            "Discover executable plugins, review capabilities, configure trust and enable or disable them",
+            "Tools",
+            "plugin-manager",
+            false,
+        ),
+        legacy_command(
+            "plugin.run-command",
+            "Run Plugin Command…",
+            "Choose a compatible enabled external plugin command",
+            "Plugins",
+            "plugin-run",
+            false,
+        ),
+        legacy_command(
             "settings.keybinding-set",
             "Bind Command Shortcut",
             "Assign a validated modified-key chord to a stable command ID",
@@ -8019,7 +8069,11 @@ fn subsequence_matches(
 
 fn menu_category(spec: &CommandSpec) -> &'static str {
     let id = spec.id;
-    if spec.category == "Analysis" {
+    if id == "plugin.manager" {
+        "Tools"
+    } else if id.starts_with("plugin.") {
+        "Plugins"
+    } else if spec.category == "Analysis" {
         "Analysis"
     } else if id.starts_with("buffer.")
         || matches!(
@@ -10404,6 +10458,30 @@ fn user_recent_projects_path() -> PathBuf {
         .join("recent-projects.json")
 }
 
+fn user_data_root() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from(".local/share"))
+}
+
+fn plugin_host_paths(project_root: &Path) -> (Vec<PathBuf>, PathBuf, PathBuf) {
+    let keymap_path = user_keymap_path();
+    let config_root = keymap_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    let data_root = user_data_root().join("writers-ide");
+    (
+        vec![
+            data_root.join("plugins"),
+            project_root.join(".writers-ide/plugins"),
+        ],
+        config_root.join("plugins.toml"),
+        data_root.join("plugin-data"),
+    )
+}
+
 fn user_tutorial_preferences_path() -> PathBuf {
     user_keymap_path()
         .parent()
@@ -11935,11 +12013,19 @@ impl AppState {
             .collect::<Vec<_>>()
             .join(" · ");
         let compile_recovery_notice = app.compile_recovery_notice().unwrap_or_default();
+        let (plugin_roots, plugin_state_path, plugin_data_root) =
+            plugin_host_paths(app.project_root());
+        let (plugin_host, plugin_host_error) =
+            match PluginHost::open(plugin_roots, plugin_state_path, plugin_data_root) {
+                Ok(host) => (Some(host), None),
+                Err(error) => (None, Some(format!("Plugin host unavailable: {error}"))),
+            };
         let message = [
             explicit_save_notice,
             existing_notice,
             replacement_recovery_notice,
             compile_recovery_notice,
+            plugin_host_error.clone().unwrap_or_default(),
         ]
         .into_iter()
         .filter(|notice| !notice.is_empty())
@@ -12019,6 +12105,11 @@ impl AppState {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host,
+            plugin_host_error,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings,
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -30038,6 +30129,345 @@ impl AppState {
             );
         }
     }
+    fn open_plugin_manager(&mut self) {
+        let Some(host) = self.plugin_host.as_ref() else {
+            self.message = self
+                .plugin_host_error
+                .clone()
+                .unwrap_or_else(|| "Plugin host is unavailable".into());
+            return;
+        };
+        let mut lines = host
+            .plugins()
+            .map(|plugin| {
+                let enabled = host
+                    .settings(&plugin.manifest.plugin.id)
+                    .is_some_and(|settings| settings.enabled);
+                format!(
+                    "{} {} · {} · {} command(s) · {} permission request(s)",
+                    plugin.manifest.plugin.name,
+                    plugin.manifest.plugin.version,
+                    if enabled { "Enabled" } else { "Disabled" },
+                    plugin.manifest.commands.len(),
+                    plugin.manifest.permissions.len()
+                )
+            })
+            .collect::<Vec<_>>();
+        for error in host.discovery_errors() {
+            lines.push(format!(
+                "Discovery warning · {} · {}",
+                error.path.display(),
+                error.message
+            ));
+        }
+        if lines.is_empty() {
+            lines.push("No compatible plugins discovered".into());
+            lines.push("Install a plugin directory under the documented plugin roots".into());
+        }
+        self.help_panel = Some(HelpPanel {
+            title: "Plugin Manager".into(),
+            lines,
+            scroll: 0,
+        });
+        self.plugin_permission_review = None;
+        self.message =
+            "Plugin Manager · ↑/↓ select · Enter review or disable · R rescan · Esc close".into();
+    }
+    fn open_plugin_command_picker(&mut self) {
+        self.plugin_command_choices.clear();
+        let context = match focused_workspace(self) {
+            Workspace::Editor => "manuscript",
+            Workspace::Outline | Workspace::Cards => "outline",
+            Workspace::Characters => "characters",
+            Workspace::Research | Workspace::Reading => "research",
+            _ => "project",
+        };
+        if let Some(host) = self.plugin_host.as_ref() {
+            for plugin in host.plugins() {
+                if !host
+                    .settings(&plugin.manifest.plugin.id)
+                    .is_some_and(|settings| settings.enabled)
+                {
+                    continue;
+                }
+                for command in &plugin.manifest.commands {
+                    if command.contexts.is_empty()
+                        || command.contexts.iter().any(|allowed| allowed == context)
+                    {
+                        self.plugin_command_choices.push(PluginCommandChoice {
+                            plugin_id: plugin.manifest.plugin.id.clone(),
+                            command_id: command.id.clone(),
+                            label: format!("{} · {}", plugin.manifest.plugin.name, command.label),
+                            context: context.into(),
+                            parameters: command.parameters.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        self.help_panel = Some(HelpPanel {
+            title: "Plugin Commands".into(),
+            lines: if self.plugin_command_choices.is_empty() {
+                vec!["No enabled plugin commands are available in this context".into()]
+            } else {
+                self.plugin_command_choices
+                    .iter()
+                    .map(|choice| choice.label.clone())
+                    .collect()
+            },
+            scroll: 0,
+        });
+        self.message = "Plugin Commands · ↑/↓ select · Enter runs · Esc returns".into();
+    }
+    fn handle_plugin_command_picker_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let count = self.plugin_command_choices.len();
+        match key.code {
+            KeyCode::Esc => {
+                self.help_panel = None;
+                self.plugin_command_choices.clear();
+                self.message =
+                    "Plugin command selection cancelled · authoring focus restored".into();
+            }
+            KeyCode::Up | KeyCode::Down if count > 0 => {
+                if let Some(panel) = self.help_panel.as_mut() {
+                    panel.scroll = if key.code == KeyCode::Up {
+                        panel.scroll.saturating_sub(1)
+                    } else {
+                        (panel.scroll + 1).min(count - 1)
+                    };
+                }
+            }
+            KeyCode::Enter if count > 0 => {
+                let selected = self.help_panel.as_ref().map_or(0, |panel| panel.scroll);
+                let choice = self
+                    .plugin_command_choices
+                    .get(selected)
+                    .cloned()
+                    .ok_or("selected plugin command is no longer available")?;
+                let mut parameters = serde_json::Map::new();
+                for parameter in &choice.parameters {
+                    if let Some(default) = &parameter.default {
+                        parameters.insert(parameter.id.clone(), default.clone());
+                    } else if parameter.required {
+                        self.message = format!(
+                            "{} needs author input for ‘{}’; parameter dialogue is not connected yet",
+                            choice.label, parameter.label
+                        );
+                        return Ok(());
+                    }
+                }
+                let requires_capabilities = self
+                    .plugin_host
+                    .as_ref()
+                    .and_then(|host| {
+                        host.plugins()
+                            .find(|plugin| plugin.manifest.plugin.id == choice.plugin_id)
+                    })
+                    .and_then(|plugin| {
+                        plugin
+                            .manifest
+                            .commands
+                            .iter()
+                            .find(|command| command.id == choice.command_id)
+                    })
+                    .is_some_and(|command| !command.requires.is_empty());
+                if requires_capabilities {
+                    self.message = format!(
+                        "{} requests project or authoring capabilities; scoped context and proposal approval are not connected yet",
+                        choice.label
+                    );
+                    return Ok(());
+                }
+                self.pending_plugin_run = Some((
+                    choice.plugin_id,
+                    choice.command_id,
+                    choice.context,
+                    serde_json::Value::Object(parameters),
+                ));
+                self.help_panel = None;
+                self.plugin_command_choices.clear();
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    fn handle_plugin_manager_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(review) = self.plugin_permission_review.as_mut() {
+            match key.code {
+                KeyCode::Esc => {
+                    self.plugin_permission_review = None;
+                    self.open_plugin_manager();
+                }
+                KeyCode::Up => {
+                    review.selected = review.selected.saturating_sub(1);
+                    if let Some(panel) = self.help_panel.as_mut() {
+                        panel.scroll = review.selected;
+                    }
+                }
+                KeyCode::Down => {
+                    review.selected = (review.selected + 1).min(review.permissions.len());
+                    if let Some(panel) = self.help_panel.as_mut() {
+                        panel.scroll = review.selected;
+                    }
+                }
+                KeyCode::Char(' ') => {
+                    if review.selected == review.permissions.len() {
+                        review.trust_unsandboxed = !review.trust_unsandboxed;
+                    } else if let Some(permission) = review.permissions.get(review.selected).cloned()
+                        && !review.approved.remove(&permission)
+                    {
+                            review.approved.insert(permission);
+                    }
+                    self.refresh_plugin_permission_panel();
+                }
+                KeyCode::Enter => {
+                    let review = self
+                        .plugin_permission_review
+                        .take()
+                        .ok_or("permission review closed")?;
+                    let Some(host) = self.plugin_host.as_mut() else {
+                        self.message = self
+                            .plugin_host_error
+                            .clone()
+                            .unwrap_or_else(|| "Plugin host is unavailable".into());
+                        self.help_panel = None;
+                        return Ok(());
+                    };
+                    match host.review_permissions(
+                        &review.plugin_id,
+                        &review.approved,
+                        review.trust_unsandboxed,
+                    ) {
+                        Ok(()) => {
+                            self.message = format!(
+                                "Enabled plugin {} with {} granted capability(ies)",
+                                review.plugin_id,
+                                review.approved.len()
+                            )
+                        }
+                        Err(error) => {
+                            self.message =
+                                format!("Plugin permission review was not saved: {error}")
+                        }
+                    }
+                    let review_result = self.message.clone();
+                    self.open_plugin_manager();
+                    self.message = review_result;
+                }
+                _ => {}
+            }
+            return Ok(());
+        }
+        let plugin_count = self
+            .plugin_host
+            .as_ref()
+            .map_or(0, |host| host.plugins().count());
+        match key.code {
+            KeyCode::Esc => {
+                self.help_panel = None;
+                self.message = "Plugin Manager closed · authoring focus restored".into();
+            }
+            KeyCode::Char('r' | 'R') => {
+                if let Some(host) = self.plugin_host.as_mut()
+                    && let Err(error) = host.refresh()
+                {
+                    self.message = format!("Plugin rescan failed: {error}");
+                }
+                self.open_plugin_manager();
+            }
+            KeyCode::Up | KeyCode::Down if plugin_count > 0 => {
+                if let Some(panel) = self.help_panel.as_mut() {
+                    panel.scroll = if key.code == KeyCode::Up {
+                        panel.scroll.saturating_sub(1)
+                    } else {
+                        (panel.scroll + 1).min(plugin_count - 1)
+                    };
+                }
+            }
+            KeyCode::Enter | KeyCode::Char(' ') if plugin_count > 0 => {
+                let selected = self.help_panel.as_ref().map_or(0, |panel| panel.scroll);
+                let Some((plugin_id, permissions, enabled)) =
+                    self.plugin_host.as_ref().and_then(|host| {
+                        host.plugins().nth(selected).map(|plugin| {
+                            let plugin_id = plugin.manifest.plugin.id.clone();
+                            let permissions = plugin.manifest.permissions.clone();
+                            let enabled = host
+                                .settings(&plugin_id)
+                                .is_some_and(|settings| settings.enabled);
+                            (plugin_id, permissions, enabled)
+                        })
+                    })
+                else {
+                    self.message = "Selected plugin is no longer available; rescan the list".into();
+                    return Ok(());
+                };
+                if enabled {
+                    if let Some(host) = self.plugin_host.as_mut() {
+                        match host.disable(&plugin_id) {
+                            Ok(()) => {
+                                self.message =
+                                    format!("Disabled {plugin_id}; its commands are unavailable")
+                            }
+                            Err(error) => {
+                                self.message = format!("Plugin could not be disabled: {error}")
+                            }
+                        }
+                    }
+                    self.open_plugin_manager();
+                } else {
+                    self.plugin_permission_review = Some(PluginPermissionReview {
+                        plugin_id: plugin_id.clone(),
+                        permissions,
+                        approved: BTreeSet::new(),
+                        trust_unsandboxed: false,
+                        selected: 0,
+                    });
+                    self.refresh_plugin_permission_panel();
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    fn refresh_plugin_permission_panel(&mut self) {
+        let Some(review) = self.plugin_permission_review.as_ref() else {
+            return;
+        };
+        let mut lines = review
+            .permissions
+            .iter()
+            .map(|permission| {
+                format!(
+                    "[{}] {} ({}) · {}",
+                    if review.approved.contains(permission) {
+                        'x'
+                    } else {
+                        ' '
+                    },
+                    permission.capability,
+                    permission.scope,
+                    permission.reason
+                )
+            })
+            .collect::<Vec<_>>();
+        lines.push(format!(
+            "[{}] Trust unsandboxed execution · plugin code may use normal OS permissions",
+            if review.trust_unsandboxed { 'x' } else { ' ' }
+        ));
+        if let Some(panel) = self.help_panel.as_mut() {
+            panel.title = format!("Review Plugin Permissions · {}", review.plugin_id);
+            panel.lines = lines;
+            panel.scroll = review.selected;
+        }
+        self.message =
+            "Permission review · ↑/↓ select · Space toggle · Enter enables · Esc cancels".into();
+    }
     fn menu_commands(&self) -> Vec<CommandSpec> {
         let Some(menu) = self.menu else {
             return Vec::new();
@@ -31433,6 +31863,16 @@ impl AppState {
             "command-id",
             "dispatch_registered_command_id_with_args",
         );
+        if command_id == "plugin.manager" {
+            self.open_plugin_manager();
+            self.record_recent_command(command_id);
+            return Ok(());
+        }
+        if command_id == "plugin.run-command" {
+            self.open_plugin_command_picker();
+            self.record_recent_command(command_id);
+            return Ok(());
+        }
         if command_id == "analysis.spellcheck" {
             let scope = match arguments.unwrap_or("current").trim() {
                 "" | "current" => UnicodeInspectionScope::CurrentDocument,
@@ -49481,18 +49921,38 @@ fn thesaurus_data_path_from(
     None
 }
 
-struct RawModeGuard;
+struct RawModeGuard {
+    enabled: bool,
+}
 
 impl RawModeGuard {
     fn enable() -> io::Result<Self> {
         enable_raw_mode()?;
-        Ok(Self)
+        Ok(Self { enabled: true })
+    }
+
+    fn suspend(&mut self) -> io::Result<()> {
+        if self.enabled {
+            disable_raw_mode()?;
+            self.enabled = false;
+        }
+        Ok(())
+    }
+
+    fn resume(&mut self) -> io::Result<()> {
+        if !self.enabled {
+            enable_raw_mode()?;
+            self.enabled = true;
+        }
+        Ok(())
     }
 }
 
 impl Drop for RawModeGuard {
     fn drop(&mut self) {
-        let _ = disable_raw_mode();
+        if self.enabled {
+            let _ = disable_raw_mode();
+        }
     }
 }
 
@@ -49550,7 +50010,7 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     // Enter raw mode before project recovery/opening. ASCII 0x1C is the
     // configured VQUIT byte in cooked mode; cfmakeraw clears ISIG so it is
     // buffered as input rather than terminating WIDE while a project opens.
-    let _raw_mode = RawModeGuard::enable()?;
+    let mut _raw_mode = RawModeGuard::enable()?;
     let arguments = env::args().skip(1);
     let incomplete_cleanup_failures = cleanup_incomplete_staged_projects();
     let discard_cleanup_failures = cleanup_staged_project_discards();
@@ -49718,7 +50178,7 @@ fn run_application() -> Result<(), Box<dyn std::error::Error>> {
     state.scratch_guard = startup_scratch;
     diagnostics::refresh(&state);
     let mut terminal = setup()?;
-    let result = run(&mut terminal, &mut state);
+    let result = run(&mut terminal, &mut state, &mut _raw_mode);
     restore(&mut terminal)?;
     drop(state);
     for failure in cleanup_staged_project_discards() {
@@ -49903,6 +50363,70 @@ fn setup() -> Result<Terminal<CrosstermBackend<io::Stdout>>, io::Error> {
     )?;
     Terminal::new(CrosstermBackend::new(out))
 }
+
+fn safe_plugin_message(message: &str) -> String {
+    message
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(400)
+        .collect()
+}
+
+fn invoke_external_plugin(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    state: &mut AppState,
+    raw_mode: &mut RawModeGuard,
+    plugin_id: &str,
+    command_id: &str,
+    context_name: &str,
+    parameters: serde_json::Value,
+) -> Result<story_plugin_host::PluginExecution, Box<dyn std::error::Error>> {
+    let host = state.plugin_host.as_ref().ok_or_else(|| {
+        state
+            .plugin_host_error
+            .clone()
+            .unwrap_or_else(|| "Plugin host is unavailable".into())
+    })?;
+    let trusted_unsandboxed = host
+        .settings(plugin_id)
+        .is_some_and(|settings| settings.trusted_unsandboxed);
+    let invocation = PluginInvocation {
+        api_version: HOST_API_VERSION,
+        invocation_id: uuid::Uuid::new_v4().to_string(),
+        command_id: command_id.to_owned(),
+        parameters,
+        context: story_plugin_host::ScopedContext::default(),
+    };
+    let isolation = if trusted_unsandboxed {
+        IsolationMode::TrustedUnsandboxed
+    } else {
+        IsolationMode::Required
+    };
+
+    restore(terminal)?;
+    raw_mode.suspend()?;
+    let invocation_result = state
+        .plugin_host
+        .as_ref()
+        .ok_or("Plugin host became unavailable")?
+        .invoke(
+            plugin_id,
+            command_id,
+            context_name,
+            &invocation,
+            RunnerConfig {
+                isolation,
+                ..RunnerConfig::default()
+            },
+            &CancellationToken::default(),
+        );
+    let resume_result = raw_mode.resume();
+    let terminal_result = setup();
+    *terminal = terminal_result?;
+    resume_result?;
+    invocation_result.map_err(Into::into)
+}
+
 fn restore(t: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<(), io::Error> {
     disable_raw_mode()?;
     execute!(
@@ -49983,6 +50507,7 @@ fn prepare_to_quit(
 fn run(
     t: &mut Terminal<CrosstermBackend<io::Stdout>>,
     s: &mut AppState,
+    raw_mode: &mut RawModeGuard,
 ) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(unix)]
     let (shutdown_signal, _hangup_registration, _terminate_registration) = {
@@ -50433,6 +50958,61 @@ fn run(
                         backup_transition_bypass,
                     );
                     let should_quit = handle_interactive_key(s, k);
+                    if let Some((plugin_id, command_id, context_name, parameters)) =
+                        s.pending_plugin_run.take()
+                    {
+                        let outcome = invoke_external_plugin(
+                            t,
+                            s,
+                            raw_mode,
+                            &plugin_id,
+                            &command_id,
+                            &context_name,
+                            parameters,
+                        );
+                        mouse_capture_enabled = false;
+                        s.message = match outcome {
+                            Ok(execution) => {
+                                let response = execution.response;
+                                let detail = response
+                                    .message
+                                    .as_deref()
+                                    .map(safe_plugin_message)
+                                    .filter(|message| !message.is_empty());
+                                if !response.proposals.is_empty() {
+                                    format!(
+                                        "Plugin returned {} proposed change(s), but proposal review and application are not connected yet{}",
+                                        response.proposals.len(),
+                                        detail.map_or(String::new(), |message| format!(
+                                            " · {message}"
+                                        ))
+                                    )
+                                } else if response.status
+                                    == story_plugin_host::PluginResponseStatus::Cancelled
+                                {
+                                    detail.unwrap_or_else(|| "Plugin command cancelled".into())
+                                } else if response.status
+                                    == story_plugin_host::PluginResponseStatus::Error
+                                {
+                                    format!(
+                                        "Plugin command reported an error{}",
+                                        detail.map_or(String::new(), |message| format!(
+                                            " · {message}"
+                                        ))
+                                    )
+                                } else {
+                                    detail.unwrap_or_else(|| {
+                                        format!(
+                                            "Plugin command completed in {} ms",
+                                            execution.elapsed.as_millis()
+                                        )
+                                    })
+                                }
+                            }
+                            Err(error) => format!("Plugin command failed safely: {error}"),
+                        };
+                        needs_redraw = true;
+                    }
                     trace_test_menu_input("handled", s, k);
                     if previous_mode == Some('b') {
                         match k.code {
@@ -57123,6 +57703,8 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let scene_character_chooser = panel.title == "Edit Scene Characters";
     let outliner_column_chooser = panel.title == "Outliner Columns";
     let scene_sort_chooser = panel.title == "Sort Scene Rows";
+    let plugin_manager = panel.title == "Plugin Manager";
+    let plugin_permission_review = panel.title.starts_with("Review Plugin Permissions · ");
     let saved_query_chooser = panel.title == "Filter Outline"
         || panel.title == "Save Scene Query Filter"
         || panel.title.starts_with("Query by ");
@@ -57189,6 +57771,31 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 } else {
                     Line::from(line.clone())
                 }
+            })
+            .collect::<Text>()
+    } else if plugin_manager || plugin_permission_review {
+        panel
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| {
+                let selected = index == panel.scroll
+                    && (!plugin_manager
+                        || index
+                            < state
+                                .plugin_host
+                                .as_ref()
+                                .map_or(0, |host| host.plugins().count()));
+                Line::styled(
+                    format!("{} {line}", if selected { "›" } else { " " }),
+                    if selected {
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default()
+                    },
+                )
             })
             .collect::<Text>()
     } else if compile_configuration_chooser
@@ -57266,6 +57873,10 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                     " Outliner Columns · ↑/↓ select · Space toggles · ←/→ reorder · [/] width · Backspace auto · Esc close ".into()
                 } else if scene_sort_chooser {
                     " Sort Scene Rows · ↑/↓ select · Enter apply · Esc cancel ".into()
+                } else if plugin_manager {
+                    " Plugin Manager · ↑/↓ select · Enter review/disable · R rescan · Esc close ".into()
+                } else if plugin_permission_review {
+                    " Review Plugin Permissions · ↑/↓ select · Space toggle · Enter enables · Esc cancel ".into()
                 } else if scene_planning_field_chooser {
                     " Edit Metadata · ↑/↓ select · Enter edit · Esc cancel ".into()
                 } else if scene_plotline_chooser {
@@ -73025,6 +73636,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
+        if panel_title.is_some_and(|title| {
+            title == "Plugin Manager" || title.starts_with("Review Plugin Permissions · ")
+        }) {
+            s.handle_plugin_manager_key(k)?;
+            return Ok(false);
+        }
+        if panel_title == Some("Plugin Commands") {
+            s.handle_plugin_command_picker_key(k)?;
+            return Ok(false);
+        }
         if let Some(title) = panel_title
             .filter(|title| {
                 *title == "Publication Profiles"
@@ -84890,6 +85511,148 @@ mod tests {
     }
 
     #[test]
+    fn plugin_manager_is_discoverable_from_tools_and_opens_without_running_plugins() {
+        let root = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let plugin_root = app.project_root().join(".writers-ide/plugins/example");
+        fs::create_dir_all(&plugin_root).unwrap();
+        fs::write(plugin_root.join("main.py"), "raise SystemExit(99)\n").unwrap();
+        fs::write(
+            plugin_root.join("plugin.toml"),
+            r#"[plugin]
+id = "example.words"
+name = "Example Words"
+version = "1.0.0"
+api_version = 1
+runtime = "python3"
+entrypoint = "main.py"
+
+[[commands]]
+id = "count-selection"
+label = "Count Selection"
+contexts = ["manuscript"]
+requires = ["selection.read"]
+
+[[commands]]
+id = "about"
+label = "Plugin Information"
+contexts = ["project"]
+
+[[permissions]]
+capability = "selection.read"
+scope = "selection"
+reason = "Read the selected passage to count its words"
+"#,
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.plugin_host = Some(
+            PluginHost::open(
+                vec![plugin_root.parent().unwrap().to_path_buf()],
+                root.path().join("plugin-state.toml"),
+                root.path().join("plugin-data"),
+            )
+            .unwrap(),
+        );
+        state.open_menu_category(
+            MENU_CATEGORIES
+                .iter()
+                .position(|category| *category == "Tools")
+                .unwrap(),
+        );
+        assert!(
+            state
+                .menu_visible_entries()
+                .iter()
+                .any(|command| command.id == "plugin.manager")
+        );
+        assert!(
+            command_palette_candidates("plugin manager")
+                .iter()
+                .any(|command| command.id == "plugin.manager")
+        );
+
+        state
+            .dispatch_registered_command_id("plugin.manager")
+            .unwrap();
+        let panel = state.help_panel.as_ref().unwrap();
+        assert_eq!(panel.title, "Plugin Manager");
+        assert!(panel.lines[0].contains("Example Words"));
+        assert!(
+            state
+                .plugin_host
+                .as_ref()
+                .unwrap()
+                .settings("example.words")
+                .is_none()
+        );
+        state
+            .handle_plugin_manager_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .title
+                .starts_with("Review Plugin Permissions")
+        );
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .lines
+                .iter()
+                .any(|line| line.contains("selection.read") && line.contains("selected passage"))
+        );
+        state
+            .handle_plugin_manager_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.help_panel.as_ref().unwrap().title, "Plugin Manager");
+        assert!(
+            state
+                .plugin_host
+                .as_ref()
+                .unwrap()
+                .settings("example.words")
+                .is_none()
+        );
+        state
+            .handle_plugin_manager_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert!(state.plugin_permission_review.is_some());
+        state
+            .handle_plugin_manager_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert!(
+            state
+                .plugin_host
+                .as_ref()
+                .unwrap()
+                .settings("example.words")
+                .is_some_and(|settings| settings.enabled),
+            "plugin was not enabled: {}",
+            state.message
+        );
+        state.open_plugin_command_picker();
+        assert_eq!(state.help_panel.as_ref().unwrap().title, "Plugin Commands");
+        assert_eq!(state.plugin_command_choices.len(), 1);
+        assert!(
+            state.plugin_command_choices[0]
+                .label
+                .contains("Plugin Information")
+        );
+        state
+            .handle_plugin_command_picker_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(
+            state.pending_plugin_run.as_ref().map(|run| run.1.as_str()),
+            Some("about")
+        );
+    }
+
+    #[test]
     fn terminal_can_toggle_automatic_exit_snapshots_through_registry_command() {
         let root = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
@@ -93682,6 +94445,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -107271,6 +108039,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -107434,6 +108207,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -107717,6 +108495,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -107884,6 +108667,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -108206,6 +108994,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -108373,6 +109166,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -109307,7 +110105,7 @@ mod tests {
             MENU_CATEGORIES,
             [
                 "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish",
-                "Tools", "Help", "Outline", "Research", "Buffer", "Analysis",
+                "Tools", "Help", "Outline", "Research", "Buffer", "Analysis", "Plugins",
             ]
         );
         for category in MENU_CATEGORIES {
@@ -110716,6 +111514,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -111100,6 +111903,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -115726,6 +116534,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -115903,6 +116716,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
@@ -116132,6 +116950,11 @@ mod tests {
             last_file_browser_directory: None,
             file_browser: None,
             grammar_worker: None,
+            plugin_host: None,
+            plugin_host_error: None,
+            plugin_permission_review: None,
+            plugin_command_choices: Vec::new(),
+            pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),

@@ -1,8 +1,12 @@
 # WIDE External Plugin API v1
 
-**Status:** foundational API contract under implementation. This document is
-not a claim that plugin management or mutation application is available in the
-current terminal application yet.
+**Status:** API v1 contract and partial terminal integration. Plugins can be
+discovered, permission-reviewed, enabled or disabled from Tools → Plugin
+Manager. The Plugins menu exposes a context-filtered command picker, and
+parameter-free commands with no project capabilities can run through the
+bounded IPC host. Capability-scoped context, parameter/configuration dialogues,
+transactional proposal review/application, and per-command menu/keybinding
+registration remain incomplete.
 
 ## Process boundary
 
@@ -91,11 +95,14 @@ No competing AI-specific project mutation or host protocol is permitted.
 
 ## Current implementation boundary
 
-The `story-plugin-host` crate currently implements manifest discovery and
-validation, a lifecycle manager API for review/enable/disable/configuration,
-persisted host settings, process execution limits, permission checks,
-parameter validation and typed project/buffer-revision-bound proposal
-validation. Terminal plugin management, dynamic menu/palette and keybinding
-registration, author approval dialogues, canonical proposal application and
-Undo/Redo, configuration UI, and end-to-end terminal restoration tests remain
-outstanding. Those are mandatory B67 work, not optional follow-up.
+The `story-plugin-host` crate implements manifest discovery and validation, a
+lifecycle manager API for review/enable/disable/configuration, persisted host
+settings, bounded process execution, permission checks, parameter validation
+and typed project/buffer-revision-bound proposal validation. The terminal now
+provides Plugin Manager, permission review, a Plugins command picker, and
+external process execution with terminal restoration. The PTY test covers a
+trusted, parameter-free, no-capability command. Dynamic per-command menu and
+keybinding registration, typed parameter/configuration UI, capability-scoped
+context extraction, proposal preview and canonical transactional application
+with Undo/Redo remain mandatory B67 work. Commands which ask for project data or
+return proposals are not presented as supported authoring operations yet.

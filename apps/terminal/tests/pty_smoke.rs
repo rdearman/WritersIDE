@@ -4,6 +4,78 @@ static PTY_TEST_AVAILABLE: std::sync::Condvar = std::sync::Condvar::new();
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_runs_external_plugin_and_restores_authoring_terminal() {
+    let _guard = lock_pty_test();
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::process::Command;
+    use story_plugin_host::{PermissionRequest, PluginHost};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    let project = root.path().join("Plugin PTY Project");
+    let app = story_app::WriterApp::create_project(&project, "Plugin PTY Project").unwrap();
+    drop(app);
+    fs::create_dir_all(&home).unwrap();
+    let plugin_root = project.join(".writers-ide/plugins/example-pty");
+    fs::create_dir_all(&plugin_root).unwrap();
+    fs::write(
+        plugin_root.join("plugin.toml"),
+        r#"[plugin]
+id = "example.pty"
+name = "Example PTY Plugin"
+version = "1.0.0"
+api_version = 1
+runtime = "python3"
+entrypoint = "main.py"
+
+[[commands]]
+id = "write-marker"
+label = "Write a marker"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin_root.join("main.py"),
+        "import json, os, pathlib, sys\nrequest = json.loads(sys.stdin.readline())\npathlib.Path(os.environ['WIDE_PLUGIN_DATA_DIR'], 'ran.txt').write_text(request['command_id'], encoding='utf-8')\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'PLUGIN-PTY-COMPLETED', 'proposals': []}))\n",
+    )
+    .unwrap();
+    let plugin_config = home.join("config/writers-ide/plugins.toml");
+    let plugin_data = home.join("data/writers-ide/plugin-data");
+    let mut host = PluginHost::open(
+        vec![project.join(".writers-ide/plugins")],
+        plugin_config,
+        plugin_data.clone(),
+    )
+    .unwrap();
+    host.review_permissions("example.pty", &BTreeSet::<PermissionRequest>::new(), true)
+        .unwrap();
+    drop(host);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("plugin-run")
+        .output()
+        .expect("run external plugin through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "plugin PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(plugin_data.join("example.pty/ran.txt")).unwrap(),
+        "write-marker",
+        "the trusted plugin executed through the documented IPC boundary"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() {
     let _guard = lock_pty_test();
     use std::process::Command;

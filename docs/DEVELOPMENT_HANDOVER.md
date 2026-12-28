@@ -33,28 +33,22 @@ cannot receive a database path through the contract. Unsandboxed operation is
 rejected unless the persisted plugin setting records author trust. Public
 contract and current limitations are in `docs/plugin-api-v1.md`.
 
-Focused results: `cargo test --locked -p story-plugin-host` 15/15; strict
-Clippy for that crate passes. `--locked` initially correctly rejected the new
-workspace lockfile entry; offline Cargo updated `Cargo.lock` using cached
-dependencies. This is a host-library milestone, not an integrated WIDE plugin
-feature. The app has no manager/discovery/install UI, dynamic plugin command
-registration, manifest-defined shortcut registration, scoped project context
-broker, proposal-to-service transaction adapter or plugin PTY journeys yet.
-No plugin can currently change a project through this crate, and the crate
-does not itself provide Undo/Redo. Linux sandbox execution also remains
-unavailable in this environment: a direct `/usr/bin/bwrap --unshare-all ...`
-probe failed with `loopback: Failed to create NETLINK_ROUTE socket: Operation
-not permitted`. The runner fails closed; unit process tests explicitly use
-the trusted unsandboxed path. Do not call B67 complete or human accepted.
-
-Next B67 work: wire the host into terminal command/menu/palette routing and
-configuration; then add an application-service adapter that revalidates
-project, stable target and document revision, presents proposals and applies
-an entire accepted batch atomically with one Undo/Redo unit. Add PTY coverage
-for start/cancel/crash/stale-target/undo and terminal/focus restoration. Move
-optional B60 providers behind the same IPC/capability boundary without
-replacing the existing provisional extraction workflow until parity is
-verified. Keep `plugins/character-generator/` and all user changes unstaged.
+Focused host results: `cargo test --locked -p story-plugin-host` 15/15;
+strict Clippy for that crate passes. The terminal now has Tools → Plugin
+Manager, permission review, a flat Plugins → Run Plugin Command picker, and
+bounded external command execution. The runner leaves the fullscreen/raw
+terminal before launching a plugin and re-enters it after success or failure.
+A production PTY journey now passes for external Python command dispatch,
+terminal restoration and clean quit.
+Only parameter-free commands without project capabilities are currently
+runnable. Parameters, configuration UI, dynamic individual command menu and
+keybinding routes, scoped project context and proposal approval/application
+remain outstanding; no plugin project mutation is enabled. Linux sandbox
+execution remains unavailable here: `/usr/bin/bwrap --unshare-all ...` failed
+with `loopback: Failed to create NETLINK_ROUTE socket: Operation not
+permitted`. The host fails closed unless a plugin has explicit persisted
+unsandboxed trust. Do not call B67 complete or human accepted. Keep
+`plugins/character-generator/` and all author changes unstaged.
 
 ## Current Ranperen importer increment
 

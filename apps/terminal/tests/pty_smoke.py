@@ -264,6 +264,7 @@ def main():
     create_fiction = modes == ["create-fiction"]
     create_fiction_paste = modes == ["create-fiction-paste"]
     clipboard_tmux_only = modes == ["clipboard-tmux-only"]
+    plugin_run = modes == ["plugin-run"]
     create_nonfiction = modes == ["create-nonfiction"]
     locked_project = modes == ["locked-project"]
     continue_fiction = modes == ["continue-fiction"]
@@ -1472,7 +1473,7 @@ def main():
 
     menu_categories = (
         "File", "Edit", "Insert", "Format", "Navigate", "View", "Buffer",
-        "Review", "Analysis", "Publish", "Tools", "Help", "Outline", "Research",
+        "Review", "Analysis", "Publish", "Tools", "Help", "Outline", "Research", "Plugins",
     )
 
     def current_menu_category():
@@ -1755,6 +1756,47 @@ def main():
         return False
 
     try:
+        if plugin_run:
+            dismiss_startup_welcome_if_present()
+            open_global_menu_category("Tools")
+            select_visible_menu_item("Plugin Manager")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Example PTY Plugin",), timeout=3.0):
+                raise AssertionError("Plugin Manager did not render the discovered plugin")
+            if not wait_for_screen_fragments((b"Enabled",), timeout=1.0):
+                raise AssertionError(
+                    "the plugin's reviewed enablement was not loaded from isolated host state; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Run Plugin Command")
+            picker_start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Example PTY Plugin",), picker_start, timeout=3.0):
+                raise AssertionError(
+                    "the plugin command picker did not render its enabled command; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                    + "; recent output: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"PLUGIN-PTY-COMPLETED",), timeout=5.0):
+                raise AssertionError(
+                    "the external plugin did not return to the active WIDE terminal; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("WIDE did not accept keyboard input and exit after plugin return")
+            print("PTY plugin run passed: menu dispatch, external process, terminal restoration and clean quit.")
+            return
         if clipboard_tmux_only:
             dismiss_startup_welcome_if_present()
             if wait_for_workspace_title("Outline", timeout=4.0):

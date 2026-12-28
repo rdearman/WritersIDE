@@ -20,6 +20,7 @@ serde_json.workspace = true
 uuid.workspace = true
 story-ollama = { path = "../../crates/story-ollama" }
 story-document = { path = "../../crates/story-document" }
+story-plugin-host = { path = "../../crates/story-plugin-host" }
 ratatui.workspace = true
 crossterm.workspace = true
 unicode-segmentation.workspace = true
