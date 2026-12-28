@@ -17,6 +17,12 @@ strict Clippy for `story-plugin-host` and `writers-ide-terminal`, plus
 human acceptance or full T4 is claimed. Author-owned plugin work and generated
 Python bytecode remain unstaged.
 
+Follow-up production PTY evidence: `production_pty_runs_external_plugin_and_restores_authoring_terminal`
+now configures Alt+G through the persisted host API, launches once from the
+Plugins menu and again using real terminal input, and verifies WIDE returns
+after both invocations. It passed 1/1 in 5.78 seconds. The PTY harness change
+and this evidence are in the next unpushed increment; status is pending commit.
+
 ## Version 1.0 scope and latest importer increment
 
 The author reinstated the original B01–B66 requirements as the v1.0 objective

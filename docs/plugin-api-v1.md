@@ -12,7 +12,9 @@ through the ordinary undoable editor insertion path. Other capability-scoped
 context and transactional proposals remain incomplete. Per-command
 configurable shortcuts are available through Plugin Manager → Shortcuts and
 are dispatched after existing WIDE bindings, with conflict checks against
-static and contextual commands. Dynamic per-command menu and command-palette
+static and contextual commands. A production PTY journey exercises menu launch,
+then the configured Alt+G dispatch through real terminal input and verifies
+that WIDE is restored after each external process. Dynamic per-command menu and command-palette
 registration remain incomplete; the flat Plugins menu and command palette
 still expose the context-filtered command picker.
 

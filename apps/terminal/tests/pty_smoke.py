@@ -1787,6 +1787,15 @@ def main():
                     "the external plugin did not return to the active WIDE terminal; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            shortcut_start = len(output)
+            os.write(master, b"\x1bg")
+            if not wait_for_screen_fragments(
+                (b"PLUGIN-PTY-COMPLETED",), shortcut_start, timeout=5.0
+            ):
+                raise AssertionError(
+                    "the configured Alt+G plugin shortcut did not invoke the command and restore WIDE; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             os.write(master, b"\x11")
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

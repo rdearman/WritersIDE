@@ -51,6 +51,8 @@ terminal_access = true
     .unwrap();
     host.review_permissions("example.pty", &BTreeSet::<PermissionRequest>::new(), true)
         .unwrap();
+    host.set_command_shortcut("example.pty", "write-marker", Some("Alt+G".into()))
+        .unwrap();
     drop(host);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
