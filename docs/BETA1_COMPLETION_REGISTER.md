@@ -1,5 +1,28 @@
 # Beta 1 completion register
 
+## Latest full T4 attempt — 28 December 2026
+
+The complete serial T4 command `cargo test --locked --workspace --no-fail-fast -- --test-threads=1`
+completed on exact source `956307be64fcd618fa037841cad5a9408afd1705` in
+`/tmp/wide-t4-956307be`. Full output: `/tmp/wide-t4-956307be.log`. Workspace:
+1,423 passed, 1 failed, 4 ignored. Production PTY: 262 passed, 8 failed,
+1 ignored. Total: 1,685 passed, 9 failed, 5 ignored; duration 6,727.31
+seconds. T4 failed.
+
+The two nested-Scene failures are B34, explicitly deferred by #120. The
+story-ollama localhost bind and Screen/tmux PTY failures are sandbox resource
+denials; each exact test passed with permission to create its local socket.
+The Analysis report-tree focus/selection assertion and Unicode startup-modal
+probe were corrected in production PTY test code. Planned-word and bulk-status
+exit checks now wait for the already-visible asynchronous verified backup.
+The remapped-pane and bulk-POV failures passed focused serial reruns; no
+isolated product defect was reproduced. Focused post-correction evidence:
+Analysis 1/1, whole-manuscript Unicode 1/1, remapped-pane 1/1, the five-test
+selected-scene group 5/5, and the two permission-dependent tests 1/1 each.
+All original assertions remain in place. T4 must still be repeated on the
+corrected committed revision; this is not a full-suite pass or human
+acceptance.
+
 ## Current full-regression evidence — 28 December 2026
 
 Serial T4 on `15ab2755ec6b1a52467f71364d468ccb182ee780` completed all

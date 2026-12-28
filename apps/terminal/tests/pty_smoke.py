@@ -2516,6 +2516,14 @@ def main():
                 )
 
             def select_analysis_report(category, marker):
+                # A restored or previously used Analysis pane may still have
+                # focus in the right-hand results tree. BackTab explicitly
+                # returns to the category/report tree before navigating it;
+                # otherwise Down is consumed by the one-row placeholder and
+                # leaves the old report visible (the pane header looks valid,
+                # but the requested category never becomes active).
+                os.write(master, b"\x1b[Z")
+                read_for(0.05)
                 select_analysis_category(category)
                 os.write(master, b"\x1b[C")
                 if not wait_for_screen_fragments(
@@ -2527,17 +2535,25 @@ def main():
                         f"{category} did not expose its report choices; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
+                visited = []
                 for _ in range(16):
-                    if marker in analysis_result_text():
+                    title = analysis_title() or ""
+                    # A subsection is selected in the left report tree; its
+                    # label is reflected in the result-pane title. Searching
+                    # only the right-hand rows misses that selection (and can
+                    # walk past it into a later category while the old report
+                    # still appears in the result pane).
+                    if marker in title or marker in analysis_result_text():
                         return
                     title = analysis_key(b"j")
-                    if title and not (
-                        title.startswith(f"{category} ·")
-                        or title.startswith(f"{category} / ")
-                    ):
+                    visited.append(title)
+                    if title and marker in title:
+                        return
+                    if title and not title.startswith(f"{category}"):
                         break
                 raise AssertionError(
-                    f"{category} had no report containing {marker!r}; screen: "
+                    f"{category} had no report containing {marker!r}; "
+                    f"navigation titles: {visited!r}; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
 
@@ -2818,7 +2834,7 @@ def main():
                     for row in rows:
                         columns = row.split("││")
                         if len(columns) >= 2 and "▸" in columns[1]:
-                            result = columns[1].rsplit("│", 1)[0]
+                            result = columns[1].split("│║", 1)[0]
                             return result.rsplit("▸", 1)[-1].strip()
                     return None
 
@@ -15480,15 +15496,21 @@ def main():
             return
 
         if inspect_unicode:
-            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
-                os.write(master, b"\x1b")
+            # Startup panels can render after the application process starts;
+            # use the shared readiness-aware dismissal helper instead of a
+            # one-second probe that can send the later scene-open key to the
+            # still-visible welcome modal.
+            dismiss_startup_welcome_if_present()
             if not wait_for_workspace_title("Editor", timeout=0.2):
                 if wait_for_workspace_title("Outline", timeout=3.0):
                     if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
                         raise AssertionError("the Opening manuscript document was not selectable")
                     os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=5.0):
-                    raise AssertionError("project did not open its manuscript editor")
+                    raise AssertionError(
+                        "project did not open its manuscript editor: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
             menu_start = open_global_menu_category("Tools")
             select_visible_menu_item("Inspect Unicode")
             os.write(master, b"\r")
@@ -18221,14 +18243,20 @@ def main():
             if not wait_for_screen_fragments((b"Opening \xc3\x97 [excluded]", b"Arrival \xc3\x97 [excluded]"), timeout=3.0):
                 raise AssertionError("the outline did not show both scenes as excluded")
             request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
+            # Save and Quit starts an asynchronous whole-project backup. Wait
+            # for the real exit instead of treating a still-visible backup as
+            # a failure after five seconds under serial-suite load.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("application did not exit cleanly after bulk status assignment")
+                raise AssertionError(
+                    "application did not exit cleanly after bulk status assignment; "
+                    f"screen: {terminal_snapshot(output, screen_rows, screen_columns)!r}"
+                )
             print("PTY bulk outline status passed: two selected scenes changed through the shared status chooser and persisted on reopen.")
             return
 
@@ -18258,7 +18286,10 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             request_saved_quit()
-            quit_deadline = time.monotonic() + 5.0
+            # Save and Quit starts an asynchronous whole-project backup; the
+            # short wait intermittently reported failure while the visible
+            # backup was still running under suite load.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
@@ -18310,7 +18341,9 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     + f"; raw terminal tail: {bytes(output[-2400:])!r}"
                 )
-            quit_deadline = time.monotonic() + 5.0
+            # The explicit Save and Quit choice begins an asynchronous
+            # whole-project backup before process exit.
+            quit_deadline = time.monotonic() + 45.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:

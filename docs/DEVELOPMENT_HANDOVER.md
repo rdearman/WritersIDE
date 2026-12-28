@@ -1,5 +1,57 @@
 # Beta 1 development handover — 28 December 2026
 
+## Latest full T4 attempt — 28 December 2026
+
+The complete serial command `cargo test --locked --workspace --no-fail-fast -- --test-threads=1`
+completed on exact source `956307be64fcd618fa037841cad5a9408afd1705` in
+`/tmp/wide-t4-956307be`. Full log: `/tmp/wide-t4-956307be.log`. Workspace:
+1,423 passed, 1 failed, 4 ignored. Production PTY: 262 passed, 8 failed,
+1 ignored. Total: 1,685 passed, 9 failed, 5 ignored; test-reported duration
+6,727.31 seconds. This T4 failed.
+
+Classifications and follow-up evidence:
+
+- `nested_scene_outline_is_visible_and_collapsible_through_the_production_pty`
+  and `nested_scene_subtree_removal_and_restore_work_through_a_real_pty` are
+  B34 recursive-Scene failures explicitly deferred by #120. Preserve the tests;
+  do not expand Beta 1 to fix them.
+- `story_ollama::tests::localhost_generate_request_round_trips_json_extraction`
+  could not bind its test-only localhost socket in the sandbox. The exact test
+  passed 1/1 when rerun with local-socket permission.
+- `window_prefix_survives_installed_screen_and_tmux_pty_layers` failed when
+  the sandbox denied the Screen control socket/PTY; the exact test passed 1/1
+  with local PTY/socket permission.
+- `production_pty_analysis_compares_document_readability_and_drills_down`
+  exercised the results tree while it still had focus, then searched result
+  text for a label that appears in the left report tree. The test now
+  explicitly returns focus to the report tree, waits for the selected report
+  title, and parses the selected result without including the pane border.
+  The exact production PTY passed 1/1 after correction.
+- `whole_manuscript_unicode_findings_navigate_to_the_correct_document_in_the_production_pty`
+  used a one-second startup-panel probe that could miss the asynchronous first
+  run panel. It now uses the shared readiness-aware dismissal helper and
+  includes the rendered screen on failure. The exact PTY passed 1/1.
+- `selected_scenes_receive_a_shared_planned_word_target_through_the_production_pty`
+  reached the explicit Save/Quit choice, then failed while the required
+  asynchronous whole-project backup was visibly verifying. The bulk planned
+  words and bulk status PTYs now wait up to 45 seconds for the actual clean
+  process exit while retaining exit-code assertions. The five-test
+  `selected_scenes_receive` group passed 5/5 after this correction.
+- `selected_scenes_receive_a_shared_pov_character_through_the_production_pty`
+  failed to select the target scene only in the full-suite run; it passed in
+  the five-test serial focused group (including the planned-word and status
+  cases). No product defect was reproduced.
+- `remapped_pane_identities_survive_split_close_and_hidden_draft_recovery_in_a_real_pty`
+  failed once in the full suite and passed in an exact isolated PTY rerun.
+  This remains a suite-context-sensitive observation, not proof of a product
+  fix.
+
+The affected Analysis, Unicode, pane-remapping and selected-scene PTYs passed
+their focused runs after the test-harness corrections; the two host-resource
+tests passed with the required permissions. Formatting, Python syntax and
+scoped diff checks passed. Full T4 must be repeated on the corrected committed
+revision before claiming release qualification. Human acceptance is pending.
+
 ## Second full T4 result and targeted correction — 28 December 2026
 
 The complete serial T4 command
