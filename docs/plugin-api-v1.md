@@ -99,10 +99,12 @@ manuscript selections spanning buffers are rejected.
 
 The terminal also implements `character.read` with the `current_project`
 scope. After explicit grant, `context.values.characters` contains the
-project's serialized Character records (stable IDs, canonical/preferred names,
-aliases, dossier text, role/status and primary plotline ID). It does not include
-manuscript buffers, scene prose, relationships or custom metadata. The host
-rejects a cast payload above 192 KiB before invocation. This enables scoped
+project's serialized Character records. Each record has stable IDs,
+canonical/preferred names, aliases, dossier text, role/status and primary
+plotline ID, plus that Character's applicable custom field definitions and
+values. The data does not include manuscript buffers, scene prose or
+relationships. The host rejects a cast payload above
+192 KiB before invocation. This enables scoped
 cast inspection such as duplicate-name detection; it does not grant any create,
 update, association or manuscript capability.
 

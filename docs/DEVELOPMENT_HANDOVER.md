@@ -11767,3 +11767,14 @@ has no buffer identity. The earlier assertion was too long for the rendered
 status line; shortening the synthetic response preserved the actual value
 assertion and the PTY then passed 1/1 (28.96 s). Formatting and strict Clippy
 still need to run for this increment. Human acceptance is pending.
+
+## B67 Character custom-metadata checkpoint — 28 December 2026
+
+Extended the existing `character.read/current_project` payload with each
+Character's applicable custom field definitions and values while preserving
+the existing top-level dossier fields used by API v1 clients. The synthetic
+fixture assigns `Faction = Harbour Office` to Mara and the Python SDK plugin
+reads that exact value through the direct Plugins menu. The combined
+production PTY passed 1/1 (35.45 s), including all previously covered scoped
+reads and text proposal/save workflows. Formatting and strict Clippy remain
+due; human acceptance remains open. The 192 KiB cast cap still fails closed.

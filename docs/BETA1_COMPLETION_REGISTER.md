@@ -52,8 +52,8 @@ operations. This is not human acceptance.
 
 `scene.read/active_scene` is now separately permission-reviewed and exposes a
 focused Scene's core planning fields, placement, word count and existing
-character/plotline/event associations. It excludes prose, custom metadata and
-buffer identity, requires an active Scene, and has the same 192 KiB cap. The
+character/plotline/event associations. It excludes prose and buffer identity,
+requires an active Scene, and has the same 192 KiB cap. The
 production PTY exercises Scene read after switching through the Plugins menu;
 human acceptance remains pending.
 
@@ -63,6 +63,12 @@ the existing metadata application service. The synthetic PTY creates a typed
 Scene field, confirms its value reaches the SDK-backed plugin, and confirms no
 buffer identity is present. This is an additive API v1 context field; it does
 not grant metadata access for other owners or project items.
+
+**Character metadata extension:** `character.read/current_project` now adds
+each Character's applicable custom field definitions and values to that
+record, preserving its existing top-level dossier fields. A synthetic PTY
+verifies a Character-specific field/value through the direct Plugins menu.
+Payload size remains bounded and fails closed above 192 KiB.
 
 **Active-Scene metadata extension:** `scene.read/active_scene` now includes
 the selected Scene's applicable custom field definitions and values through

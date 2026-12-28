@@ -51556,12 +51556,16 @@ fn invoke_external_plugin(
         let (cache_instance, cache_revision) = state.app.cache_revision();
         invocation.context.project_id = Some(project.id.to_string());
         invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
-        let characters = state
-            .app
-            .list_characters()?
-            .into_iter()
-            .map(|summary| state.app.get_character(summary.id))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut characters = Vec::new();
+        for summary in state.app.list_characters()? {
+            let character = state.app.get_character(summary.id)?;
+            let custom_metadata = state.app.custom_field_values_for_owner(
+                story_core::CustomFieldOwner::Character(summary.id),
+            )?;
+            let mut character_value = serde_json::to_value(character)?;
+            character_value["custom_metadata"] = serde_json::to_value(custom_metadata)?;
+            characters.push(character_value);
+        }
         let character_value = serde_json::to_value(characters)?;
         let encoded_size = serde_json::to_vec(&character_value)?.len();
         if encoded_size > 192 * 1024 {

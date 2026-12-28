@@ -1968,6 +1968,16 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             open_global_menu_category("Plugins")
+            select_visible_menu_item("Read Character Metadata")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"CASTMETA:Harbour Office",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the character.read grant did not include the synthetic Character custom metadata; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Plugins")
             select_visible_menu_item("Read Relationships")
             os.write(master, b"\r")
             if not wait_for_normalized_fragments(

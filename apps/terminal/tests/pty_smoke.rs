@@ -127,6 +127,23 @@ fn production_pty_previews_and_applies_undoable_plugin_buffer_insertion() {
         &FieldValue::Text("Protect the atlas".into()),
     )
     .unwrap();
+    let character_field = CustomFieldDefinition {
+        id: FieldId::new(),
+        name: "Faction".into(),
+        field_type: FieldType::Text,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: None,
+    };
+    app.define_custom_field_for_owners(&character_field, &[CustomFieldOwnerKind::Character])
+        .unwrap();
+    app.set_custom_field_for_owner(
+        CustomFieldOwner::Character(mara),
+        character_field.id,
+        &FieldValue::Text("Harbour Office".into()),
+    )
+    .unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
     app.save_scene_text(scene, Some(&hash), "The gate was open.")
         .unwrap();
@@ -166,6 +183,11 @@ requires = ["selection.read"]
 [[commands]]
 id = "read-cast"
 label = "Read Cast"
+requires = ["character.read"]
+
+[[commands]]
+id = "read-cast-metadata"
+label = "Read Character Metadata"
 requires = ["character.read"]
 
 [[commands]]
@@ -240,6 +262,14 @@ def handle(request):
         names = ",".join(character["full_name"] for character in context["values"]["characters"])
         buffer_id = str(context.get("buffer_id") or "none")
         return {"message": "CAST:" + names + ":BUFFER:" + buffer_id}
+    if command_id == "read-cast-metadata":
+        character = next(
+            item for item in context["values"]["characters"] if item["full_name"] == "Mara Venn"
+        )
+        field = next(
+            item for item in character["custom_metadata"] if item[0]["name"] == "Faction"
+        )
+        return {"message": "CASTMETA:" + field[1]["Text"]}
     if command_id == "read-relationships":
         relationships = context["values"]["relationships"]
         labels = ",".join(
