@@ -2622,6 +2622,18 @@ impl WriterApp {
             .store
             .create_nodes_batch_under_outline(parent, kind, titles, position)?)
     }
+    pub fn create_structural_nodes_batch_under_outline_with_synopses(
+        &mut self,
+        parent: story_storage::OutlineParent,
+        kind: NodeKind,
+        titles: &[String],
+        synopses: &[Option<String>],
+        position: u32,
+    ) -> Result<Vec<NodeId>> {
+        Ok(self.store.create_nodes_batch_under_outline_with_synopses(
+            parent, kind, titles, synopses, position,
+        )?)
+    }
     pub fn create_chapters_with_scenes_batch(
         &mut self,
         parent: Option<NodeId>,

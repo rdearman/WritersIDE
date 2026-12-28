@@ -1,6 +1,6 @@
 # Engineering Design v2.48 addendum — Version 1.0 plugin host boundary
 
-**Date:** 28 December 2026  
+**Date:** 28 December 2026
 **Status:** Author-approved requirement; implementation partial, human acceptance open
 **Scope:** B67, with B60 optional AI integration sharing this boundary
 
@@ -163,3 +163,24 @@ selections are rejected. Verification: host suite 17/17, Python SDK tests
 6/6, focused terminal range/apply/Undo/stale-selection tests, and production
 PTY 1/1 (15.87 s). Human acceptance and the other B67 capabilities remain
 open.
+
+## Selected-parent outline mutation and Undo routing — 28 December 2026
+
+The host accepts the explicit `outline.create/selected_outline_parent` scope.
+The terminal captures the stable selected Book/Section/Chapter identity and
+project revision, validates the proposed Section or Chapter against the
+approved hierarchy, displays the complete title/synopsis proposal and applies
+it through the existing structural batch application/storage service. The
+existing persistent guarded structural history provides Undo/Redo and keeps
+the created identity and synopsis through save/reopen. Multi-item plugin
+proposal batches and other structural mutation kinds remain outstanding.
+
+The production PTY exposed an Undo-order bug: when the author had older plugin
+association history, Edit → Undo reversed that association instead of the
+newer Outline creation. Undo/Redo routing now gives pending structural history
+precedence while an Outline pane has focus, and does not apply a manuscript
+buffer's old undo stack from that pane. Verification: host scope test 1/1,
+storage create/Undo/reopen/Redo test 1/1, `cargo check --locked -p
+writers-ide-terminal`, and production plugin PTY 1/1 (64.45 s), covering
+proposal review, apply, Undo/Redo, save and reopen. Full T4 and human acceptance
+remain outstanding.

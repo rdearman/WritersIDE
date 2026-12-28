@@ -2103,6 +2103,44 @@ def main():
                 (b"Redid plugin Character association",), timeout=5.0
             ):
                 raise AssertionError("plugin Character association was not redoable")
+            os.write(master, b"\x1b")
+            if not wait_for_workspace_title("Outline", timeout=4.0):
+                raise AssertionError("Escape did not return from the manuscript to the Outline")
+            if not move_outline_selection_until(lambda row: "Chapter" in row, "up"):
+                raise AssertionError("the Chapter parent was not selectable for plugin outline creation")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Create Section")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Outline Item", b"Plugin Arc", b"Created through the external plugin"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the validated plugin outline proposal was not previewed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Created Plugin Arc through example.insert",), timeout=5.0
+            ):
+                raise AssertionError("the approved plugin Section was not created through WIDE")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Structural creation undone atomically",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "plugin outline creation was not undoable; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Structural creation redone atomically",), timeout=5.0
+            ):
+                raise AssertionError("plugin outline creation was not redoable")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("plugin insertion did not save through the normal project save")

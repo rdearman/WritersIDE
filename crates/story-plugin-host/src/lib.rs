@@ -1006,6 +1006,32 @@ pub fn validate_response(
         if let PluginProposal::CreateCharacter { name, fields, .. } = proposal {
             validate_character_proposal(name, fields)?;
         }
+        if let PluginProposal::CreateOutlineItem {
+            kind,
+            title,
+            synopsis,
+            ..
+        } = proposal
+        {
+            if !matches!(kind.as_str(), "section" | "chapter") {
+                return Err(PluginError::Protocol(
+                    "outline proposal kind must be section or chapter".into(),
+                ));
+            }
+            if title.trim().is_empty() || title.trim().len() > 256 || title.contains('\0') {
+                return Err(PluginError::Protocol(
+                    "outline proposal title must contain 1–256 bytes and no NUL".into(),
+                ));
+            }
+            if synopsis
+                .as_ref()
+                .is_some_and(|value| value.len() > 64 * 1024 || value.contains('\0'))
+            {
+                return Err(PluginError::Protocol(
+                    "outline proposal synopsis exceeds 64 KiB or contains NUL".into(),
+                ));
+            }
+        }
         if let PluginProposal::ReplaceText {
             start_byte,
             end_byte,
@@ -1703,6 +1729,7 @@ fn valid_scope(value: &str) -> bool {
             | "active_selection"
             | "active_scene"
             | "active_entity"
+            | "selected_outline_parent"
             | "current_project"
             | "plugin_directory"
             | "plugin_data"
@@ -2171,6 +2198,8 @@ reason = "Insert author-approved generated text"
         let result = validate_relative_path(Path::new("../outside.py"));
         assert!(result.is_err());
         assert!(valid_capability("character.create"));
+        assert!(valid_capability("outline.create"));
+        assert!(valid_scope("selected_outline_parent"));
         assert!(!valid_capability("database.write"));
         let _ = temp;
     }

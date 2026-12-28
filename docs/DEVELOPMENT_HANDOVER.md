@@ -1,5 +1,25 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 selected-parent outline proposal — 28 December 2026
+
+Added the `outline.create/selected_outline_parent` proposal path for one
+Section or Chapter. The command captures the selected Book/Section/Chapter
+identity and project revision; WIDE validates the hierarchy and renders a
+proposal preview. On approval it rechecks identity/revision and creates the
+item through the existing structural batch service, whose persistent history
+supports the ordinary structural Undo/Redo commands. This adds no direct
+database access for plugins and does not support multi-item proposals yet.
+
+Verification: the new storage regression passes (same created identities and
+synopsis through Undo, reopen and Redo); host scope validation passes; terminal
+compilation passes; and the production plugin PTY passes 1/1 in 64.45 seconds.
+The PTY caught an ordering defect where a prior plugin association took
+precedence over a newer Outline structural change. Undo/Redo routing now gives
+pending structural history priority when an Outline pane is focused, and does
+not route Outline undo to the old manuscript buffer. Full T4 and human
+acceptance are not claimed. Author-owned plugin files and `ranperen/` are
+untouched.
+
 ## B67 active-Scene Character association — 28 December 2026
 
 External plugins can now request one `association.create/active_scene` typed

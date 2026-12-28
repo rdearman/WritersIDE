@@ -132,7 +132,16 @@ proposal does not silently choose POV or a stronger role. Edit Undo/Redo
 compares the complete participant set before restoring it; if later author
 changes would be lost, the inverse is refused. A plugin may request
 `character.read/current_project` separately when it needs stable Character IDs
-for selection. Outline mutation proposals remain unsupported.
+for selection.
+
+The separately granted `outline.create/selected_outline_parent` capability
+accepts one `create_outline_item` proposal for a Section or Chapter. The
+captured parent must be the selected Book, Section or Chapter; WIDE enforces
+the approved hierarchy, previews the title/synopsis, and rechecks project
+revision and parent identity before using the existing structural batch
+service. This writes no plugin-visible database surface and uses persistent
+structural Undo/Redo history. Multi-item proposal batches, other structural
+mutations and Scene creation remain unsupported by this proposal capability.
 
 `character.relationship.read/current_project` is a separate opt-in capability
 for sparse directed relationship records. It returns only relationships that
@@ -240,6 +249,11 @@ configured shortcut dispatch, individual command-palette launch, scoped reads,
 manuscript proposals, and Character creation followed by save and reopen.
 Character creation and active-Scene Character association are previewed,
 project-revision checked, service mediated and guarded by conflict-checked
-Undo/Redo. Outline proposals remain unsupported. Remaining B67 lifecycle/security cases and B60 provider
+Undo/Redo. A single Section or Chapter proposal can be scoped to the selected
+Book, Section or Chapter. WIDE validates the hierarchy, previews the item,
+rechecks project revision and parent identity, then creates it through the
+existing structural batch service. The existing persistent structural batch
+history supplies guarded Edit-menu Undo/Redo. Multi-item proposal batches and
+other outline mutations are not yet supported. Remaining B67 lifecycle/security cases and B60 provider
 brokering are mandatory work. Commands which ask for unsupported project data
 or return unsupported proposal types are rejected.

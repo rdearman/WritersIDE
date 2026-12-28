@@ -217,6 +217,12 @@ label = "Associate Character"
 requires = ["character.read", "association.create"]
 
 [[commands]]
+id = "create-section"
+label = "Create Section"
+contexts = ["outline"]
+requires = ["outline.create"]
+
+[[commands]]
 id = "replace-selection"
 label = "Replace Selection"
 contexts = ["manuscript"]
@@ -261,6 +267,11 @@ reason = "Propose a new Character through WIDE's validated create workflow"
 capability = "association.create"
 scope = "active_scene"
 reason = "Associate an existing Character with the focused Scene after review"
+
+[[permissions]]
+capability = "outline.create"
+scope = "selected_outline_parent"
+reason = "Propose one structural item beneath the selected Outline parent"
 
 [[permissions]]
 capability = "manuscript.replace"
@@ -338,6 +349,19 @@ def handle(request):
                 "expected_project_revision": context["project_revision"],
                 "scene_id": context["scene_id"],
                 "character_id": character["id"],
+            }],
+        }
+    if command_id == "create-section":
+        return {
+            "message": "Ready to create plugin Section",
+            "proposals": [{
+                "type": "create_outline_item",
+                "project_id": context["project_id"],
+                "expected_project_revision": context["project_revision"],
+                "parent_id": context["values"]["outline_parent_id"],
+                "kind": "section",
+                "title": "Plugin Arc",
+                "synopsis": "Created through the external plugin.",
             }],
         }
     if command_id == "replace-selection":
@@ -419,6 +443,11 @@ if __name__ == "__main__":
         scope: "active_scene".into(),
         reason: "Associate an existing Character with the focused Scene after review".into(),
     };
+    let outline_create_permission = PermissionRequest {
+        capability: "outline.create".into(),
+        scope: "selected_outline_parent".into(),
+        reason: "Propose one structural item beneath the selected Outline parent".into(),
+    };
     host.review_permissions(
         "example.insert",
         &BTreeSet::from([
@@ -431,6 +460,7 @@ if __name__ == "__main__":
             outline_permission,
             create_character_permission,
             association_permission,
+            outline_create_permission,
         ]),
         true,
     )
@@ -469,6 +499,17 @@ if __name__ == "__main__":
         reopened.scene_character_participation(scene).unwrap(),
         vec![(mara, story_core::ParticipationRole::Mentioned)],
         "the accepted and redone plugin association persists on the captured Scene"
+    );
+    let plugin_section = reopened
+        .list_structural_nodes()
+        .unwrap()
+        .into_iter()
+        .find(|node| node.title == "Plugin Arc")
+        .expect("approved plugin Section persists");
+    assert_eq!(plugin_section.kind, "section");
+    assert_eq!(
+        plugin_section.synopsis,
+        "Created through the external plugin."
     );
 }
 

@@ -4036,15 +4036,43 @@ impl ProjectStore {
         titles: &[String],
         position: u32,
     ) -> Result<Vec<NodeId>> {
+        let synopses = vec![None; titles.len()];
+        self.create_nodes_batch_under_outline_with_synopses(
+            parent, kind, titles, &synopses, position,
+        )
+    }
+
+    /// Atomically create structural siblings, optional synopses and one
+    /// persistent guarded Undo/Redo history entry.
+    pub fn create_nodes_batch_under_outline_with_synopses(
+        &mut self,
+        parent: OutlineParent,
+        kind: NodeKind,
+        titles: &[String],
+        synopses: &[Option<String>],
+        position: u32,
+    ) -> Result<Vec<NodeId>> {
         if titles.is_empty() {
             return Err(StorageError::Invalid(
                 "enter at least one outline item title".into(),
+            ));
+        }
+        if synopses.len() != titles.len() {
+            return Err(StorageError::Invalid(
+                "outline titles and synopses must contain the same number of items".into(),
             ));
         }
         for title in titles {
             if title.trim().is_empty() {
                 return Err(StorageError::Invalid(
                     "outline item titles cannot be empty".into(),
+                ));
+            }
+        }
+        for synopsis in synopses.iter().flatten() {
+            if synopsis.len() > 64 * 1024 || synopsis.contains('\0') {
+                return Err(StorageError::Invalid(
+                    "outline synopsis exceeds 64 KiB or contains NUL".into(),
                 ));
             }
         }
@@ -4079,14 +4107,14 @@ impl ProjectStore {
             OutlineParent::Structural(id) => (Some(id.to_string()), None),
             OutlineParent::Scene(id) => (None, Some(id.to_string())),
         };
-        for (index, (id, title)) in ids.iter().zip(titles).enumerate() {
+        for (index, ((id, title), synopsis)) in ids.iter().zip(titles).zip(synopses).enumerate() {
             let temporary_position = staging
                 .checked_add(index as i64 + 1)
                 .ok_or_else(|| StorageError::Invalid("outline position space exhausted".into()))?;
             let now = now();
             tx.execute(
-                "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?7)",
-                params![id.to_string(), parent_id, parent_scene_id, kind.as_str(), title.trim(), temporary_position, now],
+                "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,synopsis,position,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8)",
+                params![id.to_string(), parent_id, parent_scene_id, kind.as_str(), title.trim(), synopsis.as_deref().unwrap_or_default(), temporary_position, now],
             )?;
             insert_structural_custom_field_defaults(&tx, *id, kind.as_str())?;
         }
@@ -4097,6 +4125,22 @@ impl ProjectStore {
                 .map(|id| MixedOutlineItem::Structural(id.to_string())),
         );
         write_mixed_outline_order(&tx, parent_key.as_deref(), &ordered)?;
+        let batch_id = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO structural_batch_creation(id,root_node_id,created_at) VALUES(?1,?2,?3)",
+            params![batch_id.to_string(), ids[0].to_string(), now()],
+        )?;
+        for id in &ids {
+            let final_position: i64 = tx.query_row(
+                "SELECT position FROM structural_node WHERE id=?1",
+                [id.to_string()],
+                |row| row.get(0),
+            )?;
+            tx.execute(
+                "INSERT INTO structural_batch_creation_node(batch_id,node_id,parent_id,position) VALUES(?1,?2,?3,?4)",
+                params![batch_id.to_string(), id.to_string(), parent_id, final_position],
+            )?;
+        }
         tx.commit()?;
         Ok(ids)
     }
@@ -23140,6 +23184,48 @@ mod tests {
         let reopened = ProjectStore::open(&project).unwrap();
         reopened.validate().unwrap();
         assert_eq!(reopened.list_structural_nodes().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn outline_batch_creation_with_synopses_is_one_persistent_undo_redo_unit() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Undoable Outline Proposal");
+        let mut store = ProjectStore::create(&project, "Undoable Outline Proposal").unwrap();
+        let ids = store
+            .create_nodes_batch_under_outline_with_synopses(
+                OutlineParent::Book,
+                NodeKind::Section,
+                &["Part One".into(), "Part Two".into()],
+                &[Some("A first arc".into()), Some("A second arc".into())],
+                0,
+            )
+            .unwrap();
+        let (operation, root) = store
+            .latest_structural_batch_creation(false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(root, ids[0]);
+        assert_eq!(store.list_structural_nodes().unwrap().len(), 2);
+
+        store.undo_structural_batch_creation(operation).unwrap();
+        assert!(store.list_structural_nodes().unwrap().is_empty());
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened.latest_structural_batch_creation(true).unwrap(),
+            Some((operation, root))
+        );
+        assert_eq!(
+            reopened.redo_structural_batch_creation(operation).unwrap(),
+            root
+        );
+        let nodes = reopened.list_structural_nodes().unwrap();
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(nodes[0].id, ids[0]);
+        assert_eq!(nodes[0].synopsis, "A first arc");
+        assert_eq!(nodes[1].id, ids[1]);
+        assert_eq!(nodes[1].synopsis, "A second arc");
     }
 
     #[test]
