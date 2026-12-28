@@ -122,3 +122,15 @@ and six contract tests are now present, with its production PTY use verified.
 The author-owned plugin directory remains unchanged and
 unstaged. This checkpoint is not a stable release qualification or B67
 completion claim.
+
+## Exact-selection replacement increment — 28 December 2026
+
+`manuscript.replace` uses the `active_selection` scope and must be paired with
+`selection.read`. The host validates that a proposal's byte range exactly
+matches the range captured by WIDE; the terminal then previews and rechecks
+project, buffer, document revision, source, cursor and current selection before
+applying through the existing undoable editor path. Cross-buffer continuous
+selections are rejected. Verification: host suite 17/17, Python SDK tests
+6/6, focused terminal range/apply/Undo/stale-selection tests, and production
+PTY 1/1 (15.87 s). Human acceptance and the other B67 capabilities remain
+open.

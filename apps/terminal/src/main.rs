@@ -1622,6 +1622,7 @@ struct PluginProposalPreview {
     project_id: String,
     project_revision: String,
     byte_offset: usize,
+    replace_range: Option<(usize, usize)>,
     cursor: (usize, usize),
     source: String,
     text: String,
@@ -1634,6 +1635,7 @@ struct CapturedPluginBuffer {
     buffer_id: String,
     buffer_revision: u64,
     byte_offset: usize,
+    selection_range: Option<(usize, usize)>,
     cursor: (usize, usize),
     source: String,
     selection_text: Option<String>,
@@ -30423,12 +30425,16 @@ impl AppState {
                     let supported = choice.requires.iter().all(|capability| {
                         matches!(
                             capability.as_str(),
-                            "manuscript.insert" | "selection.read" | "character.read"
+                            "manuscript.insert"
+                                | "manuscript.replace"
+                                | "selection.read"
+                                | "character.read"
                         )
                     });
                     let approved = choice.requires.iter().all(|capability| {
                         let expected_scope = match capability.as_str() {
                             "manuscript.insert" => "active_buffer",
+                            "manuscript.replace" => "active_selection",
                             "selection.read" => "selection",
                             "character.read" => "current_project",
                             _ => return false,
@@ -31124,30 +31130,57 @@ impl AppState {
                 let current_buffer = self.editor.get_buffer(&preview.buffer_id);
                 let current_text = current_buffer.map(|buffer| buffer.lines().join("\n"));
                 let current_revision = current_buffer.map(|buffer| buffer.revision);
+                let current_selection_range = current_buffer
+                    .and_then(|buffer| {
+                        self.selection_bounds()
+                            .map(|(start, end)| (buffer, start, end))
+                    })
+                    .map(|(buffer, start, end)| {
+                        (
+                            editor_position_byte(buffer.lines(), start.0, start.1),
+                            editor_position_byte(buffer.lines(), end.0, end.1),
+                        )
+                    });
                 let target_is_current = project_id == preview.project_id
                     && project_revision == preview.project_revision
                     && current_buffer_id == Some(preview.buffer_id.as_str())
                     && current_revision == Some(preview.buffer_revision)
                     && current_text.as_deref() == Some(preview.source.as_str())
-                    && self.cursor == preview.cursor;
+                    && self.cursor == preview.cursor
+                    && current_selection_range == preview.replace_range;
                 if !target_is_current {
                     self.help_panel = None;
                     self.message = "Plugin proposal expired because its project, buffer, revision or cursor changed; manuscript unchanged".into();
                     return Ok(());
                 }
-                let Some(position) =
-                    editor_position_from_byte(&preview.source, preview.byte_offset)
-                else {
-                    self.help_panel = None;
-                    self.message = "Plugin proposal has an invalid UTF-8 insertion point; manuscript unchanged".into();
-                    return Ok(());
-                };
                 self.help_panel = None;
-                self.cursor = position;
-                self.insert_text_undoably(
-                    &preview.text,
-                    "Applied plugin insertion · Undo available",
-                );
+                if let Some((start_byte, end_byte)) = preview.replace_range {
+                    let (Some(start), Some(end)) = (
+                        editor_position_from_byte(&preview.source, start_byte),
+                        editor_position_from_byte(&preview.source, end_byte),
+                    ) else {
+                        self.message = "Plugin proposal has an invalid UTF-8 replacement range; manuscript unchanged".into();
+                        return Ok(());
+                    };
+                    self.editor_selection = Some(start);
+                    self.cursor = end;
+                    self.insert_text_undoably(
+                        &preview.text,
+                        "Applied plugin replacement · Undo available",
+                    );
+                } else {
+                    let Some(position) =
+                        editor_position_from_byte(&preview.source, preview.byte_offset)
+                    else {
+                        self.message = "Plugin proposal has an invalid UTF-8 insertion point; manuscript unchanged".into();
+                        return Ok(());
+                    };
+                    self.cursor = position;
+                    self.insert_text_undoably(
+                        &preview.text,
+                        "Applied plugin insertion · Undo available",
+                    );
+                }
             }
             _ => {
                 self.plugin_proposal_preview = Some(preview);
@@ -51310,6 +51343,10 @@ fn capture_plugin_buffer(
         .requires
         .iter()
         .any(|capability| capability == "manuscript.insert");
+    let replacement = request
+        .requires
+        .iter()
+        .any(|capability| capability == "manuscript.replace");
     let reads_selection = request
         .requires
         .iter()
@@ -51317,13 +51354,16 @@ fn capture_plugin_buffer(
     if request.requires.iter().any(|capability| {
         !matches!(
             capability.as_str(),
-            "manuscript.insert" | "selection.read" | "character.read"
+            "manuscript.insert" | "manuscript.replace" | "selection.read" | "character.read"
         )
     }) {
         return Err("plugin requested a capability not yet supported by the WIDE host".into());
     }
-    if !insertion && !reads_selection {
+    if !insertion && !replacement && !reads_selection {
         return Ok(None);
+    }
+    if replacement && !reads_selection {
+        return Err("manuscript.replace requires the separate selection.read capability".into());
     }
     let selection_text = if reads_selection {
         Some(
@@ -51337,6 +51377,16 @@ fn capture_plugin_buffer(
     };
     if insertion && state.selected_text().is_some() {
         return Err("clear the manuscript selection before running an insertion plugin".into());
+    }
+    if replacement
+        && state
+            .focused_registered_pane()
+            .and_then(|pane| pane.continuous_edit.as_ref())
+            .is_some_and(|context| context.selection_anchor.is_some())
+    {
+        return Err(
+            "plugin replacement currently requires a selection within one manuscript buffer".into(),
+        );
     }
     if selection_text
         .as_ref()
@@ -51358,6 +51408,19 @@ fn capture_plugin_buffer(
     if !source.is_char_boundary(byte_offset) {
         return Err("focused manuscript cursor is not at a UTF-8 boundary".into());
     }
+    let selection_range = if replacement {
+        let ((start_row, start_col), (end_row, end_col)) = state
+            .selection_bounds()
+            .ok_or("select manuscript text before running a replacement plugin")?;
+        let start = editor_position_byte(buffer.lines(), start_row, start_col);
+        let end = editor_position_byte(buffer.lines(), end_row, end_col);
+        if start >= end || !source.is_char_boundary(start) || !source.is_char_boundary(end) {
+            return Err("selected manuscript range is empty or is not on UTF-8 boundaries".into());
+        }
+        Some((start, end))
+    } else {
+        None
+    };
     let project = state.app.get_project()?;
     let (cache_instance, cache_revision) = state.app.cache_revision();
     Ok(Some(CapturedPluginBuffer {
@@ -51366,6 +51429,7 @@ fn capture_plugin_buffer(
         buffer_id,
         buffer_revision: buffer.revision,
         byte_offset,
+        selection_range,
         cursor,
         source,
         selection_text,
@@ -51403,6 +51467,24 @@ fn plugin_context_for_capture(
             serde_json::Value::from(captured.byte_offset),
         );
     }
+    if capabilities
+        .iter()
+        .any(|capability| capability == "manuscript.replace")
+    {
+        context.project_id = Some(captured.project_id.clone());
+        context.project_revision = Some(captured.project_revision.clone());
+        context.buffer_id = Some(captured.buffer_id.clone());
+        context.document_revision = Some(captured.buffer_revision.to_string());
+        if let Some((start, end)) = captured.selection_range {
+            context.values.insert(
+                "selection_start_byte".into(),
+                serde_json::Value::from(start),
+            );
+            context
+                .values
+                .insert("selection_end_byte".into(), serde_json::Value::from(end));
+        }
+    }
     context
 }
 
@@ -51412,6 +51494,7 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
         .iter()
         .map(|capability| match capability.as_str() {
             "manuscript.insert" => "active manuscript insertion",
+            "manuscript.replace" => "selected manuscript replacement",
             "selection.read" => "selected-text read",
             "character.read" => "current-project character read",
             _ => capability.as_str(),
@@ -51535,6 +51618,46 @@ fn invoke_external_plugin(
                     project_id: captured.project_id,
                     project_revision: captured.project_revision,
                     byte_offset: captured.byte_offset,
+                    replace_range: None,
+                    cursor: captured.cursor,
+                    source: captured.source,
+                    text: text.clone(),
+                });
+                state.help_panel = Some(plugin_proposal_panel(
+                    state
+                        .plugin_proposal_preview
+                        .as_ref()
+                        .expect("preview was just set"),
+                ));
+            }
+            (
+                Some(captured),
+                [
+                    PluginProposal::ReplaceText {
+                        project_id,
+                        expected_project_revision,
+                        buffer_id,
+                        expected_revision,
+                        start_byte,
+                        end_byte,
+                        text,
+                    },
+                ],
+            ) if captured.selection_range == Some((*start_byte, *end_byte))
+                && project_id == &captured.project_id
+                && expected_project_revision == &captured.project_revision
+                && buffer_id == &captured.buffer_id
+                && expected_revision == &captured.buffer_revision.to_string() =>
+            {
+                state.plugin_proposal_preview = Some(PluginProposalPreview {
+                    plugin_name: request.plugin_id.clone(),
+                    command_label: request.command_label,
+                    buffer_id: captured.buffer_id,
+                    buffer_revision: captured.buffer_revision,
+                    project_id: captured.project_id,
+                    project_revision: captured.project_revision,
+                    byte_offset: *start_byte,
+                    replace_range: Some((*start_byte, *end_byte)),
                     cursor: captured.cursor,
                     source: captured.source,
                     text: text.clone(),
@@ -51555,10 +51678,14 @@ fn invoke_external_plugin(
 }
 
 fn plugin_proposal_panel(preview: &PluginProposalPreview) -> HelpPanel {
+    let proposal = preview.replace_range.map_or_else(
+        || format!("Insertion point: byte {}", preview.byte_offset),
+        |(start, end)| format!("Replace selected bytes: {start}..{end}"),
+    );
     let mut lines = vec![
         format!("{} · {}", preview.plugin_name, preview.command_label),
         format!("Target buffer: {}", preview.buffer_id),
-        format!("Insertion point: byte {}", preview.byte_offset),
+        proposal,
         String::new(),
     ];
     lines.extend(preview.text.lines().take(12).map(str::to_owned));
@@ -87153,6 +87280,26 @@ reason = "Read the selected passage to count its words"
         assert!(context.project_id.is_none());
         assert!(context.buffer_id.is_none());
         assert!(!context.values.contains_key("cursor_byte"));
+
+        let replace_request = PendingPluginInvocation {
+            plugin_id: "example.selection".into(),
+            command_id: "rewrite-selection".into(),
+            context_name: "manuscript".into(),
+            command_label: "Rewrite Selection".into(),
+            parameters: serde_json::Value::Object(serde_json::Map::new()),
+            requires: vec!["selection.read".into(), "manuscript.replace".into()],
+            terminal_access: false,
+        };
+        let replace_capture = capture_plugin_buffer(&state, &replace_request)
+            .unwrap()
+            .unwrap();
+        assert_eq!(replace_capture.selection_range, Some((0, 16)));
+        let replace_context =
+            plugin_context_for_capture(Some(&replace_capture), &replace_request.requires);
+        assert_eq!(replace_context.values["selected_text"], "Selected passage");
+        assert_eq!(replace_context.values["selection_start_byte"], 0);
+        assert_eq!(replace_context.values["selection_end_byte"], 16);
+        assert!(replace_context.buffer_id.is_some());
     }
 
     #[test]
@@ -87182,6 +87329,7 @@ reason = "Read the selected passage to count its words"
             project_id: state.app.get_project().unwrap().id.to_string(),
             project_revision: format!("{}:{}", cache.0, cache.1),
             byte_offset: 9,
+            replace_range: None,
             cursor: state.cursor,
             source,
             text: "quietly ".into(),
@@ -87197,6 +87345,50 @@ reason = "Read the selected passage to count its words"
         state.dispatch_registered_command_id("edit.undo").unwrap();
         assert_eq!(state.editor.join("\n"), "The gate was open.");
         assert!(state.editor.get_buffer(&buffer_id).unwrap().dirty);
+    }
+
+    #[test]
+    fn plugin_replacement_preview_replaces_only_captured_selection_and_is_undoable() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "The gate was open.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor_selection = Some((0, 4));
+        state.cursor = (0, 8);
+        let buffer_id = state
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+        let buffer = state.editor.get_buffer(&buffer_id).unwrap();
+        let source = buffer.lines().join("\n");
+        let cache = state.app.cache_revision();
+        state.plugin_proposal_preview = Some(PluginProposalPreview {
+            plugin_name: "Example Writer".into(),
+            command_label: "Replace selected phrase".into(),
+            buffer_id: buffer_id.clone(),
+            buffer_revision: buffer.revision,
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{}:{}", cache.0, cache.1),
+            byte_offset: 4,
+            replace_range: Some((4, 8)),
+            cursor: state.cursor,
+            source,
+            text: "door stood closed".into(),
+        });
+        state.help_panel = Some(plugin_proposal_panel(
+            state.plugin_proposal_preview.as_ref().unwrap(),
+        ));
+        state
+            .handle_plugin_proposal_preview_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.editor.join("\n"), "The door stood closed was open.");
+        state.dispatch_registered_command_id("edit.undo").unwrap();
+        assert_eq!(state.editor.join("\n"), "The gate was open.");
     }
 
     #[test]
@@ -87224,6 +87416,7 @@ reason = "Read the selected passage to count its words"
             project_id: state.app.get_project().unwrap().id.to_string(),
             project_revision: format!("{}:{}", cache.0, cache.1),
             byte_offset: 0,
+            replace_range: None,
             cursor: state.cursor,
             source: buffer.lines().join("\n"),
             text: "unsafe stale change".into(),
@@ -87245,6 +87438,47 @@ reason = "Read the selected passage to count its words"
         );
         assert!(state.message.contains("expired"));
         assert!(state.plugin_proposal_preview.is_none());
+    }
+
+    #[test]
+    fn plugin_replace_preview_rejects_a_changed_selection_without_editing() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "The gate was open.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor_selection = Some((0, 4));
+        state.cursor = (0, 8);
+        let buffer_id = state
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+        let buffer = state.editor.get_buffer(&buffer_id).unwrap();
+        let cache = state.app.cache_revision();
+        state.plugin_proposal_preview = Some(PluginProposalPreview {
+            plugin_name: "Example Writer".into(),
+            command_label: "Replace selected phrase".into(),
+            buffer_id,
+            buffer_revision: buffer.revision,
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{}:{}", cache.0, cache.1),
+            byte_offset: 4,
+            replace_range: Some((4, 8)),
+            cursor: state.cursor,
+            source: buffer.lines().join("\n"),
+            text: "closed".into(),
+        });
+        state.editor_selection = Some((0, 9));
+        state.cursor = (0, 13);
+        state
+            .handle_plugin_proposal_preview_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.editor.join("\n"), "The gate was open.");
+        assert!(state.message.contains("proposal expired"));
     }
 
     #[test]

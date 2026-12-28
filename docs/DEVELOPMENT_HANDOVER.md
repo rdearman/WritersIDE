@@ -11654,3 +11654,28 @@ verification, representative sample plugins, and B60 provider/credential
 brokering over the same host. Linux namespace creation remains restricted in
 this execution environment; required sandbox grants fail closed. This
 checkpoint's SDK files and PTY integration are being committed independently.
+
+## B67 exact-selection replacement checkpoint — 28 December 2026
+
+Extended the existing proposal contract with `manuscript.replace` scoped to
+`active_selection`. It requires an independent `selection.read` grant and
+captures the stable project/buffer identity, revisions and exact selected byte
+range. Host validation rejects proposals that alter the captured range. WIDE
+previews the replacement and rechecks document identity, revision, source,
+cursor and selection before routing it through the normal undoable editor
+replacement path. Cross-buffer continuous selections remain unsupported.
+
+The synthetic plugin and production PTY now exercise both insertion and exact
+selection replacement through the flat Plugins menu and Python SDK. The
+workflow checks scoped Character and selected-text reads, preview, author
+approval, persisted replacement, Save and reopen. Host tests pass 17/17;
+Python SDK tests 6/6; focused terminal tests pass for range capture, apply plus
+Undo, and rejecting a selection changed while the proposal was pending. The
+production PTY passes 1/1 (15.87 s). Strict Clippy for `story-plugin-host` and
+`writers-ide-terminal`, formatting and diff checks pass. No full T4 ran.
+
+B67 is still partial and human acceptance is open. Other entity/outline
+proposals, broader reads, installation/removal, complete failure/revocation
+coverage, sandbox end-to-end, B60 credential/provider brokering and sample
+plugins remain in the B67 backlog. Author-owned plugin/workbook files remain
+unstaged.

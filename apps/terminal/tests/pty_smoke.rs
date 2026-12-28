@@ -132,6 +132,12 @@ id = "read-cast"
 label = "Read Cast"
 requires = ["character.read"]
 
+[[commands]]
+id = "replace-selection"
+label = "Replace Selection"
+contexts = ["manuscript"]
+requires = ["selection.read", "manuscript.replace"]
+
 [[permissions]]
 capability = "manuscript.insert"
 scope = "active_buffer"
@@ -146,6 +152,11 @@ reason = "Read the author's selected passage"
 capability = "character.read"
 scope = "current_project"
 reason = "Read character dossiers for duplicate detection"
+
+[[permissions]]
+capability = "manuscript.replace"
+scope = "active_selection"
+reason = "Replace only the selected text after author review"
 "#,
     )
     .unwrap();
@@ -162,6 +173,18 @@ def handle(request):
         names = ",".join(character["full_name"] for character in context["values"]["characters"])
         buffer_id = str(context.get("buffer_id") or "none")
         return {"message": "CAST:" + names + ":BUFFER:" + buffer_id}
+    if command_id == "replace-selection":
+        proposal = {
+            "type": "replace_text",
+            "project_id": context["project_id"],
+            "expected_project_revision": context["project_revision"],
+            "buffer_id": context["buffer_id"],
+            "expected_revision": context["document_revision"],
+            "start_byte": context["values"]["selection_start_byte"],
+            "end_byte": context["values"]["selection_end_byte"],
+            "text": "Quietly The gate was closed.",
+        }
+        return {"message": "Ready to replace selected text", "proposals": [proposal]}
     proposal = {
         "type": "insert_text",
         "project_id": context["project_id"],
@@ -199,9 +222,19 @@ if __name__ == "__main__":
         scope: "current_project".into(),
         reason: "Read character dossiers for duplicate detection".into(),
     };
+    let replace_permission = PermissionRequest {
+        capability: "manuscript.replace".into(),
+        scope: "active_selection".into(),
+        reason: "Replace only the selected text after author review".into(),
+    };
     host.review_permissions(
         "example.insert",
-        &BTreeSet::from([permission, selection_permission, character_permission]),
+        &BTreeSet::from([
+            permission,
+            selection_permission,
+            character_permission,
+            replace_permission,
+        ]),
         true,
     )
     .unwrap();
@@ -225,8 +258,8 @@ if __name__ == "__main__":
     let reopened = story_app::WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
-        "Quietly The gate was open.",
-        "the approved plugin proposal should persist at the captured caret"
+        "Quietly The gate was closed.",
+        "the approved insert and exact-selection replacement proposals should persist"
     );
 }
 

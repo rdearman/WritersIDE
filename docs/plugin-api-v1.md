@@ -15,7 +15,12 @@ Commands without project capabilities run through the bounded IPC host. The
 only captured project/buffer identity, revisions and cursor byte offset,
 previews one matching insertion proposal, rechecks its target, and applies it
 through the ordinary undoable editor insertion path. Other capability-scoped
-context and transactional proposals remain incomplete. Per-command
+context and transactional proposals remain incomplete. The
+`manuscript.replace` / `active_selection` capability is also supported when
+paired with a separate `selection.read` grant. Its proposal must exactly
+match the captured non-empty selection byte range; WIDE previews it, rechecks
+the document and selection, and applies the change as one undoable editor
+edit. Cross-buffer continuous selections are rejected. Per-command
 configurable shortcuts are available through Plugin Manager → Shortcuts and
 are dispatched after existing WIDE bindings, with conflict checks against
 static and contextual commands. A production PTY journey exercises menu launch,
@@ -82,6 +87,15 @@ scope. After explicit grant, WIDE sends only the selected manuscript text in
 revision, cursor or surrounding manuscript content for this capability. Empty
 or oversized selections are refused. This is a read-only capability and does
 not itself authorize proposals or writes.
+
+The terminal also supports `manuscript.replace` with `active_selection`, but
+only when the command separately requests and is granted `selection.read`.
+WIDE captures the selected byte range and the project, buffer and document
+revision. A `replace_text` proposal must match that exact non-empty range;
+the host rejects a different or stale range, and WIDE previews the replacement
+before applying it through the ordinary undoable editor path. Replacement is
+currently limited to one selection within one manuscript buffer; continuous
+manuscript selections spanning buffers are rejected.
 
 The terminal also implements `character.read` with the `current_project`
 scope. After explicit grant, `context.values.characters` contains the

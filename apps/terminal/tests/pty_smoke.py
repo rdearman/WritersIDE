@@ -1862,6 +1862,21 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             open_global_menu_category("Plugins")
+            select_visible_menu_item("Replace Selection")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Change", b"Replace selected bytes", b"closed."), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the exact-selection replacement proposal was not previewed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Applied plugin replacement",), timeout=4.0
+            ):
+                raise AssertionError("the author-approved plugin replacement was not applied")
+            open_global_menu_category("Plugins")
             select_visible_menu_item("Read Cast")
             os.write(master, b"\r")
             if not wait_for_normalized_fragments(

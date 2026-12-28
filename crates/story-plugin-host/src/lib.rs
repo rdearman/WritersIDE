@@ -985,6 +985,33 @@ pub fn validate_response(
                 "association proposal does not target the captured scene".into(),
             ));
         }
+        if let PluginProposal::ReplaceText {
+            start_byte,
+            end_byte,
+            ..
+        } = proposal
+        {
+            let captured_start = invocation
+                .context
+                .values
+                .get("selection_start_byte")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|value| usize::try_from(value).ok());
+            let captured_end = invocation
+                .context
+                .values
+                .get("selection_end_byte")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|value| usize::try_from(value).ok());
+            if captured_start != Some(*start_byte)
+                || captured_end != Some(*end_byte)
+                || start_byte >= end_byte
+            {
+                return Err(PluginError::Protocol(
+                    "replacement proposal does not match the captured non-empty selection".into(),
+                ));
+            }
+        }
         if let PluginProposal::CreateOutlineItem { parent_id, .. } = proposal
             && invocation
                 .context
@@ -1566,6 +1593,7 @@ fn valid_scope(value: &str) -> bool {
         value,
         "selection"
             | "active_buffer"
+            | "active_selection"
             | "active_scene"
             | "active_entity"
             | "current_project"
@@ -1769,6 +1797,92 @@ reason = "Insert author-approved generated text"
         };
         assert!(
             validate_response(&plugin, &state, command, "manuscript", &invocation, stale).is_err()
+        );
+    }
+
+    #[test]
+    fn replacement_proposal_must_match_the_exact_captured_nonempty_selection() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
+        let permission = PermissionRequest {
+            capability: "manuscript.replace".into(),
+            scope: "active_selection".into(),
+            reason: "Replace the exact selected passage after review".into(),
+        };
+        plugin.manifest.permissions.push(permission.clone());
+        plugin.manifest.commands[0]
+            .requires
+            .push("manuscript.replace".into());
+        let mut settings = trusted_settings(&plugin);
+        settings
+            .grants
+            .extend(plugin.manifest.permissions.iter().cloned());
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state
+            .plugins
+            .insert(plugin.manifest.plugin.id.clone(), settings);
+        let command = &plugin.manifest.commands[0];
+        let invocation = PluginInvocation {
+            api_version: 1,
+            invocation_id: "replace-invoke".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("project-r1".into()),
+                buffer_id: Some("buffer-a".into()),
+                document_revision: Some("revision-3".into()),
+                values: BTreeMap::from([
+                    ("selection_start_byte".into(), serde_json::json!(4)),
+                    ("selection_end_byte".into(), serde_json::json!(10)),
+                ]),
+                ..ScopedContext::default()
+            },
+        };
+        let proposal = PluginProposal::ReplaceText {
+            project_id: "project-a".into(),
+            expected_project_revision: "project-r1".into(),
+            buffer_id: "buffer-a".into(),
+            expected_revision: "revision-3".into(),
+            start_byte: 4,
+            end_byte: 10,
+            text: "new phrase".into(),
+        };
+        let response = PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals: vec![proposal.clone()],
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                response.clone()
+            )
+            .is_ok()
+        );
+        let mut stale_range = response;
+        if let PluginProposal::ReplaceText { end_byte, .. } = &mut stale_range.proposals[0] {
+            *end_byte = 11;
+        }
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                stale_range
+            )
+            .is_err()
         );
     }
 
