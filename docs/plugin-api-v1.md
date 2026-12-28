@@ -143,6 +143,15 @@ service. This writes no plugin-visible database surface and uses persistent
 structural Undo/Redo history. Multi-item proposal batches, other structural
 mutations and Scene creation remain unsupported by this proposal capability.
 
+The separately granted `character.relationship.write/current_project`
+capability accepts a single `set_character_relationship` proposal with stable
+source and target Character IDs. It is directional: WIDE changes only the
+specified edge, previews both resolved Character names and all relationship
+fields, validates trust in the inclusive -100..100 range, and applies through
+the existing relationship application service. Undo/Redo captures only that
+edge and refuses to overwrite a later author edit. It does not create or infer
+the reciprocal relationship.
+
 `character.relationship.read/current_project` is a separate opt-in capability
 for sparse directed relationship records. It returns only relationships that
 are stored for the current project, including source/target character IDs and

@@ -266,6 +266,18 @@ pub enum PluginProposal {
         scene_id: String,
         character_id: String,
     },
+    SetCharacterRelationship {
+        project_id: String,
+        expected_project_revision: String,
+        source_character_id: String,
+        target_character_id: String,
+        public_relationship: String,
+        private_attitude: String,
+        hidden_agenda: String,
+        leverage: String,
+        trust: Option<i32>,
+        notes: String,
+    },
     CreateOutlineItem {
         project_id: String,
         expected_project_revision: String,
@@ -983,6 +995,11 @@ pub fn validate_response(
                 expected_project_revision,
                 ..
             }
+            | PluginProposal::SetCharacterRelationship {
+                project_id,
+                expected_project_revision,
+                ..
+            }
             | PluginProposal::CreateOutlineItem {
                 project_id,
                 expected_project_revision,
@@ -1030,6 +1047,48 @@ pub fn validate_response(
                 return Err(PluginError::Protocol(
                     "outline proposal synopsis exceeds 64 KiB or contains NUL".into(),
                 ));
+            }
+        }
+        if let PluginProposal::SetCharacterRelationship {
+            source_character_id,
+            target_character_id,
+            public_relationship,
+            private_attitude,
+            hidden_agenda,
+            leverage,
+            trust,
+            notes,
+            ..
+        } = proposal
+        {
+            let source = uuid::Uuid::parse_str(source_character_id).map_err(|_| {
+                PluginError::Protocol("relationship source must be a Character UUID".into())
+            })?;
+            let target = uuid::Uuid::parse_str(target_character_id).map_err(|_| {
+                PluginError::Protocol("relationship target must be a Character UUID".into())
+            })?;
+            if source == target {
+                return Err(PluginError::Protocol(
+                    "a Character cannot have a relationship with itself".into(),
+                ));
+            }
+            if trust.is_some_and(|value| !(-100..=100).contains(&value)) {
+                return Err(PluginError::Protocol(
+                    "relationship trust must be between -100 and 100".into(),
+                ));
+            }
+            for field in [
+                public_relationship,
+                private_attitude,
+                hidden_agenda,
+                leverage,
+                notes,
+            ] {
+                if field.len() > 64 * 1024 || field.contains('\0') {
+                    return Err(PluginError::Protocol(
+                        "relationship fields must not exceed 64 KiB or contain NUL".into(),
+                    ));
+                }
             }
         }
         if let PluginProposal::ReplaceText {
@@ -1112,6 +1171,7 @@ impl PluginProposal {
             Self::CreateCharacter { .. } => "character.create".into(),
             Self::AssociateCharacter { .. } => "association.create".into(),
             Self::CreateOutlineItem { .. } => "outline.create".into(),
+            Self::SetCharacterRelationship { .. } => "character.relationship.write".into(),
         }
     }
 }
@@ -2015,6 +2075,96 @@ reason = "Insert author-approved generated text"
                 "manuscript",
                 &invocation,
                 stale_range
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn directional_relationship_proposals_validate_capability_identity_and_trust() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
+        let permission = PermissionRequest {
+            capability: "character.relationship.write".into(),
+            scope: "current_project".into(),
+            reason: "Propose a directional relationship edit".into(),
+        };
+        plugin.manifest.permissions.push(permission.clone());
+        plugin.manifest.commands[0]
+            .requires
+            .push("character.relationship.write".into());
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        let mut settings = trusted_settings(&plugin);
+        settings
+            .grants
+            .extend(plugin.manifest.permissions.iter().cloned());
+        state
+            .plugins
+            .insert(plugin.manifest.plugin.id.clone(), settings);
+        let command = &plugin.manifest.commands[0];
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "relationship-invoke".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("project-r1".into()),
+                ..ScopedContext::default()
+            },
+        };
+        let proposal = PluginProposal::SetCharacterRelationship {
+            project_id: "project-a".into(),
+            expected_project_revision: "project-r1".into(),
+            source_character_id: "00000000-0000-0000-0000-000000000001".into(),
+            target_character_id: "00000000-0000-0000-0000-000000000002".into(),
+            public_relationship: "allies".into(),
+            private_attitude: "trusts".into(),
+            hidden_agenda: String::new(),
+            leverage: String::new(),
+            trust: Some(25),
+            notes: String::new(),
+        };
+        let response = PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals: vec![proposal.clone()],
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                response
+            )
+            .is_ok()
+        );
+
+        let mut invalid = proposal;
+        if let PluginProposal::SetCharacterRelationship { trust, .. } = &mut invalid {
+            *trust = Some(101);
+        }
+        let response = PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals: vec![invalid],
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                response
             )
             .is_err()
         );

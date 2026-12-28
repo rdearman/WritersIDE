@@ -85,6 +85,13 @@ struct PluginCharacterAssociationUndo {
 }
 
 #[derive(Clone)]
+struct PluginCharacterRelationshipUndo {
+    before: Option<CharacterRelationship>,
+    after: CharacterRelationship,
+    applied: bool,
+}
+
+#[derive(Clone)]
 struct SceneMergeSceneState {
     metadata: Scene,
     text: String,
@@ -1944,6 +1951,7 @@ pub struct WriterApp {
     last_scene_merge_undo: Option<SceneMergeUndoState>,
     last_plugin_character_creation: Option<PluginCharacterCreationUndo>,
     last_plugin_character_association: Option<PluginCharacterAssociationUndo>,
+    last_plugin_character_relationship: Option<PluginCharacterRelationshipUndo>,
 }
 impl WriterApp {
     /// Return externally changed manuscript text for read-only review. This
@@ -2309,6 +2317,7 @@ impl WriterApp {
             last_scene_merge_undo: None,
             last_plugin_character_creation: None,
             last_plugin_character_association: None,
+            last_plugin_character_relationship: None,
         })
     }
     pub fn get_project(&self) -> Result<Project> {
@@ -2571,6 +2580,7 @@ impl WriterApp {
             last_scene_merge_undo: None,
             last_plugin_character_creation: None,
             last_plugin_character_association: None,
+            last_plugin_character_relationship: None,
         })
     }
 
@@ -7081,6 +7091,7 @@ impl WriterApp {
         canonical.aliases.sort_by_key(|alias| alias.to_lowercase());
         self.store.add_character_record(&canonical)?;
         self.last_plugin_character_association = None;
+        self.last_plugin_character_relationship = None;
         let custom_metadata = self
             .store
             .custom_field_values_for_owner(CustomFieldOwner::Character(canonical.id))?;
@@ -7176,6 +7187,7 @@ impl WriterApp {
         after.sort_by_key(|(id, _)| id.to_string());
         self.set_scene_characters(scene, &after)?;
         self.last_plugin_character_creation = None;
+        self.last_plugin_character_relationship = None;
         self.last_plugin_character_association = Some(PluginCharacterAssociationUndo {
             scene,
             character,
@@ -7236,6 +7248,95 @@ impl WriterApp {
             current.applied = true;
         }
         Ok(Some(undo.character))
+    }
+    /// Set one directed Character relationship through WIDE's application
+    /// service. Undo and Redo are refused when a later edit changed the edge.
+    pub fn set_character_relationship_from_plugin(
+        &mut self,
+        after: &CharacterRelationship,
+    ) -> Result<()> {
+        self.get_character(after.source_character_id)?;
+        self.get_character(after.target_character_id)?;
+        let before = self
+            .character_relationships(after.source_character_id)?
+            .into_iter()
+            .find(|relationship| relationship.target_character_id == after.target_character_id);
+        self.set_character_relationship(after)?;
+        self.last_plugin_character_creation = None;
+        self.last_plugin_character_association = None;
+        self.last_plugin_character_relationship = Some(PluginCharacterRelationshipUndo {
+            before,
+            after: after.clone(),
+            applied: true,
+        });
+        Ok(())
+    }
+    pub fn can_undo_plugin_character_relationship(&self) -> bool {
+        self.last_plugin_character_relationship
+            .as_ref()
+            .is_some_and(|undo| undo.applied)
+    }
+    pub fn can_redo_plugin_character_relationship(&self) -> bool {
+        self.last_plugin_character_relationship
+            .as_ref()
+            .is_some_and(|undo| !undo.applied)
+    }
+    pub fn undo_plugin_character_relationship(&mut self) -> Result<bool> {
+        let Some(undo) = self.last_plugin_character_relationship.clone() else {
+            return Ok(false);
+        };
+        if !undo.applied {
+            return Ok(false);
+        }
+        let current = self
+            .character_relationships(undo.after.source_character_id)?
+            .into_iter()
+            .find(|relationship| {
+                relationship.target_character_id == undo.after.target_character_id
+            });
+        if current.as_ref() != Some(&undo.after) {
+            return Err(StorageError::Conflict(
+                "Character relationship changed after plugin update; Undo was refused to preserve that edit".into(),
+            )
+            .into());
+        }
+        if let Some(before) = &undo.before {
+            self.set_character_relationship(before)?;
+        } else {
+            self.delete_character_relationship(
+                undo.after.source_character_id,
+                undo.after.target_character_id,
+            )?;
+        }
+        if let Some(current) = self.last_plugin_character_relationship.as_mut() {
+            current.applied = false;
+        }
+        Ok(true)
+    }
+    pub fn redo_plugin_character_relationship(&mut self) -> Result<bool> {
+        let Some(undo) = self.last_plugin_character_relationship.clone() else {
+            return Ok(false);
+        };
+        if undo.applied {
+            return Ok(false);
+        }
+        let current = self
+            .character_relationships(undo.after.source_character_id)?
+            .into_iter()
+            .find(|relationship| {
+                relationship.target_character_id == undo.after.target_character_id
+            });
+        if current != undo.before {
+            return Err(StorageError::Conflict(
+                "Character relationship changed after plugin Undo; Redo was refused to preserve that edit".into(),
+            )
+            .into());
+        }
+        self.set_character_relationship(&undo.after)?;
+        if let Some(current) = self.last_plugin_character_relationship.as_mut() {
+            current.applied = true;
+        }
+        Ok(true)
     }
     pub fn get_character(&self, id: CharacterId) -> Result<story_core::Character> {
         Ok(self.store.get_character(id)?)
@@ -17785,5 +17886,83 @@ unexpected_prose = "must not be silently discarded"
             .unwrap();
         assert!(app.undo_plugin_character_association().is_err());
         assert_eq!(app.scene_character_participation(scene).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn external_character_relationship_updates_one_direction_with_conflict_checked_undo_redo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mara = app.create_character("Mara Venn").unwrap();
+        let orin = app.create_character("Orin Hale").unwrap();
+        let reverse = CharacterRelationship {
+            source_character_id: orin,
+            target_character_id: mara,
+            public_relationship: "colleagues".into(),
+            private_attitude: "Orin trusts Mara".into(),
+            hidden_agenda: String::new(),
+            leverage: String::new(),
+            trust: Some(60),
+            notes: String::new(),
+        };
+        app.set_character_relationship(&reverse).unwrap();
+        let forward = CharacterRelationship {
+            source_character_id: mara,
+            target_character_id: orin,
+            public_relationship: "former colleagues".into(),
+            private_attitude: "Mara distrusts Orin".into(),
+            hidden_agenda: "Protect the atlas".into(),
+            leverage: "Knows his old route".into(),
+            trust: Some(-35),
+            notes: "Synthetic external plugin proposal".into(),
+        };
+        app.set_character_relationship_from_plugin(&forward)
+            .unwrap();
+        assert!(
+            app.character_relationships(mara)
+                .unwrap()
+                .contains(&forward)
+        );
+        assert!(
+            app.character_relationships(orin)
+                .unwrap()
+                .contains(&reverse)
+        );
+        assert!(app.can_undo_plugin_character_relationship());
+        assert!(app.undo_plugin_character_relationship().unwrap());
+        assert!(
+            !app.character_relationships(mara)
+                .unwrap()
+                .contains(&forward)
+        );
+        assert!(
+            app.character_relationships(orin)
+                .unwrap()
+                .contains(&reverse)
+        );
+        assert!(app.can_redo_plugin_character_relationship());
+        assert!(app.redo_plugin_character_relationship().unwrap());
+        assert!(
+            app.character_relationships(mara)
+                .unwrap()
+                .contains(&forward)
+        );
+
+        let mut author_edit = forward.clone();
+        author_edit.private_attitude = "Mara is cautiously curious".into();
+        app.set_character_relationship(&author_edit).unwrap();
+        assert!(app.undo_plugin_character_relationship().is_err());
+        let current_forward =
+            app.character_relationships(mara)
+                .unwrap()
+                .into_iter()
+                .find(|relationship| {
+                    relationship.source_character_id == mara
+                        && relationship.target_character_id == orin
+                });
+        assert_eq!(
+            current_forward,
+            Some(author_edit),
+            "conflict refusal must preserve the author's later directional edit"
+        );
     }
 }

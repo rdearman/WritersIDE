@@ -223,6 +223,12 @@ contexts = ["outline"]
 requires = ["outline.create"]
 
 [[commands]]
+id = "update-relationship"
+label = "Update Relationship"
+contexts = ["manuscript"]
+requires = ["character.read", "character.relationship.write"]
+
+[[commands]]
 id = "replace-selection"
 label = "Replace Selection"
 contexts = ["manuscript"]
@@ -272,6 +278,11 @@ reason = "Associate an existing Character with the focused Scene after review"
 capability = "outline.create"
 scope = "selected_outline_parent"
 reason = "Propose one structural item beneath the selected Outline parent"
+
+[[permissions]]
+capability = "character.relationship.write"
+scope = "current_project"
+reason = "Propose one directional Character relationship update through WIDE"
 
 [[permissions]]
 capability = "manuscript.replace"
@@ -364,6 +375,25 @@ def handle(request):
                 "synopsis": "Created through the external plugin.",
             }],
         }
+    if command_id == "update-relationship":
+        source = next(item for item in context["values"]["characters"] if item["full_name"] == "Mara Venn")
+        target = next(item for item in context["values"]["characters"] if item["full_name"] == "Orin Hale")
+        return {
+            "message": "Ready to update Mara's view of Orin",
+            "proposals": [{
+                "type": "set_character_relationship",
+                "project_id": context["project_id"],
+                "expected_project_revision": context["project_revision"],
+                "source_character_id": source["id"],
+                "target_character_id": target["id"],
+                "public_relationship": "former allies",
+                "private_attitude": "Mara distrusts Orin's offer",
+                "hidden_agenda": "Protect the atlas",
+                "leverage": "The old harbour route",
+                "trust": -25,
+                "notes": "Updated through the external plugin.",
+            }],
+        }
     if command_id == "replace-selection":
         proposal = {
             "type": "replace_text",
@@ -448,6 +478,11 @@ if __name__ == "__main__":
         scope: "selected_outline_parent".into(),
         reason: "Propose one structural item beneath the selected Outline parent".into(),
     };
+    let relationship_write_permission = PermissionRequest {
+        capability: "character.relationship.write".into(),
+        scope: "current_project".into(),
+        reason: "Propose one directional Character relationship update through WIDE".into(),
+    };
     host.review_permissions(
         "example.insert",
         &BTreeSet::from([
@@ -461,6 +496,7 @@ if __name__ == "__main__":
             create_character_permission,
             association_permission,
             outline_create_permission,
+            relationship_write_permission,
         ]),
         true,
     )
@@ -500,6 +536,14 @@ if __name__ == "__main__":
         vec![(mara, story_core::ParticipationRole::Mentioned)],
         "the accepted and redone plugin association persists on the captured Scene"
     );
+    let relationship = reopened
+        .character_relationships(mara)
+        .unwrap()
+        .into_iter()
+        .find(|relationship| relationship.target_character_id == orin)
+        .expect("accepted plugin relationship persists");
+    assert_eq!(relationship.private_attitude, "Mara distrusts Orin's offer");
+    assert_eq!(relationship.trust, Some(-25));
     let plugin_section = reopened
         .list_structural_nodes()
         .unwrap()

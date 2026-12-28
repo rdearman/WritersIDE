@@ -1,5 +1,23 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 directional Character relationship proposal — 28 December 2026
+
+Added `character.relationship.write/current_project` for one stable-ID directed
+relationship proposal. WIDE validates both Characters and trust bounds,
+previews all fields plus both resolved names, then applies through the existing
+relationship service. Guarded Undo/Redo captures only the selected direction,
+preserves the reciprocal direction, and refuses to overwrite a later author
+edit. It does not grant the plugin direct database access.
+
+Verification: app test for directionality/conflict refusal 1/1; host
+proposal/capability/trust validation 1/1; production Python-SDK PTY covering
+relationship and Outline proposal previews, applies, Undo/Redo, save and reopen
+1/1 (78.10 s); terminal check and strict Clippy pass. The PTY also verifies the
+new Outline structural Undo precedence found in testing. No full T4 or human
+acceptance is claimed. Remaining B67 work includes multi-proposal atomic
+batches, other necessary project mutations, lifecycle/security gaps, sandbox
+verification and the B60 broker.
+
 ## B67 selected-parent outline proposal — 28 December 2026
 
 Added the `outline.create/selected_outline_parent` proposal path for one

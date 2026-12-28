@@ -2103,6 +2103,36 @@ def main():
                 (b"Redid plugin Character association",), timeout=5.0
             ):
                 raise AssertionError("plugin Character association was not redoable")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Update Relationship")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Character Relationship", b"Mara Venn", b"Orin Hale", b"Mara distrusts Orin's offer"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the directional relationship proposal was not rendered; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Updated Mara Venn", b"Orin Hale relationship through example.insert"), timeout=5.0
+            ):
+                raise AssertionError("the approved directional relationship was not applied through WIDE")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Undid plugin Character relationship",), timeout=5.0
+            ):
+                raise AssertionError("plugin Character relationship was not undoable")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Redid plugin Character relationship",), timeout=5.0
+            ):
+                raise AssertionError("plugin Character relationship was not redoable")
             os.write(master, b"\x1b")
             if not wait_for_workspace_title("Outline", timeout=4.0):
                 raise AssertionError("Escape did not return from the manuscript to the Outline")

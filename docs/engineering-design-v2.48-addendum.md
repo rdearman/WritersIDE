@@ -184,3 +184,19 @@ storage create/Undo/reopen/Redo test 1/1, `cargo check --locked -p
 writers-ide-terminal`, and production plugin PTY 1/1 (64.45 s), covering
 proposal review, apply, Undo/Redo, save and reopen. Full T4 and human acceptance
 remain outstanding.
+
+## Directional Character relationship proposal — 28 December 2026
+
+The host accepts `character.relationship.write/current_project`. A proposal
+must name stable source and target Character IDs, carry the invocation's
+project identity/revision, keep each text field within 64 KiB without NUL,
+and use trust from -100 through 100. WIDE resolves both names for preview and
+applies one directed edge through the existing Character relationship service.
+The inverse is limited to that edge and conflict-checks its exact current
+value; reciprocal edges are neither created nor modified.
+
+Verification: host proposal validation 1/1, app inverse conflict and
+reciprocal-edge preservation 1/1, and production PTY 1/1 (78.10 s) covering
+preview/apply/Undo/Redo/save/reopen, together with the outline proposal flow.
+No T4 or human acceptance is claimed. Multi-edge proposals and a general
+atomic proposal batch remain open.
