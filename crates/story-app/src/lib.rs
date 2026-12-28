@@ -10749,6 +10749,18 @@ mod tests {
         assert_eq!(app.list_structural_nodes().unwrap().len(), 2);
         assert_eq!(fs::read(&source).unwrap(), original);
         app.validate_project().unwrap();
+        drop(app);
+        let restored = WriterApp::open_project(&project).unwrap();
+        restored.validate_project().unwrap();
+        assert_eq!(restored.list_scenes(false).unwrap().len(), 1);
+        assert_eq!(restored.list_characters().unwrap().len(), 2);
+        assert_eq!(
+            restored
+                .get_scene_metadata(result.scenes[0])
+                .unwrap()
+                .purpose,
+            "Introduce the alliance"
+        );
     }
 
     #[test]

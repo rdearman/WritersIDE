@@ -1,5 +1,24 @@
 # Beta 1 development handover — 28 December 2026
 
+## Current increment — Ranperen workbook import
+
+Pushed commit `8af36ffe` adds the first read-only XLSX/ODS inventory and
+shared import service, with CLI syntax
+`writers-ide import-ranperen <workbook.xlsx|workbook.ods> <new-project-directory> [title]`.
+It stages under the destination parent, refuses an existing destination and
+publishes only after project validation. The synthetic ODS test verifies
+source-byte immutability, mapped hierarchy, cast matching, scene fields and
+save/reopen persistence. Focused results: story-import 56/56, Ranperen
+story-app 2/2, CLI 20/20, and strict Clippy for affected crates passed.
+
+Read-only manual imports of the three local author workbooks created
+21/61/62 Scenes and validated their staged WIDE projects, but all returned
+incomplete/nonzero because merged layout, chart representation and Arc-only
+cast-name diagnostics remain. This is exploratory evidence only: the local
+workbooks and generated project copies are private, untracked and excluded
+from Git. B15 and human acceptance remain open. A follow-up regression also
+checks persisted scene and cast data after reopening the imported project.
+
 ## Latest T4 and critical gate — 28 December 2026
 
 Full serial T4 ran against exact pushed source
