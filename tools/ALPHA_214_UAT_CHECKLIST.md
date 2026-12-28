@@ -52,6 +52,12 @@ not a Beta 1 release candidate.
   changed or copied into the repository. The ODS chart data is retained as
   source provenance/Research, but WIDE does not render the source charts.
   Name-only dossiers and merged-layout notices remain in the import report.
+- The first package-critical 39-workflow gate attempt on `75025061` failed at
+  `production_pty_can_explicitly_exit_while_backup_worker_is_stalled`; the
+  PTY remained on the editor screen past the prompt check. The same exact
+  current-source test then passed four isolated runs (4/4, 2.52–4.34 s).
+  This is intermittent suite-context evidence, not a proven application fix
+  or a passed gate; the package manifest records the subsequent gate result.
 - Full T4 has not been run on this source. The latest full T4 on an earlier
   revision failed; consult the development handover for exact counts and
   classifications. Automated checks do not constitute human acceptance.

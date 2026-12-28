@@ -2,8 +2,17 @@
 
 ## Latest implementation checkpoint — Ranperen and author workflows
 
-Latest pushed source is `f3d22e50`, with the prior PTY rendering regression
-milestone `539b09c4`. The existing typed Character metadata exposes optional
+Latest pushed implementation source is `f3d22e50`, with Alpha 214's initial
+checklist revision `75025061`. The package-critical gate on `75025061`
+failed once at `production_pty_can_explicitly_exit_while_backup_worker_is_stalled`:
+the PTY remained on the editor screen when the prompt check timed out. That
+exact current-source test then passed four isolated runs (4/4, 2.52–4.34 s).
+No application root cause has been established, and the gate attempt is not
+reported as passed. The checklist records this; a package attempt will record
+its own exact gate result.
+
+The prior PTY rendering regression milestone `539b09c4` adds the current
+Chapter indentation assertion. The existing typed Character metadata exposes optional
 Age/age range, Pronunciation, Initials, Pronouns, Occupation/function,
 Personality, Birthplace/origin, Family situation, Education and Formative
 experience fields; the empty-cast authoring PTY passed 1/1 (53.46 s) through
@@ -13,8 +22,8 @@ import tests pass (1/1 each), and strict story-import/story-app Clippy passes.
 Read-only runs of the three local workbooks imported into disposable
 temporary directories and produced explicit incomplete reports for remaining
 warnings/chart representation. No workbook copies were retained. Alpha 214
-has a focused UAT checklist ready for packaging; no T4 is claimed on this
-revision. Human acceptance remains pending. Author-owned plugin files,
+is being packaged from a pushed revision; no T4 is claimed on this revision.
+Human acceptance remains pending. Author-owned plugin files,
 workbooks and generated Python bytecode remain unstaged.
 
 The historical Alpha 202 hierarchy-indentation report (#126) now has explicit
