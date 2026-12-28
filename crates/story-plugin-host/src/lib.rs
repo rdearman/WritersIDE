@@ -176,6 +176,10 @@ pub struct ScopedContext {
     pub values: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Opaque revision issued by WIDE for this project snapshot. Plugins may
+    /// echo it but must never calculate or replace it.
+    #[serde(default)]
+    pub project_revision: Option<String>,
     #[serde(default)]
     pub scene_id: Option<String>,
     #[serde(default)]
@@ -206,12 +210,16 @@ pub enum PluginResponseStatus {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PluginProposal {
     InsertText {
+        project_id: String,
+        expected_project_revision: String,
         buffer_id: String,
         expected_revision: String,
         byte_offset: usize,
         text: String,
     },
     ReplaceText {
+        project_id: String,
+        expected_project_revision: String,
         buffer_id: String,
         expected_revision: String,
         start_byte: usize,
@@ -219,14 +227,20 @@ pub enum PluginProposal {
         text: String,
     },
     CreateCharacter {
+        project_id: String,
+        expected_project_revision: String,
         name: String,
         fields: BTreeMap<String, serde_json::Value>,
     },
     AssociateCharacter {
+        project_id: String,
+        expected_project_revision: String,
         scene_id: String,
         character_id: String,
     },
     CreateOutlineItem {
+        project_id: String,
+        expected_project_revision: String,
         parent_id: String,
         kind: String,
         title: String,
@@ -571,11 +585,65 @@ pub fn validate_response(
                 "command is not granted capability '{capability}'"
             )));
         }
+        let (project_id, expected_project_revision) = match proposal {
+            PluginProposal::InsertText {
+                project_id,
+                expected_project_revision,
+                ..
+            }
+            | PluginProposal::ReplaceText {
+                project_id,
+                expected_project_revision,
+                ..
+            }
+            | PluginProposal::CreateCharacter {
+                project_id,
+                expected_project_revision,
+                ..
+            }
+            | PluginProposal::AssociateCharacter {
+                project_id,
+                expected_project_revision,
+                ..
+            }
+            | PluginProposal::CreateOutlineItem {
+                project_id,
+                expected_project_revision,
+                ..
+            } => (project_id, expected_project_revision),
+        };
+        if invocation.context.project_id.as_deref() != Some(project_id)
+            || invocation.context.project_revision.as_deref() != Some(expected_project_revision)
+        {
+            return Err(PluginError::Protocol(
+                "proposal does not target the captured project revision".into(),
+            ));
+        }
+        if let PluginProposal::AssociateCharacter { scene_id, .. } = proposal
+            && invocation.context.scene_id.as_deref() != Some(scene_id)
+        {
+            return Err(PluginError::Protocol(
+                "association proposal does not target the captured scene".into(),
+            ));
+        }
+        if let PluginProposal::CreateOutlineItem { parent_id, .. } = proposal
+            && invocation
+                .context
+                .values
+                .get("outline_parent_id")
+                .and_then(serde_json::Value::as_str)
+                != Some(parent_id)
+        {
+            return Err(PluginError::Protocol(
+                "outline proposal does not target the captured parent".into(),
+            ));
+        }
         if let PluginProposal::InsertText {
             buffer_id,
             expected_revision,
             byte_offset: _,
             text,
+            ..
         }
         | PluginProposal::ReplaceText {
             buffer_id,
@@ -583,6 +651,7 @@ pub fn validate_response(
             start_byte: _,
             end_byte: _,
             text,
+            ..
         } = proposal
         {
             if invocation.context.buffer_id.as_deref() != Some(buffer_id)
@@ -1169,12 +1238,16 @@ reason = "Insert author-approved generated text"
             command_id: command.id.clone(),
             parameters: serde_json::json!({}),
             context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("project-r1".into()),
                 buffer_id: Some("buffer-a".into()),
                 document_revision: Some("revision-3".into()),
                 ..ScopedContext::default()
             },
         };
         let proposal = PluginProposal::InsertText {
+            project_id: "project-a".into(),
+            expected_project_revision: "project-r1".into(),
             buffer_id: "buffer-a".into(),
             expected_revision: "revision-3".into(),
             byte_offset: 4,
@@ -1202,6 +1275,8 @@ reason = "Insert author-approved generated text"
             status: PluginResponseStatus::Ok,
             message: None,
             proposals: vec![PluginProposal::InsertText {
+                project_id: "project-a".into(),
+                expected_project_revision: "project-r1".into(),
                 buffer_id: "buffer-b".into(),
                 expected_revision: "revision-3".into(),
                 byte_offset: 4,
@@ -1310,6 +1385,7 @@ reason = "Insert author-approved generated text"
     fn plugin_data_is_not_project_context_or_a_database_path() {
         let context = ScopedContext {
             project_id: Some("project-stable-id".into()),
+            project_revision: Some("project-revision".into()),
             scene_id: Some("scene-stable-id".into()),
             buffer_id: Some("buffer-stable-id".into()),
             document_revision: Some("revision-10".into()),
