@@ -1,5 +1,21 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 rendered revocation workflow — 28 December 2026
+
+Extended `production_pty_runs_external_plugin_and_restores_authoring_terminal`
+to revoke the plugin from Tools → Plugin Manager after menu, shortcut and
+palette invocations. The real production PTY checks the rendered `V revoke
+grants` title, the revocation result and Disabled state, then exits normally.
+This exposed a stale static frame-title hint that still advertised the old
+controls; that author-visible defect is corrected. The PTY passes 1/1 (8.97 s),
+and strict Clippy for `story-plugin-host` and `writers-ide-terminal` plus
+formatting and scoped diff checks pass. The first PTY attempt timed out at
+normal exit because the test sent Escape and quit without waiting for the
+manager to close; synchronizing against the rendered frame fixed the harness
+without loosening assertions. B67 project mutations/Undo/Redo, B60 brokering,
+sandbox qualification, other lifecycle cases and human acceptance remain
+open.
+
 ## B67 plugin grant revocation — 28 December 2026
 
 Plugin Manager `V` now revokes all of the selected plugin's reviewed

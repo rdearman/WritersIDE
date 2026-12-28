@@ -1810,7 +1810,49 @@ def main():
                     "Search All Commands did not launch the selected plugin command; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            os.write(master, b"\x11")
+            open_global_menu_category("Tools")
+            select_visible_menu_item("Plugin Manager")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"V revoke all grants",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Plugin Manager did not show the grant-revocation control; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            revoke_start = len(output)
+            os.write(master, b"v")
+            if not wait_for_screen_fragments(
+                (b"Revoked every capability",), revoke_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "the author-facing revocation command did not report success; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            if not wait_for_screen_fragments(
+                (b"Disabled",), revoke_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "revocation did not disable the plugin; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            os.write(master, b"\x1b")
+            manager_close_deadline = time.monotonic() + 3.0
+            while time.monotonic() < manager_close_deadline:
+                read_for(0.05)
+                screen = terminal_snapshot(output, 24, 80)
+                if not any("Plugin Manager ·" in row for row in screen):
+                    break
+            else:
+                raise AssertionError(
+                    "Escape did not close the plugin manager after revocation; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            if not request_saved_quit():
+                raise AssertionError(
+                    "WIDE did not present or accept its normal quit workflow after plugin revocation; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0
@@ -1818,8 +1860,11 @@ def main():
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("WIDE did not accept keyboard input and exit after plugin return")
-            print("PTY plugin run passed: menu dispatch, external process, terminal restoration and clean quit.")
+                raise AssertionError(
+                    "WIDE did not accept keyboard input and exit after plugin return; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            print("PTY plugin run passed: menu/palette/shortcut dispatch, terminal restoration, grant revocation and clean quit.")
             return
         if plugin_failure:
             dismiss_startup_welcome_if_present()

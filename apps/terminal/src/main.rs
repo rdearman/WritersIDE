@@ -59336,7 +59336,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 } else if scene_sort_chooser {
                     " Sort Scene Rows · ↑/↓ select · Enter apply · Esc cancel ".into()
                 } else if plugin_manager {
-                    " Plugin Manager · ↑/↓ select · Enter review/disable · C configure · R rescan · Esc close ".into()
+                    " Plugin Manager · ↑/↓ select · Enter enable/disable · V revoke grants · C configure · S shortcuts · R rescan · Esc close ".into()
                 } else if plugin_permission_review {
                     " Review Plugin Permissions · ↑/↓ select · Space toggle · Enter enables · Esc cancel ".into()
                 } else if plugin_parameters {
