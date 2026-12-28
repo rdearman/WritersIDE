@@ -79,6 +79,16 @@ revision, cursor or surrounding manuscript content for this capability. Empty
 or oversized selections are refused. This is a read-only capability and does
 not itself authorize proposals or writes.
 
+The terminal also implements `character.read` with the `current_project`
+scope. After explicit grant, `context.values.characters` contains the
+project's serialized Character records (stable IDs, canonical/preferred names,
+aliases, dossier text, role/status and primary plotline ID). It does not include
+manuscript buffers, scene prose, relationships or custom metadata. The host
+rejects a cast payload above 192 KiB before invocation. This enables scoped
+cast inspection such as duplicate-name detection; it does not grant any create,
+update, association or manuscript capability. Other project reads remain
+unsupported.
+
 Set `terminal_access = true` only for a command that must use the controlling
 terminal (for example, a Python curses application). WIDE temporarily restores
 the terminal and gives that plugin process group foreground ownership, then

@@ -30421,12 +30421,16 @@ impl AppState {
                         .find(|plugin| plugin.manifest.plugin.id == choice.plugin_id)?;
                     let settings = host.settings(&choice.plugin_id);
                     let supported = choice.requires.iter().all(|capability| {
-                        matches!(capability.as_str(), "manuscript.insert" | "selection.read")
+                        matches!(
+                            capability.as_str(),
+                            "manuscript.insert" | "selection.read" | "character.read"
+                        )
                     });
                     let approved = choice.requires.iter().all(|capability| {
                         let expected_scope = match capability.as_str() {
                             "manuscript.insert" => "active_buffer",
                             "selection.read" => "selection",
+                            "character.read" => "current_project",
                             _ => return false,
                         };
                         plugin.manifest.permissions.iter().any(|permission| {
@@ -51313,12 +51317,16 @@ fn capture_plugin_buffer(
         .requires
         .iter()
         .any(|capability| capability == "selection.read");
-    if request
-        .requires
-        .iter()
-        .any(|capability| !matches!(capability.as_str(), "manuscript.insert" | "selection.read"))
-    {
+    if request.requires.iter().any(|capability| {
+        !matches!(
+            capability.as_str(),
+            "manuscript.insert" | "selection.read" | "character.read"
+        )
+    }) {
         return Err("plugin requested a capability not yet supported by the WIDE host".into());
+    }
+    if !insertion && !reads_selection {
+        return Ok(None);
     }
     let selection_text = if reads_selection {
         Some(
@@ -51425,6 +51433,32 @@ fn invoke_external_plugin(
         configuration: serde_json::Value::Object(serde_json::Map::new()),
         context: plugin_context_for_capture(captured_buffer.as_ref(), &request.requires),
     };
+    let mut invocation = invocation;
+    if request
+        .requires
+        .iter()
+        .any(|capability| capability == "character.read")
+    {
+        let project = state.app.get_project()?;
+        let (cache_instance, cache_revision) = state.app.cache_revision();
+        invocation.context.project_id = Some(project.id.to_string());
+        invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
+        let characters = state
+            .app
+            .list_characters()?
+            .into_iter()
+            .map(|summary| state.app.get_character(summary.id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let character_value = serde_json::to_value(characters)?;
+        let encoded_size = serde_json::to_vec(&character_value)?.len();
+        if encoded_size > 192 * 1024 {
+            return Err("the authorised cast context exceeds the 192 KiB plugin limit; narrow the requested context".into());
+        }
+        invocation
+            .context
+            .values
+            .insert("characters".into(), character_value);
+    }
     let isolation = if trusted_unsandboxed {
         IsolationMode::TrustedUnsandboxed
     } else {

@@ -1834,13 +1834,7 @@ def main():
             if not wait_for_workspace_title("Editor", timeout=4.0):
                 raise AssertionError("plugin insertion test scene did not open in the editor")
             open_global_menu_category("Plugins")
-            select_visible_menu_item("Run Plugin Command")
-            os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Plugin Commands", b"Example Insert"), timeout=4.0):
-                raise AssertionError(
-                    "the capability-backed plugin command was not offered; screen: "
-                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                )
+            select_visible_menu_item("Insert Text")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Plugin Proposed Change", b"Quietly"), timeout=5.0
@@ -1858,20 +1852,23 @@ def main():
                 raise AssertionError("the author-approved plugin proposal was not applied")
             os.write(master, b"\x01")
             open_global_menu_category("Plugins")
-            select_visible_menu_item("Run Plugin Command")
+            select_visible_menu_item("Read Selection")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments(
-                (b"Read Selection",), timeout=3.0
-            ):
-                raise AssertionError(
-                    "the explicitly granted selection-reading command was not offered"
-                )
-            os.write(master, b"\x1b[B\r")
             if not wait_for_normalized_fragments(
                 (b"SELECTION:Quietly The gate was open.",), timeout=5.0
             ):
                 raise AssertionError(
                     "the plugin did not receive exactly the selected manuscript text; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Read Cast")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"CAST:Mara Venn:BUFFER:none",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the current-project character.read grant did not provide the synthetic cast; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x13")

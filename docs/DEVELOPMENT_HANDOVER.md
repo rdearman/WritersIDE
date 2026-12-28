@@ -11617,6 +11617,21 @@ sandbox end-to-end verification remain open. Linux `bwrap` networking is
 restricted in the current environment. No files under the author-owned
 `plugins/character-generator/` or `ranperen/` trees are part of this change.
 
-The source changes are not yet committed or pushed. Next: finish formatting,
-strict terminal Clippy and focused diff checks; commit only terminal source,
-terminal PTY and B67 documentation files, then push this increment.
+The Plugins-menu increment is committed and pushed as `83b49f9201fa1cefd990d5fcc87ffb145c5de6eb`. The scoped Character-read increment below is the current uncommitted work.
+
+## B67 scoped Character read checkpoint — 28 December 2026
+
+Added the first non-manuscript project capability: `character.read` with the
+`current_project` scope. The host sends serialized core Character records only
+when that exact capability is requested and explicitly granted. Cast payloads
+above 192 KiB are refused. No manuscript buffer is captured for a
+character-only command. This is read-only; create/update/association proposals
+remain unsupported and no SQLite path or handle is exposed.
+
+The production plugin PTY invokes a synthetic plugin with a single Mara
+Venn character, verifies the returned name, and verifies the character-only
+context has no buffer ID value. The same journey retains direct menu
+execution, selection-only read, validated undoable manuscript insertion,
+normal save and quit. Final focused PTY passed 1/1 in 12.41 s. Formatting,
+strict Clippy and scoped diff checks pass. This capability has not received
+human acceptance.
