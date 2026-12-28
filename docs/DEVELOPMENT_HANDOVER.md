@@ -10,13 +10,15 @@ publishes only after project validation. The synthetic ODS test verifies
 source-byte immutability, mapped hierarchy, cast matching, scene fields and
 save/reopen persistence. Focused results: story-import 56/56, Ranperen
 story-app 2/2, CLI 20/20, and strict Clippy for affected crates passed.
+Follow-up commit `cf031ac3` asserts that reopening the synthetic imported
+project retains its Scene, both Character entities and Scene purpose.
 
 Read-only manual imports of the three local author workbooks created
 21/61/62 Scenes and validated their staged WIDE projects, but all returned
 incomplete/nonzero because merged layout, chart representation and Arc-only
 cast-name diagnostics remain. This is exploratory evidence only: the local
 workbooks and generated project copies are private, untracked and excluded
-from Git. B15 and human acceptance remain open. A follow-up regression also
+from Git. B15 and human acceptance remain open. The follow-up regression
 checks persisted scene and cast data after reopening the imported project.
 
 ## Latest T4 and critical gate — 28 December 2026
