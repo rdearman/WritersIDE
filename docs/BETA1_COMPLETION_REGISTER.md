@@ -25,8 +25,11 @@ inspection test 1/1; terminal `project_close` unit/PTY group 3/3; delayed
 preflight Ctrl+Q production PTY 1/1; failed backup Close/Cancel/explicit
 override production PTY 1/1; formatting, Python syntax and strict Clippy for
 storage, app and terminal all-targets pass. The exact 37-case critical gate
-and full T4 have not yet been rerun on this change. Human UAT of the P0 path
-remains required.
+The exact pushed revision `7f527188f0899660f83506bd93f5019ac7830011`
+passes the complete 37-workflow critical production PTY gate: 37 passed, 0
+failed, 0 ignored in 847.38 seconds. Log: `/tmp/wide-critical-7f527188.log`.
+This is a targeted release-critical gate, not full T4. Human UAT of the P0
+path remains required.
 
 ## Alpha 209 continuation — 28 December 2026
 

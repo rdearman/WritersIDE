@@ -14,13 +14,15 @@ Inspection errors provide explicit close-without-further-writes or cancel
 choices. A successful check continues through the existing verified-backup
 route.
 
-Focused evidence on the uncommitted source: storage inspection regression
-1/1; terminal `project_close` group 3/3; delayed preflight and explicit-exit
-PTY 1/1; failed-backup Close/Cancel/Close Anyway PTY 1/1. Formatting, Python
-syntax, scoped diff checks and strict Clippy for `story-storage`, `story-app`
-and `writers-ide-terminal` all-targets pass. The delayed-preflight journey is
-added to `tools/test_critical_regressions.sh`. The exact full critical gate and
-T4 remain outstanding on this source; no human acceptance is claimed.
+Focused evidence: storage inspection regression 1/1; terminal
+`project_close` group 3/3; delayed preflight and explicit-exit PTY 1/1;
+failed-backup Close/Cancel/Close Anyway PTY 1/1. Formatting, Python syntax,
+scoped diff checks and strict Clippy for `story-storage`, `story-app` and
+`writers-ide-terminal` all-targets pass. The complete exact-source critical
+gate on pushed `7f527188f0899660f83506bd93f5019ac7830011` passes 37/37 (0
+failed, 0 ignored, 847.38 seconds); full output is
+`/tmp/wide-critical-7f527188.log`. Full workspace T4 has not been run on this
+revision; no human acceptance is claimed.
 
 Residual risk: WIDE cannot cancel an operation already in an uninterruptible
 kernel filesystem wait. The author-facing event loop and explicit exit path
@@ -30,9 +32,8 @@ I/O completing. Retest on the affected storage setup.
 
 The current package remains Alpha 209 at
 `test-builds/alpha-uat-209-6aff23a`; it does not contain this correction.
-After commit/push, run the critical gate and package the exact checkpoint.
-Continue remaining retained Beta 1 work after that checkpoint; human UAT is
-not a development blocker.
+Package the exact pushed checkpoint as the next UAT build, then continue
+remaining retained Beta 1 work; human UAT is not a development blocker.
 
 ## Alpha 209 continuation — 28 December 2026
 

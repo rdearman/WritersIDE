@@ -10,7 +10,9 @@ path was the project-wide explicit-save and owned-file divergence scan.
 Current source runs that read-only scan on a query-only background connection,
 keeps the interface responsive, and supports Escape cancellation and explicit
 Ctrl+Q no-save exit. Focused storage, close-flow and delayed-exit regressions
-pass. The new exact-source critical gate and human retest are still pending.
+pass. The exact pushed source `7f527188f0899660f83506bd93f5019ac7830011`
+now passes the 37-workflow critical production gate (37 passed, 0 failed, 0
+ignored); full T4 and human retest are still pending.
 
 Residual host risk remains: WIDE cannot interrupt a kernel operation already
 stuck in uninterruptible I/O. The background inspection can remain outstanding
