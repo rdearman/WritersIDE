@@ -1862,6 +1862,24 @@ def main():
                 (b"Applied plugin insertion",), timeout=4.0
             ):
                 raise AssertionError("the author-approved plugin proposal was not applied")
+            os.write(master, b"\x01")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Run Plugin Command")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Read Selection",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "the explicitly granted selection-reading command was not offered"
+                )
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_normalized_fragments(
+                (b"SELECTION:Quietly The gate was open.",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the plugin did not receive exactly the selected manuscript text; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("plugin insertion did not save through the normal project save")

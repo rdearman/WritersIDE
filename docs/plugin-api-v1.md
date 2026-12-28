@@ -69,6 +69,13 @@ installation. Requests contain stable identities and captured document
 revisions only when their permission scope permits it. They never contain a
 database path or database handle.
 
+The terminal currently implements `selection.read` with the `selection`
+scope. After explicit grant, WIDE sends only the selected manuscript text in
+`context.values.selected_text`; it does not send project ID, buffer ID,
+revision, cursor or surrounding manuscript content for this capability. Empty
+or oversized selections are refused. This is a read-only capability and does
+not itself authorize proposals or writes.
+
 Set `terminal_access = true` only for a command that must use the controlling
 terminal (for example, a Python curses application). WIDE temporarily restores
 the terminal and gives that plugin process group foreground ownership, then
@@ -120,13 +127,14 @@ The `story-plugin-host` crate implements manifest discovery and validation, a
 lifecycle manager API for review/enable/disable/configuration, persisted host
 settings, bounded process execution, permission checks, parameter and
 configuration validation, and typed project/buffer-revision-bound proposal
-validation. The terminal provides Plugin Manager, permission review, a Plugins
-command picker, typed parameter and configuration editing, and external
-process execution with terminal restoration. Production PTY journeys cover a
-trusted Python terminal command with direct terminal access and an approved
+validation. The terminal provides Plugin Manager, permission review,
+context-filtered Plugins commands, individual Search All Commands entries,
+typed parameter and configuration editing, and external process execution
+with terminal restoration. Production PTY journeys cover a trusted Python
+terminal command with direct terminal access, configured shortcut dispatch,
+individual command-palette launch, selection-only read access, and an approved
 active-buffer insertion proposal followed by save and quit. Unit tests verify
-undo and stale-target rejection. Dynamic per-command menu and keybinding
-registration, remaining capability-scoped reads, and entity/outline proposals
-through canonical service transactions with Undo/Redo remain mandatory B67
-work. Commands which ask for unsupported project data or return unsupported
-proposal types are rejected.
+undo and stale-target rejection. Dynamic per-command menu registration,
+broader scoped reads, and entity/outline proposals through canonical service
+transactions with Undo/Redo remain mandatory B67 work. Commands which ask for
+unsupported project data or return unsupported proposal types are rejected.

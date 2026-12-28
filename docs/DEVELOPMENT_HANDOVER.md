@@ -17,12 +17,22 @@ Plugin Manager/palette test passes 1/1. Production PTY
 1/1 (7.53 s) covering menu invocation, configured Alt+G, palette search and
 launch, and terminal restoration after external processes. `cargo fmt
 --check` and strict Clippy for `story-plugin-host` plus terminal passed on
-this palette increment. No human acceptance or full T4 is claimed. Scoped
-read/entity/outline services, remaining proposal types, per-command flat-menu
-rows, and B60 provider integration remain outstanding. Linux required
-sandboxing still fails closed in this environment; explicit unsandboxed trust
-is required. Author-owned plugin work and generated Python bytecode remain
-unstaged.
+the pushed palette increment. No human acceptance or full T4 is claimed.
+
+The current uncommitted increment implements `selection.read` for the exact
+selected manuscript text only. For this grant, the plugin receives neither
+project/buffer identity nor document revision, cursor, or surrounding prose.
+The production insertion PTY now also tests the read path after the author
+selects text; it failed twice while exposing a dispatch check that treated
+`selection.read/selection` as `manuscript.insert/active_buffer`, then passed
+after correcting capability-specific scope matching (1/1, 9.95 s). A focused
+unit test confirms selection text is exact and no wider context leaks. Strict
+Clippy and final commit/push for this uncommitted increment remain. Broader
+read scopes, entity/outline service transactions and Undo/Redo, dynamic
+per-command flat-menu rows, and B60 provider integration remain outstanding.
+Linux required sandboxing still fails closed in this environment; explicit
+unsandboxed trust is required. Author-owned plugin work and generated Python
+bytecode remain unstaged.
 
 ## Version 1.0 scope and latest importer increment
 

@@ -1635,6 +1635,7 @@ struct CapturedPluginBuffer {
     byte_offset: usize,
     cursor: (usize, usize),
     source: String,
+    selection_text: Option<String>,
 }
 
 struct PendingPluginInvocation {
@@ -30379,14 +30380,18 @@ impl AppState {
                         .plugins()
                         .find(|plugin| plugin.manifest.plugin.id == choice.plugin_id)?;
                     let settings = host.settings(&choice.plugin_id);
-                    let supported = choice
-                        .requires
-                        .iter()
-                        .all(|capability| capability == "manuscript.insert");
+                    let supported = choice.requires.iter().all(|capability| {
+                        matches!(capability.as_str(), "manuscript.insert" | "selection.read")
+                    });
                     let approved = choice.requires.iter().all(|capability| {
+                        let expected_scope = match capability.as_str() {
+                            "manuscript.insert" => "active_buffer",
+                            "selection.read" => "selection",
+                            _ => return false,
+                        };
                         plugin.manifest.permissions.iter().any(|permission| {
                             permission.capability == *capability
-                                && permission.scope == "active_buffer"
+                                && permission.scope == expected_scope
                                 && settings
                                     .is_some_and(|settings| settings.grants.contains(permission))
                         })
@@ -51211,18 +51216,39 @@ fn capture_plugin_buffer(
     if request.requires.is_empty() {
         return Ok(None);
     }
+    let insertion = request
+        .requires
+        .iter()
+        .any(|capability| capability == "manuscript.insert");
+    let reads_selection = request
+        .requires
+        .iter()
+        .any(|capability| capability == "selection.read");
     if request
         .requires
         .iter()
-        .any(|capability| capability != "manuscript.insert")
+        .any(|capability| !matches!(capability.as_str(), "manuscript.insert" | "selection.read"))
     {
         return Err("plugin requested a capability not yet supported by the WIDE host".into());
     }
-    if state
-        .focused_registered_pane()
-        .is_some_and(|pane| pane.text_selection_anchor.is_some())
-    {
+    let selection_text = if reads_selection {
+        Some(
+            state
+                .selected_text()
+                .filter(|text| !text.is_empty())
+                .ok_or("select manuscript text before running this plugin")?,
+        )
+    } else {
+        None
+    };
+    if insertion && state.selected_text().is_some() {
         return Err("clear the manuscript selection before running an insertion plugin".into());
+    }
+    if selection_text
+        .as_ref()
+        .is_some_and(|selection| selection.len() > 256 * 1024 || selection.contains('\0'))
+    {
+        return Err("selected text exceeds the plugin context limit or contains NUL".into());
     }
     let buffer_id = state
         .focused_registered_buffer_identity()
@@ -51248,24 +51274,41 @@ fn capture_plugin_buffer(
         byte_offset,
         cursor,
         source,
+        selection_text,
     }))
 }
 
-fn plugin_context_for_capture(captured: Option<&CapturedPluginBuffer>) -> ScopedContext {
+fn plugin_context_for_capture(
+    captured: Option<&CapturedPluginBuffer>,
+    capabilities: &[String],
+) -> ScopedContext {
     let Some(captured) = captured else {
         return ScopedContext::default();
     };
-    let mut context = ScopedContext {
-        project_id: Some(captured.project_id.clone()),
-        project_revision: Some(captured.project_revision.clone()),
-        buffer_id: Some(captured.buffer_id.clone()),
-        document_revision: Some(captured.buffer_revision.to_string()),
-        ..ScopedContext::default()
-    };
-    context.values.insert(
-        "cursor_byte".into(),
-        serde_json::Value::from(captured.byte_offset),
-    );
+    let mut context = ScopedContext::default();
+    if capabilities
+        .iter()
+        .any(|capability| capability == "selection.read")
+        && let Some(selection) = &captured.selection_text
+    {
+        context.values.insert(
+            "selected_text".into(),
+            serde_json::Value::String(selection.clone()),
+        );
+    }
+    if capabilities
+        .iter()
+        .any(|capability| capability == "manuscript.insert")
+    {
+        context.project_id = Some(captured.project_id.clone());
+        context.project_revision = Some(captured.project_revision.clone());
+        context.buffer_id = Some(captured.buffer_id.clone());
+        context.document_revision = Some(captured.buffer_revision.to_string());
+        context.values.insert(
+            "cursor_byte".into(),
+            serde_json::Value::from(captured.byte_offset),
+        );
+    }
     context
 }
 
@@ -51291,7 +51334,7 @@ fn invoke_external_plugin(
         command_id: request.command_id.clone(),
         parameters: request.parameters,
         configuration: serde_json::Value::Object(serde_json::Map::new()),
-        context: plugin_context_for_capture(captured_buffer.as_ref()),
+        context: plugin_context_for_capture(captured_buffer.as_ref(), &request.requires),
     };
     let isolation = if trusted_unsandboxed {
         IsolationMode::TrustedUnsandboxed
@@ -86849,6 +86892,40 @@ reason = "Read the selected passage to count its words"
         assert_eq!(request.command_id, "greet");
         assert_eq!(request.parameters["name"], "Mara");
         assert!(!request.terminal_access);
+    }
+
+    #[test]
+    fn plugin_selection_read_receives_only_the_explicit_current_selection() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(
+            scene,
+            Some(&hash),
+            "Selected passage and private remainder.",
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor_selection = Some((0, 0));
+        state.cursor = (0, 16);
+        let request = PendingPluginInvocation {
+            plugin_id: "example.selection".into(),
+            command_id: "summarize-selection".into(),
+            context_name: "manuscript".into(),
+            command_label: "Summarize Selection".into(),
+            parameters: serde_json::Value::Object(serde_json::Map::new()),
+            requires: vec!["selection.read".into()],
+            terminal_access: false,
+        };
+        let captured = capture_plugin_buffer(&state, &request).unwrap().unwrap();
+        let context = plugin_context_for_capture(Some(&captured), &request.requires);
+        assert_eq!(context.values["selected_text"], "Selected passage");
+        assert!(context.project_id.is_none());
+        assert!(context.buffer_id.is_none());
+        assert!(!context.values.contains_key("cursor_byte"));
     }
 
     #[test]

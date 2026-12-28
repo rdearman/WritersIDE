@@ -115,16 +115,27 @@ label = "Insert Text"
 contexts = ["manuscript"]
 requires = ["manuscript.insert"]
 
+[[commands]]
+id = "read-selection"
+label = "Read Selection"
+contexts = ["manuscript"]
+requires = ["selection.read"]
+
 [[permissions]]
 capability = "manuscript.insert"
 scope = "active_buffer"
 reason = "Insert text at the current manuscript cursor"
+
+[[permissions]]
+capability = "selection.read"
+scope = "selection"
+reason = "Read the author's selected passage"
 "#,
     )
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        "import json, sys\nrequest = json.loads(sys.stdin.readline())\ncontext = request['context']\nproposal = {'type': 'insert_text', 'project_id': context['project_id'], 'expected_project_revision': context['project_revision'], 'buffer_id': context['buffer_id'], 'expected_revision': context['document_revision'], 'byte_offset': context['values']['cursor_byte'], 'text': 'Quietly '}\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'Ready to insert', 'proposals': [proposal]}))\n",
+        "import json, sys\nrequest = json.loads(sys.stdin.readline())\ncontext = request['context']\nif request['command_id'] == 'read-selection':\n    print(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'SELECTION:' + context['values']['selected_text'], 'proposals': []}))\nelse:\n    proposal = {'type': 'insert_text', 'project_id': context['project_id'], 'expected_project_revision': context['project_revision'], 'buffer_id': context['buffer_id'], 'expected_revision': context['document_revision'], 'byte_offset': context['values']['cursor_byte'], 'text': 'Quietly '}\n    print(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'Ready to insert', 'proposals': [proposal]}))\n",
     )
     .unwrap();
     let mut host = PluginHost::open(
@@ -138,8 +149,17 @@ reason = "Insert text at the current manuscript cursor"
         scope: "active_buffer".into(),
         reason: "Insert text at the current manuscript cursor".into(),
     };
-    host.review_permissions("example.insert", &BTreeSet::from([permission]), true)
-        .unwrap();
+    let selection_permission = PermissionRequest {
+        capability: "selection.read".into(),
+        scope: "selection".into(),
+        reason: "Read the author's selected passage".into(),
+    };
+    host.review_permissions(
+        "example.insert",
+        &BTreeSet::from([permission, selection_permission]),
+        true,
+    )
+    .unwrap();
     drop(host);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
