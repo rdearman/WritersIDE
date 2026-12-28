@@ -875,6 +875,7 @@ struct AppState {
     plugin_parameter_dialog: Option<PluginParameterDialog>,
     plugin_shortcut_dialog: Option<PluginShortcutDialog>,
     plugin_proposal_preview: Option<PluginProposalPreview>,
+    plugin_character_proposal_preview: Option<PluginCharacterProposalPreview>,
     pending_plugin_run: Option<PendingPluginInvocation>,
 }
 
@@ -1626,6 +1627,15 @@ struct PluginProposalPreview {
     cursor: (usize, usize),
     source: String,
     text: String,
+}
+
+#[derive(Clone, Debug)]
+struct PluginCharacterProposalPreview {
+    plugin_name: String,
+    command_label: String,
+    project_id: String,
+    project_revision: String,
+    character: story_core::Character,
 }
 
 #[derive(Clone, Debug)]
@@ -12185,6 +12195,7 @@ impl AppState {
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings,
             command_bindings: Vec::new(),
@@ -30429,6 +30440,7 @@ impl AppState {
                                 | "manuscript.replace"
                                 | "selection.read"
                                 | "character.read"
+                                | "character.create"
                                 | "character.relationship.read"
                                 | "scene.read"
                                 | "outline.read"
@@ -30440,6 +30452,7 @@ impl AppState {
                             "manuscript.replace" => "active_selection",
                             "selection.read" => "selection",
                             "character.read" => "current_project",
+                            "character.create" => "current_project",
                             "character.relationship.read" => "current_project",
                             "scene.read" => "active_scene",
                             "outline.read" => "current_project",
@@ -31195,6 +31208,42 @@ impl AppState {
         }
         Ok(())
     }
+    fn handle_plugin_character_proposal_preview_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(preview) = self.plugin_character_proposal_preview.take() else {
+            return Ok(());
+        };
+        match key.code {
+            KeyCode::Esc => {
+                self.help_panel = None;
+                self.message = "Rejected plugin Character proposal · project unchanged".into();
+            }
+            KeyCode::Enter => {
+                let project_id = self.app.get_project()?.id.to_string();
+                let (cache_instance, cache_revision) = self.app.cache_revision();
+                let current_revision = format!("{cache_instance}:{cache_revision}");
+                if project_id != preview.project_id || current_revision != preview.project_revision
+                {
+                    self.help_panel = None;
+                    self.message = "Plugin Character proposal expired because the project changed; project unchanged".into();
+                    return Ok(());
+                }
+                self.help_panel = None;
+                self.app.create_character_record(&preview.character)?;
+                self.message = format!(
+                    "Created {} through {} · Undo available",
+                    preview.character.full_name, preview.plugin_name
+                );
+            }
+            _ => {
+                self.plugin_character_proposal_preview = Some(preview);
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
     fn handle_plugin_manager_key(
         &mut self,
         key: KeyEvent,
@@ -31786,7 +31835,8 @@ impl AppState {
                         .latest_structural_conversion(false)
                         .ok()
                         .flatten()
-                        .is_none() =>
+                        .is_none()
+                    && !self.app.can_undo_plugin_character_creation() =>
             {
                 return Some("There is no edit or structural change to undo");
             }
@@ -31818,7 +31868,8 @@ impl AppState {
                         .ok()
                         .flatten()
                         .is_none()
-                    && !self.app.has_scene_merge_redo() =>
+                    && !self.app.has_scene_merge_redo()
+                    && !self.app.can_redo_plugin_character_creation() =>
             {
                 return Some("There is no edit or structural change to redo");
             }
@@ -37739,11 +37790,29 @@ impl AppState {
                     && load_replace_undo(self.app.project_root())?.is_some()
                 {
                     self.undo_last_scoped_replace()?;
+                } else if self.app.can_undo_plugin_character_creation() {
+                    match self.app.undo_plugin_character_creation()? {
+                        Some(_) => {
+                            self.message = "Undid plugin Character creation · Redo available".into()
+                        }
+                        None => self.undo_edit(),
+                    }
                 } else {
                     self.undo_edit();
                 }
             }
-            CommandAction::RedoEdit => self.redo_edit(),
+            CommandAction::RedoEdit => {
+                if self.app.can_redo_plugin_character_creation() {
+                    match self.app.redo_plugin_character_creation()? {
+                        Some(_) => {
+                            self.message = "Redid plugin Character creation · Undo available".into()
+                        }
+                        None => self.redo_edit(),
+                    }
+                } else {
+                    self.redo_edit();
+                }
+            }
             CommandAction::CutSelection => self.cut_selected_text()?,
             CommandAction::CopySelection => self.copy_selected_text()?,
             CommandAction::PasteClipboard => self.paste_clipboard(),
@@ -51390,6 +51459,7 @@ fn capture_plugin_buffer(
                 | "manuscript.replace"
                 | "selection.read"
                 | "character.read"
+                | "character.create"
                 | "character.relationship.read"
                 | "scene.read"
                 | "outline.read"
@@ -51535,6 +51605,7 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
             "manuscript.replace" => "selected manuscript replacement",
             "selection.read" => "selected-text read",
             "character.read" => "current-project character read",
+            "character.create" => "create one Character through WIDE's validated project service",
             "character.relationship.read" => "current-project directional relationship read",
             "scene.read" => "active-scene metadata read",
             "outline.read" => "current-project outline and planning metadata read",
@@ -51573,6 +51644,16 @@ fn invoke_external_plugin(
         context: plugin_context_for_capture(captured_buffer.as_ref(), &request.requires),
     };
     let mut invocation = invocation;
+    if request
+        .requires
+        .iter()
+        .any(|capability| capability == "character.create")
+    {
+        let project = state.app.get_project()?;
+        let (cache_instance, cache_revision) = state.app.cache_revision();
+        invocation.context.project_id = Some(project.id.to_string());
+        invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
+    }
     if request
         .requires
         .iter()
@@ -51776,6 +51857,37 @@ fn invoke_external_plugin(
     if !execution.response.proposals.is_empty() {
         match (captured_buffer, execution.response.proposals.as_slice()) {
             (
+                _,
+                [
+                    PluginProposal::CreateCharacter {
+                        project_id,
+                        expected_project_revision,
+                        name,
+                        fields,
+                    },
+                ],
+            ) if invocation.context.project_id.as_deref() == Some(project_id)
+                && invocation.context.project_revision.as_deref()
+                    == Some(expected_project_revision) =>
+            {
+                match plugin_character_from_proposal(name, fields) {
+                    Ok(character) => {
+                        let preview = PluginCharacterProposalPreview {
+                            plugin_name: request.plugin_id.clone(),
+                            command_label: request.command_label,
+                            project_id: project_id.clone(),
+                            project_revision: expected_project_revision.clone(),
+                            character,
+                        };
+                        state.help_panel = Some(plugin_character_proposal_panel(&preview));
+                        state.plugin_character_proposal_preview = Some(preview);
+                    }
+                    Err(error) => {
+                        state.message = format!("Plugin Character proposal was rejected: {error}");
+                    }
+                }
+            }
+            (
                 Some(captured),
                 [
                     PluginProposal::InsertText {
@@ -51879,6 +51991,89 @@ fn plugin_proposal_panel(preview: &PluginProposalPreview) -> HelpPanel {
     lines.push("Enter applies as one undoable insertion · Esc rejects".into());
     HelpPanel {
         title: "Plugin Proposed Change".into(),
+        lines,
+        scroll: 0,
+    }
+}
+
+fn plugin_character_from_proposal(
+    name: &str,
+    fields: &std::collections::BTreeMap<String, serde_json::Value>,
+) -> Result<story_core::Character, Box<dyn std::error::Error>> {
+    let text = |key: &str, default: &str| -> Result<String, Box<dyn std::error::Error>> {
+        match fields.get(key) {
+            None => Ok(default.to_owned()),
+            Some(value) => value
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| format!("plugin Character field '{key}' must be text").into()),
+        }
+    };
+    let aliases = fields
+        .get("aliases")
+        .map(|value| serde_json::from_value::<Vec<String>>(value.clone()))
+        .transpose()?
+        .unwrap_or_default();
+    let primary_plotline_id = match fields.get("primary_plotline_id") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => {
+            let id = value
+                .as_str()
+                .ok_or("primary_plotline_id must be a UUID or null")?;
+            Some(story_core::PlotlineId(uuid::Uuid::parse_str(id)?))
+        }
+    };
+    Ok(story_core::Character {
+        id: story_core::CharacterId::new(),
+        full_name: name.trim().to_owned(),
+        preferred_name: text("preferred_name", name)?.trim().to_owned(),
+        aliases,
+        description: text("description", "")?,
+        background: text("background", "")?,
+        goals: text("goals", "")?,
+        motivations: text("motivations", "")?,
+        secrets: text("secrets", "")?,
+        internal_conflict: text("internal_conflict", "")?,
+        external_conflict: text("external_conflict", "")?,
+        status: text("status", "active")?,
+        role: text("role", "supporting")?,
+        public_mask: text("public_mask", "")?,
+        vulnerability: text("vulnerability", "")?,
+        moral_boundary: text("moral_boundary", "")?,
+        notes: text("notes", "")?,
+        primary_plotline_id,
+    })
+}
+
+fn plugin_character_proposal_panel(preview: &PluginCharacterProposalPreview) -> HelpPanel {
+    let character = &preview.character;
+    let mut lines = vec![
+        format!("{} · {}", preview.plugin_name, preview.command_label),
+        String::new(),
+        format!("Create Character: {}", character.full_name),
+        format!("Preferred name: {}", character.preferred_name),
+        format!("Role: {} · Status: {}", character.role, character.status),
+    ];
+    if !character.aliases.is_empty() {
+        lines.push(format!("Aliases: {}", character.aliases.join(", ")));
+    }
+    for (label, value) in [
+        ("Description", &character.description),
+        ("Background", &character.background),
+        ("Goals", &character.goals),
+        ("Motivations", &character.motivations),
+        ("Notes", &character.notes),
+    ] {
+        if !value.trim().is_empty() {
+            lines.push(format!("{label}: {value}"));
+        }
+    }
+    lines.extend([
+        String::new(),
+        "Enter creates this Character through WIDE · Esc rejects".into(),
+    ]);
+    HelpPanel {
+        title: "Plugin Proposed Character".into(),
         lines,
         scroll: 0,
     }
@@ -75180,6 +75375,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.handle_plugin_proposal_preview_key(k)?;
             return Ok(false);
         }
+        if panel_title == Some("Plugin Proposed Character") {
+            s.handle_plugin_character_proposal_preview_key(k)?;
+            return Ok(false);
+        }
         if panel_title == Some("Plugin Shortcuts") {
             s.handle_plugin_shortcut_key(k)?;
             return Ok(false);
@@ -87547,6 +87746,85 @@ reason = "Read the selected passage to count its words"
     }
 
     #[test]
+    fn plugin_character_proposal_is_project_checked_and_undoable() {
+        let root = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let (cache_instance, cache_revision) = state.app.cache_revision();
+        let proposal = PluginCharacterProposalPreview {
+            plugin_name: "Example Cast Tool".into(),
+            command_label: "Create Character".into(),
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{cache_instance}:{cache_revision}"),
+            character: plugin_character_from_proposal(
+                "Nadia Vale",
+                &std::collections::BTreeMap::from([
+                    (
+                        "preferred_name".into(),
+                        serde_json::Value::String("Nadia".into()),
+                    ),
+                    (
+                        "description".into(),
+                        serde_json::Value::String("Keeper of the archive".into()),
+                    ),
+                    ("aliases".into(), serde_json::json!(["The Keeper"])),
+                ]),
+            )
+            .unwrap(),
+        };
+        state.plugin_character_proposal_preview = Some(proposal);
+        state.help_panel = Some(plugin_character_proposal_panel(
+            state.plugin_character_proposal_preview.as_ref().unwrap(),
+        ));
+        state
+            .handle_plugin_character_proposal_preview_key(KeyEvent::new(
+                KeyCode::Enter,
+                KeyModifiers::NONE,
+            ))
+            .unwrap();
+        let characters = state.app.list_characters().unwrap();
+        assert_eq!(characters.len(), 1);
+        let id = characters[0].id;
+        assert_eq!(state.app.get_character(id).unwrap().full_name, "Nadia Vale");
+
+        state.dispatch_registered_command_id("edit.undo").unwrap();
+        assert!(state.app.get_character(id).is_err());
+        state.dispatch_registered_command_id("edit.redo").unwrap();
+        assert_eq!(state.app.get_character(id).unwrap().full_name, "Nadia Vale");
+    }
+
+    #[test]
+    fn plugin_character_proposal_rejects_a_stale_project_revision() {
+        let root = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let (cache_instance, cache_revision) = state.app.cache_revision();
+        state.plugin_character_proposal_preview = Some(PluginCharacterProposalPreview {
+            plugin_name: "Example Cast Tool".into(),
+            command_label: "Create Character".into(),
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{cache_instance}:{cache_revision}"),
+            character: plugin_character_from_proposal(
+                "Nadia Vale",
+                &std::collections::BTreeMap::new(),
+            )
+            .unwrap(),
+        });
+        state
+            .app
+            .create_character("A concurrently added character")
+            .unwrap();
+        state
+            .handle_plugin_character_proposal_preview_key(KeyEvent::new(
+                KeyCode::Enter,
+                KeyModifiers::NONE,
+            ))
+            .unwrap();
+        assert!(state.message.contains("project changed"));
+        assert_eq!(state.app.list_characters().unwrap().len(), 1);
+    }
+
+    #[test]
     fn plugin_replacement_preview_replaces_only_captured_selection_and_is_undoable() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
@@ -96480,6 +96758,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -110077,6 +110356,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -110248,6 +110528,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -110539,6 +110820,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -110714,6 +110996,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -111044,6 +111327,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -111219,6 +111503,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -113570,6 +113855,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -113962,6 +114248,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -118596,6 +118883,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -118781,6 +119069,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -119018,6 +119307,7 @@ reason = "Read the selected passage to count its words"
             plugin_parameter_dialog: None,
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
+            plugin_character_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),

@@ -1003,6 +1003,9 @@ pub fn validate_response(
                 "association proposal does not target the captured scene".into(),
             ));
         }
+        if let PluginProposal::CreateCharacter { name, fields, .. } = proposal {
+            validate_character_proposal(name, fields)?;
+        }
         if let PluginProposal::ReplaceText {
             start_byte,
             end_byte,
@@ -1085,6 +1088,92 @@ impl PluginProposal {
             Self::CreateOutlineItem { .. } => "outline.create".into(),
         }
     }
+}
+
+fn validate_character_proposal(
+    name: &str,
+    fields: &BTreeMap<String, serde_json::Value>,
+) -> Result<(), PluginError> {
+    if name.trim().is_empty() || name.trim().len() > 256 {
+        return Err(PluginError::Protocol(
+            "Character proposal name must contain 1–256 bytes".into(),
+        ));
+    }
+    if fields.len() > 24 {
+        return Err(PluginError::Protocol(
+            "Character proposal has too many fields".into(),
+        ));
+    }
+    const TEXT_FIELDS: &[&str] = &[
+        "preferred_name",
+        "description",
+        "background",
+        "goals",
+        "motivations",
+        "secrets",
+        "internal_conflict",
+        "external_conflict",
+        "status",
+        "role",
+        "public_mask",
+        "vulnerability",
+        "moral_boundary",
+        "notes",
+        "primary_plotline_id",
+    ];
+    for (key, value) in fields {
+        if key == "aliases" {
+            let Some(aliases) = value.as_array() else {
+                return Err(PluginError::Protocol(
+                    "Character aliases must be a list of strings".into(),
+                ));
+            };
+            if aliases.len() > 64
+                || aliases.iter().any(|alias| {
+                    alias
+                        .as_str()
+                        .is_none_or(|text| text.trim().is_empty() || text.len() > 256)
+                })
+            {
+                return Err(PluginError::Protocol(
+                    "Character aliases must contain at most 64 non-empty strings of 256 bytes or fewer".into(),
+                ));
+            }
+            continue;
+        }
+        if !TEXT_FIELDS.contains(&key.as_str()) {
+            return Err(PluginError::Protocol(format!(
+                "unsupported Character proposal field '{key}'"
+            )));
+        }
+        let Some(text) = value.as_str() else {
+            return Err(PluginError::Protocol(format!(
+                "Character field '{key}' must be a string"
+            )));
+        };
+        if text.len() > 16 * 1024 || text.contains('\0') {
+            return Err(PluginError::Protocol(format!(
+                "Character field '{key}' exceeds limits or contains NUL"
+            )));
+        }
+    }
+    if let Some(role) = fields.get("role").and_then(serde_json::Value::as_str)
+        && !matches!(role, "major" | "supporting" | "walk_on")
+    {
+        return Err(PluginError::Protocol(
+            "Character role must be major, supporting, or walk_on".into(),
+        ));
+    }
+    if let Some(plotline) = fields
+        .get("primary_plotline_id")
+        .and_then(serde_json::Value::as_str)
+        && uuid::Uuid::parse_str(plotline).is_err()
+    {
+        return Err(PluginError::Protocol(
+            "primary_plotline_id must be a WIDE plotline identity".into(),
+        ));
+    }
+    Ok(())
 }
 
 pub fn run_plugin(
@@ -1899,6 +1988,39 @@ reason = "Insert author-approved generated text"
                 "manuscript",
                 &invocation,
                 stale_range
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn character_proposals_reject_unknown_fields_and_invalid_roles() {
+        let wire = r#"{"api_version":1,"status":"ok","proposals":[{"type":"create_character","project_id":"project-a","expected_project_revision":"r1","name":"Nadia Vale","fields":{"preferred_name":"Nadia","aliases":["The Keeper"]}}]}"#;
+        let parsed: PluginResponse = serde_json::from_str(wire).unwrap();
+        assert_eq!(parsed.proposals.len(), 1);
+        let valid = BTreeMap::from([
+            (
+                "goals".into(),
+                serde_json::Value::String("Find the ledger".into()),
+            ),
+            (
+                "aliases".into(),
+                serde_json::json!(["The Keeper", "Nadia Vale"]),
+            ),
+        ]);
+        assert!(validate_character_proposal("Nadia Vale", &valid).is_ok());
+        assert!(validate_character_proposal("  ", &valid).is_err());
+        assert!(
+            validate_character_proposal(
+                "Nadia Vale",
+                &BTreeMap::from([("role".into(), serde_json::json!("invented role"))])
+            )
+            .is_err()
+        );
+        assert!(
+            validate_character_proposal(
+                "Nadia Vale",
+                &BTreeMap::from([("sqlite".into(), serde_json::json!("raw access"))])
             )
             .is_err()
         );

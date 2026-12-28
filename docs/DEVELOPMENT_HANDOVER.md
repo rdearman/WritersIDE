@@ -1,5 +1,29 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 Character creation through the plugin boundary — 28 December 2026
+
+Added `character.create/current_project` to the supported capability registry.
+The external Python SDK plugin can return a bounded `create_character`
+proposal; WIDE validates its fields, displays the dossier summary, checks the
+captured project identity/revision again, and creates through the existing
+application/storage transaction. The ordinary Edit Undo/Redo routes use a
+conflict-checked inverse and preserve the Character if its dossier,
+associations, relationships or custom metadata have changed. Creation-time
+custom defaults do not falsely block the inverse. The production PTY now
+exercises proposal review, create, save and reopen; focused terminal tests
+cover stale-project rejection and Undo/Redo, and storage tests cover default
+metadata plus refusal after a custom field edit.
+
+Verification so far: storage guarded-undo tests 2/2; terminal proposal unit
+tests 2/2; combined production plugin PTY 1/1 (43.19 s). An initial PTY
+attempt exposed that `character.create` was omitted from the terminal's
+capability allow-list; the host correctly refused the invocation. Adding the
+capability and `current_project` scope resolved that defect. This is targeted
+evidence only: no full T4 or human acceptance. Service-backed association and
+outline proposals, install/removal, remaining lifecycle/security and B60
+provider/credential brokering remain outstanding. Author-owned plugin and
+Ranperen trees remain untouched and unstaged.
+
 ## B67 rendered revocation workflow — 28 December 2026
 
 Extended `production_pty_runs_external_plugin_and_restores_authoring_terminal`

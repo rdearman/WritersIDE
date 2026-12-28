@@ -69,6 +69,13 @@ struct SceneMergeUndoState {
 }
 
 #[derive(Clone)]
+struct PluginCharacterCreationUndo {
+    character: Character,
+    custom_metadata: Vec<(CustomFieldDefinition, Option<FieldValue>)>,
+    applied: bool,
+}
+
+#[derive(Clone)]
 struct SceneMergeSceneState {
     metadata: Scene,
     text: String,
@@ -1926,6 +1933,7 @@ pub struct WriterApp {
     store: ProjectStore,
     compile_recovery_notice: RefCell<Option<String>>,
     last_scene_merge_undo: Option<SceneMergeUndoState>,
+    last_plugin_character_creation: Option<PluginCharacterCreationUndo>,
 }
 impl WriterApp {
     /// Return externally changed manuscript text for read-only review. This
@@ -2289,6 +2297,7 @@ impl WriterApp {
             store: ProjectStore::create_for(path, project)?,
             compile_recovery_notice: RefCell::new(None),
             last_scene_merge_undo: None,
+            last_plugin_character_creation: None,
         })
     }
     pub fn get_project(&self) -> Result<Project> {
@@ -2549,6 +2558,7 @@ impl WriterApp {
             store,
             compile_recovery_notice: RefCell::new(recovery_notice),
             last_scene_merge_undo: None,
+            last_plugin_character_creation: None,
         })
     }
 
@@ -7031,6 +7041,93 @@ impl WriterApp {
         let id = CharacterId::new();
         self.store.add_character(id, name)?;
         Ok(id)
+    }
+    /// Create a complete Character record through the application boundary.
+    /// External integrations must use this service instead of accessing the
+    /// project database directly.
+    pub fn create_character_record(&mut self, character: &Character) -> Result<CharacterId> {
+        let mut canonical = character.clone();
+        canonical.full_name = canonical.full_name.trim().to_owned();
+        canonical.preferred_name = canonical.preferred_name.trim().to_owned();
+        canonical.aliases = canonical
+            .aliases
+            .iter()
+            .map(|alias| alias.trim().to_owned())
+            .collect();
+        canonical.aliases.sort_by_key(|alias| alias.to_lowercase());
+        self.store.add_character_record(&canonical)?;
+        let custom_metadata = self
+            .store
+            .custom_field_values_for_owner(CustomFieldOwner::Character(canonical.id))?;
+        self.last_plugin_character_creation = Some(PluginCharacterCreationUndo {
+            character: canonical.clone(),
+            custom_metadata,
+            applied: true,
+        });
+        Ok(canonical.id)
+    }
+    pub fn can_undo_plugin_character_creation(&self) -> bool {
+        self.last_plugin_character_creation
+            .as_ref()
+            .is_some_and(|undo| undo.applied)
+    }
+    pub fn can_redo_plugin_character_creation(&self) -> bool {
+        self.last_plugin_character_creation
+            .as_ref()
+            .is_some_and(|undo| !undo.applied)
+    }
+    pub fn undo_plugin_character_creation(&mut self) -> Result<Option<CharacterId>> {
+        let Some(undo) = self.last_plugin_character_creation.clone() else {
+            return Ok(None);
+        };
+        if !undo.applied {
+            return Ok(None);
+        }
+        let current_metadata = self
+            .store
+            .custom_field_values_for_owner(CustomFieldOwner::Character(undo.character.id))?;
+        if current_metadata != undo.custom_metadata {
+            return Err(StorageError::Conflict(
+                "Character custom metadata changed after creation; undo was refused to preserve those edits".into(),
+            ).into());
+        }
+        let expected_custom_metadata = undo
+            .custom_metadata
+            .iter()
+            .map(|(definition, value)| (definition.id, value.clone()))
+            .collect();
+        self.store
+            .delete_character_if_unchanged(&undo.character, &expected_custom_metadata)?;
+        if let Some(current) = self.last_plugin_character_creation.as_mut() {
+            current.applied = false;
+        }
+        Ok(Some(undo.character.id))
+    }
+    pub fn redo_plugin_character_creation(&mut self) -> Result<Option<CharacterId>> {
+        let Some(undo) = self.last_plugin_character_creation.clone() else {
+            return Ok(None);
+        };
+        if undo.applied {
+            return Ok(None);
+        }
+        let current_definitions = self
+            .store
+            .custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)?;
+        let expected_definitions = undo
+            .custom_metadata
+            .iter()
+            .map(|(definition, _)| definition.clone())
+            .collect::<Vec<_>>();
+        if current_definitions != expected_definitions {
+            return Err(StorageError::Conflict(
+                "Character metadata definitions changed while the creation was undone; redo was refused".into(),
+            ).into());
+        }
+        self.store.add_character_record(&undo.character)?;
+        if let Some(current) = self.last_plugin_character_creation.as_mut() {
+            current.applied = true;
+        }
+        Ok(Some(undo.character.id))
     }
     pub fn get_character(&self, id: CharacterId) -> Result<story_core::Character> {
         Ok(self.store.get_character(id)?)
@@ -17129,6 +17226,73 @@ unexpected_prose = "must not be silently discarded"
         drop(app);
         let app = WriterApp::open_project(dir.path().join("Novel")).unwrap();
         assert_eq!(app.get_character(id).unwrap(), character);
+    }
+
+    #[test]
+    fn external_character_service_creation_supports_conflict_checked_undo_and_redo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let faction = CustomFieldDefinition {
+            id: FieldId::new(),
+            name: "Faction".into(),
+            field_type: FieldType::Enum,
+            required: false,
+            default_value: Some(FieldValue::Enum("Unassigned".into())),
+            enum_values: vec!["Unassigned".into(), "Harbour Office".into()],
+            reference_kind: None,
+        };
+        app.define_custom_field_for_owners(&faction, &[CustomFieldOwnerKind::Character])
+            .unwrap();
+        let character = Character {
+            id: CharacterId::new(),
+            full_name: "Nadia Vale".into(),
+            preferred_name: "Nadia".into(),
+            aliases: vec!["The Keeper".into()],
+            description: "Archivist".into(),
+            background: "Raised near the harbour".into(),
+            goals: "Find the ledger".into(),
+            motivations: "Protect her family".into(),
+            secrets: String::new(),
+            internal_conflict: String::new(),
+            external_conflict: String::new(),
+            status: "active".into(),
+            role: "supporting".into(),
+            public_mask: String::new(),
+            vulnerability: String::new(),
+            moral_boundary: String::new(),
+            notes: String::new(),
+            primary_plotline_id: None,
+        };
+        let id = app.create_character_record(&character).unwrap();
+        assert_eq!(id, character.id);
+        assert_eq!(app.get_character(id).unwrap(), character);
+        assert!(app.can_undo_plugin_character_creation());
+
+        assert_eq!(app.undo_plugin_character_creation().unwrap(), Some(id));
+        assert!(app.get_character(id).is_err());
+        assert!(app.can_redo_plugin_character_creation());
+
+        assert_eq!(app.redo_plugin_character_creation().unwrap(), Some(id));
+        assert_eq!(app.get_character(id).unwrap(), character);
+        app.set_custom_field_for_owner(
+            CustomFieldOwner::Character(id),
+            faction.id,
+            &FieldValue::Enum("Harbour Office".into()),
+        )
+        .unwrap();
+        assert!(app.undo_plugin_character_creation().is_err());
+        assert_eq!(
+            app.custom_field_values_for_owner(CustomFieldOwner::Character(id))
+                .unwrap()[0]
+                .1,
+            Some(FieldValue::Enum("Harbour Office".into()))
+        );
+
+        let mut edited = character.clone();
+        edited.goals = "Protect the ledger".into();
+        app.update_character(&edited).unwrap();
+        assert!(app.undo_plugin_character_creation().is_err());
+        assert_eq!(app.get_character(id).unwrap(), edited);
     }
 
     #[test]

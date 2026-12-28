@@ -207,6 +207,11 @@ label = "Read Outline"
 requires = ["outline.read"]
 
 [[commands]]
+id = "create-character"
+label = "Create Character"
+requires = ["character.create"]
+
+[[commands]]
 id = "replace-selection"
 label = "Replace Selection"
 contexts = ["manuscript"]
@@ -241,6 +246,11 @@ reason = "Read current Scene planning metadata without manuscript prose"
 capability = "outline.read"
 scope = "current_project"
 reason = "Read structural outline metadata without manuscript prose"
+
+[[permissions]]
+capability = "character.create"
+scope = "current_project"
+reason = "Propose a new Character through WIDE's validated create workflow"
 
 [[permissions]]
 capability = "manuscript.replace"
@@ -289,6 +299,23 @@ def handle(request):
         titles = ",".join(item["title"] for item in items)
         buffer_id = str(context.get("buffer_id") or "none")
         return {"message": "OUTLINE:" + titles + ":BUFFER:" + buffer_id}
+    if command_id == "create-character":
+        return {
+            "message": "Ready to create Nadia Vale",
+            "proposals": [{
+                "type": "create_character",
+                "project_id": context["project_id"],
+                "expected_project_revision": context["project_revision"],
+                "name": "Nadia Vale",
+                "fields": {
+                    "preferred_name": "Nadia",
+                    "aliases": ["The Keeper"],
+                    "description": "Synthetic plugin acceptance character",
+                    "goals": "Find the hidden ledger",
+                    "role": "supporting",
+                },
+            }],
+        }
     if command_id == "replace-selection":
         proposal = {
             "type": "replace_text",
@@ -358,6 +385,11 @@ if __name__ == "__main__":
         scope: "current_project".into(),
         reason: "Read structural outline metadata without manuscript prose".into(),
     };
+    let create_character_permission = PermissionRequest {
+        capability: "character.create".into(),
+        scope: "current_project".into(),
+        reason: "Propose a new Character through WIDE's validated create workflow".into(),
+    };
     host.review_permissions(
         "example.insert",
         &BTreeSet::from([
@@ -368,6 +400,7 @@ if __name__ == "__main__":
             replace_permission,
             scene_permission,
             outline_permission,
+            create_character_permission,
         ]),
         true,
     )
@@ -394,6 +427,13 @@ if __name__ == "__main__":
         reopened.load_scene_text(scene).unwrap().0,
         "Quietly The gate was closed.",
         "the approved insert and exact-selection replacement proposals should persist"
+    );
+    assert!(
+        reopened
+            .list_characters()
+            .unwrap()
+            .iter()
+            .any(|character| character.name == "Nadia")
     );
 }
 

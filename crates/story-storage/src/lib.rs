@@ -229,6 +229,11 @@ pub enum StorageError {
     RecoveryConflict(String),
 }
 pub type Result<T> = std::result::Result<T, StorageError>;
+
+/// Exact typed Character metadata captured for a conflict-checked inverse.
+/// Unset fields are included so clearing or defining a field later cannot be
+/// mistaken for the creation baseline.
+pub type CharacterCustomMetadataSnapshot = Vec<(FieldId, Option<FieldValue>)>;
 type ProjectRow = (
     String,
     String,
@@ -2163,6 +2168,75 @@ fn convert_direct_scenes_to_structural_children(
         )?;
     }
     Ok(())
+}
+
+fn load_character(conn: &Connection, id: CharacterId) -> Result<Character> {
+    let mut character = conn.query_row(
+            "SELECT name,preferred_name,description,background,goals,motivations,secrets,internal_conflict,external_conflict,status,role,public_mask,vulnerability,moral_boundary,notes,primary_plotline_id FROM character WHERE id=?1",
+            [id.to_string()],
+            |row| Ok(Character { id, full_name: row.get(0)?, preferred_name: row.get(1)?, aliases: Vec::new(), description: row.get(2)?, background: row.get(3)?, goals: row.get(4)?, motivations: row.get(5)?, secrets: row.get(6)?, internal_conflict: row.get(7)?, external_conflict: row.get(8)?, status: row.get(9)?, role: row.get(10)?, public_mask: row.get(11)?, vulnerability: row.get(12)?, moral_boundary: row.get(13)?, notes: row.get(14)?, primary_plotline_id: row.get::<_, Option<String>>(15)?.map(|value| Uuid::parse_str(&value).map(PlotlineId).map_err(|error| rusqlite::Error::FromSqlConversionFailure(15, rusqlite::types::Type::Text, Box::new(error)))).transpose()? }),
+        ).optional()?.ok_or_else(|| StorageError::NotFound(format!("character {id}")))?;
+    let mut query = conn.prepare(
+            "SELECT alias FROM character_alias WHERE character_id=?1 ORDER BY alias COLLATE NOCASE,alias",
+        )?;
+    character.aliases = query
+        .query_map([id.to_string()], |row| row.get(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(character)
+}
+
+fn load_character_custom_metadata(
+    conn: &Connection,
+    id: CharacterId,
+) -> Result<CharacterCustomMetadataSnapshot> {
+    let rows = {
+        let mut statement = conn.prepare(
+            "SELECT d.id,d.field_type,v.text_value,v.integer_value,v.decimal_value,
+                    v.boolean_value,v.entity_ref,v.entity_refs
+             FROM custom_field_applicability a
+             JOIN custom_field_definition d ON d.id=a.field_id
+             LEFT JOIN custom_field_owner_value v
+               ON v.owner_kind='character' AND v.owner_id=?1 AND v.field_id=d.id
+             WHERE a.owner_kind='character' ORDER BY d.id",
+        )?;
+        statement
+            .query_map([id.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<bool>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    rows.into_iter()
+        .map(
+            |(field_id, field_type, text, integer, decimal, boolean, entity_ref, entity_refs)| {
+                let field_id = Uuid::parse_str(&field_id)
+                    .map(FieldId)
+                    .map_err(|error| StorageError::Invalid(error.to_string()))?;
+                let field_type = parse_field_type(&field_type)?;
+                let columns = (text, integer, decimal, boolean, entity_ref, entity_refs);
+                let value = if columns.0.is_none()
+                    && columns.1.is_none()
+                    && columns.2.is_none()
+                    && columns.3.is_none()
+                    && columns.4.is_none()
+                    && columns.5.is_none()
+                {
+                    None
+                } else {
+                    Some(custom_field_value_from_columns(field_type, columns)?)
+                };
+                Ok((field_id, value))
+            },
+        )
+        .collect()
 }
 
 impl ProjectStore {
@@ -12170,19 +12244,78 @@ impl ProjectStore {
         tx.commit()?;
         Ok(())
     }
-    pub fn get_character(&self, id: CharacterId) -> Result<Character> {
-        let mut character = self.conn.query_row(
-            "SELECT name,preferred_name,description,background,goals,motivations,secrets,internal_conflict,external_conflict,status,role,public_mask,vulnerability,moral_boundary,notes,primary_plotline_id FROM character WHERE id=?1",
-            [id.to_string()],
-            |row| Ok(Character { id, full_name: row.get(0)?, preferred_name: row.get(1)?, aliases: Vec::new(), description: row.get(2)?, background: row.get(3)?, goals: row.get(4)?, motivations: row.get(5)?, secrets: row.get(6)?, internal_conflict: row.get(7)?, external_conflict: row.get(8)?, status: row.get(9)?, role: row.get(10)?, public_mask: row.get(11)?, vulnerability: row.get(12)?, moral_boundary: row.get(13)?, notes: row.get(14)?, primary_plotline_id: row.get::<_, Option<String>>(15)?.map(|value| Uuid::parse_str(&value).map(PlotlineId).map_err(|error| rusqlite::Error::FromSqlConversionFailure(15, rusqlite::types::Type::Text, Box::new(error)))).transpose()? }),
-        ).optional()?.ok_or_else(|| StorageError::NotFound(format!("character {id}")))?;
-        let mut query = self.conn.prepare(
-            "SELECT alias FROM character_alias WHERE character_id=?1 ORDER BY alias COLLATE NOCASE,alias",
+    /// Insert a complete validated Character record through one storage
+    /// transaction. This is an application-service building block for
+    /// externally proposed character creation; callers never receive SQL or
+    /// a database handle.
+    pub fn add_character_record(&mut self, character: &Character) -> Result<()> {
+        if character.full_name.trim().is_empty() {
+            return Err(StorageError::Invalid(
+                "character full name cannot be empty".into(),
+            ));
+        }
+        if character.preferred_name.trim().is_empty() {
+            return Err(StorageError::Invalid(
+                "character preferred name cannot be empty".into(),
+            ));
+        }
+        if !matches!(character.role.as_str(), "major" | "supporting" | "walk_on") {
+            return Err(StorageError::Invalid(
+                "character role must be major, supporting, or walk_on".into(),
+            ));
+        }
+        let mut aliases = character
+            .aliases
+            .iter()
+            .map(|alias| alias.trim().to_owned())
+            .collect::<Vec<_>>();
+        if aliases.iter().any(String::is_empty) {
+            return Err(StorageError::Invalid(
+                "character aliases cannot be empty".into(),
+            ));
+        }
+        let mut unique = BTreeSet::new();
+        if aliases
+            .iter()
+            .any(|alias| !unique.insert(alias.to_lowercase()))
+        {
+            return Err(StorageError::Invalid(
+                "character aliases must be unique ignoring case".into(),
+            ));
+        }
+        aliases.sort_by_key(|alias| alias.to_lowercase());
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO character(id,name,preferred_name,description,background,goals,motivations,secrets,internal_conflict,external_conflict,status,role,public_mask,vulnerability,moral_boundary,notes,primary_plotline_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+            params![
+                character.id.to_string(), character.full_name.trim(),
+                character.preferred_name.trim(), character.description,
+                character.background, character.goals, character.motivations,
+                character.secrets, character.internal_conflict,
+                character.external_conflict, character.status, character.role,
+                character.public_mask, character.vulnerability,
+                character.moral_boundary, character.notes,
+                character.primary_plotline_id.map(|id| id.to_string()),
+            ],
         )?;
-        character.aliases = query
-            .query_map([id.to_string()], |row| row.get(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(character)
+        insert_custom_field_owner_defaults(&tx, &character.id.to_string(), "character")?;
+        for alias in aliases {
+            tx.execute(
+                "INSERT INTO character_alias(character_id,alias) VALUES(?1,?2)",
+                params![character.id.to_string(), alias],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn get_character(&self, id: CharacterId) -> Result<Character> {
+        load_character(&self.conn, id)
+    }
+    pub fn character_custom_metadata_snapshot(
+        &self,
+        id: CharacterId,
+    ) -> Result<CharacterCustomMetadataSnapshot> {
+        load_character_custom_metadata(&self.conn, id)
     }
     pub fn update_character(&mut self, character: &Character) -> Result<()> {
         if character.full_name.trim().is_empty() {
@@ -12299,6 +12432,13 @@ impl ProjectStore {
     }
     pub fn delete_character(&mut self, id: CharacterId) -> Result<()> {
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        // Keep the owning Character row present while alias deletion triggers
+        // refresh its search record; the FK cascade runs too late for that
+        // trigger to compute non-NULL profile content.
+        tx.execute(
+            "DELETE FROM character_alias WHERE character_id=?1",
+            [id.to_string()],
+        )?;
         let changed = tx.execute("DELETE FROM character WHERE id=?1", [id.to_string()])?;
         if changed == 0 {
             return Err(StorageError::NotFound(format!("character {id}")));
@@ -12306,6 +12446,53 @@ impl ProjectStore {
         tx.execute(
             "DELETE FROM custom_field_owner_value WHERE owner_kind='character' AND owner_id=?1",
             [id.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    /// Remove an unchanged, unreferenced Character created by an undoable
+    /// application operation. The immediate transaction prevents a reference
+    /// from appearing between validation and deletion.
+    pub fn delete_character_if_unchanged(
+        &mut self,
+        expected: &Character,
+        expected_custom_metadata: &CharacterCustomMetadataSnapshot,
+    ) -> Result<()> {
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let current = load_character(&tx, expected.id)?;
+        if &current != expected {
+            return Err(StorageError::Conflict(
+                "Character changed after creation; undo was refused to preserve those edits".into(),
+            ));
+        }
+        let references: i64 = tx.query_row(
+            "SELECT (SELECT COUNT(*) FROM scene_character WHERE character_id=?1) + (SELECT COUNT(*) FROM character_relationship WHERE source_character_id=?1 OR target_character_id=?1) + (SELECT COUNT(*) FROM story_event_character WHERE character_id=?1) + (SELECT COUNT(*) FROM scene_character_absence WHERE character_id=?1)",
+            [expected.id.to_string()],
+            |row| row.get(0),
+        )?;
+        if references != 0 {
+            return Err(StorageError::Conflict(
+                "Character has acquired narrative associations, relationships, or custom metadata; undo was refused"
+                    .into(),
+            ));
+        }
+        if load_character_custom_metadata(&tx, expected.id)? != *expected_custom_metadata {
+            return Err(StorageError::Conflict(
+                "Character custom metadata changed after creation; undo was refused to preserve those edits"
+                    .into(),
+            ));
+        }
+        tx.execute(
+            "DELETE FROM character_alias WHERE character_id=?1",
+            [expected.id.to_string()],
+        )?;
+        tx.execute(
+            "DELETE FROM character WHERE id=?1",
+            [expected.id.to_string()],
+        )?;
+        tx.execute(
+            "DELETE FROM custom_field_owner_value WHERE owner_kind='character' AND owner_id=?1",
+            [expected.id.to_string()],
         )?;
         tx.commit()?;
         Ok(())
@@ -30982,6 +31169,150 @@ mod tests {
                 .any(|hit| { hit.entity_kind == "character" && hit.entity_id == id.to_string() })
         );
         assert_eq!(store.list_characters().unwrap()[0].name, "Mara");
+    }
+
+    #[test]
+    fn plugin_character_record_create_and_guarded_undo_preserve_data() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let id = CharacterId::new();
+        let character = Character {
+            id,
+            full_name: "Nadia Vale".into(),
+            preferred_name: "Nadia".into(),
+            aliases: vec!["The Keeper".into()],
+            description: "A cautious archivist".into(),
+            background: "Raised near the old harbour".into(),
+            goals: "Find the missing ledger".into(),
+            motivations: "Protect her family".into(),
+            secrets: "She has already seen the ledger".into(),
+            internal_conflict: "Fear of exposure".into(),
+            external_conflict: "The council wants the archive closed".into(),
+            status: "active".into(),
+            role: "supporting".into(),
+            public_mask: "A patient researcher".into(),
+            vulnerability: "Her brother".into(),
+            moral_boundary: "Never falsify a record".into(),
+            notes: "Introduced by a plugin proposal".into(),
+            primary_plotline_id: None,
+        };
+
+        store.add_character_record(&character).unwrap();
+        assert_eq!(store.get_character(id).unwrap(), character);
+        let creation_metadata = store.character_custom_metadata_snapshot(id).unwrap();
+
+        let edited = Character {
+            notes: "Edited after creation".into(),
+            ..character.clone()
+        };
+        store.update_character(&edited).unwrap();
+        assert!(
+            store
+                .delete_character_if_unchanged(&character, &creation_metadata)
+                .is_err()
+        );
+        assert_eq!(store.get_character(id).unwrap(), edited);
+
+        let edited_metadata = store.character_custom_metadata_snapshot(id).unwrap();
+        store
+            .delete_character_if_unchanged(&edited, &edited_metadata)
+            .unwrap();
+        assert!(store.get_character(id).is_err());
+
+        let ordinary_delete = Character {
+            id: CharacterId::new(),
+            full_name: "Lena Frost".into(),
+            preferred_name: "Lena".into(),
+            aliases: vec!["The Cartographer".into()],
+            ..character
+        };
+        store.add_character_record(&ordinary_delete).unwrap();
+        store.delete_character(ordinary_delete.id).unwrap();
+        assert!(store.get_character(ordinary_delete.id).is_err());
+        store.validate().unwrap();
+    }
+
+    #[test]
+    fn guarded_plugin_character_undo_accepts_creation_defaults_but_preserves_custom_edits() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut store = ProjectStore::create(&project, "Novel").unwrap();
+        let field = CustomFieldDefinition {
+            id: FieldId::new(),
+            name: "Faction".into(),
+            field_type: FieldType::Enum,
+            required: false,
+            default_value: Some(FieldValue::Enum("Unassigned".into())),
+            enum_values: vec!["Unassigned".into(), "Harbour Office".into()],
+            reference_kind: None,
+        };
+        store
+            .define_custom_field_for_owners(&field, &[CustomFieldOwnerKind::Character])
+            .unwrap();
+
+        let created = Character {
+            id: CharacterId::new(),
+            full_name: "Rhea Vale".into(),
+            preferred_name: "Rhea".into(),
+            aliases: Vec::new(),
+            description: String::new(),
+            background: String::new(),
+            goals: String::new(),
+            motivations: String::new(),
+            secrets: String::new(),
+            internal_conflict: String::new(),
+            external_conflict: String::new(),
+            status: "active".into(),
+            role: "supporting".into(),
+            public_mask: String::new(),
+            vulnerability: String::new(),
+            moral_boundary: String::new(),
+            notes: String::new(),
+            primary_plotline_id: None,
+        };
+        store.add_character_record(&created).unwrap();
+        let creation_metadata = store
+            .character_custom_metadata_snapshot(created.id)
+            .unwrap();
+        assert_eq!(
+            store
+                .custom_field_values_for_owner(CustomFieldOwner::Character(created.id))
+                .unwrap()[0]
+                .1,
+            Some(FieldValue::Enum("Unassigned".into()))
+        );
+        store
+            .delete_character_if_unchanged(&created, &creation_metadata)
+            .unwrap();
+
+        let edited = Character {
+            id: CharacterId::new(),
+            full_name: "Milo Orin".into(),
+            preferred_name: "Milo".into(),
+            ..created
+        };
+        store.add_character_record(&edited).unwrap();
+        let creation_metadata = store.character_custom_metadata_snapshot(edited.id).unwrap();
+        store
+            .set_custom_field_for_owner(
+                CustomFieldOwner::Character(edited.id),
+                field.id,
+                &FieldValue::Enum("Harbour Office".into()),
+            )
+            .unwrap();
+        assert!(
+            store
+                .delete_character_if_unchanged(&edited, &creation_metadata)
+                .is_err()
+        );
+        assert_eq!(
+            store
+                .custom_field_values_for_owner(CustomFieldOwner::Character(edited.id))
+                .unwrap()[0]
+                .1,
+            Some(FieldValue::Enum("Harbour Office".into()))
+        );
     }
 
     #[test]

@@ -111,6 +111,19 @@ relationships. The host rejects a cast payload above
 cast inspection such as duplicate-name detection; it does not grant any create,
 update, association or manuscript capability.
 
+The terminal also supports a separately granted `character.create` capability
+with `current_project` scope. A `create_character` proposal carries the
+captured project ID/revision, a name and a bounded allow-list of dossier
+fields. WIDE validates the proposal, displays an author-facing Character
+summary, and on confirmation creates the Character in one
+application-service/storage transaction. The plugin receives no database path
+or handle. The operation participates in Edit → Undo/Redo; undo checks the
+Character record, narrative references and custom metadata against the
+creation baseline and refuses if later author changes would be lost. Creation
+defaults are recognised as part of that baseline. The focused production PTY
+exercises the Python SDK plugin, review, create, save and reopen path.
+Character association and outline mutation proposals remain unsupported.
+
 `character.relationship.read/current_project` is a separate opt-in capability
 for sparse directed relationship records. It returns only relationships that
 are stored for the current project, including source/target character IDs and
@@ -157,9 +170,10 @@ revision. The host rejects a proposal that changes target identity or revision.
 Before mutation, WIDE must re-resolve the buffer, validate byte boundaries and
 UTF-8 boundaries, recheck project and document revisions, show applicable
 changes to the author, and route the accepted batch through canonical
-application services. The database is never an IPC surface. A batch must be
-atomic and have one Undo/Redo unit; if a service cannot guarantee that, the
-host must reject the batch rather than partially apply it.
+application services. Character creation follows the same captured-project,
+preview and service boundary. The database is never an IPC surface. A batch
+must be atomic and have one Undo/Redo unit; if a service cannot guarantee
+that, the host must reject the batch rather than partially apply it.
 
 ### Python client
 
@@ -206,9 +220,10 @@ individual context-filtered Plugins menu rows and Search All Commands entries,
 typed parameter and configuration editing, and external process execution
 with terminal restoration. Production PTY journeys cover a trusted Python
 terminal command with direct terminal access, individual menu launch,
-configured shortcut dispatch, individual command-palette launch, selection-only
-read access, and an approved active-buffer insertion proposal followed by save
-and quit. Unit tests verify undo and stale-target rejection. Broader scoped
-reads and entity/outline proposals through canonical service transactions with
-Undo/Redo remain mandatory B67 work. Commands which ask for
-unsupported project data or return unsupported proposal types are rejected.
+configured shortcut dispatch, individual command-palette launch, scoped reads,
+manuscript proposals, and Character creation followed by save and reopen.
+Character creation is previewed, project-revision checked, service mediated
+and guarded by Undo/Redo; association and outline proposals remain
+unsupported. Remaining B67 lifecycle/security cases and B60 provider
+brokering are mandatory work. Commands which ask for unsupported project data
+or return unsupported proposal types are rejected.

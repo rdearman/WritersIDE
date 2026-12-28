@@ -2052,6 +2052,27 @@ def main():
                     "the separately granted current-project outline read did not return stable structural items without a buffer identity; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Create Character")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Character", b"Nadia Vale", b"Find the hidden ledger"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the validated Character proposal was not rendered for review; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; output tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Created Nadia Vale through example.insert",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the author-approved Character proposal was not applied through WIDE; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("plugin insertion did not save through the normal project save")
