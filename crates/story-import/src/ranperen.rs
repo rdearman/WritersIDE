@@ -143,11 +143,29 @@ impl RanperenWorkbook {
                     continue;
                 }
                 warnings.push(format!(
-                    "sheet '{}' contains no usable column headings",
+                    "sheet '{}' contains no usable column headings; non-empty rows are retained with positional column labels",
                     sheet.name
                 ));
+                for (row_index, row) in sheet.rows.iter().enumerate() {
+                    if let Some(item) =
+                        spreadsheet_row_item(sheet, row_index, row, "unheaded-spreadsheet-row")
+                    {
+                        items.push(item);
+                    }
+                }
                 continue;
             };
+            // Planning workbooks commonly place merged group labels, titles,
+            // or explanatory text above the machine-readable table header.
+            // Retain those rows as source context instead of silently
+            // dropping them merely because they are not table records.
+            for (row_index, row) in sheet.rows.iter().enumerate().take(header_index) {
+                if let Some(item) =
+                    spreadsheet_row_item(sheet, row_index, row, "source-context-row")
+                {
+                    items.push(item);
+                }
+            }
             let header = &sheet.rows[header_index];
             let mut names = Vec::with_capacity(header.len());
             let mut counts = BTreeMap::<String, usize>::new();
@@ -241,6 +259,40 @@ impl RanperenWorkbook {
             warnings,
         }
     }
+}
+
+fn spreadsheet_row_item(
+    sheet: &RanperenSheet,
+    row_index: usize,
+    row: &[RanperenCell],
+    item_type: &str,
+) -> Option<super::InventoryItem> {
+    let mut fields = BTreeMap::new();
+    let mut text_lines = Vec::new();
+    for (column, cell) in row.iter().enumerate() {
+        let name = format!("Column {}", column + 1);
+        if !cell.value.is_empty() {
+            text_lines.push(format!("{name}: {}", cell.value));
+            fields.insert(name.clone(), cell.value.clone());
+        }
+        if let Some(formula) = &cell.formula {
+            text_lines.push(format!("{name} formula: {formula}"));
+            fields.insert(format!("{name}.__formula"), formula.clone());
+        }
+    }
+    if fields.is_empty() {
+        return None;
+    }
+    fields.insert("Text".into(), text_lines.join("\n"));
+    Some(super::InventoryItem {
+        source_document_id: format!("{}:{}", sheet.name, row_index + 1),
+        item_type: item_type.into(),
+        parent_source_id: None,
+        source_sheet: Some(sheet.name.clone()),
+        source_row: Some((row_index + 1).min(u32::MAX as usize) as u32),
+        fields,
+        unsupported: Vec::new(),
+    })
 }
 
 /// Opens and inventories one Ranperen workbook without modifying it.
@@ -829,11 +881,55 @@ mod tests {
         };
         let inventory = workbook.to_import_inventory();
         inventory.validate().unwrap();
-        assert_eq!(inventory.items.len(), 1);
-        assert_eq!(inventory.items[0].source_document_id, "Arc:3");
-        assert_eq!(inventory.items[0].source_row, Some(3));
-        assert_eq!(inventory.items[0].fields["Scene Description"], "Opening");
-        assert_eq!(inventory.items[0].fields["Purpose.__formula"], "=A1");
+        assert_eq!(inventory.items.len(), 2);
+        assert_eq!(inventory.items[0].item_type, "source-context-row");
+        assert_eq!(inventory.items[0].source_document_id, "Arc:1");
+        assert_eq!(inventory.items[0].fields["Text"], "Column 1: Timeline");
+        assert_eq!(inventory.items[1].source_document_id, "Arc:3");
+        assert_eq!(inventory.items[1].source_row, Some(3));
+        assert_eq!(inventory.items[1].fields["Scene Description"], "Opening");
+        assert_eq!(inventory.items[1].fields["Purpose.__formula"], "=A1");
+    }
+
+    #[test]
+    fn unheaded_non_note_sheets_retain_every_non_empty_source_row() {
+        let workbook = RanperenWorkbook {
+            source_identifier: "fixture.ods".into(),
+            source_fingerprint: "abc123".into(),
+            format: "ods".into(),
+            sheets: vec![RanperenSheet {
+                name: "Reference Items".into(),
+                rows: vec![
+                    vec![RanperenCell {
+                        value: "Opening beat".into(),
+                        ..Default::default()
+                    }],
+                    vec![RanperenCell {
+                        value: "Move the reveal later".into(),
+                        ..Default::default()
+                    }],
+                ],
+                ..Default::default()
+            }],
+            warnings: Vec::new(),
+            unsupported: Vec::new(),
+        };
+
+        let inventory = workbook.to_import_inventory();
+        inventory.validate().unwrap();
+        assert_eq!(inventory.items.len(), 2);
+        assert!(inventory.items.iter().all(|item| {
+            item.item_type == "unheaded-spreadsheet-row" && item.fields.contains_key("Text")
+        }));
+        assert_eq!(inventory.items[0].fields["Text"], "Column 1: Opening beat");
+        assert_eq!(
+            inventory.items[1].fields["Text"],
+            "Column 1: Move the reveal later"
+        );
+        assert!(inventory.warnings.iter().any(|warning| {
+            warning.contains("no usable column headings")
+                && warning.contains("non-empty rows are retained")
+        }));
     }
 
     #[test]

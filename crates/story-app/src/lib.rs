@@ -7855,17 +7855,21 @@ impl WriterApp {
         let arc_rows = rows
             .iter()
             .filter(|item| {
-                item.source_sheet
-                    .as_deref()
-                    .is_some_and(|sheet| sheet.eq_ignore_ascii_case("Arc"))
+                item.item_type == "story-planning-row"
+                    && item
+                        .source_sheet
+                        .as_deref()
+                        .is_some_and(|sheet| sheet.eq_ignore_ascii_case("Arc"))
             })
             .collect::<Vec<_>>();
         let general_rows = rows
             .iter()
             .filter(|item| {
-                item.source_sheet
-                    .as_deref()
-                    .is_some_and(|sheet| sheet.eq_ignore_ascii_case("General"))
+                item.item_type == "spreadsheet-row"
+                    && item
+                        .source_sheet
+                        .as_deref()
+                        .is_some_and(|sheet| sheet.eq_ignore_ascii_case("General"))
             })
             .collect::<Vec<_>>();
 
@@ -10811,6 +10815,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let source = root.path().join("fixture.ods");
         let xml = r#"<document-content xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><table:table table:name="Arc"><table:table-row><table:table-cell office:value-type="string"><text:p>Scene Description</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Act</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Chapter</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Major</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>POV</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Purpose</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Crossing the bridge</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Act One</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Chapter One</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada Lovelace Grace Hopper</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada Lovelace</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Introduce the alliance</text:p></table:table-cell></table:table-row></table:table><table:table table:name="General"><table:table-row><table:table-cell office:value-type="string"><text:p>Full Name</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Nickname</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Ada Lovelace</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Grace Hopper</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Grace</text:p></table:table-cell></table:table-row></table:table><table:table table:name="Notes on Format"><table:table-row><table:table-cell office:value-type="string"><text:p>Keep the notes</text:p></table:table-cell></table:table-row></table:table></document-content>"#;
+        let xml = xml.replace(
+            "<table:table table:name=\"Arc\"><table:table-row>",
+            "<table:table table:name=\"Arc\"><table:table-row><table:table-cell office:value-type=\"string\"><text:p>Timeline</text:p></table:table-cell></table:table-row><table:table-row>",
+        );
         let xml = xml
             .replace(
                 "<text:p>Purpose</text:p></table:table-cell></table:table-row><table:table-row>",
@@ -10836,7 +10844,16 @@ mod tests {
         assert_eq!(result.status, "completed");
         assert_eq!(result.scenes.len(), 1);
         assert_eq!(result.characters, 2);
-        assert_eq!(result.source_rows, 4);
+        assert_eq!(result.source_rows, 5);
+        let source_reference = app
+            .list_reading_documents()
+            .unwrap()
+            .into_iter()
+            .find(|document| document.title.starts_with("Ranperen source workbook"))
+            .unwrap();
+        let source_reference_text =
+            fs::read_to_string(project.join(&source_reference.relative_path)).unwrap();
+        assert!(source_reference_text.contains("Column 1: Timeline"));
         let scene = app.get_scene_metadata(result.scenes[0]).unwrap();
         assert_eq!(scene.title, "Crossing the bridge");
         assert_eq!(scene.purpose, "Introduce the alliance");

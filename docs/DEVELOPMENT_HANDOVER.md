@@ -1,5 +1,30 @@
 # Beta 1 development handover — 28 December 2026
 
+## Current Ranperen importer increment
+
+The importer now carries non-empty pre-header/context rows and rows from
+unheaded sheets into the existing source inventory, provenance and readable
+Research reference. A real supplied XLSX exposed that its merged Timeline,
+Characters and Setting labels lived above the Arc table header and were
+previously omitted. Entity mapping now filters inventory item types so those
+retained context rows cannot create phantom Scenes or Characters. The workbooks
+under `ranperen/` were inspected/imported read-only; no source or imported
+project was staged.
+
+Verification on the current source: `cargo test --locked -p story-import
+--lib` 59/59; `cargo test --locked -p story-app --lib ranperen_` 2/2;
+`cargo test --locked -p writers-ide --test ranperen_import` 1/1; formatting
+and strict Clippy for `story-import`, `story-app` and `writers-ide` pass. The
+CLI journey verifies a context label appears in the imported Research source,
+one Scene is created, the workbook bytes remain unchanged, and a repeated
+import refuses to overwrite an existing destination. The three supplied
+workbooks were exercised through the CLI in disposable `/tmp` destinations;
+their projects were removed afterwards. All still return explicitly
+`incomplete` with diagnostics for name-only cast dossiers, merged layout and,
+for ODS, chart objects. Their import counts and residual limitations are in
+the completion register. This is targeted verification, not T4 or human
+acceptance.
+
 ## Latest implementation checkpoint — Ranperen and author workflows
 
 Latest pushed implementation source is `f3d22e50`, with Alpha 214's initial

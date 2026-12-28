@@ -1,5 +1,26 @@
 # Beta 1 completion register
 
+## Ranperen source-context preservation — 28 December 2026
+
+The read-only XLSX/ODS inventory now retains non-empty rows above detected
+table headers as source-context records and retains every row from sheets
+without usable headings using positional column labels. These records flow
+through the existing import provenance and readable source-workbook reference;
+they are excluded from Arc/General entity mapping, so group labels no longer
+become phantom Scenes or Characters. This closes an observed source-row
+omission without introducing a parallel importer. The supplied workbook
+directory remains user-owned and untracked.
+
+Verification: story-import library 59/59; Ranperen story-app tests 2/2;
+production CLI ODS import/no-overwrite/source-integrity workflow 1/1; strict
+Clippy for story-import/story-app/CLI and formatting pass. Read-only imports of
+the three supplied workbooks preserve source fingerprints and still correctly
+report incomplete status: XLSX 21 Scenes / 15 Characters / 5 Plotlines / 14
+Locations; ODS v2 61 / 21 / 5 / 19; ODS v20 62 / 20 / 4 / 20. Remaining
+diagnostics include name-only dossiers, merged-layout warnings and embedded
+ODS chart content. No private workbook content or imported project was staged.
+Human import-fidelity acceptance and T4 remain open.
+
 ## Character dossier expansion and field-editor context — 28 December 2026
 
 The existing typed Character metadata service now provides standard optional
