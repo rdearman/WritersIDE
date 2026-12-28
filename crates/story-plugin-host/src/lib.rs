@@ -419,6 +419,24 @@ impl PluginHost {
         })
     }
 
+    /// Remove every reviewed capability and unsandboxed trust grant, then
+    /// disable the plugin in the same persisted state update. This provides a
+    /// fail-closed revocation path without changing plugin files or data.
+    pub fn revoke_permissions(&mut self, plugin_id: &str) -> Result<(), PluginError> {
+        if !self.plugins.contains_key(plugin_id) {
+            return Err(PluginError::Manifest(format!(
+                "unknown plugin '{plugin_id}'"
+            )));
+        }
+        self.update_state(|state| {
+            let settings = state.plugins.entry(plugin_id.into()).or_default();
+            settings.grants.clear();
+            settings.trusted_unsandboxed = false;
+            settings.enabled = false;
+            settings.reviewed_manifest_fingerprint.clear();
+        })
+    }
+
     pub fn set_configuration(
         &mut self,
         plugin_id: &str,
@@ -2181,6 +2199,37 @@ reason = "Insert author-approved generated text"
             reopened.settings(&plugin_id).unwrap().command_shortcuts[&command_id],
             "Alt+W"
         );
+        let mut reopened = reopened;
+        reopened.revoke_permissions(&plugin_id).unwrap();
+        let settings = reopened.settings(&plugin_id).unwrap();
+        assert!(!settings.enabled);
+        assert!(settings.grants.is_empty());
+        assert!(!settings.trusted_unsandboxed);
+        assert!(matches!(
+            reopened.invoke(
+                &plugin_id,
+                &command_id,
+                "manuscript",
+                &invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            ),
+            Err(PluginError::Permission(_))
+        ));
+        drop(reopened);
+        let reopened = PluginHost::open(
+            vec![temp.path().join("plugins")],
+            temp.path().join("config/plugins.toml"),
+            temp.path().join("plugin-data"),
+        )
+        .unwrap();
+        let settings = reopened.settings(&plugin_id).unwrap();
+        assert!(!settings.enabled);
+        assert!(settings.grants.is_empty());
+        assert!(!settings.trusted_unsandboxed);
     }
 
     #[test]

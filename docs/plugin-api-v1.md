@@ -1,8 +1,11 @@
 # WIDE External Plugin API v1
 
 **Status:** API v1 contract and partial terminal integration. Plugins can be
-discovered, permission-reviewed, enabled or disabled from Tools → Plugin
-Manager. The flat Plugins menu appears only while an enabled plugin has
+discovered, permission-reviewed, enabled, disabled or have all grants revoked
+from Tools → Plugin Manager. Press `V` there to atomically clear all reviewed
+capabilities and unsandboxed trust and disable the selected plugin. Revocation
+persists before the UI reports success; it does not delete plugin files,
+configuration or private plugin data. The flat Plugins menu appears only while an enabled plugin has
 commands and exposes each context-compatible manifest command as an individual
 row with its effective configured/default shortcut;
 parameter and manifest-schema-backed configuration editors are available.

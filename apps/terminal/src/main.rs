@@ -30251,7 +30251,7 @@ impl AppState {
             scroll: 0,
         });
         self.plugin_permission_review = None;
-        self.message = "Plugin Manager · ↑/↓ select · Enter review/disable · C configure · S shortcuts · R rescan · Esc close".into();
+        self.message = "Plugin Manager · ↑/↓ select · Enter enable/disable · V revoke all grants · C configure · S shortcuts · R rescan · Esc close".into();
     }
     fn available_plugin_command_choices(&self, query: &str) -> Vec<PluginCommandChoice> {
         let Some(host) = self.plugin_host.as_ref() else {
@@ -31312,6 +31312,32 @@ impl AppState {
                     .map(|plugin| plugin.manifest.plugin.id.clone());
                 if let Some(plugin_id) = plugin_id {
                     self.open_plugin_shortcuts(&plugin_id);
+                }
+            }
+            KeyCode::Char('v' | 'V') if plugin_count > 0 => {
+                let selected = self.help_panel.as_ref().map_or(0, |panel| panel.scroll);
+                let plugin_id = self
+                    .plugin_host
+                    .as_ref()
+                    .and_then(|host| host.plugins().nth(selected))
+                    .map(|plugin| plugin.manifest.plugin.id.clone());
+                if let Some(plugin_id) = plugin_id {
+                    if let Some(host) = self.plugin_host.as_mut() {
+                        match host.revoke_permissions(&plugin_id) {
+                            Ok(()) => {
+                                self.message = format!(
+                                    "Revoked every capability and unsandboxed trust grant for {plugin_id}"
+                                )
+                            }
+                            Err(error) => {
+                                self.message =
+                                    format!("Plugin grants could not be revoked: {error}")
+                            }
+                        }
+                    }
+                    let result = self.message.clone();
+                    self.open_plugin_manager();
+                    self.message = result;
                 }
             }
             KeyCode::Enter | KeyCode::Char(' ') if plugin_count > 0 => {
@@ -87401,15 +87427,23 @@ reason = "Read the selected passage to count its words"
         assert_eq!(request.command_id, "greet");
         assert_eq!(request.parameters["name"], "Mara");
         assert!(!request.terminal_access);
+        state.open_plugin_manager();
         state
-            .plugin_host
-            .as_mut()
-            .unwrap()
-            .disable("example.words")
+            .handle_plugin_manager_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE))
             .unwrap();
+        let revoked = state
+            .plugin_host
+            .as_ref()
+            .unwrap()
+            .settings("example.words")
+            .unwrap();
+        assert!(!revoked.enabled);
+        assert!(revoked.grants.is_empty());
+        assert!(!revoked.trusted_unsandboxed);
+        assert!(state.message.contains("Revoked every capability"));
         assert!(
             !visible_menu_category_indices(&state).contains(&PLUGIN_MENU_INDEX),
-            "disabling the last enabled plugin must remove the Plugins menu"
+            "revoking the last enabled plugin must remove the Plugins menu"
         );
     }
 

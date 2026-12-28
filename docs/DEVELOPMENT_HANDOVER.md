@@ -1,5 +1,18 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 plugin grant revocation — 28 December 2026
+
+Plugin Manager `V` now revokes all of the selected plugin's reviewed
+capabilities and unsandboxed trust in one persisted host state update, and
+disables that plugin. The operation leaves plugin files, configuration and
+plugin-owned data untouched. A host lifecycle test verifies invocation denial
+and persistence after reopen; the Plugin Manager workflow test verifies the
+real key route clears grants and removes the Plugins menu. Targeted test and
+format/Clippy results are recorded with the corresponding commit. B67 remains
+partial: canonical project mutation services with atomic Undo/Redo, install /
+removal, remaining lifecycle failures, platform sandbox verification, and the
+B60 provider/credential broker remain outstanding. Human acceptance is open.
+
 ## B67 plugin command integration — 28 December 2026
 
 Plugin Manager has per-command shortcut configuration. Overrides persist,
