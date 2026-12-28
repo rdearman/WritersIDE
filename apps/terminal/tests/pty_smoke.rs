@@ -362,12 +362,17 @@ contexts = ["manuscript"]
 id = "malformed"
 label = "Malformed Output"
 contexts = ["manuscript"]
+
+[[commands]]
+id = "timeout"
+label = "Timed Out"
+contexts = ["manuscript"]
 "#,
     )
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        "import json, sys\nrequest = json.loads(sys.stdin.readline())\nif request['command_id'] == 'crash':\n    raise SystemExit(23)\nsys.stdout.write('not protocol json\\n')\n",
+        "import json, sys, time\nrequest = json.loads(sys.stdin.readline())\nif request['command_id'] == 'crash':\n    raise SystemExit(23)\nif request['command_id'] == 'timeout':\n    time.sleep(30)\nsys.stdout.write('not protocol json\\n')\n",
     )
     .unwrap();
     let mut host = PluginHost::open(
@@ -398,7 +403,7 @@ contexts = ["manuscript"]
     let reopened = story_app::WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
-        "XYThe gate was open.",
+        "XYZThe gate was open.",
         "the original manuscript must remain editable and saveable after the plugin exits abnormally"
     );
 }

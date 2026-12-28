@@ -1831,9 +1831,10 @@ def main():
                 raise AssertionError("plugin failure test scene did not open")
             open_global_menu_category("Plugins")
             select_visible_menu_item("Crash Plugin")
+            after_crash_launch = len(output)
             os.write(master, b"\r")
             if not wait_for_normalized_fragments(
-                (b"Plugin command failed safely",), timeout=5.0
+                (b"exit status: 23",), start=after_crash_launch, timeout=5.0
             ):
                 raise AssertionError(
                     "the plugin crash was not isolated and reported; screen: "
@@ -1847,9 +1848,10 @@ def main():
                 )
             open_global_menu_category("Plugins")
             select_visible_menu_item("Malformed Output")
+            after_malformed_launch = len(output)
             os.write(master, b"\r")
             if not wait_for_normalized_fragments(
-                (b"Plugin command failed safely",), timeout=5.0
+                (b"invalid JSON response",), start=after_malformed_launch, timeout=5.0
             ):
                 raise AssertionError(
                     "malformed plugin protocol output was not isolated; screen: "
@@ -1862,6 +1864,26 @@ def main():
             ):
                 raise AssertionError(
                     "editing input did not return after malformed plugin output; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Timed Out")
+            after_timeout_launch = len(output)
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"plugin invocation timed out",), start=after_timeout_launch, timeout=13.0
+            ):
+                raise AssertionError(
+                    "timed-out plugin was not isolated and reported; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            after_timeout_edit = len(output)
+            os.write(master, b"Z")
+            if not wait_for_normalized_fragments(
+                (b"Z",), start=after_timeout_edit, timeout=4.0
+            ):
+                raise AssertionError(
+                    "editing input did not return after plugin timeout; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x13")
@@ -1877,7 +1899,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("authoring did not exit normally after plugin failure")
-            print("PTY plugin failures passed: crash and malformed output restored the editor; edits remained saveable.")
+            print("PTY plugin failures passed: crash, malformed output and timeout restored the editor; edits remained saveable.")
             return
         if plugin_insert:
             dismiss_startup_welcome_if_present()

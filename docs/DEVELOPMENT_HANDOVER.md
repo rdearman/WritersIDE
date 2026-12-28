@@ -11725,9 +11725,15 @@ scene text (`XYThe gate was open.`). Targeted command:
 cargo test --locked -p writers-ide-terminal --test pty_smoke production_pty_restores_editing_after_external_plugin_failures -- --exact --nocapture
 ```
 
-Result: 1 passed, 0 failed, 273 filtered, 9.58 s. This verifies the visible
-failure message, restored input, and persisted text for these two noninteractive
-failure modes. It does not establish interactive-terminal crash recovery,
-timeout/cancellation through the UI, permission revocation, missing runtime,
-or OS sandbox enforcement. Human acceptance is pending; no T4 was run.
-Formatting, strict Clippy and diff checks remain due for this increment.
+The follow-on run also adds a third command which sleeps for 30 seconds. WIDE's
+default 10-second execution bound ends it, reports the timeout, then accepts
+another manuscript edit. Result: 1 passed, 0 failed, 273 filtered, 22.75 s;
+the reopened scene contains the exact expected `XYZThe gate was open.` text.
+Two initial test iterations exposed a stale-output assertion which matched the
+previous error and a too-short expected diagnostic substring (`exit status: 23`
+is the actual text); the assertion now captures output after each command is
+selected and matches each distinct host diagnostic. These were harness
+assertion defects, not reproduced product failures. This does not establish UI
+cancellation, permission revocation, missing runtime, interactive-terminal
+process failure, or OS sandbox enforcement. Human acceptance is pending; no T4
+was run. Focused formatting and strict Clippy checks pass.
