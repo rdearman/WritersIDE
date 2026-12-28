@@ -353,6 +353,11 @@ remain open; the chooser is an incremental repair, not #83 acceptance.
 [#95](https://github.com/rdearman/WritersIDE/issues/95) and
 [#96](https://github.com/rdearman/WritersIDE/issues/96) are deferred to v1.1;
 [#97](https://github.com/rdearman/WritersIDE/issues/97) to a future graphical
-frontend. [#82](https://github.com/rdearman/WritersIDE/issues/82) plugins
-remain post-v1.0. Preserve service/document boundaries without implementing
-those deferred features or introducing speculative dependencies.
+frontend. The author's 28 December 2026 scope decision adds **B67 — Stable
+external plugin architecture** as a mandatory Version 1.0 requirement and
+supersedes the earlier post-v1.0 classification of [#82](https://github.com/rdearman/WritersIDE/issues/82)
+and the V2.0 host deferral in [#123](https://github.com/rdearman/WritersIDE/issues/123).
+Optional AI from [#127](https://github.com/rdearman/WritersIDE/issues/127) must
+use the B67 host rather than a competing integration mechanism. The current
+implementation and ordered outstanding B67 work are recorded in
+`docs/BETA1_COMPLETION_REGISTER.md`; human acceptance remains open.
