@@ -1771,21 +1771,15 @@ def main():
                 )
             os.write(master, b"\x1b")
             open_global_menu_category("Plugins")
-            select_visible_menu_item("Run Plugin Command")
-            picker_start = len(output)
+            select_visible_menu_item("Write a marker")
+            plugin_menu_start = len(output)
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Example PTY Plugin",), picker_start, timeout=3.0):
+            if not wait_for_screen_fragments((b"PLUGIN-PTY-COMPLETED",), plugin_menu_start, timeout=5.0):
                 raise AssertionError(
-                    "the plugin command picker did not render its enabled command; screen: "
+                    "the Plugins menu did not directly launch its individual command; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                     + "; recent output: "
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
-                )
-            os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"PLUGIN-PTY-COMPLETED",), timeout=5.0):
-                raise AssertionError(
-                    "the external plugin did not return to the active WIDE terminal; screen: "
-                    + repr(terminal_snapshot(output, 24, 80))
                 )
             shortcut_start = len(output)
             os.write(master, b"\x1bg")

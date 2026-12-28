@@ -3,7 +3,8 @@
 **Status:** API v1 contract and partial terminal integration. Plugins can be
 discovered, permission-reviewed, enabled or disabled from Tools → Plugin
 Manager. The flat Plugins menu appears only while an enabled plugin has
-commands and exposes a context-filtered command picker;
+commands and exposes each context-compatible manifest command as an individual
+row with its effective configured/default shortcut;
 parameter and manifest-schema-backed configuration editors are available.
 Commands without project capabilities run through the bounded IPC host. The
 `manuscript.insert` / `active_buffer` capability is also supported: WIDE sends
@@ -16,10 +17,11 @@ are dispatched after existing WIDE bindings, with conflict checks against
 static and contextual commands. A production PTY journey exercises menu launch,
 then the configured Alt+G dispatch through real terminal input and verifies
 that WIDE is restored after each external process. Enabled, context-compatible
-plugin commands also appear individually in Search All Commands and use the
-same permission and parameter workflow as the Plugins picker. Dynamic
-individual command rows in the flat Plugins menu remain incomplete; that menu
-still exposes the context-filtered command picker.
+plugin commands also appear individually in Search All Commands. The menu,
+palette and shortcut routes share the permission and parameter workflow. A
+focused production PTY launches an individual command directly from the
+Plugins menu. Broader scoped project/entity reads and validated transactional
+proposals remain incomplete.
 
 ## Process boundary
 
@@ -129,13 +131,13 @@ lifecycle manager API for review/enable/disable/configuration, persisted host
 settings, bounded process execution, permission checks, parameter and
 configuration validation, and typed project/buffer-revision-bound proposal
 validation. The terminal provides Plugin Manager, permission review,
-context-filtered Plugins commands, individual Search All Commands entries,
+individual context-filtered Plugins menu rows and Search All Commands entries,
 typed parameter and configuration editing, and external process execution
 with terminal restoration. Production PTY journeys cover a trusted Python
-terminal command with direct terminal access, configured shortcut dispatch,
-individual command-palette launch, selection-only read access, and an approved
-active-buffer insertion proposal followed by save and quit. Unit tests verify
-undo and stale-target rejection. Dynamic per-command menu registration,
-broader scoped reads, and entity/outline proposals through canonical service
-transactions with Undo/Redo remain mandatory B67 work. Commands which ask for
+terminal command with direct terminal access, individual menu launch,
+configured shortcut dispatch, individual command-palette launch, selection-only
+read access, and an approved active-buffer insertion proposal followed by save
+and quit. Unit tests verify undo and stale-target rejection. Broader scoped
+reads and entity/outline proposals through canonical service transactions with
+Undo/Redo remain mandatory B67 work. Commands which ask for
 unsupported project data or return unsupported proposal types are rejected.

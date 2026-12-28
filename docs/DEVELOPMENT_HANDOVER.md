@@ -11585,3 +11585,38 @@ Scene export (safe no-overwrite behavior). The exact change is in the active
 working tree and is not yet committed or packaged. Format check remains
 required. Human acceptance is pending. Alpha 210 remains the latest immutable
 package from `b13229c11d7907896f08d08328cd0235bee9aee8`.
+
+## B67 Plugins menu checkpoint — 28 December 2026
+
+The B67 Plugins category now presents each enabled, context-compatible plugin
+command as an individual flat menu row. Rows show the plugin/command manifest
+label and the effective configured or manifest-default shortcut. Activating a
+row routes through the same permission review, typed parameter dialog, IPC,
+proposal validation and terminal restoration path used by Search All Commands.
+Dynamic rows carry their resolved command index and safely re-resolve context
+at activation.
+
+Verification on this working source:
+
+- `cargo fmt --all` completed; final `cargo fmt --all -- --check` remains due.
+- `cargo test --locked -p writers-ide-terminal
+  plugin_manager_is_discoverable_from_tools_and_opens_without_running_plugins
+  -- --nocapture`: 1 passed, 854 filtered.
+- `cargo test --locked -p writers-ide-terminal --test pty_smoke
+  production_pty_runs_external_plugin_and_restores_authoring_terminal
+  -- --nocapture`: 1 passed (6.12 s). It launches an individual command from
+  Plugins directly, then verifies configured Alt+G and palette routes.
+- The first unit run found a test-state issue after direct menu dispatch; the
+  test now reopens Plugin Manager before subsequent configuration steps and
+  passes. An earlier `--exact` invocation matched zero tests and is not counted.
+
+No full T4 was run. Human acceptance is pending. B67 remains partial: broader
+scoped reads, entity/outline mutations through application services, full
+transactional proposal/Undo support, B60 provider/credential brokering, and
+sandbox end-to-end verification remain open. Linux `bwrap` networking is
+restricted in the current environment. No files under the author-owned
+`plugins/character-generator/` or `ranperen/` trees are part of this change.
+
+The source changes are not yet committed or pushed. Next: finish formatting,
+strict terminal Clippy and focused diff checks; commit only terminal source,
+terminal PTY and B67 documentation files, then push this increment.

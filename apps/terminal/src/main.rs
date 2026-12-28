@@ -1610,6 +1610,7 @@ struct PluginCommandChoice {
     parameters: Vec<story_plugin_host::PluginParameter>,
     requires: Vec<String>,
     terminal_access: bool,
+    shortcuts: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -3541,6 +3542,7 @@ enum CommandAction {
     InsertMultipleStructuralNodes,
     ChooseSelectedSceneStatus,
     ConfigureManuscriptStatuses,
+    PluginCommandAt(usize),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -30270,6 +30272,7 @@ impl AppState {
                     .is_some_and(|settings| settings.enabled)
             })
             .flat_map(|plugin| {
+                let settings = host.settings(&plugin.manifest.plugin.id).cloned();
                 plugin
                     .manifest
                     .commands
@@ -30286,6 +30289,13 @@ impl AppState {
                         parameters: command.parameters.clone(),
                         requires: command.requires.clone(),
                         terminal_access: command.terminal_access,
+                        shortcuts: settings
+                            .as_ref()
+                            .and_then(|settings| {
+                                settings.command_shortcuts.get(&command.id).cloned()
+                            })
+                            .map(|shortcut| vec![shortcut])
+                            .unwrap_or_else(|| command.default_shortcuts.clone()),
                     })
             })
             .filter(|choice| {
@@ -30316,6 +30326,19 @@ impl AppState {
             scroll: 0,
         });
         self.message = "Plugin Commands · ↑/↓ select · Enter runs · Esc returns".into();
+    }
+    fn run_plugin_command_choice(
+        &mut self,
+        choice: PluginCommandChoice,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.command_palette = None;
+        self.plugin_command_choices = vec![choice.clone()];
+        self.help_panel = Some(HelpPanel {
+            title: "Plugin Commands".into(),
+            lines: vec![choice.label],
+            scroll: 0,
+        });
+        self.handle_plugin_command_picker_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
     }
     fn plugin_command_for_shortcut(&self, key: KeyEvent) -> Option<PluginCommandChoice> {
         let host = self.plugin_host.as_ref()?;
@@ -30357,6 +30380,7 @@ impl AppState {
                         parameters: command.parameters.clone(),
                         requires: command.requires.clone(),
                         terminal_access: command.terminal_access,
+                        shortcuts: shortcuts.clone(),
                     });
                 }
             }
@@ -30598,6 +30622,7 @@ impl AppState {
                 parameters,
                 requires: Vec::new(),
                 terminal_access: false,
+                shortcuts: Vec::new(),
             },
             values,
             selected: 0,
@@ -30621,6 +30646,7 @@ impl AppState {
             self.message = "Selected plugin is no longer available; rescan the list".into();
             return;
         };
+        let settings = host.settings(plugin_id).cloned().unwrap_or_default();
         let choices = plugin
             .manifest
             .commands
@@ -30637,6 +30663,11 @@ impl AppState {
                 parameters: command.parameters.clone(),
                 requires: command.requires.clone(),
                 terminal_access: command.terminal_access,
+                shortcuts: settings
+                    .command_shortcuts
+                    .get(&command.id)
+                    .map(|shortcut| vec![shortcut.clone()])
+                    .unwrap_or_else(|| command.default_shortcuts.clone()),
             })
             .collect();
         self.plugin_shortcut_dialog = Some(PluginShortcutDialog {
@@ -31381,6 +31412,28 @@ impl AppState {
                         _ => {}
                     }
                     spec
+                })
+                .collect();
+        }
+        if menu_index == PLUGIN_MENU_INDEX {
+            return self
+                .available_plugin_command_choices("")
+                .iter()
+                .enumerate()
+                .map(|(index, _)| CommandSpec {
+                    id: "plugin.dynamic-command",
+                    label: "Plugin Command",
+                    description: "Run this enabled external plugin command",
+                    category: "Plugins",
+                    default_shortcuts: &[],
+                    mnemonic: None,
+                    palette_aliases: &[],
+                    palette_prefix: None,
+                    takes_arguments: false,
+                    action: CommandAction::PluginCommandAt(index),
+                    task_group: "Plugins",
+                    menu_priority: index.saturating_add(1).min(u8::MAX as usize) as u8,
+                    advanced: false,
                 })
                 .collect();
         }
@@ -32570,6 +32623,9 @@ impl AppState {
                         self.menu = None;
                         return self.dispatch_registered_command_id(spec.id);
                     }
+                    if matches!(spec.action, CommandAction::PluginCommandAt(_)) {
+                        return self.dispatch_registered_with_args(spec.action, None);
+                    }
                     if spec.takes_arguments {
                         if spec.id == "analysis.thesaurus" {
                             self.menu = None;
@@ -32595,7 +32651,11 @@ impl AppState {
                         return Ok(());
                     }
                     self.menu = None;
-                    self.dispatch_registered_command_id(spec.id)?;
+                    if matches!(spec.action, CommandAction::PluginCommandAt(_)) {
+                        self.dispatch_registered_with_args(spec.action, None)?;
+                    } else {
+                        self.dispatch_registered_command_id(spec.id)?;
+                    }
                     return Ok(());
                 }
                 return Ok(());
@@ -32663,7 +32723,11 @@ impl AppState {
                         return Ok(());
                     }
                     self.menu = None;
-                    self.dispatch_registered_command_id(spec.id)?;
+                    if matches!(spec.action, CommandAction::PluginCommandAt(_)) {
+                        self.dispatch_registered_with_args(spec.action, None)?;
+                    } else {
+                        self.dispatch_registered_command_id(spec.id)?;
+                    }
                     return Ok(());
                 } else if let Some(index) =
                     visible_menu_category_indices(self)
@@ -37411,6 +37475,15 @@ impl AppState {
         arguments: Option<&str>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         match action {
+            CommandAction::PluginCommandAt(index) => {
+                let choice = self
+                    .available_plugin_command_choices("")
+                    .get(index)
+                    .cloned()
+                    .ok_or("plugin command is no longer available in this context")?;
+                self.menu = None;
+                self.run_plugin_command_choice(choice)?;
+            }
             CommandAction::Workspace(workspace) => {
                 let workspace = if workspace == Workspace::Cards
                     && focused_workspace(self) == Workspace::Cards
@@ -58671,11 +58744,20 @@ fn context_help_panel(state: &AppState) -> HelpPanel {
                 .to_owned(),
         );
         for command in state.menu_commands() {
-            let shortcuts = effective_command_shortcuts(state, command).join(", ");
-            lines.push(if shortcuts.is_empty() {
-                format!("{} — {}", command.label, command.description)
+            let shortcuts = if let CommandAction::PluginCommandAt(index) = command.action {
+                state
+                    .available_plugin_command_choices("")
+                    .get(index)
+                    .map(|choice| choice.shortcuts.join(", "))
+                    .unwrap_or_default()
             } else {
-                format!("{} ({shortcuts}) — {}", command.label, command.description)
+                effective_command_shortcuts(state, command).join(", ")
+            };
+            let label = displayed_command_label(state, command);
+            lines.push(if shortcuts.is_empty() {
+                format!("{} — {}", label, command.description)
+            } else {
+                format!("{} ({shortcuts}) — {}", label, command.description)
             });
         }
     } else {
@@ -61347,7 +61429,15 @@ fn menu_command_row(state: &AppState, command: CommandSpec, width: usize) -> Str
         mnemonic,
         arguments
     );
-    let mut shortcuts = effective_command_shortcuts(state, command);
+    let mut shortcuts = if let CommandAction::PluginCommandAt(index) = command.action {
+        state
+            .available_plugin_command_choices("")
+            .get(index)
+            .map(|choice| choice.shortcuts.clone())
+            .unwrap_or_default()
+    } else {
+        effective_command_shortcuts(state, command)
+    };
     if command.id == "scene.toggle-inclusion" && shortcuts.is_empty() {
         shortcuts.push("Space".into());
     }
@@ -61368,6 +61458,13 @@ fn menu_command_row(state: &AppState, command: CommandSpec, width: usize) -> Str
 }
 
 fn displayed_command_label(state: &AppState, command: CommandSpec) -> String {
+    if let CommandAction::PluginCommandAt(index) = command.action {
+        return state
+            .available_plugin_command_choices("")
+            .get(index)
+            .map(|choice| choice.label.clone())
+            .unwrap_or_else(|| "Plugin command unavailable".into());
+    }
     if let Some(pane) = state.focused_registered_pane()
         && pane.insertion_format.armed
         && let Some((label, enabled)) = match command.id {
@@ -86752,6 +86849,36 @@ reason = "Read the selected passage to count its words"
             state.message
         );
         assert!(visible_menu_category_indices(&state).contains(&PLUGIN_MENU_INDEX));
+        state.workspace = Workspace::Analytics;
+        state.open_menu_category(PLUGIN_MENU_INDEX);
+        let plugin_menu = state.menu_visible_entries();
+        assert_eq!(plugin_menu.len(), 2);
+        assert_eq!(
+            displayed_command_label(&state, plugin_menu[0]),
+            "Example Words · Plugin Information"
+        );
+        assert_eq!(
+            displayed_command_label(&state, plugin_menu[1]),
+            "Example Words · Greet"
+        );
+        assert!(menu_command_row(&state, plugin_menu[1], 56).contains("Alt+G"));
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .title
+                .starts_with("Plugin Parameters")
+        );
+        assert!(state.plugin_parameter_dialog.is_some());
+        state.plugin_parameter_dialog = None;
+        state.open_plugin_manager();
         state
             .handle_plugin_manager_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
             .unwrap();
