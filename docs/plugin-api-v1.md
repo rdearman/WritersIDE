@@ -9,8 +9,12 @@ Commands without project capabilities run through the bounded IPC host. The
 only captured project/buffer identity, revisions and cursor byte offset,
 previews one matching insertion proposal, rechecks its target, and applies it
 through the ordinary undoable editor insertion path. Other capability-scoped
-context, other transactional proposals, dynamic per-command menu registration
-and configurable plugin shortcuts remain incomplete.
+context and transactional proposals remain incomplete. Per-command
+configurable shortcuts are available through Plugin Manager → Shortcuts and
+are dispatched after existing WIDE bindings, with conflict checks against
+static and contextual commands. Dynamic per-command menu and command-palette
+registration remain incomplete; the flat Plugins menu and command palette
+still expose the context-filtered command picker.
 
 ## Process boundary
 
@@ -91,8 +95,10 @@ host must reject the batch rather than partially apply it.
 Command labels, parameters and configuration schemas are declared in the
 manifest. WIDE owns author-facing parameter/configuration dialogues, menu and
 command-palette presentation, configurable shortcuts, focus restoration and
-terminal mode restoration. Plugin output is data, never terminal control
-sequences. A failed, timed-out or cancelled invocation must leave project
+terminal mode restoration. Shortcut overrides are persisted per plugin and
+command; Backspace removes an override and restores the manifest default.
+Plugin output is data, never terminal control sequences. A failed, timed-out
+or cancelled invocation must leave project
 state unchanged, restore the terminal, return to the originating pane and
 report a concise diagnostic. Standard output is reserved for the protocol.
 

@@ -1,5 +1,22 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 plugin shortcut increment — 28 December 2026
+
+Plugin Manager now has a per-command shortcut editor. The author selects a
+declared command, enters a modifier shortcut, and can clear the override with
+Backspace to return to the manifest default. Invalid or conflicting shortcuts
+are rejected; WIDE's existing registered/contextual bindings have priority.
+Overrides persist in the host settings file and are resolved only for enabled
+commands applicable to the focused workspace. This does not yet add individual
+plugin commands to menus or palette results.
+
+Verification: host tests 16/16; the Plugin Manager test covers stored override,
+manifest default and resolution, and confirms a conflicting Ctrl+S is rejected;
+strict Clippy for `story-plugin-host` and `writers-ide-terminal`, plus
+`cargo fmt --check`, pass. This is targeted automated verification only; no
+human acceptance or full T4 is claimed. Author-owned plugin work and generated
+Python bytecode remain unstaged.
+
 ## Version 1.0 scope and latest importer increment
 
 The author reinstated the original B01–B66 requirements as the v1.0 objective

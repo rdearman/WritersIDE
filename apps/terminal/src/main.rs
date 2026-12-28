@@ -873,6 +873,7 @@ struct AppState {
     plugin_permission_review: Option<PluginPermissionReview>,
     plugin_command_choices: Vec<PluginCommandChoice>,
     plugin_parameter_dialog: Option<PluginParameterDialog>,
+    plugin_shortcut_dialog: Option<PluginShortcutDialog>,
     plugin_proposal_preview: Option<PluginProposalPreview>,
     pending_plugin_run: Option<PendingPluginInvocation>,
 }
@@ -1653,6 +1654,14 @@ struct PluginParameterDialog {
     selected: usize,
     edit_buffer: Option<String>,
     configure: bool,
+}
+
+#[derive(Clone, Debug)]
+struct PluginShortcutDialog {
+    plugin_id: String,
+    choices: Vec<PluginCommandChoice>,
+    selected: usize,
+    capturing: bool,
 }
 
 const COMPILE_CONFIGURATION_PRESETS: &[(&str, &str)] = &[
@@ -12158,6 +12167,7 @@ impl AppState {
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings,
@@ -30220,7 +30230,7 @@ impl AppState {
             scroll: 0,
         });
         self.plugin_permission_review = None;
-        self.message = "Plugin Manager · ↑/↓ select · Enter review/disable · C configure · R rescan · Esc close".into();
+        self.message = "Plugin Manager · ↑/↓ select · Enter review/disable · C configure · S shortcuts · R rescan · Esc close".into();
     }
     fn open_plugin_command_picker(&mut self) {
         self.plugin_command_choices.clear();
@@ -30270,6 +30280,52 @@ impl AppState {
             scroll: 0,
         });
         self.message = "Plugin Commands · ↑/↓ select · Enter runs · Esc returns".into();
+    }
+    fn plugin_command_for_shortcut(&self, key: KeyEvent) -> Option<PluginCommandChoice> {
+        let host = self.plugin_host.as_ref()?;
+        let context = match focused_workspace(self) {
+            Workspace::Editor => "manuscript",
+            Workspace::Outline | Workspace::Cards => "outline",
+            Workspace::Characters | Workspace::CharacterReference => "characters",
+            Workspace::Research | Workspace::Reading => "research",
+            _ => "project",
+        };
+        for plugin in host.plugins() {
+            let Some(settings) = host.settings(&plugin.manifest.plugin.id) else {
+                continue;
+            };
+            if !settings.enabled {
+                continue;
+            }
+            for command in &plugin.manifest.commands {
+                if !command.contexts.is_empty()
+                    && !command.contexts.iter().any(|allowed| allowed == context)
+                {
+                    continue;
+                }
+                let shortcuts = settings
+                    .command_shortcuts
+                    .get(&command.id)
+                    .map(|shortcut| vec![shortcut.clone()])
+                    .unwrap_or_else(|| command.default_shortcuts.clone());
+                if shortcuts.iter().any(|shortcut| {
+                    parse_shortcut(shortcut).is_ok_and(|event| {
+                        same_keycode(event.code, key.code) && event.modifiers == key.modifiers
+                    })
+                }) {
+                    return Some(PluginCommandChoice {
+                        plugin_id: plugin.manifest.plugin.id.clone(),
+                        command_id: command.id.clone(),
+                        label: format!("{} · {}", plugin.manifest.plugin.name, command.label),
+                        context: context.into(),
+                        parameters: command.parameters.clone(),
+                        requires: command.requires.clone(),
+                        terminal_access: command.terminal_access,
+                    });
+                }
+            }
+        }
+        None
     }
     fn handle_plugin_command_picker_key(
         &mut self,
@@ -30509,6 +30565,221 @@ impl AppState {
             configure: true,
         });
         self.refresh_plugin_parameter_panel();
+    }
+    fn open_plugin_shortcuts(&mut self, plugin_id: &str) {
+        let Some(host) = self.plugin_host.as_ref() else {
+            self.message = self
+                .plugin_host_error
+                .clone()
+                .unwrap_or_else(|| "Plugin host is unavailable".into());
+            return;
+        };
+        let Some(plugin) = host
+            .plugins()
+            .find(|plugin| plugin.manifest.plugin.id == plugin_id)
+        else {
+            self.message = "Selected plugin is no longer available; rescan the list".into();
+            return;
+        };
+        let choices = plugin
+            .manifest
+            .commands
+            .iter()
+            .map(|command| PluginCommandChoice {
+                plugin_id: plugin_id.to_owned(),
+                command_id: command.id.clone(),
+                label: command.label.clone(),
+                context: command
+                    .contexts
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "project".into()),
+                parameters: command.parameters.clone(),
+                requires: command.requires.clone(),
+                terminal_access: command.terminal_access,
+            })
+            .collect();
+        self.plugin_shortcut_dialog = Some(PluginShortcutDialog {
+            plugin_id: plugin_id.to_owned(),
+            choices,
+            selected: 0,
+            capturing: false,
+        });
+        self.refresh_plugin_shortcut_panel();
+    }
+    fn refresh_plugin_shortcut_panel(&mut self) {
+        let Some(dialog) = self.plugin_shortcut_dialog.as_ref() else {
+            return;
+        };
+        let shortcuts = self
+            .plugin_host
+            .as_ref()
+            .and_then(|host| host.settings(&dialog.plugin_id));
+        let lines = dialog
+            .choices
+            .iter()
+            .map(|choice| {
+                let shortcut = shortcuts
+                    .and_then(|settings| settings.command_shortcuts.get(&choice.command_id))
+                    .cloned()
+                    .or_else(|| {
+                        self.plugin_host
+                            .as_ref()
+                            .and_then(|host| {
+                                host.plugins()
+                                    .find(|plugin| plugin.manifest.plugin.id == dialog.plugin_id)
+                            })
+                            .and_then(|plugin| {
+                                plugin
+                                    .manifest
+                                    .commands
+                                    .iter()
+                                    .find(|command| command.id == choice.command_id)
+                            })
+                            .and_then(|command| command.default_shortcuts.first().cloned())
+                    })
+                    .unwrap_or_else(|| "(unbound)".into());
+                format!("{} · {}", choice.label, shortcut)
+            })
+            .collect();
+        if let Some(panel) = self.help_panel.as_mut() {
+            panel.title = "Plugin Shortcuts".into();
+            panel.lines = lines;
+            panel.scroll = dialog.selected;
+        }
+        self.message = if dialog.capturing {
+            "Press a shortcut with Ctrl, Alt or Shift · Esc cancels · Backspace clears".into()
+        } else {
+            "Plugin Shortcuts · ↑/↓ select · Enter records shortcut · Backspace clears · Esc returns".into()
+        };
+    }
+    fn plugin_shortcut_conflict(
+        &self,
+        plugin_id: &str,
+        command_id: &str,
+        event: KeyEvent,
+    ) -> Option<String> {
+        if is_reserved_command_shortcut(event) {
+            return Some("that key is reserved by the application".into());
+        }
+        if self.command_bindings.iter().any(|(bound, _)| {
+            same_keycode(bound.code, event.code) && bound.modifiers == event.modifiers
+        }) {
+            return Some("that key is already assigned in the keybinding manager".into());
+        }
+        if self.context_command_bindings.iter().any(|binding| {
+            binding.sequence.first().is_some_and(|bound| {
+                same_keycode(bound.code, event.code) && bound.modifiers == event.modifiers
+            })
+        }) {
+            return Some("that key is already assigned in a contextual keybinding".into());
+        }
+        if let Some(command) = command_for_effective_shortcut(self, event) {
+            return Some(format!("that key is already used by {}", command.label));
+        }
+        let host = self.plugin_host.as_ref()?;
+        for plugin in host.plugins() {
+            if !host
+                .settings(&plugin.manifest.plugin.id)
+                .is_some_and(|settings| settings.enabled)
+            {
+                continue;
+            }
+            for command in &plugin.manifest.commands {
+                if plugin.manifest.plugin.id == plugin_id && command.id == command_id {
+                    continue;
+                }
+                let shortcut = host
+                    .settings(&plugin.manifest.plugin.id)
+                    .and_then(|settings| settings.command_shortcuts.get(&command.id).cloned())
+                    .or_else(|| command.default_shortcuts.first().cloned());
+                if shortcut.is_some_and(|shortcut| {
+                    parse_shortcut(&shortcut).is_ok_and(|other| {
+                        same_keycode(other.code, event.code) && other.modifiers == event.modifiers
+                    })
+                }) {
+                    return Some(format!(
+                        "that key is already used by {} · {}",
+                        plugin.manifest.plugin.name, command.label
+                    ));
+                }
+            }
+        }
+        None
+    }
+    fn handle_plugin_shortcut_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(mut dialog) = self.plugin_shortcut_dialog.take() else {
+            return Ok(());
+        };
+        if dialog.capturing {
+            let mut feedback = None;
+            if key.code == KeyCode::Esc {
+                dialog.capturing = false;
+            } else if key.code == KeyCode::Backspace {
+                if let Some(choice) = dialog.choices.get(dialog.selected) {
+                    self.plugin_host
+                        .as_mut()
+                        .ok_or("Plugin host became unavailable")?
+                        .set_command_shortcut(&dialog.plugin_id, &choice.command_id, None)?;
+                }
+                dialog.capturing = false;
+            } else if key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT)
+            {
+                let choice = dialog
+                    .choices
+                    .get(dialog.selected)
+                    .ok_or("plugin shortcut selection is invalid")?;
+                if let Some(reason) =
+                    self.plugin_shortcut_conflict(&dialog.plugin_id, &choice.command_id, key)
+                {
+                    feedback = Some(format!("Shortcut not saved: {reason}"));
+                } else {
+                    let shortcut = format_key_event(key);
+                    self.plugin_host
+                        .as_mut()
+                        .ok_or("Plugin host became unavailable")?
+                        .set_command_shortcut(
+                            &dialog.plugin_id,
+                            &choice.command_id,
+                            Some(shortcut),
+                        )?;
+                    dialog.capturing = false;
+                }
+            }
+            self.plugin_shortcut_dialog = Some(dialog);
+            self.refresh_plugin_shortcut_panel();
+            if let Some(message) = feedback {
+                self.message = message;
+            }
+            return Ok(());
+        }
+        match key.code {
+            KeyCode::Esc => {
+                self.plugin_shortcut_dialog = None;
+                self.open_plugin_manager();
+            }
+            KeyCode::Up => dialog.selected = dialog.selected.saturating_sub(1),
+            KeyCode::Down if !dialog.choices.is_empty() => {
+                dialog.selected = (dialog.selected + 1).min(dialog.choices.len() - 1)
+            }
+            KeyCode::Enter if !dialog.choices.is_empty() => dialog.capturing = true,
+            KeyCode::Backspace if !dialog.choices.is_empty() => {
+                let choice = &dialog.choices[dialog.selected];
+                self.plugin_host
+                    .as_mut()
+                    .ok_or("Plugin host became unavailable")?
+                    .set_command_shortcut(&dialog.plugin_id, &choice.command_id, None)?;
+            }
+            _ => {}
+        }
+        self.plugin_shortcut_dialog = Some(dialog);
+        self.refresh_plugin_shortcut_panel();
+        Ok(())
     }
     fn start_plugin_command(
         &mut self,
@@ -30919,6 +31190,17 @@ impl AppState {
                     .map(|plugin| plugin.manifest.plugin.id.clone());
                 if let Some(plugin_id) = plugin_id {
                     self.open_plugin_configuration(&plugin_id);
+                }
+            }
+            KeyCode::Char('s' | 'S') if plugin_count > 0 => {
+                let selected = self.help_panel.as_ref().map_or(0, |panel| panel.scroll);
+                let plugin_id = self
+                    .plugin_host
+                    .as_ref()
+                    .and_then(|host| host.plugins().nth(selected))
+                    .map(|plugin| plugin.manifest.plugin.id.clone());
+                if let Some(plugin_id) = plugin_id {
+                    self.open_plugin_shortcuts(&plugin_id);
                 }
             }
             KeyCode::Enter | KeyCode::Char(' ') if plugin_count > 0 => {
@@ -74299,6 +74581,20 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
+    if !field_clipboard_key
+        && s.help_panel.is_none()
+        && s.menu.is_none()
+        && let Some(choice) = s.plugin_command_for_shortcut(k)
+    {
+        s.plugin_command_choices = vec![choice];
+        s.help_panel = Some(HelpPanel {
+            title: "Plugin Commands".into(),
+            lines: vec![s.plugin_command_choices[0].label.clone()],
+            scroll: 0,
+        });
+        s.handle_plugin_command_picker_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))?;
+        return Ok(false);
+    }
     if s.help_panel.is_some() && !tutorial_has_focus {
         let panel_title = s.help_panel.as_ref().map(|panel| panel.title.as_str());
         if panel_title.is_some_and(|title| {
@@ -74313,6 +74609,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         if panel_title == Some("Plugin Proposed Change") {
             s.handle_plugin_proposal_preview_key(k)?;
+            return Ok(false);
+        }
+        if panel_title == Some("Plugin Shortcuts") {
+            s.handle_plugin_shortcut_key(k)?;
             return Ok(false);
         }
         if panel_title.is_some_and(|title| {
@@ -86226,6 +86526,7 @@ contexts = ["project"]
 id = "greet"
 label = "Greet"
 contexts = ["project"]
+default_shortcuts = ["Alt+G"]
 
 [[commands.parameters]]
 id = "name"
@@ -86378,6 +86679,37 @@ reason = "Read the selected passage to count its words"
                 .unwrap()
                 .configuration["locale"],
             "fr-FR"
+        );
+        state.open_plugin_shortcuts("example.words");
+        state
+            .handle_plugin_shortcut_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_plugin_shortcut_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_plugin_shortcut_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL))
+            .unwrap();
+        assert!(state.message.contains("reserved"));
+        state
+            .handle_plugin_shortcut_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::ALT))
+            .unwrap();
+        assert_eq!(
+            state
+                .plugin_host
+                .as_ref()
+                .unwrap()
+                .settings("example.words")
+                .unwrap()
+                .command_shortcuts["about"],
+            "Alt+K"
+        );
+        assert_eq!(
+            state
+                .plugin_command_for_shortcut(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::ALT,))
+                .unwrap()
+                .command_id,
+            "about"
         );
         state.open_plugin_command_picker();
         assert_eq!(state.help_panel.as_ref().unwrap().title, "Plugin Commands");
@@ -95329,6 +95661,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -108925,6 +109258,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -109095,6 +109429,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -109385,6 +109720,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -109559,6 +109895,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -109888,6 +110225,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -110062,6 +110400,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -112412,6 +112751,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -112803,6 +113143,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -117436,6 +117777,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -117620,6 +117962,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
@@ -117856,6 +118199,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),

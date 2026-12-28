@@ -164,6 +164,8 @@ pub struct PluginSettings {
     pub reviewed_manifest_fingerprint: String,
     #[serde(default = "empty_object")]
     pub configuration: serde_json::Value,
+    #[serde(default)]
+    pub command_shortcuts: BTreeMap<String, String>,
 }
 
 impl Default for PluginSettings {
@@ -174,6 +176,7 @@ impl Default for PluginSettings {
             grants: BTreeSet::new(),
             reviewed_manifest_fingerprint: String::new(),
             configuration: empty_object(),
+            command_shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -429,6 +432,45 @@ impl PluginHost {
                 .entry(plugin_id.into())
                 .or_default()
                 .configuration = configuration;
+        })
+    }
+
+    pub fn set_command_shortcut(
+        &mut self,
+        plugin_id: &str,
+        command_id: &str,
+        shortcut: Option<String>,
+    ) -> Result<(), PluginError> {
+        let plugin = self.plugin(plugin_id)?;
+        if !plugin
+            .manifest
+            .commands
+            .iter()
+            .any(|command| command.id == command_id)
+        {
+            return Err(PluginError::Manifest(format!(
+                "unknown command '{command_id}' for plugin '{plugin_id}'"
+            )));
+        }
+        if shortcut.as_ref().is_some_and(|shortcut| {
+            shortcut.is_empty() || shortcut.len() > 64 || shortcut.chars().any(char::is_control)
+        }) {
+            return Err(PluginError::Protocol(
+                "plugin shortcut must be a non-empty printable key description".into(),
+            ));
+        }
+        self.update_state(|state| {
+            let settings = state.plugins.entry(plugin_id.into()).or_default();
+            match shortcut {
+                Some(shortcut) => {
+                    settings
+                        .command_shortcuts
+                        .insert(command_id.to_owned(), shortcut);
+                }
+                None => {
+                    settings.command_shortcuts.remove(command_id);
+                }
+            }
         })
     }
 
@@ -1981,6 +2023,8 @@ reason = "Insert author-approved generated text"
         .unwrap();
         host.set_configuration(&plugin_id, serde_json::json!({"locale":"en-GB"}))
             .unwrap();
+        host.set_command_shortcut(&plugin_id, &command_id, Some("Alt+W".into()))
+            .unwrap();
         let execution = host
             .invoke(
                 &plugin_id,
@@ -2018,6 +2062,10 @@ reason = "Insert author-approved generated text"
         assert_eq!(
             reopened.settings(&plugin_id).unwrap().configuration["locale"],
             "en-GB"
+        );
+        assert_eq!(
+            reopened.settings(&plugin_id).unwrap().command_shortcuts[&command_id],
+            "Alt+W"
         );
     }
 
