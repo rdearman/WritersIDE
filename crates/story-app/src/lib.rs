@@ -1832,6 +1832,15 @@ impl WriterApp {
     pub fn project_has_unsaved_changes_including_files(&self) -> Result<bool> {
         Ok(self.store.project_has_unsaved_changes_including_files()?)
     }
+    /// Inspect project save divergence from a separate read-only connection.
+    ///
+    /// This is intended for a background close/open preflight so filesystem or
+    /// SQLite latency cannot block the interactive authoring loop. It never
+    /// migrates, recovers or writes the inspected project.
+    pub fn inspect_project_unsaved_changes_read_only(root: impl AsRef<Path>) -> Result<bool> {
+        let store = ProjectStore::open_read_only_for_inspection(root)?;
+        Ok(store.project_has_unsaved_changes_including_files()?)
+    }
     pub fn project_has_external_file_divergence(&self) -> Result<bool> {
         Ok(self.store.project_has_external_file_divergence()?)
     }

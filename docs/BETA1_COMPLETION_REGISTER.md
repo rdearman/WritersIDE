@@ -1,5 +1,33 @@
 # Beta 1 completion register
 
+## P0 close/backup preflight correction — 28 December 2026
+
+The previously reproduced `File → Close Project` freeze occurred before the
+backup worker started: `project_replacement_requires_confirmation()` performed
+the full explicit-save/database and project-file divergence scan synchronously
+on the terminal event loop. The PTY failure log
+`/tmp/wide-backup-close-focused.log` records the terminal in Linux `D` state at
+`jbd2_log_wait_commit`; the dispatched Enter had no handled event. This is
+application-level blocking exposed by an underlying kernel journal I/O wait.
+
+Close preflight now opens a separate query-only SQLite connection and performs
+the integrity/divergence inspection on a worker. The authoring loop remains
+responsive with a visible pending state; Escape cancels the close decision and
+Ctrl+Q is an explicit no-save exit route. If inspection fails, WIDE offers an
+explicit close-without-writing choice or Cancel. It does not overwrite backups
+or bypass the normal verification path after a successful check. A worker
+already inside an uninterruptible kernel I/O wait cannot itself be cancelled;
+the user-facing event loop and explicit exit route no longer depend on its
+completion. This is an application safeguard, not a fix for host storage.
+
+Focused verification on the current working source: storage read-only
+inspection test 1/1; terminal `project_close` unit/PTY group 3/3; delayed
+preflight Ctrl+Q production PTY 1/1; failed backup Close/Cancel/explicit
+override production PTY 1/1; formatting, Python syntax and strict Clippy for
+storage, app and terminal all-targets pass. The exact 37-case critical gate
+and full T4 have not yet been rerun on this change. Human UAT of the P0 path
+remains required.
+
 ## Alpha 209 continuation — 28 December 2026
 
 The external text workflows, tmux OSC 52 passthrough, and backup-close PTY

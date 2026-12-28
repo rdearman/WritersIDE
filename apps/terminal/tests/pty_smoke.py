@@ -308,6 +308,7 @@ def main():
     backup_exit = modes == ["backup-exit"]
     backup_close = modes == ["backup-close"]
     backup_close_failure = modes == ["backup-close-failure"]
+    backup_preflight_exit = modes == ["backup-preflight-exit"]
     backup_close_cancel_pending = modes == ["backup-close-cancel-pending"]
     backup_exit_failure = modes in (["backup-exit-failure"], ["backup-exit-stalled"])
     backup_exit_stalled = modes == ["backup-exit-stalled"]
@@ -718,6 +719,7 @@ def main():
         or desktop_paste
         or empty_scene_associations
         or backup_close_failure
+        or backup_preflight_exit
         or backup_close_cancel_pending
         or backup_exit_failure
     ):
@@ -775,6 +777,9 @@ def main():
         environment["WIDE_TEST_BACKUP_TRANSITION_TIMEOUT_MS"] = "50"
     if backup_close_failure:
         environment["WIDE_TEST_MENU_TRACE"] = backup_menu_trace
+        environment["WIDE_TEST_CLOSE_PREFLIGHT_DELAY_MS"] = "700"
+    if backup_preflight_exit:
+        environment["WIDE_TEST_CLOSE_PREFLIGHT_DELAY_MS"] = "15000"
     if backup_close_cancel_pending:
         environment["WIDE_TEST_CLOSE_START_SCREEN_DELAY_MS"] = "3000"
     render_trace = os.path.join(isolated_home, "render-latency.json")
@@ -9098,6 +9103,36 @@ def main():
             print("PTY project-close backup passed: File > Close Project completes a verified archive before returning to the start screen.")
             return
 
+        if backup_preflight_exit:
+            if not wait_for_screen_fragments((b"Current Scene",), timeout=15.0):
+                raise AssertionError("the backup preflight exit project did not open")
+            os.write(master, b"\x1b[21~")
+            select_visible_menu_item("Close Project")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Checking project state",),
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "close preflight did not render its responsive exit route; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; child: " + child_process_state()
+                )
+            os.write(master, b"\x11")
+            deadline = time.monotonic() + 3.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < deadline:
+                read_for(0.05)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError(
+                    "Ctrl+Q could not exit during the delayed read-only close preflight; child: "
+                    + child_process_state()
+                )
+            print("PTY close-preflight exit passed: Ctrl+Q exits without further project writes while read-only integrity inspection is delayed.")
+            return
+
         if backup_close_failure:
             if not wait_for_screen_fragments((b"Current Scene",), timeout=15.0):
                 raise AssertionError(
@@ -9109,6 +9144,28 @@ def main():
             os.write(master, b"\x1b[21~")  # File menu
             select_visible_menu_item("Close Project")
             menu_before_close = terminal_snapshot(output, screen_rows, screen_columns)
+            os.write(master, b"\r")
+            check_start = len(output)
+            if not wait_for_screen_fragments(
+                (b"Checking project state",), check_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "project close did not remain visibly responsive during its background state check; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; child: " + child_process_state()
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments(
+                (b"Project close cancelled", b"Current Scene"), timeout=3.0
+            ):
+                raise AssertionError("Escape did not cancel the background close check")
+            # Let the cancelled read-only worker finish before starting another
+            # check; cancellation must not create overlapping filesystem reads.
+            read_for(1.5)
+            os.write(master, b"\x1b[21~")
+            if not wait_for_screen_fragments((b"Close Project",), timeout=3.0):
+                raise AssertionError("File menu did not reopen after preflight cancellation")
+            select_visible_menu_item("Close Project")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(failure_choice, timeout=5.0):
                 raise AssertionError(
@@ -9129,6 +9186,8 @@ def main():
                         if os.path.exists(backup_key_trace)
                         else "no backup transition or choice key recorded"
                     )
+                    + "; child state: "
+                    + child_process_state()
                 )
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments(

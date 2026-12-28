@@ -2681,6 +2681,45 @@ impl ProjectStore {
         Ok(store)
     }
 
+    /// Open a non-mutating project view for background integrity inspection.
+    ///
+    /// This deliberately skips project locks, recovery, migrations and the
+    /// write-oriented connection configuration used by [`ProjectStore::open`].
+    /// It can therefore inspect a live project without changing it or
+    /// competing with the author's existing writer. The returned store is
+    /// query-only and must not be used for normal project operations.
+    pub fn open_read_only_for_inspection(root: impl AsRef<Path>) -> Result<Self> {
+        let root = root.as_ref().canonicalize()?;
+        for name in ["project.toml", "story.db"] {
+            let metadata = fs::symlink_metadata(root.join(name))?;
+            if !metadata.is_file() || metadata.file_type().is_symlink() {
+                return Err(StorageError::Config(format!(
+                    "{name} must be a regular project file"
+                )));
+            }
+        }
+        let conn = Connection::open_with_flags(
+            root.join("story.db"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(1))?;
+        conn.pragma_update(None, "query_only", "ON")?;
+        let observed_database_version =
+            conn.query_row("PRAGMA data_version", [], |row| row.get(0))?;
+        let observed_database_identity = project_database_identity(&root)?;
+        Ok(Self {
+            root,
+            conn,
+            _project_lock: None,
+            pre_upgrade_backup: None,
+            instance_id: Uuid::new_v4(),
+            explicit_revision: std::cell::Cell::new(None),
+            explicit_file_divergence: std::cell::Cell::new(None),
+            observed_database_version,
+            observed_database_identity,
+        })
+    }
+
     fn open_without_git_restore_recovery(root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref();
         for name in ["project.toml", "story.db"] {

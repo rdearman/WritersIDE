@@ -1118,4 +1118,31 @@ mod tests {
         store.discard_project_changes().unwrap();
         assert!(store.list_snapshots(scene).unwrap().is_empty());
     }
+
+    #[test]
+    fn read_only_inspection_detects_project_changes_without_taking_writer_lock() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("project");
+        let mut writer = ProjectStore::create(&root, "Inspection").unwrap();
+        writer.save_project_state().unwrap();
+
+        let clean = ProjectStore::open_read_only_for_inspection(&root).unwrap();
+        assert!(!clean.project_has_unsaved_changes_including_files().unwrap());
+        assert!(
+            clean
+                .conn
+                .execute("UPDATE project SET title='forbidden' WHERE singleton=1", [])
+                .is_err()
+        );
+        drop(clean);
+
+        writer.create_unplaced_scene("Unsaved scene").unwrap();
+        let changed = ProjectStore::open_read_only_for_inspection(&root).unwrap();
+        assert!(
+            changed
+                .project_has_unsaved_changes_including_files()
+                .unwrap()
+        );
+        assert_eq!(writer.get_project().unwrap().title, "Inspection");
+    }
 }

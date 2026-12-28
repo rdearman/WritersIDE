@@ -1,5 +1,39 @@
 # Beta 1 development handover — 22 December 2026
 
+## Active P0 close/backup follow-up — 28 December 2026
+
+The close/backup hang is traced to the synchronous project divergence
+preflight invoked directly by `File → Close Project`, before backup worker
+startup. `/tmp/wide-backup-close-focused.log` captured Enter dispatched but
+not handled and the terminal process in Linux `D` state at
+`jbd2_log_wait_commit`. The current implementation performs that read-only
+scan on a separate query-only SQLite connection in a background worker. WIDE
+shows the pending state, accepts Escape to cancel the close decision, and
+accepts Ctrl+Q as an explicit no-save exit while inspection is pending.
+Inspection errors provide explicit close-without-further-writes or cancel
+choices. A successful check continues through the existing verified-backup
+route.
+
+Focused evidence on the uncommitted source: storage inspection regression
+1/1; terminal `project_close` group 3/3; delayed preflight and explicit-exit
+PTY 1/1; failed-backup Close/Cancel/Close Anyway PTY 1/1. Formatting, Python
+syntax, scoped diff checks and strict Clippy for `story-storage`, `story-app`
+and `writers-ide-terminal` all-targets pass. The delayed-preflight journey is
+added to `tools/test_critical_regressions.sh`. The exact full critical gate and
+T4 remain outstanding on this source; no human acceptance is claimed.
+
+Residual risk: WIDE cannot cancel an operation already in an uninterruptible
+kernel filesystem wait. The author-facing event loop and explicit exit path
+no longer wait for this read-only preflight worker. This is not a host storage
+repair; normal Save or required backup preparation may still depend on host
+I/O completing. Retest on the affected storage setup.
+
+The current package remains Alpha 209 at
+`test-builds/alpha-uat-209-6aff23a`; it does not contain this correction.
+After commit/push, run the critical gate and package the exact checkpoint.
+Continue remaining retained Beta 1 work after that checkpoint; human UAT is
+not a development blocker.
+
 ## Alpha 209 continuation — 28 December 2026
 
 Latest pushed commit: `027b576b` (`test(terminal): retain backup close

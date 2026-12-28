@@ -745,6 +745,7 @@ struct AppState {
     session_revision: Option<Option<String>>,
     scratch_guard: Option<tempfile::TempDir>,
     pending_close_start_screen: Option<PendingCloseStartScreen>,
+    pending_project_close_check: Option<PendingProjectCloseCheck>,
     scenes: Vec<SceneRow>,
     removed_scene_rows: Vec<SceneRow>,
     scene_move_target: Option<SceneId>,
@@ -870,6 +871,12 @@ struct PendingCloseStartScreen {
     discarded_stage: Option<PathBuf>,
     started: Instant,
     cancelled: Arc<std::sync::atomic::AtomicBool>,
+}
+
+struct PendingProjectCloseCheck {
+    receiver: mpsc::Receiver<Result<bool, String>>,
+    cancelled: bool,
+    started: Instant,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -11931,6 +11938,7 @@ impl AppState {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -36746,14 +36754,129 @@ impl AppState {
                 "Finish or save the active writing challenge before closing this project".into();
             return Ok(());
         }
-        let requires_confirmation = diagnostics::observe("project-close-preflight", || {
-            self.project_replacement_requires_confirmation()
-        })?;
-        if requires_confirmation {
+        if self.pending_project_close_check.is_some() {
+            self.message =
+                "Project state inspection is still running; the project remains open".into();
+            return Ok(());
+        }
+        // Unsaved editor buffers and temporary-project state are already known
+        // in memory. Ask immediately in those cases; the filesystem and
+        // SQLite integrity check runs separately so slow storage cannot freeze
+        // keyboard input or strand the author in the close command.
+        if self.editor.has_dirty_buffers()
+            || (self.temporary_project && self.scratch_guard.is_none())
+        {
             self.show_project_close_confirmation();
             return Ok(());
         }
-        self.request_project_close_after_confirmation()
+        self.start_project_close_check()
+    }
+
+    fn start_project_close_check(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let root = self.app.project_root().to_path_buf();
+        let (sender, receiver) = mpsc::channel();
+        let started = Instant::now();
+        thread::Builder::new()
+            .name("wide-project-close-inspection".into())
+            .spawn(move || {
+                #[cfg(debug_assertions)]
+                if let Ok(delay) = env::var("WIDE_TEST_CLOSE_PREFLIGHT_DELAY_MS")
+                    && let Ok(delay) = delay.parse::<u64>()
+                {
+                    thread::sleep(Duration::from_millis(delay));
+                }
+                let result = WriterApp::inspect_project_unsaved_changes_read_only(root)
+                    .map_err(|error| error.to_string());
+                let _ = sender.send(result);
+            })?;
+        self.pending_project_close_check = Some(PendingProjectCloseCheck {
+            receiver,
+            cancelled: false,
+            started,
+        });
+        self.mode = Some('p');
+        self.prompt = "Checking project state · Esc cancels · Ctrl+Q exits".into();
+        self.message =
+            "Checking saved files and project state without blocking the authoring workspace"
+                .into();
+        Ok(())
+    }
+
+    fn poll_pending_project_close_check(&mut self) -> bool {
+        let completion = self
+            .pending_project_close_check
+            .as_ref()
+            .map(|pending| (pending.cancelled, pending.receiver.try_recv()));
+        match completion {
+            Some((cancelled, Ok(result))) => {
+                let pending = self.pending_project_close_check.take();
+                if cancelled {
+                    return false;
+                }
+                if let Some(pending) = pending {
+                    trace_backup_transition(
+                        "project-close-preflight-finished",
+                        self,
+                        Some(pending.started.elapsed()),
+                    );
+                }
+                self.mode = None;
+                self.prompt.clear();
+                match result {
+                    Ok(true) => self.show_project_close_confirmation(),
+                    Ok(false) => {
+                        if let Err(error) = self.request_project_close_after_confirmation() {
+                            self.message = format!("Project remains open: {error}");
+                        }
+                    }
+                    Err(error) => {
+                        self.mode = Some('e');
+                        self.prompt = "X Close without save · Esc cancels · Ctrl+Q exits".into();
+                        self.message = format!(
+                            "Project state could not be checked safely; no project data were changed: {error}"
+                        );
+                    }
+                }
+                true
+            }
+            Some((true, Err(mpsc::TryRecvError::Empty))) => false,
+            Some((true, Err(mpsc::TryRecvError::Disconnected))) => {
+                self.pending_project_close_check = None;
+                false
+            }
+            Some((false, Err(mpsc::TryRecvError::Disconnected))) => {
+                self.pending_project_close_check = None;
+                self.mode = Some('e');
+                self.prompt = "X Close without save · Esc cancels · Ctrl+Q exits".into();
+                self.message =
+                    "Project state inspection ended unexpectedly; the project remains open".into();
+                true
+            }
+            Some((false, Err(mpsc::TryRecvError::Empty))) | None => false,
+        }
+    }
+
+    fn cancel_project_close_check(&mut self) {
+        if let Some(pending) = self.pending_project_close_check.as_mut() {
+            pending.cancelled = true;
+        }
+        self.mode = None;
+        self.prompt.clear();
+        self.message = "Project close cancelled; the current project remains open".into();
+    }
+
+    fn exit_during_project_close_check(&mut self) {
+        if let Some(pending) = self.pending_project_close_check.as_mut() {
+            pending.cancelled = true;
+        }
+        // This is an explicit user-selected exit path. Do not checkpoint or
+        // run more project I/O after the user has asked to leave a storage
+        // operation that may itself be blocked by the operating system.
+        self.abandon_unsaved_project_changes = true;
+        self.quit_requested = true;
+        self.message =
+            "Exiting without saving by explicit choice; existing project files are preserved"
+                .into();
     }
     fn request_project_close_after_confirmation(
         &mut self,
@@ -49877,6 +50000,9 @@ fn run(
     let mut mouse_capture_enabled = false;
     loop {
         let initial_message = s.message.clone();
+        if s.poll_pending_project_close_check() {
+            needs_redraw = true;
+        }
         if s.poll_pending_close_start_screen() {
             needs_redraw = true;
         }
@@ -50122,9 +50248,13 @@ fn run(
             let transition = transition_backup_due
                 .then_some(pending_backup_transition)
                 .flatten();
+            if transition.is_some() {
+                trace_backup_transition("required-backup-preparation-start", s, None);
+            }
             backup_job_transition = transition;
             automatic_backup_due = Instant::now() + backup_interval;
             automatic_backup_retry_at = None;
+            let preparation_started = Instant::now();
             let preparation = (|| -> Result<(), Box<dyn std::error::Error>> {
                 if transition.is_none() {
                     s.save_all_dirty_buffers()?;
@@ -50142,6 +50272,13 @@ fn run(
                 s.app.save_project_state()?;
                 Ok(())
             })();
+            if transition.is_some() {
+                trace_backup_transition(
+                    "required-backup-preparation-finished",
+                    s,
+                    Some(preparation_started.elapsed()),
+                );
+            }
             if let Err(error) = preparation {
                 s.message = format!(
                     "Automatic backup could not prepare a consistent project snapshot: {error}"
@@ -71661,6 +71798,18 @@ fn handle_backup_failure_key(state: &mut AppState, key: KeyEvent) -> bool {
 }
 
 fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Error>> {
+    if let Some(pending) = s.pending_project_close_check.as_ref()
+        && !pending.cancelled
+    {
+        match (k.code, k.modifiers) {
+            (KeyCode::Esc, _) => s.cancel_project_close_check(),
+            (KeyCode::Char('q' | 'Q'), modifiers) if modifiers.contains(KeyModifiers::CONTROL) => {
+                s.exit_during_project_close_check();
+            }
+            _ => {}
+        }
+        return Ok(false);
+    }
     if s.pending_close_start_screen.is_some() {
         match (k.code, k.modifiers) {
             (KeyCode::Esc, _) => s.cancel_pending_project_close(),
@@ -74790,6 +74939,33 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     } else if let Err(error) = s.request_project_close_after_confirmation() {
                         s.message = format!("Project remains open: {error}");
                     }
+                }
+                _ => {}
+            }
+            return Ok(false);
+        }
+        if s.mode == Some('e') {
+            match (k.code, k.modifiers) {
+                (KeyCode::Esc, _) => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.message = "Close cancelled · the project remains open and unchanged".into();
+                }
+                (KeyCode::Char('x' | 'X'), _) => {
+                    s.abandon_unsaved_project_changes = true;
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.message =
+                        "Closing without further writes; existing project files are preserved"
+                            .into();
+                    if let Err(error) = s.request_project_close_after_confirmation() {
+                        s.message = format!("Project remains open: {error}");
+                    }
+                }
+                (KeyCode::Char('q' | 'Q'), modifiers)
+                    if modifiers.contains(KeyModifiers::CONTROL) =>
+                {
+                    s.exit_during_project_close_check();
                 }
                 _ => {}
             }
@@ -93390,6 +93566,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -106957,6 +107134,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -107119,6 +107297,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -107401,6 +107580,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -107567,6 +107747,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes,
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -107888,6 +108069,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -108054,6 +108236,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes,
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -110393,6 +110576,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes,
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -110776,6 +110960,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -115401,6 +115586,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes: scenes.into_iter().take(1).collect(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -115577,6 +115763,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -115805,6 +115992,7 @@ mod tests {
             session_revision: None,
             scratch_guard: None,
             pending_close_start_screen: None,
+            pending_project_close_check: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,

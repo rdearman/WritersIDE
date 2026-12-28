@@ -1,5 +1,23 @@
 # Alpha 129 bounded UAT findings (14 December 2026)
 
+## 28 December 2026 — P0 project-close preflight
+
+The Alpha 208/209 close/backup freeze was reproduced in the production PTY.
+The failure trace `/tmp/wide-backup-close-focused.log` shows a synchronously
+dispatched `Close Project` entering Linux `D` state at
+`jbd2_log_wait_commit` before the main event loop handled Enter. The source
+path was the project-wide explicit-save and owned-file divergence scan.
+Current source runs that read-only scan on a query-only background connection,
+keeps the interface responsive, and supports Escape cancellation and explicit
+Ctrl+Q no-save exit. Focused storage, close-flow and delayed-exit regressions
+pass. The new exact-source critical gate and human retest are still pending.
+
+Residual host risk remains: WIDE cannot interrupt a kernel operation already
+stuck in uninterruptible I/O. The background inspection can remain outstanding
+after the author cancels; a second close attempt is refused until it finishes.
+The author can continue editing or explicitly exit without saving. Normal Save
+and backup I/O are still subject to the host filesystem completing requests.
+
 ## P0 backup/exit reliability — 22 December 2026
 
 Alpha 206's critical gate observed a terminal in Linux `D` state at

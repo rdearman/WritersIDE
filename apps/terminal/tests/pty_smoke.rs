@@ -8764,6 +8764,13 @@ fn production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_ov
     let backup_key_trace = std::fs::read_to_string(home.join("backup-choice-keys.log"))
         .expect("the PTY records only backup-choice key receipt and modal state");
     eprintln!("backup close transition trace: {backup_key_trace}");
+    assert_eq!(
+        backup_key_trace
+            .matches("project-close-preflight-finished")
+            .count(),
+        2,
+        "the cancelled and retried close checks must both finish safely: {backup_key_trace}"
+    );
     assert!(backup_key_trace.contains("close-transition-start"));
     assert!(backup_key_trace.contains("close-transition-finished"));
     assert!(backup_key_trace.contains("close-start-project-create-finished"));
@@ -8777,14 +8784,55 @@ fn production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_ov
         backup_menu_trace
             .matches("command=file.close-project")
             .count(),
-        2,
-        "both visible Close Project menu selections must dispatch that command: {backup_menu_trace}"
+        3,
+        "all visible Close Project menu selections must dispatch that command: {backup_menu_trace}"
     );
     assert!(!unsafe_destination.exists());
     let reopened = WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
         "The project remains recoverable."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn production_pty_can_exit_explicitly_while_project_close_preflight_is_delayed() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Delayed Close Preflight Project");
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut app = WriterApp::create_project(&project, "Delayed Close Preflight Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Current Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Saved content remains unchanged.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("backup-preflight-exit")
+        .output()
+        .expect("run delayed close-preflight exit workflow through the production PTY");
+    assert!(
+        result.status.success(),
+        "delayed close-preflight exit PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Saved content remains unchanged."
     );
 }
 
