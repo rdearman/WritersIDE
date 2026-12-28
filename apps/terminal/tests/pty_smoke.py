@@ -1845,6 +1845,25 @@ def main():
                     "editing input did not return to the original manuscript after plugin failure; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Malformed Output")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Plugin command failed safely",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "malformed plugin protocol output was not isolated; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            after_malformed_edit = len(output)
+            os.write(master, b"Y")
+            if not wait_for_normalized_fragments(
+                (b"Y",), start=after_malformed_edit, timeout=4.0
+            ):
+                raise AssertionError(
+                    "editing input did not return after malformed plugin output; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("the author could not save after the plugin failure")
@@ -1858,7 +1877,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("authoring did not exit normally after plugin failure")
-            print("PTY plugin failure passed: terminal restored and manuscript remained editable/saveable.")
+            print("PTY plugin failures passed: crash and malformed output restored the editor; edits remained saveable.")
             return
         if plugin_insert:
             dismiss_startup_welcome_if_present()

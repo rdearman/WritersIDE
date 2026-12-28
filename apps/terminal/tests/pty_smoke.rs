@@ -323,7 +323,7 @@ if __name__ == "__main__":
 
 #[cfg(target_os = "linux")]
 #[test]
-fn production_pty_restores_editing_after_external_plugin_crash() {
+fn production_pty_restores_editing_after_external_plugin_failures() {
     let _guard = lock_pty_test();
     use std::collections::BTreeSet;
     use std::fs;
@@ -357,10 +357,19 @@ entrypoint = "main.py"
 id = "crash"
 label = "Crash Plugin"
 contexts = ["manuscript"]
+
+[[commands]]
+id = "malformed"
+label = "Malformed Output"
+contexts = ["manuscript"]
 "#,
     )
     .unwrap();
-    fs::write(plugin_root.join("main.py"), "raise SystemExit(23)\n").unwrap();
+    fs::write(
+        plugin_root.join("main.py"),
+        "import json, sys\nrequest = json.loads(sys.stdin.readline())\nif request['command_id'] == 'crash':\n    raise SystemExit(23)\nsys.stdout.write('not protocol json\\n')\n",
+    )
+    .unwrap();
     let mut host = PluginHost::open(
         vec![project.join(".writers-ide/plugins")],
         home.join("config/writers-ide/plugins.toml"),
@@ -389,7 +398,7 @@ contexts = ["manuscript"]
     let reopened = story_app::WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
-        "XThe gate was open.",
+        "XYThe gate was open.",
         "the original manuscript must remain editable and saveable after the plugin exits abnormally"
     );
 }

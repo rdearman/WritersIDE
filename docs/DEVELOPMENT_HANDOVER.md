@@ -11712,3 +11712,22 @@ the reopened scene text is checked exactly. The focused PTY passed 1/1
 terminal-mode restoration for an interactive crash, timeout/cancellation from
 the production UI and runtime-unavailable paths remain unverified. Strict
 Clippy and final diff checks are still due for this increment.
+
+## B67 malformed-protocol failure checkpoint — 28 December 2026
+
+Extended that same synthetic production PTY journey to exercise a plugin that
+prints an invalid JSON response after receiving the versioned request. After
+both the exit-23 process and malformed-output command, the author can resume
+editing, save, quit normally, and reopen the project with the exact expected
+scene text (`XYThe gate was open.`). Targeted command:
+
+```sh
+cargo test --locked -p writers-ide-terminal --test pty_smoke production_pty_restores_editing_after_external_plugin_failures -- --exact --nocapture
+```
+
+Result: 1 passed, 0 failed, 273 filtered, 9.58 s. This verifies the visible
+failure message, restored input, and persisted text for these two noninteractive
+failure modes. It does not establish interactive-terminal crash recovery,
+timeout/cancellation through the UI, permission revocation, missing runtime,
+or OS sandbox enforcement. Human acceptance is pending; no T4 was run.
+Formatting, strict Clippy and diff checks remain due for this increment.
