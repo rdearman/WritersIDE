@@ -38,6 +38,21 @@ UAT-CHECKLIST.md. Human acceptance is pending.
 
 # Current Alpha UAT limitations
 
+## Current source checkpoint — 28 December 2026
+
+The full serial T4 run against `15ab2755ec6b1a52467f71364d468ccb182ee780`
+completed with 1,690 passed, 4 failed, and 5 ignored (workspace: 1,424/0/4;
+production PTY: 266/4/1). The complete log is
+`/tmp/wide-t4-15ab2755.log`. Three failed PTYs exercise recursive Scene
+hierarchies explicitly deferred as B34 by #120. The fourth was an
+Analysis-readability PTY harness issue: a burst of fixed-rate navigation
+keys could leave selection on a different report under load. The test now
+uses state-aware report selection and passed four exact runs after that
+change. Full T4 has not been rerun with the corrected harness, so the
+release-gate status remains failed. Ignored tests are not passes: four
+workspace tests and one private Arrowmaking fixture that requires
+`WIDE_PRIVATE_ARROWMAKING_PROJECT`. Human acceptance remains pending.
+
 ## Current source checkpoint — 18 December 2026
 
 **Latest package:** Alpha 166 at `test-builds/alpha-uat-166-c451539`, frozen

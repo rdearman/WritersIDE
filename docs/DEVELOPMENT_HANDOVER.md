@@ -1,5 +1,47 @@
 # Beta 1 development handover — 28 December 2026
 
+## Second full T4 result and targeted correction — 28 December 2026
+
+The complete serial T4 command
+`cargo test --locked --workspace --no-fail-fast -- --test-threads=1`
+completed against exact pushed source `15ab2755ec6b1a52467f71364d468ccb182ee780`
+in `/tmp/wide-t4-15ab2755`. Full output is retained at
+`/tmp/wide-t4-15ab2755.log`. Workspace tests: 1,424 passed, 0 failed, 4
+ignored. Production PTY: 266 passed, 4 failed, 1 ignored. Overall: 1,690
+passed, 4 failed, 5 ignored. Test-reported duration summed to 6,418.93
+seconds (workspace 1,240.44; PTY 5,178.49). T4 did not pass.
+
+Three PTY failures are B34 recursive-Scene coverage explicitly deferred by
+#120: `nested_scene_outline_is_visible_and_collapsible_through_the_production_pty`,
+`nested_scene_subtree_removal_and_restore_work_through_a_real_pty`, and
+`outline_duplicate_retains_recursive_scene_parent_in_the_production_pty`.
+The fourth, `production_pty_analysis_compares_document_readability_and_drills_down`,
+was a PTY harness synchronization defect: that case sent ten Down keys at
+80 ms intervals and then treated a visible category as proof it was selected.
+Under suite load, those inputs were not reliably reflected in the selected
+category/report. It was observed to pass twice and fail on a third isolated
+run before correction. The harness now uses the existing state-aware
+`select_analysis_report` helper; its exact production PTY passed once after
+the change and three consecutive times in a subsequent repeat. The workflow
+assertions remain intact. No application-code change was made for this test
+failure. A complete T4 rerun after this test-only harness correction has not
+been performed; do not claim the suite now passes.
+
+The 4 ignored/1 ignored counts above consist of four workspace tests plus the
+protected local Arrowmaking import PTY, which requires
+`WIDE_PRIVATE_ARROWMAKING_PROJECT`. No skipped test is counted as passing.
+Previous T4-only diagnostic details and the two corrected suite-position
+synchronization cases remain below for historical traceability.
+
+## Current qualification status
+
+Revision `15ab2755ec6b1a52467f71364d468ccb182ee780` is the latest
+regression-qualified source baseline in the sense that all workspace tests
+passed and the production PTY suite had only the three deferred B34 failures
+plus the identified harness failure. It is not a clean T4 pass. Retained
+Beta 1 implementation and human acceptance remain separately tracked in
+`docs/BETA1_COMPLETION_REGISTER.md`; current author acceptance is pending.
+
 ## T4 regression qualification — 28 December 2026
 
 The complete serial command

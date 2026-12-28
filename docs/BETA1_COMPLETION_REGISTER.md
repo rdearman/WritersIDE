@@ -1,5 +1,20 @@
 # Beta 1 completion register
 
+## Current full-regression evidence — 28 December 2026
+
+Serial T4 on `15ab2755ec6b1a52467f71364d468ccb182ee780` completed all
+workspace and production PTY phases: workspace 1,424 passed / 0 failed / 4
+ignored; PTY 266 passed / 4 failed / 1 ignored; overall 1,690 passed / 4
+failed / 5 ignored. Full log: `/tmp/wide-t4-15ab2755.log`; test-reported
+duration: 6,418.93 seconds. Three failures are B34 recursive-Scene tests
+excluded from Beta 1 acceptance by #120. The remaining readability drill-down
+failure was caused by that PTY's fixed burst of ten navigation keys; the test
+now waits on the shared state-aware Analysis navigation helper and passed
+four exact isolated runs after the correction. The corrected PTY test source
+is not yet part of a full T4 rerun. Therefore T4 is still recorded as
+**incomplete/failed**, not passed. Four workspace tests and the private local
+Arrowmaking PTY are ignored, not passed. Human acceptance remains pending.
+
 ## T4 regression qualification — 28 December 2026
 
 Full serial T4 command

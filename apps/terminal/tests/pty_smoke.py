@@ -2786,40 +2786,11 @@ def main():
             if analytics_document_readability:
                 set_size(master, 70, 320)
                 screen_rows, screen_columns = 70, 320
-                for _ in range(10):
-                    os.write(master, b"j")
-                    read_for(0.08)
-                if not wait_for_screen_fragments((b"Linguistic Analysis",), menu_start, timeout=3.0):
-                    raise AssertionError("Linguistic Analysis category is not visible")
-                os.write(master, b"\x1b[C")
-                if not wait_for_screen_fragments((b"3 reports",), menu_start, timeout=3.0):
-                    raise AssertionError(
-                        "expanding Linguistic Analysis did not show its report categories; screen: "
-                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                    )
-                def selected_linguistic_report():
-                    for row in terminal_snapshot(output, screen_rows, screen_columns):
-                        if "results · Tab tree · ↑/↓ · Enter opens" in row and "Linguistic Analysis" in row:
-                            return row.split("┌")[-1].split("┐", 1)[0]
-                    return None
-
-                report = selected_linguistic_report()
-                for _ in range(4):
-                    if report and "Document comparisons" in report:
-                        break
-                    os.write(master, b"j")
-                    deadline = time.monotonic() + 2.0
-                    while time.monotonic() < deadline:
-                        read_for(0.03)
-                        next_report = selected_linguistic_report()
-                        if next_report and next_report != report:
-                            report = next_report
-                            break
-                if not report or "Document comparisons" not in report:
-                    raise AssertionError(
-                        "Linguistic Analysis did not expose Document comparisons as a selectable report; "
-                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                    )
+                # Use the same state-aware navigation as the other Analysis
+                # journeys. Sending a fixed burst of ten Down keys lost input
+                # when the terminal or analytics view was under load and could
+                # leave this workflow in a different report category.
+                select_analysis_report("Linguistic Analysis", "Document comparisons")
                 readability_markers = tuple(
                     marker.encode("utf-8")
                     for marker in (
