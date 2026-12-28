@@ -17,9 +17,13 @@ pushed. Alpha 212 is packaged from
 `test-builds/alpha-uat-212-b01b250`; its 37-workflow critical gate, release
 build, launch/sample-open/clean-exit smoke and checksums pass, and
 `current-test` points to it. Alpha 212's builder omitted the focused numbered
-checklist because only an Alpha 211 checklist was present. Alpha 212 remains
-immutable; Alpha 213 is being prepared with a correctly numbered checklist.
-Human acceptance remains pending. Full T4 is outstanding.
+checklist because only an Alpha 211 checklist was present. Alpha 213
+supersedes it without mutation at `test-builds/alpha-uat-213-6ef40ae`, exact
+source `6ef40aeed78458da579398b2c494566d2dd54bb9`. Its 37-case critical gate
+passes with zero failures/ignored, the clean release build and package/launcher
+smokes pass, and all package checksums verify. The focused numbered checklist
+is included and `test-builds/current-test` points to Alpha 213. Human
+acceptance remains pending. Full T4 is outstanding.
 
 ## Active P0 close/backup follow-up — 28 December 2026
 

@@ -14,10 +14,13 @@ whole-book PTY and the existing scene-export PTY pass 1/1 each. `cargo fmt
 --all -- --check`, terminal `cargo check --locked`, and strict terminal
 all-target Clippy pass. Alpha 212 packages exact commit `b01b2509` and passes
 the 37-workflow critical gate, release build, launcher/synthetic-project
-smoke and checksums. The Alpha 212 package builder omitted the focused
-numbered checklist because the source checklist filename was Alpha 211;
-Alpha 212 remains immutable and Alpha 213 is being prepared with its own
-correctly numbered checklist. Human acceptance is pending; full T4 is
+smoke and checksums. Alpha 212 omitted a correctly numbered focused
+checklist and remains immutable. Alpha 213 supersedes it at
+`test-builds/alpha-uat-213-6ef40ae`, exact source
+`6ef40aeed78458da579398b2c494566d2dd54bb9`. Alpha 213's gate passes 37/37,
+with no failures or ignored workflows; release build, launch/sample/clean-exit
+smokes, and all package checksums pass. It includes `ALPHA_213_UAT_CHECKLIST.md`, and
+`current-test` targets it. Human acceptance is pending; full T4 is
 outstanding.
 
 ## P0 close/backup preflight correction — 28 December 2026
