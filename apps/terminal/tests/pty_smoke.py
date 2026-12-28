@@ -20879,11 +20879,17 @@ def main():
         os.write(master, b"\x1b[21~")  # xterm F10
         if not wait_for_screen_fragments(("File · actions".encode(), b"New Project"), menu_start, timeout=3.0):
             raise AssertionError("F10 menu did not remain responsive")
-        if not wait_for_screen_fragments((b"Recent Projects", b"Back Up Project"), menu_start, timeout=3.0):
+        if not wait_for_screen_fragments((b"Recent Projects", b"Open Project"), menu_start, timeout=3.0):
             raise AssertionError(
                 "F10 did not render the direct File menu in the PTY; output tail: "
                 + repr(bytes(output[-2400:]))
             )
+        # The File menu now contains more direct commands than fit in its
+        # initial viewport. Navigate to the backup command and verify that it
+        # scrolls into view instead of expecting every row at once.
+        select_visible_menu_item("Back Up Project")
+        if not wait_for_screen_fragments((b"Back Up Project",), menu_start, timeout=3.0):
+            raise AssertionError("the File menu did not reveal its backup command while navigating")
         if b"Commands: section TITLE" in ANSI_CONTROL.sub(b"", output):
             raise AssertionError("internal command registry leaked into the terminal UI")
 

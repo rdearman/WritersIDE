@@ -4,7 +4,20 @@ fn key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) -> bool {
     handle_interactive_key(state, KeyEvent::new(code, modifiers))
 }
 
+fn wait_for_project_close_check(state: &mut AppState) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while state.pending_project_close_check.is_some() && std::time::Instant::now() < deadline {
+        state.poll_pending_project_close_check();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(
+        state.pending_project_close_check.is_none(),
+        "project close state inspection did not complete"
+    );
+}
+
 fn wait_for_project_close(state: &mut AppState) {
+    wait_for_project_close_check(state);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while state.pending_close_start_screen.is_some() && std::time::Instant::now() < deadline {
         state.poll_pending_close_start_screen();
@@ -439,6 +452,7 @@ fn external_asset_changes_require_confirmation_before_leaving_project() {
         );
         key(&mut state, KeyCode::Esc, KeyModifiers::NONE);
         state.request_close_project().unwrap();
+        wait_for_project_close_check(&mut state);
         assert_eq!(state.mode, Some('X'), "{change}");
         assert!(
             state

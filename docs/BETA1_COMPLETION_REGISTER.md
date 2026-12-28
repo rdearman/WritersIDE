@@ -1,5 +1,38 @@
 # Beta 1 completion register
 
+## T4 regression reconciliation — 28 December 2026
+
+Full serial T4 command
+`cargo test --locked --workspace --no-fail-fast -- --test-threads=1`
+completed against exact revision
+`73dfe81c5e33da91f49621a69afa416fbb37fdb4` in detached worktree
+`/tmp/wide-t4-73dfe81`; log: `/tmp/wide-t4-73dfe81.log`. Workspace results:
+1,416 passed, 8 failed, 4 ignored. Production PTY: 265 passed, 5 failed,
+1 ignored. Overall: 1,681 passed, 13 failed, 5 ignored. T4 failed.
+
+The terminal failures were reconciled as follows. (1) The generated keybinding
+reference and disposition inventory lagged the registry; regenerated both,
+then validation passes. (2) Four state tests asserted synchronous project
+close preflight; the supported production flow is asynchronous, so tests now
+poll the worker and confirm the same external-file, close, status and shortcut
+outcomes; all four pass. (3) The registry had a real duplicate palette alias
+for whole-Book export and Compile; the export alias is now “export complete
+book” and the uniqueness test passes. (4) The flat File menu test expected the
+backup row before it could fit in the initial viewport; it now navigates to
+the row and passes. (5) Find/Replace one-shot failed once in T4 at the
+replacement-field rendering assertion; it passes as an exact test and in the
+serial 11-test Find/Replace group, so suite-context sensitivity remains
+unclassified. (6) Two failures exercise recursive Scene nesting/removal (B34),
+explicitly deferred by #120. (7) The `story-ollama` loopback listener and
+`screen` socket test were denied by the sandbox; each exact test passes in an
+unsandboxed run. The original T4 outcome remains failed and is not retroactively
+relabelled.
+
+The corrected exact unit failures, full-screen menu PTY and 11 related
+Find/Replace PTYs pass. The 38-workflow critical production gate passes 38/38
+(0 failed, 0 ignored). These results do not replace a complete exact-commit
+T4 rerun or human acceptance.
+
 ## Direct manuscript export — 28 December 2026
 
 File now exposes **Export Manuscript as Markdown…** as a direct author-facing

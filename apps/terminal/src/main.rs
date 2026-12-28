@@ -3701,7 +3701,7 @@ fn command_registry() -> Vec<CommandSpec> {
             category: "File",
             default_shortcuts: &[],
             mnemonic: None,
-            palette_aliases: &["export manuscript", "export whole book", "save manuscript as markdown"],
+            palette_aliases: &["export complete book", "export whole book", "save manuscript as markdown"],
             palette_prefix: None,
             takes_arguments: false,
             task_group: "Projects & Files",
@@ -78057,13 +78057,18 @@ mod tests {
 
     fn wait_for_project_close(state: &mut AppState) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while state.pending_close_start_screen.is_some() && std::time::Instant::now() < deadline {
+        while (state.pending_project_close_check.is_some()
+            || state.pending_close_start_screen.is_some())
+            && std::time::Instant::now() < deadline
+        {
+            state.poll_pending_project_close_check();
             state.poll_pending_close_start_screen();
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert!(
-            state.pending_close_start_screen.is_none(),
-            "project close start-screen preparation did not complete"
+            state.pending_project_close_check.is_none()
+                && state.pending_close_start_screen.is_none(),
+            "project close checks did not complete"
         );
         assert!(state.temporary_project, "{}", state.message);
     }
@@ -80439,6 +80444,15 @@ mod tests {
                 for modal in [false, true] {
                     if modal {
                         state.request_close_project().unwrap();
+                        let deadline =
+                            std::time::Instant::now() + std::time::Duration::from_secs(5);
+                        while state.pending_project_close_check.is_some()
+                            && std::time::Instant::now() < deadline
+                        {
+                            state.poll_pending_project_close_check();
+                            std::thread::sleep(std::time::Duration::from_millis(1));
+                        }
+                        assert!(state.pending_project_close_check.is_none());
                         assert_eq!(state.mode, Some('X'));
                     }
                     let screen = render(&mut state);
@@ -80809,6 +80823,7 @@ mod tests {
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         disable_close_backup_for_unit_test(&mut state);
+        state.save_project().unwrap();
         let file = MENU_CATEGORIES
             .iter()
             .position(|category| *category == "File")
@@ -92988,6 +93003,7 @@ mod tests {
             KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
         )
         .unwrap();
+        wait_for_project_close(&mut state);
         assert_eq!(state.workspace, Workspace::Dashboard);
         assert!(state.message.contains("closed") || state.message.contains("start"));
     }
@@ -109287,6 +109303,9 @@ mod tests {
                 "file.import-scrivener-current",
                 "series.import-scrivener",
                 "file.open-text",
+                "file.new-external-text",
+                "file.export-current-scene",
+                "file.export-manuscript-markdown",
                 "file.close-reference",
                 "file.import-document",
                 "series.remove-selected-book",

@@ -1,5 +1,46 @@
 # Beta 1 development handover — 28 December 2026
 
+## Full regression qualification and current corrective checkpoint
+
+The complete T4 command
+`cargo test --locked --workspace --no-fail-fast -- --test-threads=1`
+ran against detached exact revision
+`73dfe81c5e33da91f49621a69afa416fbb37fdb4` (worktree
+`/tmp/wide-t4-73dfe81`; full log `/tmp/wide-t4-73dfe81.log`). The command
+completed all phases in about 105 minutes of test-reported execution:
+
+- Workspace: 1,416 passed, 8 failed, 4 ignored (1,428 tests).
+- Production PTY: 265 passed, 5 failed, 1 ignored (271 tests).
+- Total: 1,681 passed, 13 failed, 5 ignored. This T4 **failed**.
+
+The seven terminal unit failures were investigated. Six were stale regression
+expectations exposed by the async close-preflight and recent File-menu changes;
+the command registry also exposed a real duplicate palette alias (`export
+manuscript`) shared by whole-Book export and Compile. The alias is now unique,
+close tests wait for the asynchronous state inspection, the recent File actions
+are represented in the menu expectation, and both generated keybinding
+references have been regenerated. All seven exact unit tests now pass.
+
+The production PTY F10 failure expected “Back Up Project” in the initial
+viewport although the expanded flat File menu scrolls that row below the
+visible area. The test now navigates to and verifies the row; it passes. The
+Find/Replace one-shot test failed once at the full-suite position before the
+replacement field rendered. It passes alone and in the 11-test serial
+Find/Replace group; this remains a suite-context sensitivity with no product
+failure reproduced. The two failing recursive-Scene PTYs are B34, explicitly
+deferred by #120 and outside Beta 1 acceptance. The local Ollama socket test
+and nested screen/tmux PTY failed only because sandbox socket creation was
+denied; both exact tests pass outside that sandbox. These classifications do
+not turn the original T4 into a pass. Run the complete suite again at a
+coherent release checkpoint after the current regression-test corrections.
+
+The 38-workflow critical gate passes 38/38 (0 failed, 0 ignored), including
+P0 close/backup routes, pane identity, editing, structural movement/Undo,
+import, compile, story clock, clipboard and the direct complete-Book export.
+Its exact output is the completed `bash tools/test_critical_regressions.sh`
+run from this checkpoint. Focused F&R group passes 11/11. A complete T4 run
+against the new exact commit is still required; no human acceptance is claimed.
+
 ## Current functional increment — direct manuscript export
 
 The change adds **File → Export Manuscript as Markdown…** and the

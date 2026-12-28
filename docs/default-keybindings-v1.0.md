@@ -15,7 +15,7 @@ The first command reads the editable TOML and regenerates only this document. Th
 
 ## Scope and coverage
 
-Registry: **462 IDs**, **459 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
+Registry: **465 IDs**, **462 distinct dispatch actions**. Aliases sharing an action count once; legacy actions are distinguished by their dispatch target. Palette aliases and alternative shortcuts do not increase the denominator.
 
 | Measure | Evidence |
 |---|---|
@@ -27,7 +27,7 @@ Registry: **462 IDs**, **459 distinct dispatch actions**. Aliases sharing an act
 | Contextual dialogue accessibility | Not measured; field precedence, modal navigation and individual actions require production and human checks. |
 | Proposed / implemented / tested | Candidate mappings are listed below. Native parse/conflict tests do not establish production delivery or human acceptance. |
 
-**Explicit proposal allocation: 104/459 (22.7%)** distinct registry actions have a proposed route, of which **46/459 (10.0%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
+**Explicit proposal allocation: 104/462 (22.5%)** distinct registry actions have a proposed route, of which **46/462 (10.0%)** have a proposed non-menu binding. The denominator conservatively includes all registry actions, including internal or argument-taking entries; the author-facing denominator has not yet been audited. These are allocation counts, not usable coverage: menu routes need dispatcher work, some underlying commands implement only part of the approved action, and neither terminal delivery nor resulting side effects have been verified for this proposal. The 80% usable author-facing target and 100% visible-route target remain unverified and must not be inferred from these numbers. Inherited bindings are listed separately.
 
 All registry entries are conservatively included, including advanced commands and argument-taking actions. A binding does not establish that its command is complete, available in every workspace or usable without further author-facing forms. Commands absent from the registry are explicitly listed below, outside this denominator.
 
@@ -386,6 +386,8 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Book Type… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.book-type` — View or change whether this project is Fiction, Non-fiction, or Custom |
 | Close External Reference | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.close-reference` — Close the focused read-only reference buffer while keeping its pane and other documents |
 | Create Series | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `series.create` — Create a portable series with a guided directory and title form |
+| Export Current Scene… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.export-current-scene` — Write the focused manuscript Scene to a new external Markdown file without changing the open buffer |
+| Export Manuscript as Markdown… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.export-manuscript-markdown` — Compile the complete manuscript to a new external Markdown file |
 | Import Document… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.import-document` — Preview and import plain text, Markdown, or Org-mode as editable manuscript content |
 | Import Scrivener Book into Series | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `series.import-scrivener` — Choose a Scrivener project and book name, then preview and map its binder |
 | Import Scrivener as New Project… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.import-scrivener` — Choose a Scrivener project and import its binder hierarchy as a new book |
@@ -393,6 +395,7 @@ Within each menu, rows are grouped by proposed context; alternatives share a row
 | Import Story Bible Profile | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `story-profile-import` — Validate and store a typed profile from JSON |
 | Import Story Bible Template | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `story-template-import` — Add a validated TOML profile template |
 | New Book in Series | **UNBOUND — no explicit proposal; author allocation needed** |  | Arguments/author form required; `series.new-book` — Create and open a separate book with guided folder and title forms |
+| New External Text File… | **UNBOUND — no explicit proposal; author allocation needed** |  | `file.new-external-text` — Create a UTF-8 text file outside the project and open it for editing |
 | Open Series Books | **UNBOUND — no explicit proposal; author allocation needed** |  | `series.open` — Show books in the selected or current series; Enter opens a book |
 | Read Series References | **UNBOUND — no explicit proposal; author allocation needed** |  | `series.references` — Browse imported research and notes from all member books as read-only references |
 | Remove Selected Book from Series… | **UNBOUND — no explicit proposal; author allocation needed** |  | `series.remove-selected-book` — Remove only the selected book's series membership; keep its project and manuscript |
