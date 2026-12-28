@@ -30232,41 +30232,60 @@ impl AppState {
         self.plugin_permission_review = None;
         self.message = "Plugin Manager · ↑/↓ select · Enter review/disable · C configure · S shortcuts · R rescan · Esc close".into();
     }
-    fn open_plugin_command_picker(&mut self) {
-        self.plugin_command_choices.clear();
-        self.plugin_parameter_dialog = None;
-        let context = match focused_workspace(self) {
+    fn available_plugin_command_choices(&self, query: &str) -> Vec<PluginCommandChoice> {
+        let Some(host) = self.plugin_host.as_ref() else {
+            return Vec::new();
+        };
+        let context = match self
+            .focused_registered_pane()
+            .map_or(self.workspace, |pane| pane.workspace)
+        {
             Workspace::Editor => "manuscript",
             Workspace::Outline | Workspace::Cards => "outline",
-            Workspace::Characters => "characters",
+            Workspace::Characters | Workspace::CharacterReference => "characters",
             Workspace::Research | Workspace::Reading => "research",
             _ => "project",
         };
-        if let Some(host) = self.plugin_host.as_ref() {
-            for plugin in host.plugins() {
-                if !host
-                    .settings(&plugin.manifest.plugin.id)
+        let query = query.trim().to_lowercase();
+        host.plugins()
+            .filter(|plugin| {
+                host.settings(&plugin.manifest.plugin.id)
                     .is_some_and(|settings| settings.enabled)
-                {
-                    continue;
-                }
-                for command in &plugin.manifest.commands {
-                    if command.contexts.is_empty()
-                        || command.contexts.iter().any(|allowed| allowed == context)
-                    {
-                        self.plugin_command_choices.push(PluginCommandChoice {
-                            plugin_id: plugin.manifest.plugin.id.clone(),
-                            command_id: command.id.clone(),
-                            label: format!("{} · {}", plugin.manifest.plugin.name, command.label),
-                            context: context.into(),
-                            parameters: command.parameters.clone(),
-                            requires: command.requires.clone(),
-                            terminal_access: command.terminal_access,
-                        });
-                    }
-                }
-            }
-        }
+            })
+            .flat_map(|plugin| {
+                plugin
+                    .manifest
+                    .commands
+                    .iter()
+                    .filter(move |command| {
+                        command.contexts.is_empty()
+                            || command.contexts.iter().any(|allowed| allowed == context)
+                    })
+                    .map(move |command| PluginCommandChoice {
+                        plugin_id: plugin.manifest.plugin.id.clone(),
+                        command_id: command.id.clone(),
+                        label: format!("{} · {}", plugin.manifest.plugin.name, command.label),
+                        context: context.into(),
+                        parameters: command.parameters.clone(),
+                        requires: command.requires.clone(),
+                        terminal_access: command.terminal_access,
+                    })
+            })
+            .filter(|choice| {
+                let searchable = format!(
+                    "{} {} {}",
+                    choice.plugin_id, choice.command_id, choice.label
+                )
+                .to_lowercase();
+                query
+                    .split_whitespace()
+                    .all(|token| searchable.contains(token))
+            })
+            .collect::<Vec<_>>()
+    }
+    fn open_plugin_command_picker(&mut self) {
+        self.plugin_parameter_dialog = None;
+        self.plugin_command_choices = self.available_plugin_command_choices("");
         self.help_panel = Some(HelpPanel {
             title: "Plugin Commands".into(),
             lines: if self.plugin_command_choices.is_empty() {
@@ -61481,7 +61500,13 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         return;
     }
     let candidates = scoped_palette_candidates(palette);
-    let items = if candidates.is_empty() {
+    let plugin_candidates = if palette.view_only {
+        Vec::new()
+    } else {
+        s.available_plugin_command_choices(&palette.query)
+    };
+    let candidate_count = candidates.len() + plugin_candidates.len();
+    let items = if candidate_count == 0 {
         vec![ListItem::new("No registered command matches this search")]
     } else {
         candidates
@@ -61502,10 +61527,15 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
                     },
                 )
             })
+            .chain(
+                plugin_candidates
+                    .iter()
+                    .map(|choice| ListItem::new(format!("Plugin · {}", choice.label))),
+            )
             .collect()
     };
-    let selected = (!candidates.is_empty())
-        .then_some(palette.selected.min(candidates.len().saturating_sub(1)));
+    let selected =
+        (candidate_count > 0).then_some(palette.selected.min(candidate_count.saturating_sub(1)));
     f.render_stateful_widget(
         List::new(items)
             .highlight_symbol("▸ ")
@@ -61513,21 +61543,24 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         rows[1],
         &mut ListState::default().with_selected(selected),
     );
-    let description = candidates
-        .get(palette.selected.min(candidates.len().saturating_sub(1)))
-        .map_or_else(
-            || {
-                "Type to search registered commands · Enter runs · Tab prepares arguments"
-                    .to_owned()
-            },
-            |command| {
+    let description = if palette.selected < candidates.len() {
+        candidates
+            .get(palette.selected)
+            .map_or_else(String::new, |command| {
                 if s.editor_preferences.contextual_help {
                     command.description.to_owned()
                 } else {
                     String::new()
                 }
-            },
-        );
+            })
+    } else if let Some(choice) = plugin_candidates.get(palette.selected - candidates.len()) {
+        format!(
+            "External plugin command · {} · Enter runs",
+            choice.plugin_id
+        )
+    } else {
+        "Type to search registered commands · Enter runs · Tab prepares arguments".to_owned()
+    };
     f.render_widget(
         Paragraph::new(description).wrap(Wrap { trim: true }),
         rows[2],
@@ -73065,6 +73098,12 @@ fn handle_command_palette_key(
     let view_only = palette.view_only;
     let buffer_only = palette.buffer_only;
     let candidates = scoped_palette_candidates(palette);
+    let plugin_candidates = if view_only || buffer_only {
+        Vec::new()
+    } else {
+        s.available_plugin_command_choices(&query)
+    };
+    let command_count = candidates.len() + plugin_candidates.len();
     let buffer_choices = if buffer_only {
         AppState::filtered_buffer_choices(&palette.buffer_choices, &query)
     } else {
@@ -73073,7 +73112,7 @@ fn handle_command_palette_key(
     let selected = if buffer_only {
         palette.selected.min(buffer_choices.len().saturating_sub(1))
     } else {
-        palette.selected.min(candidates.len().saturating_sub(1))
+        palette.selected.min(command_count.saturating_sub(1))
     };
     match key.code {
         KeyCode::Esc => {
@@ -73092,17 +73131,17 @@ fn handle_command_palette_key(
             let palette = s.command_palette.as_mut().unwrap();
             palette.selected = (palette.selected + 1) % buffer_choices.len();
         }
-        KeyCode::Up if !candidates.is_empty() => {
+        KeyCode::Up if command_count > 0 => {
             let palette = s.command_palette.as_mut().unwrap();
             palette.selected = if palette.selected == 0 {
-                candidates.len() - 1
+                command_count - 1
             } else {
                 palette.selected - 1
             };
         }
-        KeyCode::Down if !candidates.is_empty() => {
+        KeyCode::Down if command_count > 0 => {
             let palette = s.command_palette.as_mut().unwrap();
-            palette.selected = (palette.selected + 1) % candidates.len();
+            palette.selected = (palette.selected + 1) % command_count;
         }
         KeyCode::Tab | KeyCode::BackTab if buffer_only => {}
         KeyCode::Tab => {
@@ -73163,6 +73202,21 @@ fn handle_command_palette_key(
                 } else {
                     invoke_palette_command(s, command, None)?;
                 }
+            } else if let Some(choice) = plugin_candidates
+                .get(selected.saturating_sub(candidates.len()))
+                .cloned()
+            {
+                s.command_palette = None;
+                s.plugin_command_choices = vec![choice.clone()];
+                s.help_panel = Some(HelpPanel {
+                    title: "Plugin Commands".into(),
+                    lines: vec![choice.label],
+                    scroll: 0,
+                });
+                s.handle_plugin_command_picker_key(KeyEvent::new(
+                    KeyCode::Enter,
+                    KeyModifiers::NONE,
+                ))?;
             } else if !query.is_empty() {
                 s.command_palette = None;
                 match s.execute_legacy_palette_command(query) {
@@ -86711,6 +86765,32 @@ reason = "Read the selected passage to count its words"
                 .command_id,
             "about"
         );
+        assert_eq!(
+            state
+                .available_plugin_command_choices("greet")
+                .iter()
+                .map(|choice| choice.command_id.as_str())
+                .collect::<Vec<_>>(),
+            ["greet"]
+        );
+        state.open_command_palette(false);
+        state.command_palette.as_mut().unwrap().query = "Example Words Greet".into();
+        handle_command_palette_key(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .title
+                .starts_with("Plugin Parameters"),
+            "a palette-selected plugin command should enter the shared parameter workflow"
+        );
+        state.plugin_parameter_dialog = None;
+        state.help_panel = None;
         state.open_plugin_command_picker();
         assert_eq!(state.help_panel.as_ref().unwrap().title, "Plugin Commands");
         assert_eq!(state.plugin_command_choices.len(), 2);

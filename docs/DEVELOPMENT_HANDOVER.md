@@ -1,27 +1,28 @@
 # Beta 1 development handover — 28 December 2026
 
-## B67 plugin shortcut increment — 28 December 2026
+## B67 plugin command integration — 28 December 2026
 
-Plugin Manager now has a per-command shortcut editor. The author selects a
-declared command, enters a modifier shortcut, and can clear the override with
-Backspace to return to the manifest default. Invalid or conflicting shortcuts
-are rejected; WIDE's existing registered/contextual bindings have priority.
-Overrides persist in the host settings file and are resolved only for enabled
-commands applicable to the focused workspace. This does not yet add individual
-plugin commands to menus or palette results.
+Plugin Manager has per-command shortcut configuration. Overrides persist,
+Backspace restores the manifest default, collisions against current WIDE and
+plugin bindings are rejected, and existing WIDE bindings retain priority.
+Enabled commands applicable to the focused workspace now appear individually
+in Search All Commands; selection reuses the Plugin Commands permission,
+parameter, terminal and proposal path. The flat Plugins menu still exposes a
+context-filtered picker rather than one menu row per command.
 
-Verification: host tests 16/16; the Plugin Manager test covers stored override,
-manifest default and resolution, and confirms a conflicting Ctrl+S is rejected;
-strict Clippy for `story-plugin-host` and `writers-ide-terminal`, plus
-`cargo fmt --check`, pass. This is targeted automated verification only; no
-human acceptance or full T4 is claimed. Author-owned plugin work and generated
-Python bytecode remain unstaged.
-
-Follow-up production PTY evidence: `production_pty_runs_external_plugin_and_restores_authoring_terminal`
-now configures Alt+G through the persisted host API, launches once from the
-Plugins menu and again using real terminal input, and verifies WIDE returns
-after both invocations. It passed 1/1 in 5.78 seconds. The PTY harness change
-and this evidence are in the next unpushed increment; status is pending commit.
+Latest pushed commits: `da4bb1f1` adds shortcut configuration and dispatch;
+`474760d5` adds production PTY coverage. Host tests pass 16/16. The focused
+Plugin Manager/palette test passes 1/1. Production PTY
+`production_pty_runs_external_plugin_and_restores_authoring_terminal` passes
+1/1 (7.53 s) covering menu invocation, configured Alt+G, palette search and
+launch, and terminal restoration after external processes. `cargo fmt
+--check` and strict Clippy for `story-plugin-host` plus terminal passed on
+this palette increment. No human acceptance or full T4 is claimed. Scoped
+read/entity/outline services, remaining proposal types, per-command flat-menu
+rows, and B60 provider integration remain outstanding. Linux required
+sandboxing still fails closed in this environment; explicit unsandboxed trust
+is required. Author-owned plugin work and generated Python bytecode remain
+unstaged.
 
 ## Version 1.0 scope and latest importer increment
 

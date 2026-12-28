@@ -14,9 +14,11 @@ configurable shortcuts are available through Plugin Manager → Shortcuts and
 are dispatched after existing WIDE bindings, with conflict checks against
 static and contextual commands. A production PTY journey exercises menu launch,
 then the configured Alt+G dispatch through real terminal input and verifies
-that WIDE is restored after each external process. Dynamic per-command menu and command-palette
-registration remain incomplete; the flat Plugins menu and command palette
-still expose the context-filtered command picker.
+that WIDE is restored after each external process. Enabled, context-compatible
+plugin commands also appear individually in Search All Commands and use the
+same permission and parameter workflow as the Plugins picker. Dynamic
+individual entries in the flat Plugins menu remain incomplete; that menu still
+exposes the context-filtered command picker.
 
 ## Process boundary
 
