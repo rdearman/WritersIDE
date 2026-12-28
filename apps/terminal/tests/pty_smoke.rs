@@ -77,6 +77,94 @@ terminal_access = true
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_previews_and_applies_undoable_plugin_buffer_insertion() {
+    let _guard = lock_pty_test();
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::process::Command;
+    use story_plugin_host::{PermissionRequest, PluginHost};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    let project = root.path().join("Plugin Insert Project");
+    let mut app = story_app::WriterApp::create_project(&project, "Plugin Insert Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The gate was open.")
+        .unwrap();
+    drop(app);
+    fs::create_dir_all(&home).unwrap();
+    let plugin_root = project.join(".writers-ide/plugins/example-insert");
+    fs::create_dir_all(&plugin_root).unwrap();
+    fs::write(
+        plugin_root.join("plugin.toml"),
+        r#"[plugin]
+id = "example.insert"
+name = "Example Insert"
+version = "1.0.0"
+api_version = 1
+runtime = "python3"
+entrypoint = "main.py"
+
+[[commands]]
+id = "insert-text"
+label = "Insert Text"
+contexts = ["manuscript"]
+requires = ["manuscript.insert"]
+
+[[permissions]]
+capability = "manuscript.insert"
+scope = "active_buffer"
+reason = "Insert text at the current manuscript cursor"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin_root.join("main.py"),
+        "import json, sys\nrequest = json.loads(sys.stdin.readline())\ncontext = request['context']\nproposal = {'type': 'insert_text', 'project_id': context['project_id'], 'expected_project_revision': context['project_revision'], 'buffer_id': context['buffer_id'], 'expected_revision': context['document_revision'], 'byte_offset': context['values']['cursor_byte'], 'text': 'Quietly '}\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'Ready to insert', 'proposals': [proposal]}))\n",
+    )
+    .unwrap();
+    let mut host = PluginHost::open(
+        vec![project.join(".writers-ide/plugins")],
+        home.join("config/writers-ide/plugins.toml"),
+        home.join("data/writers-ide/plugin-data"),
+    )
+    .unwrap();
+    let permission = PermissionRequest {
+        capability: "manuscript.insert".into(),
+        scope: "active_buffer".into(),
+        reason: "Insert text at the current manuscript cursor".into(),
+    };
+    host.review_permissions("example.insert", &BTreeSet::from([permission]), true)
+        .unwrap();
+    drop(host);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("plugin-insert")
+        .output()
+        .expect("run external insertion plugin through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "plugin insertion PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = story_app::WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Quietly The gate was open.",
+        "the approved plugin proposal should persist at the captured caret"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() {
     let _guard = lock_pty_test();
     use std::process::Command;

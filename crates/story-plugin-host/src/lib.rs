@@ -455,6 +455,10 @@ impl PluginHost {
             .plugins
             .get(plugin_id)
             .ok_or_else(|| PluginError::Permission("plugin has not been reviewed".into()))?;
+        validate_configuration(
+            &plugin.manifest.configuration_schema,
+            &settings.configuration,
+        )?;
         let mut captured_invocation = invocation.clone();
         captured_invocation.configuration = settings.configuration.clone();
         let mut execution = run_plugin(

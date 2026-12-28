@@ -38,7 +38,7 @@ use story_app::WriterApp;
 use story_core::{NodeId, SceneId, SceneStatus};
 use story_plugin_host::{
     CancellationToken, HOST_API_VERSION, IsolationMode, PermissionRequest, PluginHost,
-    PluginInvocation, PluginTerminalMode, RunnerConfig,
+    PluginInvocation, PluginProposal, PluginTerminalMode, RunnerConfig, ScopedContext,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -873,6 +873,7 @@ struct AppState {
     plugin_permission_review: Option<PluginPermissionReview>,
     plugin_command_choices: Vec<PluginCommandChoice>,
     plugin_parameter_dialog: Option<PluginParameterDialog>,
+    plugin_proposal_preview: Option<PluginProposalPreview>,
     pending_plugin_run: Option<PendingPluginInvocation>,
 }
 
@@ -1606,14 +1607,42 @@ struct PluginCommandChoice {
     label: String,
     context: String,
     parameters: Vec<story_plugin_host::PluginParameter>,
+    requires: Vec<String>,
     terminal_access: bool,
+}
+
+#[derive(Clone, Debug)]
+struct PluginProposalPreview {
+    plugin_name: String,
+    command_label: String,
+    buffer_id: String,
+    buffer_revision: u64,
+    project_id: String,
+    project_revision: String,
+    byte_offset: usize,
+    cursor: (usize, usize),
+    source: String,
+    text: String,
+}
+
+#[derive(Clone, Debug)]
+struct CapturedPluginBuffer {
+    project_id: String,
+    project_revision: String,
+    buffer_id: String,
+    buffer_revision: u64,
+    byte_offset: usize,
+    cursor: (usize, usize),
+    source: String,
 }
 
 struct PendingPluginInvocation {
     plugin_id: String,
     command_id: String,
     context_name: String,
+    command_label: String,
     parameters: serde_json::Value,
+    requires: Vec<String>,
     terminal_access: bool,
 }
 
@@ -12129,6 +12158,7 @@ impl AppState {
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings,
             command_bindings: Vec::new(),
@@ -30220,6 +30250,7 @@ impl AppState {
                             label: format!("{} · {}", plugin.manifest.plugin.name, command.label),
                             context: context.into(),
                             parameters: command.parameters.clone(),
+                            requires: command.requires.clone(),
                             terminal_access: command.terminal_access,
                         });
                     }
@@ -30268,24 +30299,36 @@ impl AppState {
                     .get(selected)
                     .cloned()
                     .ok_or("selected plugin command is no longer available")?;
-                let requires_capabilities = self
-                    .plugin_host
-                    .as_ref()
-                    .and_then(|host| {
-                        host.plugins()
-                            .find(|plugin| plugin.manifest.plugin.id == choice.plugin_id)
-                    })
-                    .and_then(|plugin| {
-                        plugin
-                            .manifest
-                            .commands
-                            .iter()
-                            .find(|command| command.id == choice.command_id)
-                    })
-                    .is_some_and(|command| !command.requires.is_empty());
-                if requires_capabilities {
+                let access = self.plugin_host.as_ref().and_then(|host| {
+                    let plugin = host
+                        .plugins()
+                        .find(|plugin| plugin.manifest.plugin.id == choice.plugin_id)?;
+                    let settings = host.settings(&choice.plugin_id);
+                    let supported = choice
+                        .requires
+                        .iter()
+                        .all(|capability| capability == "manuscript.insert");
+                    let approved = choice.requires.iter().all(|capability| {
+                        plugin.manifest.permissions.iter().any(|permission| {
+                            permission.capability == *capability
+                                && permission.scope == "active_buffer"
+                                && settings
+                                    .is_some_and(|settings| settings.grants.contains(permission))
+                        })
+                    });
+                    Some((supported, approved))
+                });
+                let (supported, approved) = access.unwrap_or((false, false));
+                if !supported {
                     self.message = format!(
-                        "{} requests project or authoring capabilities; scoped context and proposal approval are not connected yet",
+                        "{} requests capabilities not yet supported by the WIDE host",
+                        choice.label
+                    );
+                    return Ok(());
+                }
+                if !approved {
+                    self.message = format!(
+                        "Review the requested active-buffer permission for {} in Tools → Plugin Manager",
                         choice.label
                     );
                     return Ok(());
@@ -30457,6 +30500,7 @@ impl AppState {
                 label: name,
                 context: String::new(),
                 parameters,
+                requires: Vec::new(),
                 terminal_access: false,
             },
             values,
@@ -30475,7 +30519,9 @@ impl AppState {
             plugin_id: choice.plugin_id,
             command_id: choice.command_id,
             context_name: choice.context,
+            command_label: choice.label,
             parameters: serde_json::Value::Object(parameters),
+            requires: choice.requires,
             terminal_access: choice.terminal_access,
         });
         self.help_panel = None;
@@ -30713,6 +30759,58 @@ impl AppState {
         }
         self.plugin_parameter_dialog = Some(dialog);
         self.refresh_plugin_parameter_panel();
+        Ok(())
+    }
+    fn handle_plugin_proposal_preview_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(preview) = self.plugin_proposal_preview.take() else {
+            return Ok(());
+        };
+        match key.code {
+            KeyCode::Esc => {
+                self.help_panel = None;
+                self.message = "Rejected plugin proposal · manuscript unchanged".into();
+            }
+            KeyCode::Enter => {
+                let project_id = self.app.get_project()?.id.to_string();
+                let (cache_instance, cache_revision) = self.app.cache_revision();
+                let project_revision = format!("{cache_instance}:{cache_revision}");
+                let current_buffer_id = self.focused_registered_buffer_identity();
+                let current_buffer = self.editor.get_buffer(&preview.buffer_id);
+                let current_text = current_buffer.map(|buffer| buffer.lines().join("\n"));
+                let current_revision = current_buffer.map(|buffer| buffer.revision);
+                let target_is_current = project_id == preview.project_id
+                    && project_revision == preview.project_revision
+                    && current_buffer_id == Some(preview.buffer_id.as_str())
+                    && current_revision == Some(preview.buffer_revision)
+                    && current_text.as_deref() == Some(preview.source.as_str())
+                    && self.cursor == preview.cursor;
+                if !target_is_current {
+                    self.help_panel = None;
+                    self.message = "Plugin proposal expired because its project, buffer, revision or cursor changed; manuscript unchanged".into();
+                    return Ok(());
+                }
+                let Some(position) =
+                    editor_position_from_byte(&preview.source, preview.byte_offset)
+                else {
+                    self.help_panel = None;
+                    self.message = "Plugin proposal has an invalid UTF-8 insertion point; manuscript unchanged".into();
+                    return Ok(());
+                };
+                self.help_panel = None;
+                self.cursor = position;
+                self.insert_text_undoably(
+                    &preview.text,
+                    "Applied plugin insertion · Undo available",
+                );
+            }
+            _ => {
+                self.plugin_proposal_preview = Some(preview);
+                return Ok(());
+            }
+        }
         Ok(())
     }
     fn handle_plugin_manager_key(
@@ -50805,12 +50903,78 @@ fn safe_plugin_message(message: &str) -> String {
         .collect()
 }
 
+fn capture_plugin_buffer(
+    state: &AppState,
+    request: &PendingPluginInvocation,
+) -> Result<Option<CapturedPluginBuffer>, Box<dyn std::error::Error>> {
+    if request.requires.is_empty() {
+        return Ok(None);
+    }
+    if request
+        .requires
+        .iter()
+        .any(|capability| capability != "manuscript.insert")
+    {
+        return Err("plugin requested a capability not yet supported by the WIDE host".into());
+    }
+    if state
+        .focused_registered_pane()
+        .is_some_and(|pane| pane.text_selection_anchor.is_some())
+    {
+        return Err("clear the manuscript selection before running an insertion plugin".into());
+    }
+    let buffer_id = state
+        .focused_registered_buffer_identity()
+        .ok_or("an editable manuscript buffer must be focused for this plugin")?
+        .to_owned();
+    let buffer = state
+        .editor
+        .get_buffer(&buffer_id)
+        .ok_or("focused manuscript buffer is no longer available")?;
+    let source = buffer.lines().join("\n");
+    let cursor = state.cursor;
+    let byte_offset = editor_position_byte(buffer.lines(), cursor.0, cursor.1);
+    if !source.is_char_boundary(byte_offset) {
+        return Err("focused manuscript cursor is not at a UTF-8 boundary".into());
+    }
+    let project = state.app.get_project()?;
+    let (cache_instance, cache_revision) = state.app.cache_revision();
+    Ok(Some(CapturedPluginBuffer {
+        project_id: project.id.to_string(),
+        project_revision: format!("{cache_instance}:{cache_revision}"),
+        buffer_id,
+        buffer_revision: buffer.revision,
+        byte_offset,
+        cursor,
+        source,
+    }))
+}
+
+fn plugin_context_for_capture(captured: Option<&CapturedPluginBuffer>) -> ScopedContext {
+    let Some(captured) = captured else {
+        return ScopedContext::default();
+    };
+    let mut context = ScopedContext {
+        project_id: Some(captured.project_id.clone()),
+        project_revision: Some(captured.project_revision.clone()),
+        buffer_id: Some(captured.buffer_id.clone()),
+        document_revision: Some(captured.buffer_revision.to_string()),
+        ..ScopedContext::default()
+    };
+    context.values.insert(
+        "cursor_byte".into(),
+        serde_json::Value::from(captured.byte_offset),
+    );
+    context
+}
+
 fn invoke_external_plugin(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     state: &mut AppState,
     raw_mode: &mut RawModeGuard,
     request: PendingPluginInvocation,
 ) -> Result<story_plugin_host::PluginExecution, Box<dyn std::error::Error>> {
+    let captured_buffer = capture_plugin_buffer(state, &request)?;
     let host = state.plugin_host.as_ref().ok_or_else(|| {
         state
             .plugin_host_error
@@ -50826,7 +50990,7 @@ fn invoke_external_plugin(
         command_id: request.command_id.clone(),
         parameters: request.parameters,
         configuration: serde_json::Value::Object(serde_json::Map::new()),
-        context: story_plugin_host::ScopedContext::default(),
+        context: plugin_context_for_capture(captured_buffer.as_ref()),
     };
     let isolation = if trusted_unsandboxed {
         IsolationMode::TrustedUnsandboxed
@@ -50860,7 +51024,72 @@ fn invoke_external_plugin(
     let terminal_result = setup();
     *terminal = terminal_result?;
     resume_result?;
-    invocation_result.map_err(Into::into)
+    let execution = invocation_result?;
+    if !execution.response.proposals.is_empty() {
+        match (captured_buffer, execution.response.proposals.as_slice()) {
+            (
+                Some(captured),
+                [
+                    PluginProposal::InsertText {
+                        project_id,
+                        expected_project_revision,
+                        buffer_id,
+                        expected_revision,
+                        byte_offset,
+                        text,
+                    },
+                ],
+            ) if project_id == &captured.project_id
+                && expected_project_revision == &captured.project_revision
+                && buffer_id == &captured.buffer_id
+                && expected_revision == &captured.buffer_revision.to_string()
+                && *byte_offset == captured.byte_offset =>
+            {
+                state.plugin_proposal_preview = Some(PluginProposalPreview {
+                    plugin_name: request.plugin_id.clone(),
+                    command_label: request.command_label,
+                    buffer_id: captured.buffer_id,
+                    buffer_revision: captured.buffer_revision,
+                    project_id: captured.project_id,
+                    project_revision: captured.project_revision,
+                    byte_offset: captured.byte_offset,
+                    cursor: captured.cursor,
+                    source: captured.source,
+                    text: text.clone(),
+                });
+                state.help_panel = Some(plugin_proposal_panel(
+                    state
+                        .plugin_proposal_preview
+                        .as_ref()
+                        .expect("preview was just set"),
+                ));
+            }
+            _ => {
+                state.message = "Plugin proposal was rejected because it did not match the captured active-buffer insertion target".into();
+            }
+        }
+    }
+    Ok(execution)
+}
+
+fn plugin_proposal_panel(preview: &PluginProposalPreview) -> HelpPanel {
+    let mut lines = vec![
+        format!("{} · {}", preview.plugin_name, preview.command_label),
+        format!("Target buffer: {}", preview.buffer_id),
+        format!("Insertion point: byte {}", preview.byte_offset),
+        String::new(),
+    ];
+    lines.extend(preview.text.lines().take(12).map(str::to_owned));
+    if preview.text.lines().count() > 12 {
+        lines.push("… preview truncated; applying inserts the complete proposed text".into());
+    }
+    lines.push(String::new());
+    lines.push("Enter applies as one undoable insertion · Esc rejects".into());
+    HelpPanel {
+        title: "Plugin Proposed Change".into(),
+        lines,
+        scroll: 0,
+    }
 }
 
 fn restore(t: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<(), io::Error> {
@@ -74082,6 +74311,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.handle_plugin_command_picker_key(k)?;
             return Ok(false);
         }
+        if panel_title == Some("Plugin Proposed Change") {
+            s.handle_plugin_proposal_preview_key(k)?;
+            return Ok(false);
+        }
         if panel_title.is_some_and(|title| {
             title.starts_with("Plugin Parameters · ")
                 || title.starts_with("Plugin Configuration · ")
@@ -86207,6 +86440,98 @@ reason = "Read the selected passage to count its words"
     }
 
     #[test]
+    fn plugin_insert_preview_applies_only_to_captured_buffer_and_is_undoable() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "The gate was open.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, 9);
+        let buffer_id = state
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+        let buffer = state.editor.get_buffer(&buffer_id).unwrap();
+        let source = buffer.lines().join("\n");
+        let cache = state.app.cache_revision();
+        state.plugin_proposal_preview = Some(PluginProposalPreview {
+            plugin_name: "Example Writer".into(),
+            command_label: "Insert phrase".into(),
+            buffer_id: buffer_id.clone(),
+            buffer_revision: buffer.revision,
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{}:{}", cache.0, cache.1),
+            byte_offset: 9,
+            cursor: state.cursor,
+            source,
+            text: "quietly ".into(),
+        });
+        state.help_panel = Some(plugin_proposal_panel(
+            state.plugin_proposal_preview.as_ref().unwrap(),
+        ));
+        state
+            .handle_plugin_proposal_preview_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.editor.join("\n"), "The gate quietly was open.");
+        assert!(state.editor.get_buffer(&buffer_id).unwrap().dirty);
+        state.dispatch_registered_command_id("edit.undo").unwrap();
+        assert_eq!(state.editor.join("\n"), "The gate was open.");
+        assert!(state.editor.get_buffer(&buffer_id).unwrap().dirty);
+    }
+
+    #[test]
+    fn plugin_insert_preview_rejects_a_stale_buffer_revision() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Original text.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let buffer_id = state
+            .focused_registered_buffer_identity()
+            .unwrap()
+            .to_owned();
+        let buffer = state.editor.get_buffer(&buffer_id).unwrap();
+        let cache = state.app.cache_revision();
+        state.plugin_proposal_preview = Some(PluginProposalPreview {
+            plugin_name: "Example Writer".into(),
+            command_label: "Insert phrase".into(),
+            buffer_id: buffer_id.clone(),
+            buffer_revision: buffer.revision,
+            project_id: state.app.get_project().unwrap().id.to_string(),
+            project_revision: format!("{}:{}", cache.0, cache.1),
+            byte_offset: 0,
+            cursor: state.cursor,
+            source: buffer.lines().join("\n"),
+            text: "unsafe stale change".into(),
+        });
+        state
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .unwrap()
+            .replace_lines(vec!["Changed while the proposal was pending.".into()]);
+        state.help_panel = Some(plugin_proposal_panel(
+            state.plugin_proposal_preview.as_ref().unwrap(),
+        ));
+        state
+            .handle_plugin_proposal_preview_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(
+            state.editor.join("\n"),
+            "Changed while the proposal was pending."
+        );
+        assert!(state.message.contains("expired"));
+        assert!(state.plugin_proposal_preview.is_none());
+    }
+
+    #[test]
     fn terminal_can_toggle_automatic_exit_snapshots_through_registry_command() {
         let root = tempfile::tempdir().unwrap();
         let app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
@@ -95004,6 +95329,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -108599,6 +108925,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -108768,6 +109095,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -109057,6 +109385,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -109230,6 +109559,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -109558,6 +109888,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -109731,6 +110062,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -112080,6 +112412,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -112470,6 +112803,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -117102,6 +117436,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -117285,6 +117620,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -117520,6 +117856,7 @@ reason = "Read the selected passage to count its words"
             plugin_permission_review: None,
             plugin_command_choices: Vec::new(),
             plugin_parameter_dialog: None,
+            plugin_proposal_preview: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),

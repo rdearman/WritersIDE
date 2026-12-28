@@ -33,18 +33,22 @@ cannot receive a database path through the contract. Unsandboxed operation is
 rejected unless the persisted plugin setting records author trust. Public
 contract and current limitations are in `docs/plugin-api-v1.md`.
 
-Focused host results: `cargo test --locked -p story-plugin-host` 15/15;
-strict Clippy for that crate passes. The terminal now has Tools → Plugin
+Focused host results: `cargo test --locked -p story-plugin-host` 16/16;
+strict Clippy for host and terminal passes. The terminal now has Tools → Plugin
 Manager, permission review, a flat Plugins → Run Plugin Command picker, and
 bounded external command execution. The runner leaves the fullscreen/raw
 terminal before launching a plugin and re-enters it after success or failure.
 A production PTY journey now passes for external Python command dispatch,
 terminal restoration and clean quit.
 Typed command parameters and manifest-schema-backed plugin configuration are
-supported in the terminal UI. Commands which request project capabilities or
-return mutations remain unavailable; no plugin project mutation is enabled.
-Dynamic individual command menu and keybinding routes, and scoped project
-context remain outstanding. Interactive terminal access is declared in the
+supported. A command granted `manuscript.insert/active_buffer` can return one
+revision-bound text insertion proposal; WIDE previews it, rechecks project,
+buffer and cursor identity, and applies it through the ordinary undoable editor
+path. The proposal unit tests verify undo and stale-target rejection, and a
+production PTY journey covers preview, apply, save and exit. Other project
+capabilities and proposal kinds remain unavailable. Dynamic individual command
+menu and keybinding routes, plus scoped read/entity/outline service APIs remain
+outstanding. Interactive terminal access is declared in the
 command manifest and requires explicit unsandboxed trust. Linux sandbox
 execution remains unavailable here: `/usr/bin/bwrap --unshare-all ...` failed
 with `loopback: Failed to create NETLINK_ROUTE socket: Operation not

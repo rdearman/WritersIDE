@@ -265,6 +265,7 @@ def main():
     create_fiction_paste = modes == ["create-fiction-paste"]
     clipboard_tmux_only = modes == ["clipboard-tmux-only"]
     plugin_run = modes == ["plugin-run"]
+    plugin_insert = modes == ["plugin-insert"]
     create_nonfiction = modes == ["create-nonfiction"]
     locked_project = modes == ["locked-project"]
     continue_fiction = modes == ["continue-fiction"]
@@ -1796,6 +1797,56 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("WIDE did not accept keyboard input and exit after plugin return")
             print("PTY plugin run passed: menu dispatch, external process, terminal restoration and clean quit.")
+            return
+        if plugin_insert:
+            dismiss_startup_welcome_if_present()
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(
+                lambda row: "Opening" in row, "down"
+            ):
+                raise AssertionError(
+                    "plugin insertion test scene was not selectable; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=4.0):
+                raise AssertionError("plugin insertion test scene did not open in the editor")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Run Plugin Command")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Plugin Commands", b"Example Insert"), timeout=4.0):
+                raise AssertionError(
+                    "the capability-backed plugin command was not offered; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Change", b"Quietly"), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the validated insertion proposal was not previewed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; output tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Applied plugin insertion",), timeout=4.0
+            ):
+                raise AssertionError("the author-approved plugin proposal was not applied")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
+                raise AssertionError("plugin insertion did not save through the normal project save")
+            os.write(master, b"\x11")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("WIDE did not exit normally after applying the plugin proposal")
+            print("PTY plugin insertion passed: active-buffer scope, preview, apply, save and exit.")
             return
         if clipboard_tmux_only:
             dismiss_startup_welcome_if_present()

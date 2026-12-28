@@ -4,10 +4,13 @@
 discovered, permission-reviewed, enabled or disabled from Tools → Plugin
 Manager. The flat Plugins menu exposes a context-filtered command picker;
 parameter and manifest-schema-backed configuration editors are available.
-Commands without project capabilities run through the bounded IPC host.
-Capability-scoped context, transactional proposal review/application, dynamic
-per-command menu registration and configurable plugin shortcuts remain
-incomplete.
+Commands without project capabilities run through the bounded IPC host. The
+`manuscript.insert` / `active_buffer` capability is also supported: WIDE sends
+only captured project/buffer identity, revisions and cursor byte offset,
+previews one matching insertion proposal, rechecks its target, and applies it
+through the ordinary undoable editor insertion path. Other capability-scoped
+context, other transactional proposals, dynamic per-command menu registration
+and configurable plugin shortcuts remain incomplete.
 
 ## Process boundary
 
@@ -109,9 +112,11 @@ settings, bounded process execution, permission checks, parameter and
 configuration validation, and typed project/buffer-revision-bound proposal
 validation. The terminal provides Plugin Manager, permission review, a Plugins
 command picker, typed parameter and configuration editing, and external
-process execution with terminal restoration. The PTY test covers a trusted
-Python terminal command with direct terminal access. Dynamic per-command menu
-and keybinding registration, capability-scoped context extraction, proposal
-preview and canonical transactional application with Undo/Redo remain mandatory
-B67 work. Commands which ask for project data or
-return proposals are not presented as supported authoring operations yet.
+process execution with terminal restoration. Production PTY journeys cover a
+trusted Python terminal command with direct terminal access and an approved
+active-buffer insertion proposal followed by save and quit. Unit tests verify
+undo and stale-target rejection. Dynamic per-command menu and keybinding
+registration, remaining capability-scoped reads, and entity/outline proposals
+through canonical service transactions with Undo/Redo remain mandatory B67
+work. Commands which ask for unsupported project data or return unsupported
+proposal types are rejected.
