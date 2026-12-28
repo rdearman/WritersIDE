@@ -22,12 +22,14 @@ the pushed palette increment. No human acceptance or full T4 is claimed.
 The current uncommitted increment implements `selection.read` for the exact
 selected manuscript text only. For this grant, the plugin receives neither
 project/buffer identity nor document revision, cursor, or surrounding prose.
-The production insertion PTY now also tests the read path after the author
-selects text; it failed twice while exposing a dispatch check that treated
-`selection.read/selection` as `manuscript.insert/active_buffer`, then passed
-after correcting capability-specific scope matching (1/1, 9.95 s). A focused
-unit test confirms selection text is exact and no wider context leaks. Strict
-Clippy and final commit/push for this uncommitted increment remain. Broader
+The production insertion PTY also tests the read path after the author selects
+text. The first attempt exposed a test-helper call error; the next two exposed
+dispatch support and scope matching that treated
+`selection.read/selection` as `manuscript.insert/active_buffer`. After the
+application corrections, the complete production PTY passed 1/1 (9.95 s).
+Focused unit coverage confirms exact selection text and no wider context leak;
+the Plugin Manager/palette unit test passes 1/1. Strict Clippy and formatting
+pass. Final commit/push for this uncommitted increment remain. Broader
 read scopes, entity/outline service transactions and Undo/Redo, dynamic
 per-command flat-menu rows, and B60 provider integration remain outstanding.
 Linux required sandboxing still fails closed in this environment; explicit
