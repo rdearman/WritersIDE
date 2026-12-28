@@ -54,16 +54,24 @@ fn ranperen_cli_imports_context_rows_and_refuses_overwrite() {
     .unwrap();
     assert_eq!(report["result"]["status"], "completed");
     assert_eq!(report["result"]["source_rows"], 2);
-    let reference_text = fs::read_to_string(
-        fs::read_dir(destination.join("research/readings"))
+    let references = fs::read_dir(destination.join("research/readings"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    let original_copy = references
+        .iter()
+        .find(|path| path.extension().is_some_and(|extension| extension == "ods"))
+        .expect("original ODS workbook is retained");
+    assert_eq!(fs::read(original_copy).unwrap(), fs::read(&source).unwrap());
+    let readable_inventory = references
+        .iter()
+        .find(|path| path.extension().is_some_and(|extension| extension == "txt"))
+        .expect("readable inventory is available in the Research library");
+    assert!(
+        fs::read_to_string(readable_inventory)
             .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path(),
-    )
-    .unwrap();
-    assert!(reference_text.contains("Column 1: Timeline"));
+            .contains("Column 1: Timeline")
+    );
 
     let marker = destination.join("author-marker.txt");
     fs::write(&marker, "preserve me").unwrap();

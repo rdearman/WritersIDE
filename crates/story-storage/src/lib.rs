@@ -101,13 +101,14 @@ const MIGRATION_74: &str =
     include_str!("../migrations/0074_structural_reorder_partial_position_indexes.sql");
 const MIGRATION_75: &str = include_str!("../migrations/0075_structural_conversion_history.sql");
 const MIGRATION_76: &str = include_str!("../migrations/0076_direct_conversion_history.sql");
+const MIGRATION_77: &str = include_str!("../migrations/0077_reading_original_sources.sql");
 
 // New projects have no historical state to protect between migrations. Apply
 // their schema bootstrap as one SQLite transaction so the author does not pay
 // for dozens of separate durable commits when creating or closing into a clean
 // start screen. Existing projects still use the versioned migration path in
 // `open`, where each upgrade retains its backup and recovery guarantees.
-const FRESH_SCHEMA_MIGRATIONS: [&str; 76] = [
+const FRESH_SCHEMA_MIGRATIONS: [&str; 77] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -184,6 +185,7 @@ const FRESH_SCHEMA_MIGRATIONS: [&str; 76] = [
     MIGRATION_74,
     MIGRATION_75,
     MIGRATION_76,
+    MIGRATION_77,
 ];
 
 fn initialize_fresh_schema(conn: &mut Connection) -> Result<()> {
@@ -1288,7 +1290,23 @@ pub struct ReadingDocumentRecord {
     pub extracted_text: String,
     pub language_code: Option<String>,
     pub archived: bool,
+    pub original_source_media_type: Option<String>,
+    pub original_source_relative_path: Option<String>,
+    pub original_source_sha256: Option<String>,
 }
+type ReadingDocumentRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
 #[derive(Clone, Debug)]
 pub struct ReadingAnnotationRecord {
     pub id: AnnotationId,
@@ -2670,7 +2688,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..76).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..77).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -2755,7 +2773,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 76 {
+        if version > 77 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -3060,6 +3078,10 @@ impl ProjectStore {
         }
         if current_version == 75 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_76}\nINSERT INTO schema_migrations(version,applied_at) VALUES(76,'{}');\nCOMMIT;", now()))?;
+            current_version = 76;
+        }
+        if current_version == 76 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_77}\nINSERT INTO schema_migrations(version,applied_at) VALUES(77,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -15607,6 +15629,34 @@ impl ProjectStore {
         let relative = format!("research/readings/{}-{expected}.{ext}", id);
         let target = self.safe_path(Path::new(&relative))?;
         atomic_write(&target, &document.source_bytes)?;
+        let original_relative = if let Some(original) = &document.original_source {
+            let original_hash = format!("{:x}", Sha256::digest(&original.source_bytes));
+            if original_hash != original.sha256 {
+                let _ = fs::remove_file(&target);
+                return Err(StorageError::Invalid(
+                    "original reading source fingerprint does not match bytes".into(),
+                ));
+            }
+            let original_ext = match original.media_type.as_str() {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => "xlsx",
+                "application/vnd.oasis.opendocument.spreadsheet" => "ods",
+                _ => {
+                    let _ = fs::remove_file(&target);
+                    return Err(StorageError::Invalid(
+                        "unsupported original reading source media type".into(),
+                    ));
+                }
+            };
+            let relative = format!("research/readings/{}-source.{original_ext}", id);
+            let path = self.safe_path(Path::new(&relative))?;
+            if let Err(error) = atomic_write(&path, &original.source_bytes) {
+                let _ = fs::remove_file(&target);
+                return Err(error);
+            }
+            Some((relative, original.media_type.as_str(), original_hash, path))
+        } else {
+            None
+        };
         let stamp = now();
         if document
             .language_code
@@ -15614,24 +15664,46 @@ impl ProjectStore {
             .is_some_and(|tag| !is_valid_language_tag(tag))
         {
             let _ = fs::remove_file(&target);
+            if let Some((_, _, _, path)) = &original_relative {
+                let _ = fs::remove_file(path);
+            }
             return Err(StorageError::Invalid(
                 "invalid reading document language tag".into(),
             ));
         }
-        let result=self.conn.execute("INSERT INTO reading_document(id,title,media_type,relative_path,source_identifier,source_sha256,extracted_text,imported_at,updated_at,language_code) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9)",params![id.to_string(),document.title,document.media_type,relative,source_identifier,expected,document.extracted_text,stamp,document.language_code]);
+        let result = (|| -> Result<()> {
+            let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+            tx.execute("INSERT INTO reading_document(id,title,media_type,relative_path,source_identifier,source_sha256,extracted_text,imported_at,updated_at,language_code) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8,?9)",params![id.to_string(),document.title,document.media_type,relative,source_identifier,expected,document.extracted_text,stamp,document.language_code])?;
+            if let Some((original_relative, media_type, sha256, _)) = &original_relative {
+                tx.execute("INSERT INTO reading_document_original_source(document_id,media_type,relative_path,source_sha256) VALUES(?1,?2,?3,?4)", params![id.to_string(), media_type, original_relative, sha256])?;
+            }
+            tx.commit()?;
+            Ok(())
+        })();
         if let Err(error) = result {
             let _ = fs::remove_file(&target);
-            return Err(error.into());
+            if let Some((_, _, _, path)) = original_relative {
+                let _ = fs::remove_file(path);
+            }
+            return Err(error);
         }
         Ok(id)
     }
     pub fn get_reading_document(&self, id: ReadingId) -> Result<ReadingDocumentRecord> {
-        let row:(String,String,String,String,String,String,Option<String>,bool)=self.conn.query_row("SELECT title,media_type,relative_path,source_identifier,source_sha256,extracted_text,language_code,archived FROM reading_document WHERE id=?1",[id.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?))).optional()?.ok_or_else(||StorageError::NotFound(id.to_string()))?;
+        let row: ReadingDocumentRow = self.conn.query_row("SELECT d.title,d.media_type,d.relative_path,d.source_identifier,d.source_sha256,d.extracted_text,d.language_code,d.archived,o.media_type,o.relative_path,o.source_sha256 FROM reading_document d LEFT JOIN reading_document_original_source o ON o.document_id=d.id WHERE d.id=?1",[id.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?,r.get(9)?,r.get(10)?))).optional()?.ok_or_else(||StorageError::NotFound(id.to_string()))?;
         let source = fs::read(self.safe_path(Path::new(&row.2))?)?;
         if format!("{:x}", Sha256::digest(&source)) != row.4 {
             return Err(StorageError::Conflict(format!(
                 "reading source {id} was modified externally"
             )));
+        }
+        if let (Some(relative), Some(expected)) = (&row.9, &row.10) {
+            let original = fs::read(self.safe_path(Path::new(relative))?)?;
+            if format!("{:x}", Sha256::digest(&original)) != *expected {
+                return Err(StorageError::Conflict(format!(
+                    "original reading source {id} was modified externally"
+                )));
+            }
         }
         Ok(ReadingDocumentRecord {
             id,
@@ -15643,6 +15715,9 @@ impl ProjectStore {
             extracted_text: row.5,
             language_code: row.6,
             archived: row.7,
+            original_source_media_type: row.8,
+            original_source_relative_path: row.9,
+            original_source_sha256: row.10,
         })
     }
     pub fn set_reading_document_language(
@@ -20915,7 +20990,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            76
+            77
         );
     }
 
@@ -21534,7 +21609,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 76);
+        assert_eq!(version, 77);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -21593,7 +21668,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 76);
+        assert_eq!(schema_version, 77);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -22893,7 +22968,7 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
                    WHERE parent_id IS NULL AND parent_scene_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74,75,76);",
+                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74,75,76,77);",
             )
             .unwrap();
         drop(database);
@@ -22921,7 +22996,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            76
+            77
         );
     }
 
@@ -22935,7 +23010,7 @@ mod tests {
         remove_reorder_history_schema_for_legacy_fixture(&database);
         database
             .execute(
-                "DELETE FROM schema_migrations WHERE version IN (72,73,74,75,76)",
+                "DELETE FROM schema_migrations WHERE version IN (72,73,74,75,76,77)",
                 [],
             )
             .unwrap();
@@ -22958,7 +23033,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 76);
+        assert_eq!(upgraded_version, 77);
     }
 
     #[test]
@@ -22974,7 +23049,7 @@ mod tests {
                  DROP TABLE structural_conversion_outline_item;
                  DROP TABLE structural_conversion_preserved_scene;
                  DROP TABLE structural_conversion_operation;
-                 DELETE FROM schema_migrations WHERE version IN (73,74,75,76);",
+                 DELETE FROM schema_migrations WHERE version IN (73,74,75,76,77);",
             )
             .unwrap();
         drop(database);
@@ -22996,7 +23071,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 76);
+        assert_eq!(upgraded_version, 77);
         let table_exists: bool = upgraded
             .conn
             .query_row(
@@ -23012,7 +23087,7 @@ mod tests {
     }
 
     #[test]
-    fn migrations_75_and_76_create_verified_backup_before_conversion_history_upgrade() {
+    fn migrations_75_through_77_create_verified_backup_before_conversion_history_upgrade() {
         let directory = tempdir().unwrap();
         let project = directory.path().join("Schema 74 Conversion History");
         drop(ProjectStore::create(&project, "Schema 74 Conversion History").unwrap());
@@ -23023,7 +23098,7 @@ mod tests {
                  DROP TABLE structural_conversion_outline_item;
                  DROP TABLE structural_conversion_preserved_scene;
                  DROP TABLE structural_conversion_operation;
-                 DELETE FROM schema_migrations WHERE version IN (75,76);",
+                 DELETE FROM schema_migrations WHERE version IN (75,76,77);",
             )
             .unwrap();
         drop(database);
@@ -23045,7 +23120,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 76);
+        assert_eq!(upgraded_version, 77);
         assert!(
             upgraded
                 .conn
@@ -23136,7 +23211,7 @@ mod tests {
                  INSERT INTO custom_field_owner_value SELECT owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value_v70;
                  DROP TABLE custom_field_owner_value_v70;
                  DROP TABLE custom_field_applicability_v70;
-                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74,75,76);
+                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74,75,76,77);
                  COMMIT;
                  PRAGMA foreign_keys=ON;",
             )
@@ -23945,7 +24020,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 76);
+        assert_eq!(version, 77);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -24303,7 +24378,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 76);
+        assert_eq!(schema_version, 77);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -24371,7 +24446,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 76);
+        assert_eq!(schema_version, 77);
         let tables: i64 = store
             .conn
             .query_row(
@@ -24671,6 +24746,7 @@ mod tests {
             extracted_text: "A field guide to obsidian doors.".into(),
             source_bytes,
             language_code: Some("en-GB".into()),
+            original_source: None,
         };
         let reading_id = st
             .import_reading_document(&reading_doc, "fixture:field-guide")
@@ -26688,7 +26764,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 76))
+            .map(|version| assert_eq!(version, 77))
             .unwrap();
     }
 
@@ -27110,7 +27186,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 76);
+        assert_eq!(version, 77);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -27221,6 +27297,7 @@ mod tests {
             sha256: format!("{:x}", Sha256::digest(&bytes)),
             source_bytes: bytes,
             language_code: None,
+            original_source: None,
         };
         let reading_id = migrated
             .import_reading_document(&reading, "fixture:migration")
@@ -30177,7 +30254,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 76);
+        assert_eq!(version, 77);
     }
 
     #[test]
@@ -31471,7 +31548,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 76);
+        assert_eq!(version, 77);
     }
 
     #[test]
@@ -32379,7 +32456,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 76);
+        assert_eq!(version, 77);
     }
 
     #[test]

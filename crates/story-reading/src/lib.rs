@@ -23,6 +23,16 @@ pub struct ReferenceDocument {
     pub sha256: String,
     /// Language declared by the source when available. Users may override it per document.
     pub language_code: Option<String>,
+    /// Exact source bytes when this readable document was extracted from a
+    /// format whose original file must remain available for later inspection.
+    pub original_source: Option<OriginalSource>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OriginalSource {
+    pub media_type: String,
+    pub source_bytes: Vec<u8>,
+    pub sha256: String,
 }
 
 pub fn import_reference(path: impl AsRef<Path>) -> Result<ReferenceDocument, ReadingError> {
@@ -43,6 +53,7 @@ pub fn import_reference(path: impl AsRef<Path>) -> Result<ReferenceDocument, Rea
             source_bytes,
             sha256,
             language_code: None,
+            original_source: None,
         }),
         "md" | "markdown" => Ok(ReferenceDocument {
             title: title(path),
@@ -52,6 +63,7 @@ pub fn import_reference(path: impl AsRef<Path>) -> Result<ReferenceDocument, Rea
             source_bytes,
             sha256,
             language_code: None,
+            original_source: None,
         }),
         "epub" => parse_epub(path, source_bytes, sha256),
         _ => Err(ReadingError::Unsupported(extension)),
@@ -86,6 +98,7 @@ fn parse_epub(
         extracted_text: chapters.join("\n\n"),
         sha256,
         language_code,
+        original_source: None,
     })
 }
 

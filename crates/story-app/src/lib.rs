@@ -7840,6 +7840,18 @@ impl WriterApp {
                 "Ranperen workbook changed after inspection; inspect it again before import".into(),
             ));
         }
+        let source_bytes = fs::read(&source_path).map_err(|error| {
+            AppError::Domain(format!(
+                "read Ranperen source workbook {}: {error}",
+                source_path.display()
+            ))
+        })?;
+        if format!("{:x}", Sha256::digest(&source_bytes)) != workbook.source_fingerprint {
+            return Err(AppError::Domain(
+                "Ranperen workbook changed while it was being copied; inspect it again before import"
+                    .into(),
+            ));
+        }
         let run = ImportRunId::new();
         self.store.record_import_run(
             run,
@@ -8275,7 +8287,9 @@ impl WriterApp {
         // Retain every inventoried workbook row as a readable Research
         // reference as well as structured source-row provenance. This keeps
         // notes, issue rows and chart data available without pretending that
-        // WIDE's reading store supports binary spreadsheet media.
+        // Store a readable row inventory plus an exact copy of the original
+        // workbook so embedded charts and workbook-only metadata remain
+        // available to the author.
         let text = rows
             .iter()
             .map(|item| {
@@ -8294,7 +8308,22 @@ impl WriterApp {
             })
             .collect::<Vec<_>>()
             .join("\n\n");
-        let reference_bytes = text.as_bytes().to_vec();
+        let media_type = match source_path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "ods" => "application/vnd.oasis.opendocument.spreadsheet",
+            extension => {
+                return Err(AppError::Domain(format!(
+                    "unsupported Ranperen workbook extension '{extension}'"
+                )));
+            }
+        };
+        let extracted_bytes = text.as_bytes().to_vec();
         let reference = story_reading::ReferenceDocument {
             title: format!(
                 "Ranperen source workbook · {}",
@@ -8304,10 +8333,15 @@ impl WriterApp {
                     .unwrap_or("spreadsheet")
             ),
             media_type: "text/plain".into(),
-            sha256: format!("{:x}", Sha256::digest(&reference_bytes)),
-            source_bytes: reference_bytes,
+            sha256: format!("{:x}", Sha256::digest(&extracted_bytes)),
+            source_bytes: extracted_bytes,
             extracted_text: text,
             language_code: None,
+            original_source: Some(story_reading::OriginalSource {
+                media_type: media_type.into(),
+                source_bytes,
+                sha256: workbook.source_fingerprint.clone(),
+            }),
         };
         self.import_reading_document(
             &reference,
@@ -8711,6 +8745,7 @@ impl WriterApp {
                             source_bytes: bytes,
                             extracted_text: notes.to_owned(),
                             language_code: None,
+                            original_source: None,
                         };
                         let reading = self.import_reading_document(
                             &reference,
@@ -8782,6 +8817,7 @@ impl WriterApp {
                         source_bytes: bytes,
                         extracted_text: source_text.to_owned(),
                         language_code: None,
+                        original_source: None,
                     };
                     let id = self.import_reading_document(
                         &reference,
@@ -10851,9 +10887,46 @@ mod tests {
             .into_iter()
             .find(|document| document.title.starts_with("Ranperen source workbook"))
             .unwrap();
-        let source_reference_text =
-            fs::read_to_string(project.join(&source_reference.relative_path)).unwrap();
-        assert!(source_reference_text.contains("Column 1: Timeline"));
+        assert_eq!(source_reference.media_type, "text/plain");
+        assert_eq!(
+            source_reference.original_source_media_type.as_deref(),
+            Some("application/vnd.oasis.opendocument.spreadsheet")
+        );
+        assert_eq!(
+            fs::read(
+                project.join(
+                    source_reference
+                        .original_source_relative_path
+                        .as_ref()
+                        .unwrap()
+                )
+            )
+            .unwrap(),
+            fs::read(&source).unwrap()
+        );
+        assert!(
+            source_reference
+                .extracted_text
+                .contains("Column 1: Timeline")
+        );
+        let reopened_reference = app.get_reading_document(source_reference.id).unwrap();
+        assert_eq!(
+            fs::read(
+                project.join(
+                    reopened_reference
+                        .original_source_relative_path
+                        .as_ref()
+                        .unwrap()
+                )
+            )
+            .unwrap(),
+            fs::read(&source).unwrap()
+        );
+        assert!(
+            reopened_reference
+                .extracted_text
+                .contains("Column 1: Timeline")
+        );
         let scene = app.get_scene_metadata(result.scenes[0]).unwrap();
         assert_eq!(scene.title, "Crossing the bridge");
         assert_eq!(scene.purpose, "Introduce the alliance");
@@ -16728,6 +16801,7 @@ unexpected_prose = "must not be silently discarded"
             extracted_text: "Reference body is read-only.".into(),
             source_bytes,
             language_code: None,
+            original_source: None,
         };
         let reading = app
             .import_reading_document(&reference, "fixture:read-only")
