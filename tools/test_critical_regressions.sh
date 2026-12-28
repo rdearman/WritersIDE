@@ -45,6 +45,7 @@ tests=(
   scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty
   production_pty_publication_heading_and_toc_controls_compile_as_configured
   production_pty_story_clock_edits_calendar_chronology_and_reopens
+  production_pty_exports_the_complete_book_as_markdown_from_the_file_menu
 )
 
 printf 'Critical production regression gate: %d exact PTY workflows\n' "${#tests[@]}"

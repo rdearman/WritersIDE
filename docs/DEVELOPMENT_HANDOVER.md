@@ -25,6 +25,12 @@ smokes pass, and all package checksums verify. The focused numbered checklist
 is included and `test-builds/current-test` points to Alpha 213. Human
 acceptance remains pending. Full T4 is outstanding.
 
+The production whole-Book Markdown export workflow is also added to
+`tools/test_critical_regressions.sh`; it was exercised directly (1/1) before
+Alpha 213 packaging and is included in the exact-source T4 currently running
+on `73dfe81c`. The expanded critical script has not yet been rerun as a full
+gate; its next expected size is 38 workflows.
+
 ## Active P0 close/backup follow-up — 28 December 2026
 
 The close/backup hang is traced to the synchronous project divergence
