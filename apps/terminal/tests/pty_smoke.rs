@@ -101,6 +101,11 @@ fn production_pty_previews_and_applies_undoable_plugin_buffer_insertion() {
     let plugin_root = project.join(".writers-ide/plugins/example-insert");
     fs::create_dir_all(&plugin_root).unwrap();
     fs::write(
+        plugin_root.join("wide_plugin_api.py"),
+        include_str!("../../../plugins/sdk/python/wide_plugin_api.py"),
+    )
+    .unwrap();
+    fs::write(
         plugin_root.join("plugin.toml"),
         r#"[plugin]
 id = "example.insert"
@@ -146,7 +151,31 @@ reason = "Read character dossiers for duplicate detection"
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        "import json, sys\nrequest = json.loads(sys.stdin.readline())\ncontext = request['context']\nif request['command_id'] == 'read-selection':\n    print(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'SELECTION:' + context['values']['selected_text'], 'proposals': []}))\nelif request['command_id'] == 'read-cast':\n    try:\n        names = ','.join(character['full_name'] for character in context['values']['characters'])\n        buffer_id = str(context.get('buffer_id') or 'none')\n        message = 'CAST:' + names + ':BUFFER:' + buffer_id\n        status = 'ok'\n    except Exception as error:\n        message = 'CAST-ERROR:' + repr(error)\n        status = 'error'\n    print(json.dumps({'api_version': 1, 'status': status, 'message': message, 'proposals': []}))\nelse:\n    proposal = {'type': 'insert_text', 'project_id': context['project_id'], 'expected_project_revision': context['project_revision'], 'buffer_id': context['buffer_id'], 'expected_revision': context['document_revision'], 'byte_offset': context['values']['cursor_byte'], 'text': 'Quietly '}\n    print(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'Ready to insert', 'proposals': [proposal]}))\n",
+        r#"from wide_plugin_api import serve
+
+def handle(request):
+    context = request["context"]
+    command_id = request["command_id"]
+    if command_id == "read-selection":
+        return {"message": "SELECTION:" + context["values"]["selected_text"]}
+    if command_id == "read-cast":
+        names = ",".join(character["full_name"] for character in context["values"]["characters"])
+        buffer_id = str(context.get("buffer_id") or "none")
+        return {"message": "CAST:" + names + ":BUFFER:" + buffer_id}
+    proposal = {
+        "type": "insert_text",
+        "project_id": context["project_id"],
+        "expected_project_revision": context["project_revision"],
+        "buffer_id": context["buffer_id"],
+        "expected_revision": context["document_revision"],
+        "byte_offset": context["values"]["cursor_byte"],
+        "text": "Quietly ",
+    }
+    return {"message": "Ready to insert", "proposals": [proposal]}
+
+if __name__ == "__main__":
+    raise SystemExit(serve(handle))
+"#,
     )
     .unwrap();
     let mut host = PluginHost::open(

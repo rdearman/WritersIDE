@@ -1,0 +1,114 @@
+"""Small standard-library client for the WIDE external plugin protocol v1.
+
+This helper implements one JSON request and one JSON response per process.
+It does not expose database or filesystem handles. Plugins must still declare
+and receive WIDE capabilities in their manifest before context is supplied.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import traceback
+from collections.abc import Callable, Mapping
+from typing import Any, TextIO
+
+API_VERSION = 1
+MAX_REQUEST_BYTES = 256 * 1024
+
+
+class ProtocolError(ValueError):
+    """The host request is malformed or uses an unsupported API version."""
+
+
+def parse_request(line: str | bytes) -> dict[str, Any]:
+    """Decode one host request, rejecting invalid or oversized input."""
+    try:
+        encoded = line.encode("utf-8") if isinstance(line, str) else line
+    except UnicodeEncodeError as error:
+        raise ProtocolError("request string is not valid UTF-8") from error
+    if len(encoded) > MAX_REQUEST_BYTES:
+        raise ProtocolError("request exceeds the 256 KiB protocol limit")
+    try:
+        request = json.loads(encoded)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ProtocolError(f"request is not valid UTF-8 JSON: {error}") from error
+    if not isinstance(request, dict):
+        raise ProtocolError("request must be a JSON object")
+    if request.get("api_version") != API_VERSION:
+        raise ProtocolError("request API version is unsupported")
+    for field in ("invocation_id", "command_id", "parameters", "context"):
+        if field not in request:
+            raise ProtocolError(f"request is missing {field!r}")
+    if not isinstance(request["parameters"], dict) or not isinstance(request["context"], dict):
+        raise ProtocolError("parameters and context must be JSON objects")
+    return request
+
+
+def response(
+    *, status: str = "ok", message: str | None = None, proposals: list[Mapping[str, Any]] | None = None
+) -> dict[str, Any]:
+    """Build a versioned response object for WIDE."""
+    if status not in {"ok", "cancelled", "error"}:
+        raise ValueError("status must be 'ok', 'cancelled', or 'error'")
+    proposal_list = [dict(proposal) for proposal in (proposals or [])]
+    if message is not None and not isinstance(message, str):
+        raise ValueError("message must be a string")
+    if status != "ok" and proposal_list:
+        raise ValueError("cancelled/error responses cannot contain proposals")
+    result: dict[str, Any] = {
+        "api_version": API_VERSION,
+        "status": status,
+        "proposals": proposal_list,
+    }
+    if message is not None:
+        result["message"] = message
+    return result
+
+
+def serve(
+    handler: Callable[[dict[str, Any]], Mapping[str, Any] | None],
+    *,
+    stdin: TextIO | None = None,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+) -> int:
+    """Read one request, call ``handler``, emit one response and exit status.
+
+    Plugin diagnostics and tracebacks go to stderr only. Protocol JSON is the
+    sole stdout line. A protocol or plugin exception becomes a versioned error
+    response so WIDE can report the failure without treating it as malformed
+    transport.
+    """
+    stdin = stdin or sys.stdin
+    stdout = stdout or sys.stdout
+    stderr = stderr or sys.stderr
+    try:
+        line = stdin.buffer.readline(MAX_REQUEST_BYTES + 1) if hasattr(stdin, "buffer") else stdin.readline()
+        request = parse_request(line)
+        result = handler(request)
+        if result is None:
+            result = {}
+        if not isinstance(result, Mapping):
+            raise ProtocolError("plugin handler must return a response mapping or None")
+        status = result.get("status", "ok")
+        message = result.get("message")
+        proposals = result.get("proposals", [])
+        if not isinstance(proposals, list):
+            raise ProtocolError("response proposals must be a list")
+        output = response(status=status, message=message, proposals=proposals)
+        exit_code = 0
+    except Exception as error:  # plugin boundary: convert failures to protocol data
+        traceback.print_exc(file=stderr)
+        output = response(status="error", message=str(error) or error.__class__.__name__)
+        exit_code = 0
+    try:
+        wire = json.dumps(output, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError) as error:
+        traceback.print_exc(file=stderr)
+        wire = json.dumps(
+            response(status="error", message=f"plugin response could not be encoded: {error}")
+        )
+    stdout.write(wire + "\n")
+    stdout.flush()
+    return exit_code

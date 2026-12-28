@@ -115,8 +115,10 @@ Character-only invocation.
 Still required: installation/removal lifecycle, broader documented read APIs,
 transactional service-backed entity/outline mutations with Undo/Redo, complete
 proposal preview/apply semantics, sandbox end-to-end validation, failure and
-revocation coverage across the whole host, Python SDK/examples, B60 provider
-and credential brokering through existing `story-ollama` configuration, and
-human acceptance. The author-owned plugin directory remains unchanged and
+revocation coverage across the whole host, representative SDK sample plugins,
+B60 provider and credential brokering through existing `story-ollama`
+configuration, and human acceptance. The zero-dependency Python SDK helper
+and six contract tests are now present, with its production PTY use verified.
+The author-owned plugin directory remains unchanged and
 unstaged. This checkpoint is not a stable release qualification or B67
 completion claim.

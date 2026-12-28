@@ -11633,3 +11633,24 @@ Venn character, verifies the returned name, and verifies the character-only
 context has no buffer ID value. The same journey retains direct menu
 execution, selection-only read, validated undoable manuscript insertion,
 normal save and quit. Final focused PTY passed 1/1 in 19.42 s; the Plugin Manager/menu unit passed 1/1. One trial with a raw Ctrl+Q did not complete the quit prompt; the PTY now uses the existing explicit save/quit workflow helper, and passes. This is a test workflow correction, not a product defect classification. Formatting check and strict Clippy pass after the permission-prompt change; the focused unit test passes 1/1. This capability has not received human acceptance.
+
+## B67 Python SDK conformance checkpoint — 28 December 2026
+
+Added a first-party, standard-library Python protocol helper at
+`plugins/sdk/python/wide_plugin_api.py`. It validates the v1 request envelope,
+builds valid response envelopes, keeps diagnostics off protocol stdout and
+converts handler/serialization failures into an error response. Six Python
+contract tests pass. The synthetic production PTY plugin now vendors the same
+SDK helper and uses it for selected-text read, scoped Character read and a
+previewed undoable manuscript insertion, followed by Save/Quit. Focused PTY
+passed 1/1 (12.38 s), terminal strict Clippy passed, and diff checks passed.
+
+This is a WIDE-owned SDK contribution; no files in the author-owned
+`plugins/character-generator/` or `ranperen/` trees were staged. No full T4 was
+run and B67 remains partial and awaiting human acceptance. Remaining work
+includes service-backed entity/outline transactions with Undo/Redo, broader
+scoped reads, installation/removal and failure/revocation coverage, OS sandbox
+verification, representative sample plugins, and B60 provider/credential
+brokering over the same host. Linux namespace creation remains restricted in
+this execution environment; required sandbox grants fail closed. This
+checkpoint's SDK files and PTY integration are being committed independently.

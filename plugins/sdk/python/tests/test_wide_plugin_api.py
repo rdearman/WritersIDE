@@ -1,0 +1,84 @@
+import io
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from wide_plugin_api import API_VERSION, ProtocolError, parse_request, response, serve
+
+
+class PluginApiTests(unittest.TestCase):
+    def setUp(self):
+        self.request = {
+            "api_version": API_VERSION,
+            "invocation_id": "invocation-1",
+            "command_id": "count-selection",
+            "parameters": {},
+            "context": {"values": {"selected_text": "one two"}},
+        }
+
+    def test_parse_versioned_request(self):
+        self.assertEqual(parse_request(json.dumps(self.request))["command_id"], "count-selection")
+
+    def test_rejects_unsupported_version_and_non_object_parameters(self):
+        self.request["api_version"] = API_VERSION + 1
+        with self.assertRaises(ProtocolError):
+            parse_request(json.dumps(self.request))
+        self.request["api_version"] = API_VERSION
+        self.request["parameters"] = []
+        with self.assertRaises(ProtocolError):
+            parse_request(json.dumps(self.request))
+
+    def test_response_is_versioned_and_rejects_actions_on_error(self):
+        self.assertEqual(response(message="ok")["api_version"], API_VERSION)
+        with self.assertRaises(ValueError):
+            response(status="error", proposals=[{"type": "anything"}])
+
+    def test_serve_emits_one_protocol_line_and_keeps_diagnostics_on_stderr(self):
+        stdin = io.StringIO(json.dumps(self.request) + "\n")
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        code = serve(
+            lambda request: {"message": "two words", "proposals": []},
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(stdout.getvalue().splitlines()), 1)
+        self.assertEqual(json.loads(stdout.getvalue())["message"], "two words")
+        self.assertEqual(stderr.getvalue(), "")
+
+    def test_non_json_response_becomes_protocol_error(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        code = serve(
+            lambda _: {"proposals": [{"bad": object()}]},
+            stdin=io.StringIO(json.dumps(self.request) + "\n"),
+            stdout=stdout,
+            stderr=stderr,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(stdout.getvalue())["status"], "error")
+        self.assertIn("could not be encoded", stdout.getvalue())
+        self.assertIn("TypeError", stderr.getvalue())
+
+    def test_handler_failure_emits_error_response_not_traceback_on_stdout(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        code = serve(
+            lambda _: (_ for _ in ()).throw(RuntimeError("synthetic failure")),
+            stdin=io.StringIO(json.dumps(self.request) + "\n"),
+            stdout=stdout,
+            stderr=stderr,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(stdout.getvalue())["status"], "error")
+        self.assertIn("synthetic failure", stderr.getvalue())
+        self.assertNotIn("Traceback", stdout.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

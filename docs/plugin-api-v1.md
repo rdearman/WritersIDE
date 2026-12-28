@@ -6,6 +6,10 @@ Manager. The flat Plugins menu appears only while an enabled plugin has
 commands and exposes each context-compatible manifest command as an individual
 row with its effective configured/default shortcut;
 parameter and manifest-schema-backed configuration editors are available.
+The repository also provides a zero-dependency Python client at
+`plugins/sdk/python/wide_plugin_api.py`; it parses the versioned request,
+keeps diagnostics on stderr, and emits one validated response line. Plugin
+authors can vendor this helper into an independently installed executable.
 Commands without project capabilities run through the bounded IPC host. The
 `manuscript.insert` / `active_buffer` capability is also supported: WIDE sends
 only captured project/buffer identity, revisions and cursor byte offset,
@@ -113,6 +117,20 @@ changes to the author, and route the accepted batch through canonical
 application services. The database is never an IPC surface. A batch must be
 atomic and have one Undo/Redo unit; if a service cannot guarantee that, the
 host must reject the batch rather than partially apply it.
+
+### Python client
+
+The first-party standard-library helper is deliberately small and does not
+install plugin code or dependencies. An entry point imports `serve`, defines a
+handler receiving the decoded request mapping, and returns a mapping with an
+optional `message`, `status`, and `proposals` list. `serve` reads one request,
+validates API version 1 and the top-level parameter/context objects, and writes
+one compact JSON response line. Exceptions and tracebacks go to stderr; the
+helper never prints diagnostics to protocol stdout. The contract tests run
+with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s
+plugins/sdk/python/tests -v`. The production PTY plugin journey also vendors
+this exact helper into a synthetic temporary plugin and exercises read,
+proposal, save, and quit paths through it.
 
 ## Configuration, commands and failures
 
