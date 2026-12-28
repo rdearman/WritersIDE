@@ -1874,7 +1874,11 @@ def main():
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("plugin insertion did not save through the normal project save")
-            os.write(master, b"\x11")
+            if not request_saved_quit():
+                raise AssertionError(
+                    "plugin capability workflow did not reach a normal quit choice; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
             status = 0

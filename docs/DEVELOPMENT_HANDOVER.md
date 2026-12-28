@@ -11617,7 +11617,7 @@ sandbox end-to-end verification remain open. Linux `bwrap` networking is
 restricted in the current environment. No files under the author-owned
 `plugins/character-generator/` or `ranperen/` trees are part of this change.
 
-The Plugins-menu increment is committed and pushed as `83b49f9201fa1cefd990d5fcc87ffb145c5de6eb`. The scoped Character-read increment is committed and pushed as `cb36bfcc` (full revision recorded by Git). The current uncommitted follow-up names the actual requested capability class in the missing-permission message, rather than incorrectly calling every request active-buffer access; a focused unit test covers the non-buffer case.
+The Plugins-menu increment is committed and pushed as `83b49f9201fa1cefd990d5fcc87ffb145c5de6eb`. The scoped Character-read increment is committed and pushed as `cb36bfcc` (full revision recorded by Git). Commit `6f3e444c` clarifies the missing-permission message so non-buffer capabilities are not mislabeled as active-buffer access; its focused unit test passes.
 
 ## B67 scoped Character read checkpoint — 28 December 2026
 

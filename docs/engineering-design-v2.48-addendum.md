@@ -1,7 +1,7 @@
 # Engineering Design v2.48 addendum — Version 1.0 plugin host boundary
 
 **Date:** 28 December 2026  
-**Status:** Author-approved requirement; implementation outstanding  
+**Status:** Author-approved requirement; implementation partial, human acceptance open
 **Scope:** B67, with B60 optional AI integration sharing this boundary
 
 This addendum supersedes the post-v1.0/V2.0 plugin deferral statements in
@@ -96,3 +96,27 @@ terminal restoration and core authoring without a plugin runtime. AI provider
 credentials must remain in WIDE's existing provider configuration and be
 brokered through explicit grants rather than exposed to plugin process
 environment variables.
+
+## Implementation checkpoint — 28 December 2026
+
+Implemented foundation and terminal flows include manifest discovery/validation,
+versioned one-shot JSON IPC, explicit permission review and trusted-unsandboxed
+decisions, configuration and per-command shortcuts, direct flat Plugins-menu
+rows, Search All Commands entries, external terminal restoration, selection-only
+read, current-project Character read capped at 192 KiB, and a previewed,
+revision-checked, undoable active-buffer text insertion. Exact commits are
+`83b49f9201fa1cefd990d5fcc87ffb145c5de6eb` (per-command menu) and
+`cb36bfccc250f8f5d4563f1e7fe6e0d691b2a31a` (Character read);
+`6f3e444c32872dc7883fd60ad9c47b5544b77dc4` clarifies the author-visible permission review prompt. Focused terminal unit
+and production PTY tests cover direct menu invocation, shortcut/palette routes,
+scoped context, insertion Undo, save/quit, and no buffer identity for a
+Character-only invocation.
+
+Still required: installation/removal lifecycle, broader documented read APIs,
+transactional service-backed entity/outline mutations with Undo/Redo, complete
+proposal preview/apply semantics, sandbox end-to-end validation, failure and
+revocation coverage across the whole host, Python SDK/examples, B60 provider
+and credential brokering through existing `story-ollama` configuration, and
+human acceptance. The author-owned plugin directory remains unchanged and
+unstaged. This checkpoint is not a stable release qualification or B67
+completion claim.

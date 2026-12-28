@@ -90,6 +90,7 @@ fn production_pty_previews_and_applies_undoable_plugin_buffer_insertion() {
     let home = root.path().join("isolated-home");
     let project = root.path().join("Plugin Insert Project");
     let mut app = story_app::WriterApp::create_project(&project, "Plugin Insert Project").unwrap();
+    app.create_character("Mara Venn").unwrap();
     let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
     let scene = app.create_scene(chapter, "Opening", 0).unwrap();
     let (_, hash) = app.load_scene_text(scene).unwrap();
@@ -121,6 +122,11 @@ label = "Read Selection"
 contexts = ["manuscript"]
 requires = ["selection.read"]
 
+[[commands]]
+id = "read-cast"
+label = "Read Cast"
+requires = ["character.read"]
+
 [[permissions]]
 capability = "manuscript.insert"
 scope = "active_buffer"
@@ -130,12 +136,17 @@ reason = "Insert text at the current manuscript cursor"
 capability = "selection.read"
 scope = "selection"
 reason = "Read the author's selected passage"
+
+[[permissions]]
+capability = "character.read"
+scope = "current_project"
+reason = "Read character dossiers for duplicate detection"
 "#,
     )
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        "import json, sys\nrequest = json.loads(sys.stdin.readline())\ncontext = request['context']\nif request['command_id'] == 'read-selection':\n    print(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'SELECTION:' + context['values']['selected_text'], 'proposals': []}))\nelse:\n    proposal = {'type': 'insert_text', 'project_id': context['project_id'], 'expected_project_revision': context['project_revision'], 'buffer_id': context['buffer_id'], 'expected_revision': context['document_revision'], 'byte_offset': context['values']['cursor_byte'], 'text': 'Quietly '}\n    print(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'Ready to insert', 'proposals': [proposal]}))\n",
+        "import json, sys\nrequest = json.loads(sys.stdin.readline())\ncontext = request['context']\nif request['command_id'] == 'read-selection':\n    print(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'SELECTION:' + context['values']['selected_text'], 'proposals': []}))\nelif request['command_id'] == 'read-cast':\n    try:\n        names = ','.join(character['full_name'] for character in context['values']['characters'])\n        buffer_id = str(context.get('buffer_id') or 'none')\n        message = 'CAST:' + names + ':BUFFER:' + buffer_id\n        status = 'ok'\n    except Exception as error:\n        message = 'CAST-ERROR:' + repr(error)\n        status = 'error'\n    print(json.dumps({'api_version': 1, 'status': status, 'message': message, 'proposals': []}))\nelse:\n    proposal = {'type': 'insert_text', 'project_id': context['project_id'], 'expected_project_revision': context['project_revision'], 'buffer_id': context['buffer_id'], 'expected_revision': context['document_revision'], 'byte_offset': context['values']['cursor_byte'], 'text': 'Quietly '}\n    print(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'Ready to insert', 'proposals': [proposal]}))\n",
     )
     .unwrap();
     let mut host = PluginHost::open(
@@ -154,9 +165,14 @@ reason = "Read the author's selected passage"
         scope: "selection".into(),
         reason: "Read the author's selected passage".into(),
     };
+    let character_permission = PermissionRequest {
+        capability: "character.read".into(),
+        scope: "current_project".into(),
+        reason: "Read character dossiers for duplicate detection".into(),
+    };
     host.review_permissions(
         "example.insert",
-        &BTreeSet::from([permission, selection_permission]),
+        &BTreeSet::from([permission, selection_permission, character_permission]),
         true,
     )
     .unwrap();
