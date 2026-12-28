@@ -104,6 +104,44 @@ impl RanperenWorkbook {
                         .map(|(index, _)| index)
                 });
             let Some(header_index) = header_index else {
+                if sheet.name.to_ascii_lowercase().contains("note") {
+                    for (row_index, row) in sheet.rows.iter().enumerate() {
+                        let fields = row
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(column, cell)| {
+                                if cell.value.is_empty() && cell.formula.is_none() {
+                                    return None;
+                                }
+                                let mut value = cell.value.clone();
+                                if let Some(formula) = &cell.formula {
+                                    if !value.is_empty() {
+                                        value.push_str(" · ");
+                                    }
+                                    value.push_str("formula: ");
+                                    value.push_str(formula);
+                                }
+                                Some((format!("Column {}", column + 1), value))
+                            })
+                            .collect::<BTreeMap<_, _>>();
+                        if fields.is_empty() {
+                            continue;
+                        }
+                        let text = fields.values().cloned().collect::<Vec<_>>().join("\t");
+                        let mut fields = fields;
+                        fields.insert("Text".into(), text);
+                        items.push(super::InventoryItem {
+                            source_document_id: format!("{}:{}", sheet.name, row_index + 1),
+                            item_type: "research-note-row".into(),
+                            parent_source_id: None,
+                            source_sheet: Some(sheet.name.clone()),
+                            source_row: Some((row_index + 1) as u32),
+                            fields,
+                            unsupported: Vec::new(),
+                        });
+                    }
+                    continue;
+                }
                 warnings.push(format!(
                     "sheet '{}' contains no usable column headings",
                     sheet.name
@@ -777,5 +815,39 @@ mod tests {
         assert_eq!(inventory.items[0].source_row, Some(3));
         assert_eq!(inventory.items[0].fields["Scene Description"], "Opening");
         assert_eq!(inventory.items[0].fields["Purpose.__formula"], "=A1");
+    }
+
+    #[test]
+    fn single_column_notes_are_preserved_as_inventory_items_without_inventing_headers() {
+        let workbook = RanperenWorkbook {
+            source_identifier: "fixture.ods".into(),
+            source_fingerprint: "abc123".into(),
+            format: "ods".into(),
+            sheets: vec![RanperenSheet {
+                name: "Notes on Format".into(),
+                rows: vec![
+                    vec![RanperenCell {
+                        value: "Keep the author notes".into(),
+                        ..Default::default()
+                    }],
+                    vec![RanperenCell::default()],
+                ],
+                ..Default::default()
+            }],
+            warnings: Vec::new(),
+            unsupported: Vec::new(),
+        };
+        let inventory = workbook.to_import_inventory();
+        inventory.validate().unwrap();
+        assert_eq!(inventory.items.len(), 1);
+        assert_eq!(inventory.items[0].item_type, "research-note-row");
+        assert_eq!(inventory.items[0].source_row, Some(1));
+        assert_eq!(inventory.items[0].fields["Text"], "Keep the author notes");
+        assert!(
+            !inventory
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("Notes on Format"))
+        );
     }
 }

@@ -8,7 +8,8 @@ shared import service, with CLI syntax
 It stages under the destination parent, refuses an existing destination and
 publishes only after project validation. The synthetic ODS test verifies
 source-byte immutability, mapped hierarchy, cast matching, scene fields and
-save/reopen persistence. Focused results: story-import 56/56, Ranperen
+save/reopen persistence. Single-column Notes rows now remain in the inventory
+and readable Research reference. Focused results: story-import 57/57, Ranperen
 story-app 2/2, CLI 20/20, and strict Clippy for affected crates passed.
 Follow-up commit `cf031ac3` asserts that reopening the synthetic imported
 project retains its Scene, both Character entities and Scene purpose.
