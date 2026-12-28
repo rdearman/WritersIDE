@@ -1,64 +1,57 @@
 # Alpha 214 — focused human UAT checklist
 
-**Purpose:** retest the latest usable authoring checkpoint after Alpha 213.
-This is an Alpha snapshot, not a Beta 1 release candidate and not human
-accepted. The full serial T4 command completed but failed; see the package
-manifest and development handover for exact counts and all five failed PTYs.
+**Status:** Exploratory Alpha snapshot. Human acceptance is pending. This is
+not a Beta 1 release candidate.
 
-## Changes and evidence
+## Changes since Alpha 213
 
-- Search All Commands now uses the unique whole-book export alias
-  **Export Complete Book**, avoiding the previous collision with Compile.
-- The expanded File menu's backup action remains keyboard reachable by moving
-  to its visible row; no action was removed.
-- A full serial T4 run on the package's unchanged application/test baseline
-  (`8a29ec0ef856dd242f69a2bd66f9066326809f17`) reported workspace 1,424
-  passed / 0 failed / 4 ignored and production PTY 265 passed / 5 failed /
-  1 ignored. Three failures are explicitly deferred B34 recursive-Scene
-  tests. Two retained-scope PTYs passed exact individual reruns; their
-  suite-position timing remains under observation. The post-correction
-  critical production gate passes 38/38, 0 failed, 0 ignored.
-- The correction changed only command discoverability/test synchronization;
-  whole-book Markdown export still uses the existing compile service.
+- Character dossiers now expose the standard optional Age/age range,
+  Pronunciation, Initials, Pronouns, Occupation/function, Personality,
+  Birthplace/origin, Family situation, Education and Formative experience
+  fields through the existing typed metadata editor. Existing values are
+  preserved and field creation is idempotent.
+- The ODS Ranperen importer ignores empty repeated rows used as sheet-layout
+  padding. Populated repeated rows above the 100-row expansion bound are
+  explicitly reported as unsupported instead of silently truncated.
+- The Ranperen mapper recognizes `Conflict / Conflict Type` and persists it
+  in the Scene's source metadata.
+- A production PTY check now compares the rendered hierarchy column of a
+  Chapter moved across Sections against its destination sibling.
 
-## Author retest
+## Retest
 
-1. Open a disposable project containing several chapters and scenes. Use
-   **File → Export Manuscript as Markdown…**. Confirm the resulting file
-   includes prose from the complete Book, the resolved destination is
-   reported, and the authoring pane remains in place.
-2. Open Search All Commands and search for **Export Complete Book**. Confirm
-   it runs the whole-book Markdown export workflow. Search **Compile** and
-   confirm it remains a distinct publication workflow.
-3. Save, close, and reopen the project. Verify the source manuscript is
-   unchanged by export and the project resumes with the same content.
-4. Exercise a normal verified backup on exit. If the pending indicator is
-   visible, allow it to complete; confirm the application exits normally.
-   Separately verify Cancel and explicit exit behavior when backup fails.
-5. Recheck a two-pane authoring session: use independent documents and an
-   external read-only reference, copy/paste between panes, save, close, and
-   reopen. Verify the correct document receives each edit.
-6. Recheck Spell Check source following, next-finding navigation, dismissal,
-   and character dossier editing. These remain human acceptance items even
-   though automated coverage passes.
-7. On Windows Terminal over SSH/tmux, test host clipboard copy/paste. WIDE
-   emits tmux OSC 52 passthrough, but tmux must permit it with
-   `set -g allow-passthrough on` and the outer terminal must permit OSC 52.
+1. Open Characters and edit a dossier's standard fields, including Gender and
+   the newly exposed fields. Save, quit and reopen; check that names, aliases,
+   existing dossier content, plotline and relationships remain intact.
+2. On a disposable Ranperen workbook copy, run from the repository root:
 
-## Known limitations and acceptance status
+   ```sh
+   test-builds/current-test/bin/writers-ide import-ranperen \
+     ranperen/Ranperen_Plotting_Sheet_v20.ods /tmp/wide-ranperen-uat-v20
+   ```
 
-- Full T4 remains **failed**: see `test-builds/alpha-uat-214-*/BUILD-MANIFEST.md`
-  for the exact test revision and diagnostics path. Do not treat the critical
-  gate or two passing isolated reruns as a full-suite pass.
-- Deferred B34 recursive Scene coverage remains failed and outside Beta 1
-  acceptance per #120. Scenes remain leaf items for Beta 1.
-- The two retained PTYs that failed only in full-suite position are
-  `last_scene_cards_pane_can_return_to_interactive_outline_in_a_real_pty`
-  and `rendered_empty_lines_and_caret_survive_production_edit_and_reopen`.
-  Both exact isolated tests pass; test synchronization was made bounded and
-  observable without changing assertions.
-- Human acceptance remains pending for the backup/exit correction, exact
-  discard/resume sequence, Windows Terminal SSH clipboard, Spell Check
-  lifecycle and the Alpha 208 findings.
-- The package is exploratory UAT. Automated verification is not author
-  acceptance.
+   Use a new destination for each run. Existing destinations are refused.
+   Review `exports/ranperen-import-report.json`, open the resulting project,
+   inspect the Book/Section/Scene structure, cast, plotlines, locations,
+   chronology and source notes, then save and reopen it. The import currently
+   returns an incomplete status for known chart/layout/cast diagnostics; do
+   not treat a created project or matching row counts as a fidelity pass.
+3. For a Chapter moved between Sections, verify it appears at the same
+   indentation as its destination sibling after movement and after Save,
+   Quit and reopen. Check its Scenes and metadata remain beneath it.
+
+## Verification and limitations
+
+- Focused importer tests: ODS repeated-row boundary 1/1; synthetic
+  Ranperen import, source immutability and save/reopen 1/1.
+- Strict Clippy passed for `story-import` and `story-app`; formatting check
+  passed. The character production journey passed 1/1 (53.46 s), and the
+  moved-Chapter production PTY passed 1/1 (8.51 s).
+- The three supplied Ranperen workbooks were inspected read-only and imported
+  only into disposable temporary directories. Their source files were not
+  changed or copied into the repository. The ODS chart data is retained as
+  source provenance/Research, but WIDE does not render the source charts.
+  Name-only dossiers and merged-layout notices remain in the import report.
+- Full T4 has not been run on this source. The latest full T4 on an earlier
+  revision failed; consult the development handover for exact counts and
+  classifications. Automated checks do not constitute human acceptance.
