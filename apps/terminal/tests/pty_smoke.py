@@ -2142,7 +2142,13 @@ def main():
             select_visible_menu_item("Create Section")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Plugin Proposed Outline Item", b"Plugin Arc", b"Created through the external plugin"),
+                (
+                    b"Plugin Proposed Outline Item",
+                    b"Plugin Arc",
+                    b"Created through the external plugin",
+                    b"Plugin Aftermath",
+                    b"A second item in the atomic proposal",
+                ),
                 timeout=5.0,
             ):
                 raise AssertionError(
@@ -2151,7 +2157,7 @@ def main():
                 )
             os.write(master, b"\r")
             if not wait_for_normalized_fragments(
-                (b"Created Plugin Arc through example.insert",), timeout=5.0
+                (b"Created 2 outline items through example.insert",), timeout=5.0
             ):
                 raise AssertionError("the approved plugin Section was not created through WIDE")
             open_global_menu_category("Edit")

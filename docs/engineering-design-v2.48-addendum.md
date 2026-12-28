@@ -164,6 +164,20 @@ selections are rejected. Verification: host suite 17/17, Python SDK tests
 PTY 1/1 (15.87 s). Human acceptance and the other B67 capabilities remain
 open.
 
+## Bounded multi-item outline batches — 28 December 2026
+
+The host accepts up to 100 `create_outline_item` proposals in one response
+when each has the same captured project revision, selected parent and kind.
+Mixed proposal types and heterogeneous outline batches are rejected. WIDE
+previews every title and synopsis, rechecks project and parent identity, and
+uses the existing structural batch service, preserving one persistent
+Undo/Redo unit. No plugin database access or new storage implementation is
+introduced. Host validation 1/1 covers accepted homogeneous batches and rejects
+heterogeneous parent/kind/type batches and a 101-item response. The production
+PTY passes 1/1 (77.55 s) for rendered preview, apply, one-step Undo/Redo,
+save/reopen, parentage, order and synopses. Human acceptance and other
+structural mutation kinds remain open.
+
 ## Selected-parent outline mutation and Undo routing — 28 December 2026
 
 The host accepts the explicit `outline.create/selected_outline_parent` scope.

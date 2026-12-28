@@ -33,7 +33,10 @@ plugin commands also appear individually in Search All Commands. The menu,
 palette and shortcut routes share the permission and parameter workflow. A
 focused production PTY launches an individual command directly from the
 Plugins menu. Broader scoped project/entity reads and validated transactional
-proposals remain incomplete.
+the active Scene, selected outline parent and sparse directional relationships
+are available only under their separately reviewed grants. Project mutations
+are accepted as typed proposals and applied by WIDE's application services;
+generic multi-capability proposal transactions remain incomplete.
 
 ## Process boundary
 
@@ -135,13 +138,15 @@ changes would be lost, the inverse is refused. A plugin may request
 for selection.
 
 The separately granted `outline.create/selected_outline_parent` capability
-accepts one `create_outline_item` proposal for a Section or Chapter. The
-captured parent must be the selected Book, Section or Chapter; WIDE enforces
-the approved hierarchy, previews the title/synopsis, and rechecks project
-revision and parent identity before using the existing structural batch
-service. This writes no plugin-visible database surface and uses persistent
-structural Undo/Redo history. Multi-item proposal batches, other structural
-mutations and Scene creation remain unsupported by this proposal capability.
+accepts one or more `create_outline_item` proposals for Sections or Chapters,
+up to 100 items per response. A batch must use the same captured project
+revision, selected parent and item kind; mixed proposal types and mixed-parent
+or mixed-kind batches are rejected. WIDE validates the approved hierarchy,
+previews every title and synopsis, then rechecks project revision and parent
+identity before using the existing structural batch service. The batch is one
+persistent structural Undo/Redo unit. This writes no plugin-visible database
+surface. Other structural mutations and Scene creation remain unsupported by
+this proposal capability.
 
 The separately granted `character.relationship.write/current_project`
 capability accepts a single `set_character_relationship` proposal with stable

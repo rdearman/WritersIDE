@@ -1,5 +1,30 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 multi-item outline proposal batches — in progress
+
+The plugin host and terminal are being extended so one external plugin response
+can propose a bounded batch of up to 100 Sections or Chapters under the same
+captured parent and project revision. The author reviews every title and
+synopsis, and WIDE applies the set through its existing structural batch
+service as one persistent Undo/Redo unit. The host rejects mixed proposal
+types, parents, kinds and revisions. A production PTY fixture now proposes two
+Sections and checks preview, Undo/Redo, save/reopen, parentage, order and
+synopses. `cargo test --locked -p story-plugin-host
+outline_batches_require_one_parent_kind_and_project_revision -- --nocapture`
+passes 1/1, including mixed parent/kind/type and 101-item rejection. The
+production PTY `production_pty_previews_and_applies_undoable_plugin_buffer_insertion`
+passes 1/1 (77.55 s), verifying actual menu invocation, the two rendered
+proposals and synopses, one-step structural Undo/Redo, save/reopen, parentage,
+ordering and persisted synopses. `cargo check`, strict Clippy for host and
+terminal, scoped rustfmt and scoped diff checks pass. Full T4 and human
+acceptance are not claimed. This increment is not yet committed or pushed.
+Other structural mutation types, B60 provider brokering, human acceptance and
+remaining B67 lifecycle/security gates remain open.
+
+The worktree also contains author-owned edits under `plugins/character-generator/`,
+`ranperen/`, and a generated Python bytecode cache. Do not stage or alter these
+unrelated files.
+
 ## B67 directional Character relationship proposal — 28 December 2026
 
 Added `character.relationship.write/current_project` for one stable-ID directed

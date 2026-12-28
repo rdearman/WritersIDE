@@ -364,16 +364,27 @@ def handle(request):
         }
     if command_id == "create-section":
         return {
-            "message": "Ready to create plugin Section",
-            "proposals": [{
-                "type": "create_outline_item",
-                "project_id": context["project_id"],
-                "expected_project_revision": context["project_revision"],
-                "parent_id": context["values"]["outline_parent_id"],
-                "kind": "section",
-                "title": "Plugin Arc",
-                "synopsis": "Created through the external plugin.",
-            }],
+            "message": "Ready to create plugin Sections",
+            "proposals": [
+                {
+                    "type": "create_outline_item",
+                    "project_id": context["project_id"],
+                    "expected_project_revision": context["project_revision"],
+                    "parent_id": context["values"]["outline_parent_id"],
+                    "kind": "section",
+                    "title": "Plugin Arc",
+                    "synopsis": "Created through the external plugin.",
+                },
+                {
+                    "type": "create_outline_item",
+                    "project_id": context["project_id"],
+                    "expected_project_revision": context["project_revision"],
+                    "parent_id": context["values"]["outline_parent_id"],
+                    "kind": "section",
+                    "title": "Plugin Aftermath",
+                    "synopsis": "A second item in the atomic proposal.",
+                },
+            ],
         }
     if command_id == "update-relationship":
         source = next(item for item in context["values"]["characters"] if item["full_name"] == "Mara Venn")
@@ -544,16 +555,27 @@ if __name__ == "__main__":
         .expect("accepted plugin relationship persists");
     assert_eq!(relationship.private_attitude, "Mara distrusts Orin's offer");
     assert_eq!(relationship.trust, Some(-25));
-    let plugin_section = reopened
+    let plugin_sections = reopened
         .list_structural_nodes()
         .unwrap()
         .into_iter()
-        .find(|node| node.title == "Plugin Arc")
-        .expect("approved plugin Section persists");
-    assert_eq!(plugin_section.kind, "section");
+        .filter(|node| matches!(node.title.as_str(), "Plugin Arc" | "Plugin Aftermath"))
+        .collect::<Vec<_>>();
+    assert_eq!(plugin_sections.len(), 2, "both approved Sections persist");
+    assert_eq!(plugin_sections[0].title, "Plugin Arc");
+    assert_eq!(plugin_sections[0].kind, "section");
+    assert_eq!(plugin_sections[0].parent_id, Some(chapter));
     assert_eq!(
-        plugin_section.synopsis,
+        plugin_sections[0].synopsis,
         "Created through the external plugin."
+    );
+    assert_eq!(plugin_sections[1].title, "Plugin Aftermath");
+    assert_eq!(plugin_sections[1].kind, "section");
+    assert_eq!(plugin_sections[1].parent_id, Some(chapter));
+    assert!(plugin_sections[0].position < plugin_sections[1].position);
+    assert_eq!(
+        plugin_sections[1].synopsis,
+        "A second item in the atomic proposal."
     );
 }
 

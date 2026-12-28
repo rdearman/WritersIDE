@@ -1160,6 +1160,42 @@ pub fn validate_response(
             }
         }
     }
+    if response.proposals.len() > 1 {
+        const MAX_OUTLINE_BATCH: usize = 100;
+        let Some(PluginProposal::CreateOutlineItem {
+            project_id,
+            expected_project_revision,
+            parent_id,
+            kind,
+            ..
+        }) = response.proposals.first()
+        else {
+            return Err(PluginError::Protocol(
+                "multi-item responses must be one homogeneous outline creation batch".into(),
+            ));
+        };
+        if response.proposals.len() > MAX_OUTLINE_BATCH
+            || !response.proposals.iter().all(|proposal| {
+                matches!(
+                    proposal,
+                    PluginProposal::CreateOutlineItem {
+                        project_id: proposal_project_id,
+                        expected_project_revision: proposal_revision,
+                        parent_id: proposal_parent_id,
+                        kind: proposal_kind,
+                        ..
+                    } if proposal_project_id == project_id
+                        && proposal_revision == expected_project_revision
+                        && proposal_parent_id == parent_id
+                        && proposal_kind == kind
+                )
+            })
+        {
+            return Err(PluginError::Protocol(
+                "outline batches must contain at most 100 items with the same project revision, parent and kind".into(),
+            ));
+        }
+    }
     Ok(response)
 }
 
@@ -2165,6 +2201,145 @@ reason = "Insert author-approved generated text"
                 "manuscript",
                 &invocation,
                 response
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn outline_batches_require_one_parent_kind_and_project_revision() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
+        let permission = PermissionRequest {
+            capability: "outline.create".into(),
+            scope: "selected_outline_parent".into(),
+            reason: "Create an author-approved outline batch".into(),
+        };
+        plugin.manifest.permissions.push(permission.clone());
+        plugin.manifest.commands[0].contexts = vec!["outline".into()];
+        plugin.manifest.commands[0].requires =
+            vec!["outline.create".into(), "manuscript.insert".into()];
+        let mut settings = trusted_settings(&plugin);
+        settings.grants.insert(permission);
+        settings
+            .grants
+            .insert(plugin.manifest.permissions[0].clone());
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state
+            .plugins
+            .insert(plugin.manifest.plugin.id.clone(), settings);
+        let command = &plugin.manifest.commands[0];
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "outline-batch".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("revision-1".into()),
+                values: BTreeMap::from([(
+                    "outline_parent_id".into(),
+                    serde_json::json!("chapter-a"),
+                )]),
+                ..ScopedContext::default()
+            },
+        };
+        let proposal =
+            |title: &str, parent_id: &str, kind: &str| PluginProposal::CreateOutlineItem {
+                project_id: "project-a".into(),
+                expected_project_revision: "revision-1".into(),
+                parent_id: parent_id.into(),
+                kind: kind.into(),
+                title: title.into(),
+                synopsis: None,
+            };
+        let response = |proposals| PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals,
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(vec![
+                    proposal("Part One", "chapter-a", "section"),
+                    proposal("Part Two", "chapter-a", "section"),
+                ]),
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(vec![
+                    proposal("Part One", "chapter-a", "section"),
+                    proposal("Wrong parent", "chapter-b", "section"),
+                ]),
+            )
+            .is_err()
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(vec![
+                    proposal("Part One", "chapter-a", "section"),
+                    proposal("Wrong kind", "chapter-a", "chapter"),
+                ]),
+            )
+            .is_err()
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(vec![
+                    proposal("Part One", "chapter-a", "section"),
+                    PluginProposal::InsertText {
+                        project_id: "project-a".into(),
+                        expected_project_revision: "revision-1".into(),
+                        buffer_id: "buffer-a".into(),
+                        expected_revision: "document-1".into(),
+                        byte_offset: 0,
+                        text: "mixed proposal".into(),
+                    },
+                ]),
+            )
+            .is_err()
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(
+                    (0..101)
+                        .map(|index| {
+                            proposal(&format!("Section {index}"), "chapter-a", "section")
+                        })
+                        .collect(),
+                ),
             )
             .is_err()
         );
