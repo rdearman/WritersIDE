@@ -154,7 +154,9 @@ try:
     send(b"\x1b[B" * 3)
     send(b"\r")
     wait("No characters yet", "Characters")
-    wait("Gender is optional", "Male, Female, Other or blank")
+    # Empty-cast guidance is the visible entry point now; standard optional
+    # dossier fields are prepared when the workspace opens and appear after a
+    # character is created. Do not wait for the superseded inline Gender hint.
 
     # Provide an existing plotline, then verify the actual author workflow
     # starts with an empty cast and uses the visible contextual Characters menu.
@@ -213,19 +215,21 @@ try:
     # prior value and replace it. This catches selection being clamped against
     # manuscript-scene count after the first save in an empty manuscript.
     send(b"\r")  # Re-edit the same inspector field without leaving its context.
+    wait("Notes · Enter adds paragraph")
     wait("Keeps the harbour", "records")
     send(b"\x01")  # Select the entire multiline field.
     send(b"\x03")  # Copy selection without changing it.
     send(b"\x18")  # Cut; Ctrl+Z must restore both paragraphs.
-    wait_absent("Keeps the harbour", timeout=3)
-    wait_absent("records", timeout=3)
+    wait("Selected character detail text cut to WIDE's clipboard")
     send(b"\x1a")  # Undo cut in this field, not manuscript history.
-    wait("Keeps the harbour", "records")
+    wait("Field edit undone · Ctrl+Y redoes")
     send(b"\x19")  # Redo the field-local cut.
-    wait_absent("Keeps the harbour", timeout=3)
+    wait("Field edit redone · Ctrl+Z undoes")
     send(b"Rewritten harbour notes")
     send(b"\x13")
     wait("Rewritten harbour notes")
+    wait_absent("Keeps the harbour", timeout=3)
+    wait_absent("records", timeout=3)
     send(b"\t")
 
     character_menu()

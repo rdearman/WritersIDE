@@ -1,5 +1,25 @@
 # Beta 1 completion register
 
+## Character dossier expansion and field-editor context — 28 December 2026
+
+The existing typed Character metadata service now provides standard optional
+Age/age range, Pronunciation, Initials, Pronouns, Occupation/function,
+Personality, Birthplace/origin, Family situation, Education and Formative
+experience fields. Character workspace initialization is idempotent and
+rejects incompatible name/type conflicts before applying missing definitions;
+existing custom values are not replaced. These values remain editable through
+the existing dossier Custom Metadata workflow. The shared multiline editor's
+paste/copy/cut feedback now identifies character details, metadata or synopsis
+according to its active context.
+
+Verification: app persistence/idempotence unit 1/1; Character inspector
+metadata unit 1/1; production empty-cast Character workflow 1/1 (53.46 s),
+including profile editing, field-local cut/undo/redo, replacement and
+save/reopen; strict affected-crate Clippy and formatting pass. Human
+acceptance remains pending; this is not a full regression qualification.
+Private Ranperen workbooks and all author-owned plugin changes remain
+unstaged.
+
 ## Latest T4 and critical regression status — 28 December 2026
 
 Full serial T4 ran on exact pushed source `3f21f6ebde1720e9d32422838d67440f7f502c0c`

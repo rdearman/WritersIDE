@@ -35793,8 +35793,8 @@ impl AppState {
         if self.active_challenge.is_some() {
             return Err("finish the active writing challenge before changing views".into());
         }
-        let character_gender_field_status = if workspace == Workspace::Characters {
-            Some(self.app.ensure_standard_character_gender_field())
+        let character_dossier_field_status = if workspace == Workspace::Characters {
+            Some(self.app.ensure_standard_character_dossier_fields())
         } else {
             None
         };
@@ -35810,9 +35810,9 @@ impl AppState {
                     }))
         {
             self.message = format!("{} is already open in this pane", workspace.title());
-            if let Some(Err(error)) = character_gender_field_status.as_ref() {
+            if let Some(Err(error)) = character_dossier_field_status.as_ref() {
                 self.message
-                    .push_str(&format!(" · Gender field unavailable: {error}"));
+                    .push_str(&format!(" · Character dossier fields unavailable: {error}"));
             }
             return Ok(());
         }
@@ -35963,13 +35963,17 @@ impl AppState {
             }
         }
         self.message = format!("{} opened in the focused pane", workspace.title());
-        match character_gender_field_status {
-            Some(Ok(true)) => self.message.push_str(
-                " · Gender is optional: choose Male, Female, Other or blank in the profile",
-            ),
+        match character_dossier_field_status {
+            Some(Ok(created)) if !created.is_empty() => self.message.push_str(&format!(
+                " · Added standard optional Character dossier fields: {}",
+                created.join(", ")
+            )),
+            Some(Ok(_)) => self
+                .message
+                .push_str(" · Character dossier fields are ready in Custom metadata"),
             Some(Err(error)) => {
                 self.message
-                    .push_str(&format!(" · Gender field unavailable: {error}"));
+                    .push_str(&format!(" · Character dossier fields unavailable: {error}"));
             }
             _ => {}
         }
@@ -50667,11 +50671,8 @@ fn run(
                         &pasted,
                     );
                     s.prompt_history.record(before, &s.prompt);
-                    s.message = if s.pending_scene_custom_field.is_some() {
-                        "Pasted metadata text · Enter new paragraph · Ctrl+S saves".into()
-                    } else {
-                        "Pasted synopsis text · Enter new paragraph · Ctrl+S saves".into()
-                    };
+                    let field_kind = multiline_editor_context_label(s);
+                    s.message = format!("Pasted {field_kind} · Enter new paragraph · Ctrl+S saves");
                 }
                 Event::Paste(text) if s.workspace == Workspace::Editor => {
                     if s.focused_scene_id().is_none()
@@ -55769,6 +55770,20 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     }
     if s.mode == Some('Y') {
         draw_synopsis_editor_overlay(f, s);
+    }
+}
+
+fn multiline_editor_context_label(state: &AppState) -> &'static str {
+    if state.pending_scene_custom_field.is_some() {
+        "metadata text"
+    } else if state.workspace == Workspace::Characters
+        && state
+            .focused_registered_pane()
+            .is_some_and(|pane| pane.outline_detail_focused)
+    {
+        "character detail text"
+    } else {
+        "synopsis text"
     }
 }
 
@@ -74836,10 +74851,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         &mut s.clipboard,
                     ) {
                         SingleLineEditResult::Copied => {
-                            s.message = "Synopsis text copied to WIDE's clipboard".into()
+                            s.message = format!(
+                                "Selected {} copied to WIDE's clipboard",
+                                multiline_editor_context_label(s)
+                            )
                         }
                         SingleLineEditResult::Cut => {
-                            s.message = "Synopsis text cut to WIDE's clipboard".into()
+                            s.message = format!(
+                                "Selected {} cut to WIDE's clipboard",
+                                multiline_editor_context_label(s)
+                            )
                         }
                         SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
                     }
@@ -100007,10 +100028,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.help_panel.as_ref().unwrap().title, "Custom Metadata");
-        assert_eq!(
-            state.help_panel.as_ref().unwrap().lines[0],
-            "Gender: (not set)"
-        );
         assert!(
             state
                 .help_panel
@@ -100020,7 +100037,35 @@ mod tests {
                 .iter()
                 .any(|line| line == "company: (not set)")
         );
-        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .lines
+                .iter()
+                .any(|line| line == "Age / age range: (not set)")
+        );
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .lines
+                .iter()
+                .any(|line| line == "Pronouns: (not set)")
+        );
+        let company_index = state
+            .help_panel
+            .as_ref()
+            .unwrap()
+            .lines
+            .iter()
+            .position(|line| line == "company: (not set)")
+            .unwrap();
+        for _ in 0..company_index {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -100042,13 +100087,10 @@ mod tests {
         .unwrap();
         let detail = character_workspace_detail(&state, state.selected);
         assert!(
-            detail.contains("Custom metadata: Gender=(not set) · company=House Orin"),
+            detail.contains("company=House Orin"),
             "custom dossier values should be visible in the editable field row: {detail}"
         );
-        assert!(
-            detail.contains("Custom metadata: Gender=(not set)"),
-            "{detail}"
-        );
+        assert!(detail.contains("Gender=(not set)"), "{detail}");
         assert!(detail.contains("Gender: —"), "{detail}");
         assert!(detail.contains("company=House Orin"), "{detail}");
         let focused_detail = character_workspace_detail_for_pane(

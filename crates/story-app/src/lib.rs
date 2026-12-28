@@ -9512,6 +9512,78 @@ impl WriterApp {
         )?;
         Ok(true)
     }
+
+    /// Add the author-approved baseline dossier details through the existing
+    /// typed Character metadata system. Existing fields and values are never
+    /// replaced; the operation is safe to call whenever Characters opens.
+    pub fn ensure_standard_character_dossier_fields(&mut self) -> Result<Vec<String>> {
+        let definitions = [
+            ("Age / age range", FieldType::Text),
+            ("Pronunciation", FieldType::Text),
+            ("Initials", FieldType::Text),
+            ("Pronouns", FieldType::Text),
+            ("Occupation / function", FieldType::LongText),
+            ("Personality", FieldType::LongText),
+            ("Birthplace / origin", FieldType::LongText),
+            ("Family situation", FieldType::LongText),
+            ("Education", FieldType::LongText),
+            ("Formative experience", FieldType::LongText),
+        ];
+        let character_fields =
+            self.custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)?;
+        let all_fields = self
+            .list_custom_field_definitions()?
+            .into_iter()
+            .chain(self.list_archived_custom_field_definitions()?)
+            .collect::<Vec<_>>();
+        for (name, field_type) in definitions {
+            if let Some(existing) = character_fields
+                .iter()
+                .find(|definition| definition.name.eq_ignore_ascii_case(name))
+            {
+                if existing.field_type != field_type {
+                    return Err(AppError::Domain(format!(
+                        "the standard Character field '{name}' has an incompatible type"
+                    )));
+                }
+                continue;
+            }
+            if all_fields
+                .iter()
+                .any(|definition| definition.name.eq_ignore_ascii_case(name))
+            {
+                return Err(AppError::Domain(format!(
+                    "another or archived field already uses the standard Character name '{name}'"
+                )));
+            }
+        }
+        let mut created = Vec::new();
+        if self.ensure_standard_character_gender_field()? {
+            created.push("Gender".to_owned());
+        }
+        for (name, field_type) in definitions {
+            if character_fields
+                .iter()
+                .any(|definition| definition.name.eq_ignore_ascii_case(name))
+            {
+                continue;
+            }
+            self.define_custom_field_for_owners(
+                &CustomFieldDefinition {
+                    id: FieldId::new(),
+                    name: name.into(),
+                    field_type,
+                    required: false,
+                    default_value: None,
+                    enum_values: Vec::new(),
+                    reference_kind: None,
+                },
+                &[CustomFieldOwnerKind::Character],
+            )?;
+            created.push(name.into());
+        }
+        Ok(created)
+    }
     pub fn rename_custom_field(&mut self, field: FieldId, name: &str) -> Result<()> {
         Ok(self.store.rename_custom_field(field, name)?)
     }
@@ -12734,6 +12806,64 @@ unexpected_prose = "must not be silently discarded"
                 .and_then(|(_, value)| value),
             Some(FieldValue::Enum("Female".into()))
         );
+    }
+
+    #[test]
+    fn standard_character_dossier_fields_reuse_optional_typed_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Character Dossier Fields");
+        let mut app = WriterApp::create_project(&project_path, "A Novel").unwrap();
+        let character = app.create_character("Mara Vale").unwrap();
+        let created = app.ensure_standard_character_dossier_fields().unwrap();
+        assert_eq!(created.len(), 11);
+        assert!(
+            app.ensure_standard_character_dossier_fields()
+                .unwrap()
+                .is_empty()
+        );
+
+        let expected = [
+            ("Gender", FieldType::Enum),
+            ("Age / age range", FieldType::Text),
+            ("Pronunciation", FieldType::Text),
+            ("Initials", FieldType::Text),
+            ("Pronouns", FieldType::Text),
+            ("Occupation / function", FieldType::LongText),
+            ("Personality", FieldType::LongText),
+            ("Birthplace / origin", FieldType::LongText),
+            ("Family situation", FieldType::LongText),
+            ("Education", FieldType::LongText),
+            ("Formative experience", FieldType::LongText),
+        ];
+        let definitions = app
+            .custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)
+            .unwrap();
+        for (name, field_type) in expected {
+            let field = definitions
+                .iter()
+                .find(|field| field.name == name)
+                .expect("standard dossier field is available");
+            assert_eq!(field.field_type, field_type);
+            assert!(!field.required);
+        }
+        let pronouns = definitions
+            .iter()
+            .find(|field| field.name == "Pronouns")
+            .unwrap();
+        app.set_custom_field_for_owner(
+            CustomFieldOwner::Character(character),
+            pronouns.id,
+            &FieldValue::Text("she/her".into()),
+        )
+        .unwrap();
+        drop(app);
+        let reopened = WriterApp::open_project(&project_path).unwrap();
+        let persisted = reopened
+            .custom_field_values_for_owner(CustomFieldOwner::Character(character))
+            .unwrap();
+        assert!(persisted.iter().any(|(field, value)| {
+            field.name == "Pronouns" && value == &Some(FieldValue::Text("she/her".into()))
+        }));
     }
 
     #[test]
