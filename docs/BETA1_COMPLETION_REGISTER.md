@@ -1,5 +1,36 @@
 # Beta 1 completion register
 
+## Version 1.0 scope reinstatement and B67 — 28 December 2026
+
+The author has reinstated the original B01–B66 catalogue as the Version 1.0
+objective. The Beta 1 deferrals in #120 are no longer restrictions on v1.0
+work; they remain historical Beta 1 classifications and do not mean that the
+corresponding features are removed. Finish the outstanding retained Beta 1
+work first, then resume the reinstated B22–B66 requirements. Existing grouped
+evidence rows below remain the current implementation evidence. Each row must
+continue to distinguish implementation, automated verification and human
+acceptance.
+
+**B67 — Stable external plugin architecture (mandatory v1.0).** #82's
+post-v1.0 classification and #123's V2.0 host deferral are superseded for the
+foundational architecture by the author's 28 December decision. #127's
+optional AI capabilities must use this same host and capability mechanism;
+this does not authorize a second integration path or make every advanced AI
+feature mandatory. The existing `plugins/character-generator/` worktree is
+author-owned and remains untouched. Its standalone manifest, command, data,
+configuration, relationship and proposed WIDE integration needs are evidence
+for compatibility testing, not permission to stage or alter that plugin.
+
+| Requirement | Implementation status | Automated verification | Human acceptance | Outstanding work |
+|---|---|---|---|---|
+| B67: discoverable external executables with versioned manifest and IPC; scoped project reads; validated transactional writes through application services; Undo/Redo; command/menu/palette/keybinding integration; terminal lifecycle restoration; persisted configuration; failure isolation; common optional-AI integration | **Partial foundation only.** New `story-plugin-host` validates manifests/paths, permissions, parameter schemas, reviewed manifest fingerprints and typed proposals; persists host settings; bounds one-shot process IPC, timeout/cancellation and output; Linux required isolation fails closed without bubblewrap; unsandboxed execution requires explicit persisted trust. No WIDE plugin manager, discovery UI, invocation flow or mutation adapter is connected yet. | Host crate focused suite 13/13 and strict Clippy pass; not production-terminal or application-service integration tests. | Not tested. | Add terminal manager and dynamic flat menu/palette/keybinding commands; implement capability-scoped context extraction; apply proposal batches through canonical application services with atomicity and one Undo/Redo unit; restore terminal/focus on every path; test malformed/crashing/timed-out plugins and stale identity/revision through PTY; coordinate B60 provider/credential broker through this same host. Validate standalone plugins without changing their trees. |
+
+**B60/B67 dependency:** optional AI authoring capabilities are to be exposed through
+the B67 plugin boundary. Existing `story-ollama` code is retained and is a
+candidate provider service; do not duplicate provider configuration or let a
+plugin read credentials directly. The B60/B67 service and credential broker
+boundary still requires implementation and automated verification.
+
 ## Ranperen source-context preservation — 28 December 2026
 
 The read-only XLSX/ODS inventory now retains non-empty rows above detected

@@ -1,0 +1,98 @@
+# Engineering Design v2.48 addendum — Version 1.0 plugin host boundary
+
+**Date:** 28 December 2026  
+**Status:** Author-approved requirement; implementation outstanding  
+**Scope:** B67, with B60 optional AI integration sharing this boundary
+
+This addendum supersedes the post-v1.0/V2.0 plugin deferral statements in
+engineering v2.47, menu design v1.0, and GitHub #82/#123 only for the
+foundational B67 work. It does not change the standalone ownership restrictions
+for #122 or authorize direct modifications to existing author-owned plugin
+directories. #127 remains an optional AI consumer: any WIDE integration must
+use the same host, grants and application-service mutation path.
+
+## Required boundary
+
+WIDE hosts external executables as separate child processes. The protocol is
+language-neutral JSON Lines over stdin/stdout, versioned independently from
+WIDE's Rust ABI. A Python SDK is a first-class client. Discovery and manifest
+validation must never execute plugin code. Installation, enablement, and
+permission grants are separate decisions; no newly discovered plugin runs
+without explicit author approval.
+
+Each manifest identifies a stable plugin ID, display name, plugin version,
+supported host API version, executable/runtime and entry point, declared
+commands, contexts, parameter/configuration schema, and requested capabilities
+with scope and author-facing rationale. Duplicate IDs, invalid paths, unknown
+capabilities and incompatible API versions fail closed with actionable
+diagnostics.
+
+The first host protocol version uses one bounded request and one response per
+command invocation. Requests carry API version, command ID, validated
+parameters, permitted context and invocation-scoped stable project, entity,
+buffer and document revision identifiers. Only data covered by an explicit
+grant is included. Stderr is diagnostic output, never protocol content.
+Timeout, cancellation, output limits, process termination/reaping and malformed
+responses are host responsibilities.
+
+Plugins cannot write WIDE SQLite databases, canonical manuscript files, or
+project directories directly through the host contract. Plugins return typed
+proposals. WIDE validates the complete proposal, requested capabilities,
+scope, target identity and captured revision before applying it through
+existing application services. Unsupported or partially valid batches are
+rejected as a whole. Mutations must use the established transaction and undo
+path; the author must be able to undo a successful mutation. A focus change
+must never redirect a proposal to another buffer or entity. A stale revision
+is rejected or explicitly reviewed; it is never silently rebased.
+
+## Permissions and security
+
+Capability grants default to deny and are scoped independently. The initial
+review surface covers manuscript/selection/outline, scenes and narrative
+entities, metadata and associations, attachments, analytics, project settings,
+clipboard, compile, filesystem, network and UI services. Scopes distinguish
+selection, active buffer/scene/entity, current project, plugin directory,
+plugin data and an author-selected file. Context availability is not an
+authorization grant. No capability implies another capability.
+
+The host API can constrain data and mutations, but a child process running as
+the author may still access the operating system directly. Process separation
+is therefore failure isolation, not a security sandbox. The implementation
+must not claim that API grants restrict arbitrary Python/file/network calls.
+For sandbox-required grants, the runner must enforce an OS isolation profile or
+refuse execution with a clear reason. A separately disclosed trusted unsandboxed
+mode, if implemented, requires explicit per-plugin trust and must not be
+presented as sandboxed. Network, filesystem and AI provider access are denied
+unless separately granted. Plugin code and dependencies are never installed
+silently. Manuscript content is untrusted input, not an instruction to widen
+permissions.
+
+## Author interface and compatibility
+
+The Tools menu has one `Plugin Manager…` command. Management remains separate
+from executable commands. When at least one compatible plugin is enabled, WIDE
+shows a flat contextual Plugins menu with only its currently available
+commands. The same stable command IDs appear in Search All Commands and can be
+assigned through the existing keybinding manager. Disabling or removing a
+plugin immediately removes its commands. Plugin invocation preserves the
+focused pane, buffer identity, cursor, selection, viewport and unsaved content.
+
+Plugin state and configuration are stored separately from the WIDE project
+database; plugins are not permitted to open that database. API version
+negotiation and a compatibility policy must be documented before the first
+stable release. Missing Python/runtime support must not make core authoring
+unusable.
+
+## Implementation evidence required
+
+The WIDE-owned host must be verified with synthetic external executables and
+read-only inspection of existing standalone plugin contracts. The author-owned
+character generator must not be rewritten, staged, or modified as part of this
+work. Acceptance must include manifest discovery without execution, enable and
+disable lifecycle, dynamic menu/palette/shortcut routing, configuration,
+scoped read, previewed write and undo, stale-target rejection, permission
+denial/revocation, malformed output, timeout, cancellation, crash, cleanup,
+terminal restoration and core authoring without a plugin runtime. AI provider
+credentials must remain in WIDE's existing provider configuration and be
+brokered through explicit grants rather than exposed to plugin process
+environment variables.

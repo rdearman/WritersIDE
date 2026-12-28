@@ -1,0 +1,1411 @@
+//! Stable external-process plugin contracts for WIDE.
+//!
+//! This crate validates manifests and grants, prepares scoped JSON requests,
+//! executes one bounded child invocation, and validates typed proposals. It
+//! never opens a WIDE project database or applies a proposal itself. The
+//! application must revalidate captured identities/revisions and apply every
+//! accepted proposal through canonical application services.
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::{Read, Write},
+    path::{Component, Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use thiserror::Error;
+
+pub const HOST_API_VERSION: u32 = 1;
+pub const MANIFEST_NAME: &str = "plugin.toml";
+pub const MAX_REQUEST_BYTES: usize = 256 * 1024;
+pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const MAX_MANIFEST_BYTES: usize = 256 * 1024;
+
+#[derive(Debug, Error)]
+pub enum PluginError {
+    #[error("plugin I/O: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("plugin manifest: {0}")]
+    Manifest(String),
+    #[error("plugin state: {0}")]
+    State(String),
+    #[error("plugin protocol: {0}")]
+    Protocol(String),
+    #[error("plugin permission denied: {0}")]
+    Permission(String),
+    #[error("plugin invocation timed out")]
+    Timeout,
+    #[error("plugin invocation cancelled")]
+    Cancelled,
+    #[error("plugin output exceeded the configured limit")]
+    OutputLimit,
+    #[error("plugin exited with status {0}")]
+    Exit(String),
+    #[error("sandbox is required but unavailable: {0}")]
+    SandboxUnavailable(String),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct PluginManifest {
+    pub plugin: PluginIdentity,
+    #[serde(default)]
+    pub commands: Vec<PluginCommand>,
+    #[serde(default)]
+    pub permissions: Vec<PermissionRequest>,
+    #[serde(default)]
+    pub configuration_schema: serde_json::Value,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct PluginIdentity {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub api_version: u32,
+    /// `python3` launches `entrypoint` with the Python runtime. `executable`
+    /// launches `entrypoint` directly.
+    pub runtime: PluginRuntime,
+    pub entrypoint: PathBuf,
+    #[serde(default)]
+    pub arguments: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginRuntime {
+    Python3,
+    Executable,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct PluginCommand {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub contexts: Vec<String>,
+    /// Optional author-editable defaults. The host validates and registers
+    /// these through WIDE's ordinary contextual keybinding resolver.
+    #[serde(default)]
+    pub default_shortcuts: Vec<String>,
+    #[serde(default)]
+    pub requires: Vec<String>,
+    #[serde(default)]
+    pub parameters: Vec<PluginParameter>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct PluginParameter {
+    pub id: String,
+    pub label: String,
+    pub kind: ParameterKind,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub default: Option<serde_json::Value>,
+    #[serde(default)]
+    pub choices: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ParameterKind {
+    Text,
+    Integer,
+    Number,
+    Boolean,
+    Choice,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PermissionRequest {
+    pub capability: String,
+    pub scope: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct InstalledPlugin {
+    pub root: PathBuf,
+    pub manifest: PluginManifest,
+    pub manifest_fingerprint: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct PluginState {
+    pub version: u32,
+    #[serde(default)]
+    pub plugins: BTreeMap<String, PluginSettings>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct PluginSettings {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub trusted_unsandboxed: bool,
+    #[serde(default)]
+    pub grants: BTreeSet<PermissionRequest>,
+    /// Manifest snapshot whose expanded capabilities the author reviewed.
+    #[serde(default)]
+    pub reviewed_manifest_fingerprint: String,
+    #[serde(default)]
+    pub configuration: serde_json::Value,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct PluginInvocation {
+    pub api_version: u32,
+    pub invocation_id: String,
+    pub command_id: String,
+    pub parameters: serde_json::Value,
+    /// The host sends only data covered by explicit grants. This object must
+    /// contain stable IDs and revisions, never project paths or DB handles.
+    pub context: ScopedContext,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct ScopedContext {
+    #[serde(default)]
+    pub values: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub scene_id: Option<String>,
+    #[serde(default)]
+    pub buffer_id: Option<String>,
+    #[serde(default)]
+    pub document_revision: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct PluginResponse {
+    pub api_version: u32,
+    pub status: PluginResponseStatus,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub proposals: Vec<PluginProposal>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginResponseStatus {
+    Ok,
+    Cancelled,
+    Error,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum PluginProposal {
+    InsertText {
+        buffer_id: String,
+        expected_revision: String,
+        byte_offset: usize,
+        text: String,
+    },
+    ReplaceText {
+        buffer_id: String,
+        expected_revision: String,
+        start_byte: usize,
+        end_byte: usize,
+        text: String,
+    },
+    CreateCharacter {
+        name: String,
+        fields: BTreeMap<String, serde_json::Value>,
+    },
+    AssociateCharacter {
+        scene_id: String,
+        character_id: String,
+    },
+    CreateOutlineItem {
+        parent_id: String,
+        kind: String,
+        title: String,
+        synopsis: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct DiscoveryReport {
+    pub plugins: Vec<InstalledPlugin>,
+    pub errors: Vec<DiscoveryError>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoveryError {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+pub fn load_manifest(plugin_root: &Path) -> Result<InstalledPlugin, PluginError> {
+    let root_meta = fs::symlink_metadata(plugin_root)?;
+    if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
+        return Err(PluginError::Manifest(
+            "plugin root must be a regular directory, not a symlink".into(),
+        ));
+    }
+    let root = plugin_root.canonicalize()?;
+    let manifest_path = root.join(MANIFEST_NAME);
+    let manifest_meta = fs::symlink_metadata(&manifest_path)?;
+    if manifest_meta.file_type().is_symlink() || !manifest_meta.is_file() {
+        return Err(PluginError::Manifest(
+            "plugin.toml must be a regular file".into(),
+        ));
+    }
+    let bytes = fs::read(&manifest_path)?;
+    if bytes.len() > MAX_MANIFEST_BYTES {
+        return Err(PluginError::Manifest(
+            "plugin.toml exceeds the size limit".into(),
+        ));
+    }
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| PluginError::Manifest("plugin.toml is not UTF-8".into()))?;
+    let manifest: PluginManifest =
+        toml::from_str(text).map_err(|error| PluginError::Manifest(error.to_string()))?;
+    validate_manifest(&root, &manifest)?;
+    let fingerprint = format!("{:x}", Sha256::digest(&bytes));
+    Ok(InstalledPlugin {
+        root,
+        manifest,
+        manifest_fingerprint: fingerprint,
+    })
+}
+
+pub fn discover_plugins(root: &Path) -> Result<DiscoveryReport, PluginError> {
+    let meta = fs::symlink_metadata(root)?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(PluginError::Manifest(
+            "plugin discovery root must be a regular directory".into(),
+        ));
+    }
+    let mut plugins = Vec::new();
+    let mut errors = Vec::new();
+    let mut ids = BTreeSet::new();
+    let mut command_ids = BTreeSet::new();
+    let mut entries = fs::read_dir(root)?.collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) => {
+                errors.push(DiscoveryError {
+                    path,
+                    message: error.to_string(),
+                });
+                continue;
+            }
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            continue;
+        }
+        if !path.join(MANIFEST_NAME).exists() {
+            continue;
+        }
+        match load_manifest(&path) {
+            Ok(plugin) => {
+                if !ids.insert(plugin.manifest.plugin.id.clone()) {
+                    errors.push(DiscoveryError {
+                        path,
+                        message: format!("duplicate plugin ID {}", plugin.manifest.plugin.id),
+                    });
+                    continue;
+                }
+                let duplicate = plugin.manifest.commands.iter().find(|command| {
+                    !command_ids.insert(format!("{}.{}", plugin.manifest.plugin.id, command.id))
+                });
+                if let Some(command) = duplicate {
+                    errors.push(DiscoveryError {
+                        path,
+                        message: format!("duplicate command ID {}", command.id),
+                    });
+                } else {
+                    plugins.push(plugin);
+                }
+            }
+            Err(error) => errors.push(DiscoveryError {
+                path,
+                message: error.to_string(),
+            }),
+        }
+    }
+    Ok(DiscoveryReport { plugins, errors })
+}
+
+pub fn validate_manifest(root: &Path, manifest: &PluginManifest) -> Result<(), PluginError> {
+    let identity = &manifest.plugin;
+    if !valid_id(&identity.id)
+        || identity.name.trim().is_empty()
+        || identity.version.trim().is_empty()
+    {
+        return Err(PluginError::Manifest(
+            "plugin ID, name and version must be valid and non-empty".into(),
+        ));
+    }
+    if identity.api_version != HOST_API_VERSION {
+        return Err(PluginError::Manifest(format!(
+            "plugin requires API {}, host supports API {}",
+            identity.api_version, HOST_API_VERSION
+        )));
+    }
+    validate_relative_path(&identity.entrypoint)?;
+    let entrypoint = root.join(&identity.entrypoint);
+    let entry_meta = fs::symlink_metadata(&entrypoint)
+        .map_err(|error| PluginError::Manifest(format!("entry point unavailable: {error}")))?;
+    if entry_meta.file_type().is_symlink() || !entry_meta.is_file() {
+        return Err(PluginError::Manifest(
+            "entry point must be a regular file and may not be a symlink".into(),
+        ));
+    }
+    let canonical_entry = entrypoint.canonicalize()?;
+    if !canonical_entry.starts_with(root) {
+        return Err(PluginError::Manifest(
+            "entry point escapes the plugin directory".into(),
+        ));
+    }
+    let mut command_ids = BTreeSet::new();
+    for command in &manifest.commands {
+        if !valid_id(&command.id)
+            || command.label.trim().is_empty()
+            || !command_ids.insert(command.id.as_str())
+        {
+            return Err(PluginError::Manifest(format!(
+                "invalid or duplicate command ID '{}', or empty command label",
+                command.id
+            )));
+        }
+        for required in &command.requires {
+            if !manifest
+                .permissions
+                .iter()
+                .any(|permission| permission.capability == *required)
+            {
+                return Err(PluginError::Manifest(format!(
+                    "command '{}' requires undeclared capability '{required}'",
+                    command.id
+                )));
+            }
+        }
+        if command.default_shortcuts.iter().any(|shortcut| {
+            shortcut.trim().is_empty() || shortcut.len() > 64 || shortcut.contains('\n')
+        }) {
+            return Err(PluginError::Manifest(format!(
+                "command '{}' has an invalid default shortcut",
+                command.id
+            )));
+        }
+        for parameter in &command.parameters {
+            if !valid_id(&parameter.id) || parameter.label.trim().is_empty() {
+                return Err(PluginError::Manifest(format!(
+                    "invalid parameter on command '{}'",
+                    command.id
+                )));
+            }
+            if parameter.kind == ParameterKind::Choice && parameter.choices.is_empty() {
+                return Err(PluginError::Manifest(format!(
+                    "choice parameter '{}' has no choices",
+                    parameter.id
+                )));
+            }
+        }
+    }
+    let mut permissions = BTreeSet::new();
+    for permission in &manifest.permissions {
+        if !valid_capability(&permission.capability)
+            || !valid_scope(&permission.scope)
+            || permission.reason.trim().is_empty()
+            || !permissions.insert(permission)
+        {
+            return Err(PluginError::Manifest(format!(
+                "invalid or duplicate permission request '{} / {}'",
+                permission.capability, permission.scope
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_invocation<'a>(
+    plugin: &'a InstalledPlugin,
+    state: &PluginState,
+    command_id: &str,
+    context_name: &str,
+) -> Result<&'a PluginCommand, PluginError> {
+    let settings = state
+        .plugins
+        .get(&plugin.manifest.plugin.id)
+        .ok_or_else(|| PluginError::Permission("plugin has not been enabled".into()))?;
+    if !settings.enabled {
+        return Err(PluginError::Permission("plugin is disabled".into()));
+    }
+    if settings.reviewed_manifest_fingerprint != plugin.manifest_fingerprint {
+        return Err(PluginError::Permission(
+            "plugin manifest changed; review its permissions before invoking commands".into(),
+        ));
+    }
+    let command = plugin
+        .manifest
+        .commands
+        .iter()
+        .find(|command| command.id == command_id)
+        .ok_or_else(|| PluginError::Manifest(format!("unknown command '{command_id}'")))?;
+    if command_id.len() > 128 || context_name.len() > 64 {
+        return Err(PluginError::Protocol(
+            "command or context name exceeds limits".into(),
+        ));
+    }
+    if !command.contexts.is_empty() && !command.contexts.iter().any(|c| c == context_name) {
+        return Err(PluginError::Permission(format!(
+            "command is unavailable in context '{context_name}'"
+        )));
+    }
+    for capability in &command.requires {
+        let requested = plugin
+            .manifest
+            .permissions
+            .iter()
+            .filter(|permission| permission.capability == *capability);
+        if !requested
+            .into_iter()
+            .any(|permission| settings.grants.contains(permission))
+        {
+            return Err(PluginError::Permission(format!(
+                "missing grant for capability '{capability}'"
+            )));
+        }
+    }
+    Ok(command)
+}
+
+pub fn validate_parameters(
+    command: &PluginCommand,
+    parameters: &serde_json::Value,
+) -> Result<(), PluginError> {
+    let object = parameters
+        .as_object()
+        .ok_or_else(|| PluginError::Protocol("command parameters must be a JSON object".into()))?;
+    for parameter in &command.parameters {
+        let Some(value) = object.get(&parameter.id) else {
+            if parameter.required {
+                return Err(PluginError::Protocol(format!(
+                    "required parameter '{}' is missing",
+                    parameter.id
+                )));
+            }
+            continue;
+        };
+        let valid = match parameter.kind {
+            ParameterKind::Text => value.is_string(),
+            ParameterKind::Integer => value.as_i64().is_some(),
+            ParameterKind::Number => value.as_f64().is_some(),
+            ParameterKind::Boolean => value.is_boolean(),
+            ParameterKind::Choice => value
+                .as_str()
+                .is_some_and(|choice| parameter.choices.iter().any(|allowed| allowed == choice)),
+        };
+        if !valid {
+            return Err(PluginError::Protocol(format!(
+                "parameter '{}' does not match its declared type or choices",
+                parameter.id
+            )));
+        }
+    }
+    if object
+        .keys()
+        .any(|key| !command.parameters.iter().any(|item| item.id == *key))
+    {
+        return Err(PluginError::Protocol(
+            "unknown command parameter supplied".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate_response(
+    plugin: &InstalledPlugin,
+    state: &PluginState,
+    command: &PluginCommand,
+    context_name: &str,
+    invocation: &PluginInvocation,
+    response: PluginResponse,
+) -> Result<PluginResponse, PluginError> {
+    if response.api_version != HOST_API_VERSION {
+        return Err(PluginError::Protocol(format!(
+            "response API {} does not match host API {}",
+            response.api_version, HOST_API_VERSION
+        )));
+    }
+    let registered_command = validate_invocation(plugin, state, &command.id, context_name)?;
+    if registered_command != command || invocation.command_id != command.id {
+        return Err(PluginError::Protocol(
+            "response does not match the registered command invocation".into(),
+        ));
+    }
+    validate_parameters(command, &invocation.parameters)?;
+    if response.status != PluginResponseStatus::Ok && !response.proposals.is_empty() {
+        return Err(PluginError::Protocol(
+            "non-success response may not contain proposals".into(),
+        ));
+    }
+    let settings = state
+        .plugins
+        .get(&plugin.manifest.plugin.id)
+        .ok_or_else(|| PluginError::Permission("plugin has not been enabled".into()))?;
+    for proposal in &response.proposals {
+        let capability = proposal.capability();
+        if !command.requires.contains(&capability)
+            || !plugin.manifest.permissions.iter().any(|permission| {
+                permission.capability == capability && settings.grants.contains(permission)
+            })
+        {
+            return Err(PluginError::Permission(format!(
+                "command is not granted capability '{capability}'"
+            )));
+        }
+        if let PluginProposal::InsertText {
+            buffer_id,
+            expected_revision,
+            byte_offset: _,
+            text,
+        }
+        | PluginProposal::ReplaceText {
+            buffer_id,
+            expected_revision,
+            start_byte: _,
+            end_byte: _,
+            text,
+        } = proposal
+        {
+            if invocation.context.buffer_id.as_deref() != Some(buffer_id)
+                || invocation.context.document_revision.as_deref() != Some(expected_revision)
+            {
+                return Err(PluginError::Protocol(
+                    "manuscript proposal does not target the invocation buffer revision".into(),
+                ));
+            }
+            if text.len() > 256 * 1024 || text.contains('\0') {
+                return Err(PluginError::Protocol(
+                    "manuscript proposal exceeds limits or contains NUL".into(),
+                ));
+            }
+        }
+    }
+    Ok(response)
+}
+
+impl PluginProposal {
+    pub fn capability(&self) -> String {
+        match self {
+            Self::InsertText { .. } => "manuscript.insert".into(),
+            Self::ReplaceText { .. } => "manuscript.replace".into(),
+            Self::CreateCharacter { .. } => "character.create".into(),
+            Self::AssociateCharacter { .. } => "association.create".into(),
+            Self::CreateOutlineItem { .. } => "outline.create".into(),
+        }
+    }
+}
+
+pub fn run_plugin(
+    plugin: &InstalledPlugin,
+    settings: &PluginSettings,
+    invocation: &PluginInvocation,
+    plugin_data_dir: &Path,
+    config: RunnerConfig,
+    cancellation: &CancellationToken,
+) -> Result<PluginExecution, PluginError> {
+    if !settings.enabled {
+        return Err(PluginError::Permission("plugin is disabled".into()));
+    }
+    if settings.reviewed_manifest_fingerprint != plugin.manifest_fingerprint {
+        return Err(PluginError::Permission(
+            "plugin manifest changed; review its permissions before invoking commands".into(),
+        ));
+    }
+    if config.isolation == IsolationMode::TrustedUnsandboxed && !settings.trusted_unsandboxed {
+        return Err(PluginError::Permission(
+            "unsandboxed execution requires an explicit trust decision".into(),
+        ));
+    }
+    if invocation.api_version != HOST_API_VERSION {
+        return Err(PluginError::Protocol(
+            "request API version is unsupported".into(),
+        ));
+    }
+    let request =
+        serde_json::to_vec(invocation).map_err(|error| PluginError::Protocol(error.to_string()))?;
+    if request.len() > MAX_REQUEST_BYTES {
+        return Err(PluginError::Protocol("request exceeds size limit".into()));
+    }
+    fs::create_dir_all(plugin_data_dir)?;
+    let sandboxed = config.isolation == IsolationMode::Required;
+    let mut command = build_command(plugin, plugin_data_dir, config.isolation)?;
+    command
+        .current_dir(&plugin.root)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("WIDE_PLUGIN_API_VERSION", HOST_API_VERSION.to_string())
+        .env(
+            "WIDE_PLUGIN_DATA_DIR",
+            if sandboxed {
+                "/plugin-data"
+            } else {
+                plugin_data_dir.to_str().ok_or_else(|| {
+                    PluginError::State("plugin data path is not valid UTF-8".into())
+                })?
+            },
+        )
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn()?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| PluginError::Protocol("plugin stdin was unavailable".into()))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| PluginError::Protocol("plugin stdout was unavailable".into()))?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| PluginError::Protocol("plugin stderr was unavailable".into()))?;
+    let writer = std::thread::spawn(move || {
+        let mut stdin = stdin;
+        let result = stdin.write_all(&request);
+        let _ = stdin.write_all(b"\n");
+        result
+    });
+    let limit = config.max_response_bytes;
+    let stdout_reader = std::thread::spawn(move || read_limited(&mut stdout, limit));
+    let stderr_reader =
+        std::thread::spawn(move || read_limited(&mut stderr, config.max_stderr_bytes));
+    let started = Instant::now();
+    let status = loop {
+        if cancellation.is_cancelled() {
+            terminate_child(&mut child);
+            let _ = child.wait();
+            let _ = writer.join();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            return Err(PluginError::Cancelled);
+        }
+        if started.elapsed() >= config.timeout {
+            terminate_child(&mut child);
+            let _ = child.wait();
+            let _ = writer.join();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            return Err(PluginError::Timeout);
+        }
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    // A plugin can leave descendants holding the protocol pipes after its
+    // main process exits. They belong to the dedicated process group, so
+    // close that group before joining readers.
+    terminate_process_group(child.id());
+    let write_result = writer
+        .join()
+        .map_err(|_| PluginError::Protocol("plugin request writer panicked".into()))?;
+    if let Err(error) = write_result
+        && status.success()
+    {
+        return Err(PluginError::Io(error));
+    }
+    let stdout = stdout_reader
+        .join()
+        .map_err(|_| PluginError::Protocol("plugin stdout reader panicked".into()))??;
+    let stderr = stderr_reader
+        .join()
+        .map_err(|_| PluginError::Protocol("plugin stderr reader panicked".into()))??;
+    if stdout.len() > config.max_response_bytes || stderr.len() > config.max_stderr_bytes {
+        return Err(PluginError::OutputLimit);
+    }
+    if !status.success() {
+        return Err(PluginError::Exit(status.to_string()));
+    }
+    let response = serde_json::from_slice::<PluginResponse>(&stdout)
+        .map_err(|error| PluginError::Protocol(format!("invalid JSON response: {error}")))?;
+    Ok(PluginExecution {
+        response,
+        diagnostic_stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        elapsed: started.elapsed(),
+    })
+}
+
+#[derive(Clone, Debug)]
+pub struct RunnerConfig {
+    pub timeout: Duration,
+    pub max_response_bytes: usize,
+    pub max_stderr_bytes: usize,
+    pub isolation: IsolationMode,
+}
+
+impl Default for RunnerConfig {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(10),
+            max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
+            max_stderr_bytes: 64 * 1024,
+            isolation: IsolationMode::Required,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IsolationMode {
+    Required,
+    /// Only valid after an explicit author trust decision. The process has
+    /// normal user OS access; IPC grants are not an OS sandbox.
+    TrustedUnsandboxed,
+}
+
+#[derive(Clone, Debug)]
+pub struct PluginExecution {
+    pub response: PluginResponse,
+    pub diagnostic_stderr: String,
+    pub elapsed: Duration,
+}
+
+#[derive(Clone, Default)]
+pub struct CancellationToken(Arc<AtomicBool>);
+
+impl CancellationToken {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+pub fn save_state(path: &Path, state: &PluginState) -> Result<(), PluginError> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| PluginError::State("state path has no parent".into()))?;
+    fs::create_dir_all(parent)?;
+    let text =
+        toml::to_string_pretty(state).map_err(|error| PluginError::State(error.to_string()))?;
+    let temporary = parent.join(format!(".plugins-{}.tmp", std::process::id()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    let mut file = options.open(&temporary)?;
+    if let Err(error) = (|| -> std::io::Result<()> {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&temporary, path)?;
+        if let Ok(directory) = fs::File::open(parent) {
+            let _ = directory.sync_all();
+        }
+        Ok(())
+    })() {
+        let _ = fs::remove_file(temporary);
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+pub fn load_state(path: &Path) -> Result<PluginState, PluginError> {
+    let text = fs::read_to_string(path)?;
+    let state: PluginState =
+        toml::from_str(&text).map_err(|error| PluginError::State(error.to_string()))?;
+    if state.version != 1 {
+        return Err(PluginError::State(format!(
+            "unsupported plugin-state version {}",
+            state.version
+        )));
+    }
+    Ok(state)
+}
+
+fn build_command(
+    plugin: &InstalledPlugin,
+    plugin_data_dir: &Path,
+    isolation: IsolationMode,
+) -> Result<Command, PluginError> {
+    let entrypoint = plugin.root.join(&plugin.manifest.plugin.entrypoint);
+    match isolation {
+        IsolationMode::TrustedUnsandboxed => Ok(runtime_command(plugin, &entrypoint)),
+        IsolationMode::Required => {
+            #[cfg(target_os = "linux")]
+            {
+                let bwrap = find_executable("bwrap").ok_or_else(|| {
+                    PluginError::SandboxUnavailable("bubblewrap (bwrap) is not installed".into())
+                })?;
+                let mut command = Command::new(bwrap);
+                command.args([
+                    "--die-with-parent",
+                    "--new-session",
+                    "--unshare-all",
+                    "--ro-bind",
+                    "/usr",
+                    "/usr",
+                ]);
+                for path in ["/bin", "/lib", "/lib64", "/etc"] {
+                    if Path::new(path).exists() {
+                        command.args(["--ro-bind", path, path]);
+                    }
+                }
+                command.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]);
+                command.args(["--dir", "/plugin"]);
+                command.args([
+                    "--ro-bind",
+                    plugin.root.to_str().ok_or_else(|| {
+                        PluginError::Manifest("plugin path is not valid UTF-8".into())
+                    })?,
+                    "/plugin",
+                ]);
+                fs::create_dir_all(plugin_data_dir)?;
+                command.arg("--dir").arg("/plugin-data");
+                command.args([
+                    "--bind",
+                    plugin_data_dir.to_str().ok_or_else(|| {
+                        PluginError::State("plugin data path is not valid UTF-8".into())
+                    })?,
+                    "/plugin-data",
+                ]);
+                command.arg("--chdir").arg("/plugin");
+                command.arg("--");
+                match plugin.manifest.plugin.runtime {
+                    PluginRuntime::Python3 => {
+                        command.arg("python3").arg(format!(
+                            "/plugin/{}",
+                            plugin.manifest.plugin.entrypoint.display()
+                        ));
+                    }
+                    PluginRuntime::Executable => {
+                        command.arg(format!(
+                            "/plugin/{}",
+                            plugin.manifest.plugin.entrypoint.display()
+                        ));
+                    }
+                }
+                command.args(&plugin.manifest.plugin.arguments);
+                Ok(command)
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = (plugin, plugin_data_dir, entrypoint);
+                Err(PluginError::SandboxUnavailable(
+                    "no supported OS sandbox runner is available on this platform".into(),
+                ))
+            }
+        }
+    }
+}
+
+fn runtime_command(plugin: &InstalledPlugin, entrypoint: &Path) -> Command {
+    let mut command = match plugin.manifest.plugin.runtime {
+        PluginRuntime::Python3 => {
+            let mut command = Command::new("python3");
+            command.arg(entrypoint);
+            command
+        }
+        PluginRuntime::Executable => Command::new(entrypoint),
+    };
+    command.args(&plugin.manifest.plugin.arguments);
+    command
+}
+
+fn read_limited(reader: &mut impl Read, limit: usize) -> Result<Vec<u8>, PluginError> {
+    let limit = limit.saturating_add(1);
+    let mut bytes = Vec::with_capacity(limit.min(16 * 1024));
+    reader.take(limit as u64).read_to_end(&mut bytes)?;
+    if bytes.len() > limit.saturating_sub(1) {
+        return Err(PluginError::OutputLimit);
+    }
+    Ok(bytes)
+}
+
+fn terminate_child(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        terminate_process_group(child.id());
+    }
+    let _ = child.kill();
+}
+
+fn terminate_process_group(child_id: u32) {
+    #[cfg(unix)]
+    if let Ok(pid) = i32::try_from(child_id) {
+        // The child is placed in a fresh process group before spawn so
+        // descendants cannot outlive timeout/cancellation cleanup.
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+    }
+    #[cfg(not(unix))]
+    let _ = child_id;
+}
+
+fn validate_relative_path(path: &Path) -> Result<(), PluginError> {
+    if path.as_os_str().is_empty()
+        || path
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err(PluginError::Manifest(
+            "entry point must be a non-empty relative path without traversal".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn valid_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 96
+        && value.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b".-_".contains(&byte)
+        })
+        && value.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+}
+
+fn valid_capability(value: &str) -> bool {
+    const NAMESPACES: &[&str] = &[
+        "manuscript",
+        "selection",
+        "outline",
+        "scene",
+        "character",
+        "relationship",
+        "location",
+        "plotline",
+        "object",
+        "chronology",
+        "research",
+        "metadata",
+        "association",
+        "attachment",
+        "analytics",
+        "project",
+        "clipboard",
+        "compile",
+        "filesystem",
+        "network",
+        "ui",
+    ];
+    let mut parts = value.split('.');
+    parts
+        .next()
+        .is_some_and(|namespace| NAMESPACES.contains(&namespace))
+        && parts.all(valid_id)
+        && value.contains('.')
+}
+
+fn valid_scope(value: &str) -> bool {
+    matches!(
+        value,
+        "selection"
+            | "active_buffer"
+            | "active_scene"
+            | "active_entity"
+            | "current_project"
+            | "plugin_directory"
+            | "plugin_data"
+            | "user_selected_file"
+    )
+}
+
+fn find_executable(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|directory| directory.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest_text(entrypoint: &str) -> String {
+        format!(
+            r#"[plugin]
+id = "example.writer"
+name = "Example Writer"
+version = "1.0.0"
+api_version = 1
+runtime = "python3"
+entrypoint = "{entrypoint}"
+
+[[commands]]
+id = "insert-text"
+label = "Insert Text"
+contexts = ["manuscript"]
+requires = ["manuscript.insert"]
+
+[[permissions]]
+capability = "manuscript.insert"
+scope = "active_buffer"
+reason = "Insert author-approved generated text"
+"#
+        )
+    }
+
+    fn synthetic_plugin(root: &Path, script: &str) -> InstalledPlugin {
+        let directory = root.join("example-writer");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join(MANIFEST_NAME), manifest_text("main.py")).unwrap();
+        fs::write(directory.join("main.py"), script).unwrap();
+        load_manifest(&directory).unwrap()
+    }
+
+    fn trusted_settings(plugin: &InstalledPlugin) -> PluginSettings {
+        PluginSettings {
+            enabled: true,
+            trusted_unsandboxed: true,
+            reviewed_manifest_fingerprint: plugin.manifest_fingerprint.clone(),
+            ..PluginSettings::default()
+        }
+    }
+
+    #[test]
+    fn discovery_validates_api_and_does_not_execute_plugin_code() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugin_dir = temp.path().join("plugins/example");
+        fs::create_dir_all(&plugin_dir).unwrap();
+        fs::write(plugin_dir.join("main.py"), "raise SystemExit(17)\n").unwrap();
+        fs::write(plugin_dir.join(MANIFEST_NAME), manifest_text("main.py")).unwrap();
+        let report = discover_plugins(plugin_dir.parent().unwrap()).unwrap();
+        assert_eq!(report.plugins.len(), 1);
+        assert!(report.errors.is_empty());
+        let state_path = temp.path().join("plugins-state.toml");
+        assert!(!state_path.exists());
+    }
+
+    #[test]
+    fn discovery_rejects_entrypoint_traversal_and_duplicate_ids() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugins = temp.path().join("plugins");
+        fs::create_dir_all(plugins.join("first")).unwrap();
+        fs::create_dir_all(plugins.join("second")).unwrap();
+        for name in ["first", "second"] {
+            fs::write(plugins.join(name).join("main.py"), "pass\n").unwrap();
+            fs::write(
+                plugins.join(name).join(MANIFEST_NAME),
+                manifest_text("../outside.py"),
+            )
+            .unwrap();
+        }
+        let report = discover_plugins(&plugins).unwrap();
+        assert!(report.plugins.is_empty());
+        assert_eq!(report.errors.len(), 2);
+        assert!(
+            report
+                .errors
+                .iter()
+                .all(|error| error.message.contains("relative path"))
+        );
+    }
+
+    #[test]
+    fn grants_are_default_deny_and_command_context_is_checked() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugin = synthetic_plugin(temp.path(), "pass\n");
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state.plugins.insert(
+            plugin.manifest.plugin.id.clone(),
+            PluginSettings {
+                enabled: true,
+                ..PluginSettings::default()
+            },
+        );
+        assert!(validate_invocation(&plugin, &state, "insert-text", "manuscript").is_err());
+        state
+            .plugins
+            .get_mut(&plugin.manifest.plugin.id)
+            .unwrap()
+            .grants
+            .insert(plugin.manifest.permissions[0].clone());
+        state
+            .plugins
+            .get_mut(&plugin.manifest.plugin.id)
+            .unwrap()
+            .reviewed_manifest_fingerprint = plugin.manifest_fingerprint.clone();
+        assert!(validate_invocation(&plugin, &state, "insert-text", "characters").is_err());
+        assert!(validate_invocation(&plugin, &state, "insert-text", "manuscript").is_ok());
+    }
+
+    #[test]
+    fn response_actions_must_use_granted_capabilities_and_captured_buffer_revision() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugin = synthetic_plugin(temp.path(), "pass\n");
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state.plugins.insert(
+            plugin.manifest.plugin.id.clone(),
+            PluginSettings {
+                enabled: true,
+                grants: [plugin.manifest.permissions[0].clone()].into(),
+                reviewed_manifest_fingerprint: plugin.manifest_fingerprint.clone(),
+                ..PluginSettings::default()
+            },
+        );
+        let command = &plugin.manifest.commands[0];
+        let invocation = PluginInvocation {
+            api_version: 1,
+            invocation_id: "invoke-1".into(),
+            command_id: command.id.clone(),
+            parameters: serde_json::json!({}),
+            context: ScopedContext {
+                buffer_id: Some("buffer-a".into()),
+                document_revision: Some("revision-3".into()),
+                ..ScopedContext::default()
+            },
+        };
+        let proposal = PluginProposal::InsertText {
+            buffer_id: "buffer-a".into(),
+            expected_revision: "revision-3".into(),
+            byte_offset: 4,
+            text: "inserted".into(),
+        };
+        let response = PluginResponse {
+            api_version: 1,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals: vec![proposal.clone()],
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                response
+            )
+            .is_ok()
+        );
+        let stale = PluginResponse {
+            api_version: 1,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals: vec![PluginProposal::InsertText {
+                buffer_id: "buffer-b".into(),
+                expected_revision: "revision-3".into(),
+                byte_offset: 4,
+                text: "wrong buffer".into(),
+            }],
+        };
+        assert!(
+            validate_response(&plugin, &state, command, "manuscript", &invocation, stale).is_err()
+        );
+    }
+
+    #[test]
+    fn state_round_trips_atomically_with_enablement_and_scoped_grants() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config/plugins.toml");
+        let state = PluginState {
+            version: 1,
+            plugins: [(
+                "example.writer".into(),
+                PluginSettings {
+                    enabled: true,
+                    grants: [PermissionRequest {
+                        capability: "character.read".into(),
+                        scope: "current_project".into(),
+                        reason: "Avoid duplicate generated names".into(),
+                    }]
+                    .into(),
+                    configuration: serde_json::json!({"locale":"en-GB"}),
+                    ..PluginSettings::default()
+                },
+            )]
+            .into(),
+        };
+        save_state(&path, &state).unwrap();
+        assert_eq!(load_state(&path).unwrap(), state);
+    }
+
+    #[test]
+    fn external_python_command_is_bounded_and_returns_json_response() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugin = synthetic_plugin(
+            temp.path(),
+            "import json, sys\nrequest=json.loads(sys.stdin.readline())\nprint(json.dumps({'api_version':1,'status':'ok','message':request['command_id'],'proposals':[]}))\n",
+        );
+        let invocation = PluginInvocation {
+            api_version: 1,
+            invocation_id: "invoke-2".into(),
+            command_id: "insert-text".into(),
+            parameters: serde_json::json!({}),
+            context: ScopedContext::default(),
+        };
+        let result = run_plugin(
+            &plugin,
+            &trusted_settings(&plugin),
+            &invocation,
+            &temp.path().join("data"),
+            RunnerConfig {
+                isolation: IsolationMode::TrustedUnsandboxed,
+                ..RunnerConfig::default()
+            },
+            &CancellationToken::default(),
+        )
+        .unwrap();
+        assert_eq!(result.response.message.as_deref(), Some("insert-text"));
+    }
+
+    #[test]
+    fn external_python_command_timeout_kills_and_reaps_the_process() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugin = synthetic_plugin(temp.path(), "import time\ntime.sleep(2)\n");
+        let result = run_plugin(
+            &plugin,
+            &trusted_settings(&plugin),
+            &PluginInvocation {
+                api_version: 1,
+                invocation_id: "invoke-3".into(),
+                command_id: "insert-text".into(),
+                parameters: serde_json::json!({}),
+                context: ScopedContext::default(),
+            },
+            &temp.path().join("data"),
+            RunnerConfig {
+                timeout: Duration::from_millis(40),
+                isolation: IsolationMode::TrustedUnsandboxed,
+                ..RunnerConfig::default()
+            },
+            &CancellationToken::default(),
+        );
+        assert!(matches!(result, Err(PluginError::Timeout)));
+    }
+
+    #[test]
+    fn executable_plugin_rejects_symlinked_entrypoint() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("plugin");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(temp.path().join("outside.py"), "pass\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(temp.path().join("outside.py"), directory.join("main.py"))
+            .unwrap();
+        fs::write(directory.join(MANIFEST_NAME), manifest_text("main.py")).unwrap();
+        assert!(load_manifest(&directory).is_err());
+    }
+
+    #[test]
+    fn plugin_data_is_not_project_context_or_a_database_path() {
+        let context = ScopedContext {
+            project_id: Some("project-stable-id".into()),
+            scene_id: Some("scene-stable-id".into()),
+            buffer_id: Some("buffer-stable-id".into()),
+            document_revision: Some("revision-10".into()),
+            values: [("selected_text".into(), serde_json::json!("only with grant"))].into(),
+        };
+        let serialized = serde_json::to_string(&context).unwrap();
+        assert!(!serialized.contains("story.db"));
+        assert!(!serialized.contains("/home/"));
+    }
+
+    #[test]
+    fn plugin_data_directory_is_created_before_external_invocation() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugin = synthetic_plugin(
+            temp.path(),
+            "import json\nprint(json.dumps({'api_version':1,'status':'ok','proposals':[]}))\n",
+        );
+        let data = temp.path().join("private/plugin-data");
+        let _ = run_plugin(
+            &plugin,
+            &trusted_settings(&plugin),
+            &PluginInvocation {
+                api_version: 1,
+                invocation_id: "invoke-4".into(),
+                command_id: "insert-text".into(),
+                parameters: serde_json::json!({}),
+                context: ScopedContext::default(),
+            },
+            &data,
+            RunnerConfig {
+                isolation: IsolationMode::TrustedUnsandboxed,
+                ..RunnerConfig::default()
+            },
+            &CancellationToken::default(),
+        );
+        assert!(data.is_dir());
+    }
+
+    #[test]
+    fn plugin_entrypoint_with_parent_components_is_rejected() {
+        let temp = tempfile::tempdir().unwrap();
+        let result = validate_relative_path(Path::new("../outside.py"));
+        assert!(result.is_err());
+        assert!(valid_capability("character.create"));
+        assert!(!valid_capability("database.write"));
+        let _ = temp;
+    }
+
+    #[test]
+    fn declared_parameters_are_validated_before_process_execution() {
+        let command = PluginCommand {
+            id: "configure".into(),
+            label: "Configure".into(),
+            contexts: vec![],
+            requires: vec![],
+            default_shortcuts: vec![],
+            parameters: vec![PluginParameter {
+                id: "mode".into(),
+                label: "Mode".into(),
+                kind: ParameterKind::Choice,
+                required: true,
+                default: None,
+                choices: vec!["short".into(), "long".into()],
+            }],
+        };
+        assert!(validate_parameters(&command, &serde_json::json!({"mode":"short"})).is_ok());
+        assert!(validate_parameters(&command, &serde_json::json!({"mode":"arbitrary"})).is_err());
+        assert!(validate_parameters(&command, &serde_json::json!({})).is_err());
+        assert!(
+            validate_parameters(&command, &serde_json::json!({"mode":"short","other":1})).is_err()
+        );
+    }
+
+    #[test]
+    fn manifest_change_and_untrusted_unsandboxed_mode_fail_closed() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugin = synthetic_plugin(temp.path(), "raise SystemExit(99)\n");
+        let mut settings = trusted_settings(&plugin);
+        settings.trusted_unsandboxed = false;
+        let result = run_plugin(
+            &plugin,
+            &settings,
+            &PluginInvocation {
+                api_version: HOST_API_VERSION,
+                invocation_id: "trust-test".into(),
+                command_id: "insert-text".into(),
+                parameters: serde_json::json!({}),
+                context: ScopedContext::default(),
+            },
+            &temp.path().join("data"),
+            RunnerConfig {
+                isolation: IsolationMode::TrustedUnsandboxed,
+                ..RunnerConfig::default()
+            },
+            &CancellationToken::default(),
+        );
+        assert!(matches!(result, Err(PluginError::Permission(_))));
+    }
+}

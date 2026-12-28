@@ -39,6 +39,11 @@ and diff checks passed. Human UAT remains pending.
 
 ## Future extension compatibility — 4 December 2026
 
+**Superseded for B67 on 28 December 2026:** the author's Version 1.0 scope
+reinstatement now requires foundational external plugin architecture. See the
+normative [v2.48 addendum](engineering-design-v2.48-addendum.md). This section
+remains historical context, not the current release classification.
+
 [#82](https://github.com/rdearman/WritersIDE/issues/82) is an approved
 post-v1.0 requirement, targeting v1.1 (or v2 if warranted), not a Beta 1 or
 v1.0 gate. Its proposed initial language-neutral JSON-RPC external-process

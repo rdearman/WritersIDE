@@ -1,5 +1,59 @@
 # Beta 1 development handover — 28 December 2026
 
+## Version 1.0 scope and latest importer increment
+
+The author reinstated the original B01–B66 requirements as the v1.0 objective
+and added mandatory B67 external plugin architecture. The prior #120 release
+deferrals no longer exclude those requirements from v1.0. B67 has a tested
+host foundation but is not integrated into WIDE's author-facing terminal
+workflows; its remaining work is recorded below and in the completion
+register. The existing author-owned
+`plugins/character-generator/` worktree remains untouched and unstaged.
+
+The current Ranperen correction keeps a readable text inventory in the
+Research library and stores the exact XLSX/ODS source separately as a
+fingerprinted managed asset. A v77 storage migration adds the sidecar source
+record; opening a reference verifies both the readable and original bytes.
+Focused verification: story-app synthetic import 1/1; CLI import/no-overwrite
+1/1; complete story-storage unit crate 218/218; strict Clippy for
+story-reading, story-storage, story-app and writers-ide passed; formatting
+check passed. The CLI test compares the imported ODS bytes exactly with the
+synthetic source. No full T4 or human acceptance is claimed. Real Ranperen
+workbook reports still identify embedded chart objects as preserved source
+material rather than rendered WIDE charts.
+
+## B67 external plugin host foundation — 28 December 2026
+
+New `crates/story-plugin-host` establishes API v1 manifest/typed IPC models,
+regular-file/path validation, plugin/command discovery, explicit grant and
+manifest-review checks, parameter validation, stable ID/revision-bound
+proposals, TOML host settings, bounded process I/O, cancellation, timeouts,
+process-group cleanup and Linux bubblewrap fail-closed isolation. A plugin
+cannot receive a database path through the contract. Unsandboxed operation is
+rejected unless the persisted plugin setting records author trust. Public
+contract and current limitations are in `docs/plugin-api-v1.md`.
+
+Focused results: `cargo test --offline -p story-plugin-host` 13/13; strict
+Clippy for that crate passes. `--locked` initially correctly rejected the new
+workspace lockfile entry; offline Cargo updated `Cargo.lock` using cached
+dependencies. This is a host-library milestone, not an integrated WIDE plugin
+feature. The app has no manager/discovery/install UI, dynamic plugin command
+registration, manifest-defined shortcut registration, scoped project context
+broker, proposal-to-service transaction adapter or plugin PTY journeys yet.
+No plugin can currently change a project through this crate, and the crate
+does not itself provide Undo/Redo. Linux sandbox execution also remains
+unverified in this environment; the unit process tests explicitly use the
+trusted unsandboxed path. Do not call B67 complete or human accepted.
+
+Next B67 work: wire the host into terminal command/menu/palette routing and
+configuration; then add an application-service adapter that revalidates
+project, stable target and document revision, presents proposals and applies
+an entire accepted batch atomically with one Undo/Redo unit. Add PTY coverage
+for start/cancel/crash/stale-target/undo and terminal/focus restoration. Move
+optional B60 providers behind the same IPC/capability boundary without
+replacing the existing provisional extraction workflow until parity is
+verified. Keep `plugins/character-generator/` and all user changes unstaged.
+
 ## Current Ranperen importer increment
 
 The importer now carries non-empty pre-header/context rows and rows from

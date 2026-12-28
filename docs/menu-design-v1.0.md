@@ -56,8 +56,9 @@ indexes are deferred to #101. [#94](https://github.com/rdearman/WritersIDE/issue
 [#95](https://github.com/rdearman/WritersIDE/issues/95) and
 [#96](https://github.com/rdearman/WritersIDE/issues/96) are deferred to v1.1;
 [#97](https://github.com/rdearman/WritersIDE/issues/97) to a future graphical
-frontend. [#82](https://github.com/rdearman/WritersIDE/issues/82) plugins
-remain post-v1.0; do not build speculative infrastructure for them.
+frontend. [#82](https://github.com/rdearman/WritersIDE/issues/82) plugin
+deferral is superseded by the 28 December B67 Version 1.0 decision; see the
+[v2.48 engineering addendum](engineering-design-v2.48-addendum.md).
 
 ## Common behaviour
 
@@ -548,6 +549,7 @@ Source: [Tools approval](https://github.com/rdearman/WritersIDE/issues/31#issuec
 | V | Version Control… | |
 | A | Automation… | |
 | L | Local AI… | |
+| I | Plugin Manager… | |
 | / | Search All Commands… | Ctrl+P |
 
 Preferences covers general/editor/autosave/recovery/project defaults/external
@@ -565,8 +567,11 @@ challenges NaNo/custom;
 Write or Die time/targets/difficulty/kamikaze. Version Control covers Git
 status/diff/commit/history/branches/remotes; Automation manages and executes
 workflows; optional local AI includes configuration/connection/privacy and is
-not a core dependency. #82 is
-post-v1.0 and adds no current Plugins menu or runtime.
+not a core dependency. The author's 28 December B67 decision supersedes the
+earlier #82/#123 release deferral for foundational plugin support. Plugin
+management stays in Tools; executable plugin commands appear in one flat,
+contextual Plugins menu only while a compatible plugin is enabled. AI
+integration must use the same B67 host and grant mechanism.
 
 Challenges and Write or Die open the applicable active session controls when
 running. Dialogues offer start/pause/resume/finish, permitted breaks and
