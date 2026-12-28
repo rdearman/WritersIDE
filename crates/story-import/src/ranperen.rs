@@ -325,7 +325,7 @@ fn parse_ods(bytes: &[u8]) -> Result<ParsedWorkbookParts, ImportError> {
     let mut in_paragraph = false;
     let mut cell_has_cached_value = false;
     let mut cell_paragraphs = 0usize;
-    let mut warnings = Vec::new();
+    let warnings = Vec::new();
     let mut unsupported = Vec::new();
     loop {
         match reader.read_event() {
@@ -345,12 +345,6 @@ fn parse_ods(bytes: &[u8]) -> Result<ParsedWorkbookParts, ImportError> {
                         .and_then(|value| value.parse::<usize>().ok())
                         .unwrap_or(1)
                         .min(100_000);
-                    if row_repeat > 1 {
-                        warnings.push(format!(
-                            "sheet '{}' contains {row_repeat} repeated rows",
-                            sheet.as_ref().unwrap().name
-                        ));
-                    }
                     row = Some(Vec::new());
                 }
                 b"table-cell" | b"covered-table-cell" if row.is_some() => {
@@ -388,13 +382,9 @@ fn parse_ods(bytes: &[u8]) -> Result<ParsedWorkbookParts, ImportError> {
                     }
                 }
                 b"table-row" if sheet.is_some() => {
-                    let repeat = xml_attribute(&event, b"number-rows-repeated", reader.decoder())?
-                        .and_then(|value| value.parse::<usize>().ok())
-                        .unwrap_or(1)
-                        .min(100);
-                    for _ in 0..repeat {
-                        sheet.as_mut().unwrap().rows.push(Vec::new());
-                    }
+                    // Empty repeated rows are formatting/extent padding in
+                    // ODS files. They carry no inventory records and should
+                    // not create warnings or large in-memory row vectors.
                 }
                 b"table-cell" | b"covered-table-cell" if row.is_some() => {
                     let repeat =
@@ -443,8 +433,20 @@ fn parse_ods(bytes: &[u8]) -> Result<ParsedWorkbookParts, ImportError> {
                 }
                 b"table-row" if row.is_some() => {
                     let row = row.take().unwrap();
-                    for _ in 0..row_repeat.min(100) {
-                        sheet.as_mut().unwrap().rows.push(row.clone());
+                    if row
+                        .iter()
+                        .any(|cell| !cell.value.is_empty() || cell.formula.is_some())
+                    {
+                        let expanded = row_repeat.min(100);
+                        if row_repeat > expanded {
+                            unsupported.push(format!(
+                                "sheet '{}' has a populated row repeated {row_repeat} times; only {expanded} copies were inventoried",
+                                sheet.as_ref().unwrap().name
+                            ));
+                        }
+                        for _ in 0..expanded {
+                            sheet.as_mut().unwrap().rows.push(row.clone());
+                        }
                     }
                 }
                 b"table" if sheet.is_some() => sheets.push(sheet.take().unwrap()),
@@ -760,6 +762,23 @@ mod tests {
         assert_eq!(sheets[0].rows[0][0].value, "Scene");
         assert_eq!(sheets[0].rows[1][0].formula.as_deref(), Some("of:=1+1"));
         assert_eq!(sheets[0].rows[1][0].value, "2");
+    }
+
+    #[test]
+    fn ods_ignores_empty_repeated_rows_and_reports_capped_populated_repeats() {
+        let bytes = archive(&[(
+            "content.xml",
+            br#"<document-content xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><table:table table:name="Arc"><table:table-row><table:table-cell office:value-type="string"><text:p>Scene Description</text:p></table:table-cell></table:table-row><table:table-row table:number-rows-repeated="100000"/><table:table-row table:number-rows-repeated="101"><table:table-cell office:value-type="string"><text:p>Repeated scene</text:p></table:table-cell></table:table-row></table:table></document-content>"#,
+        )]);
+        let (sheets, warnings, unsupported) = parse_ods(&bytes).unwrap();
+
+        assert!(warnings.is_empty());
+        assert_eq!(sheets[0].rows.len(), 101);
+        assert_eq!(sheets[0].rows[1][0].value, "Repeated scene");
+        assert!(unsupported.iter().any(|message| {
+            message.contains("populated row repeated 101 times")
+                && message.contains("only 100 copies were inventoried")
+        }));
     }
 
     #[test]

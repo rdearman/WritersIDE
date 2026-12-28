@@ -110,12 +110,16 @@ word-token counts establish no formatting or metadata fidelity. Ranperen has
 now received a first shared-service import path and non-interactive CLI in
 the current uncommitted worktree. Synthetic import tests verify source
 immutability, Book/Section/Chapter/Scene construction, cast matching and
-metadata. Read-only exploratory imports of the three author-provided local
-workbooks created 21/61/62 Scenes respectively, but each result remains
-`incomplete` because source merged layout, unrepresented chart rendering and
-some Arc-only cast names need review. This is not a fidelity-qualified import
-or human acceptance. The local `ranperen/` workbooks and all imported copies
-remain untracked and must not be staged. B15 remains incomplete.
+metadata. The ODS parser now ignores empty repeated layout rows and explicitly
+reports populated-row repeats beyond its 100-row safety bound; the three real
+workbooks no longer produce padding-row warnings. The mapper also retains the
+source `Conflict / Conflict Type` field as Scene metadata. Disposable
+read-only imports yielded 21/61/62 Scenes, 15/21/20 Characters, 5/5/4
+Plotlines and 14/19/20 Locations. All still report incomplete: name-only
+dossier and merged-layout warnings remain, and both ODS workbooks contain
+chart data retained in provenance/Research but not rendered. No private
+workbook or project copy was staged. B15 remains incomplete; human acceptance
+is pending.
 
 ## T4 regression qualification — 28 December 2026
 

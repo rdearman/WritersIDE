@@ -7896,7 +7896,15 @@ impl WriterApp {
             }
         }
         for item in &general_rows {
-            if let Some(value) = ranperen_field(item, &["Plot or Sub-Plots", "Plot or Sub-Plots"]) {
+            if let Some(value) = ranperen_field(
+                item,
+                &[
+                    "Plot or Sub-Plots",
+                    "Plot/Sub-Plots",
+                    "Plot / Sub-Plots",
+                    "Plot or Subplots",
+                ],
+            ) {
                 add_unique(&mut plot_names, value);
             }
             if let Some(value) = ranperen_field(item, &["Settings"]) {
@@ -8216,7 +8224,11 @@ impl WriterApp {
                 ("Source Story Point Count", &["No. Story Points (*1)"][..]),
                 (
                     "Source Conflict Type",
-                    &["Conflict Type: Internal/External", "Conflict"][..],
+                    &[
+                        "Conflict Type: Internal/External",
+                        "Conflict / Conflict Type",
+                        "Conflict",
+                    ][..],
                 ),
                 ("Source Items", &["Items"][..]),
             ] {
@@ -10799,6 +10811,15 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let source = root.path().join("fixture.ods");
         let xml = r#"<document-content xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><table:table table:name="Arc"><table:table-row><table:table-cell office:value-type="string"><text:p>Scene Description</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Act</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Chapter</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Major</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>POV</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Purpose</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Crossing the bridge</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Act One</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Chapter One</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada Lovelace Grace Hopper</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada Lovelace</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Introduce the alliance</text:p></table:table-cell></table:table-row></table:table><table:table table:name="General"><table:table-row><table:table-cell office:value-type="string"><text:p>Full Name</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Nickname</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Ada Lovelace</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Grace Hopper</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Grace</text:p></table:table-cell></table:table-row></table:table><table:table table:name="Notes on Format"><table:table-row><table:table-cell office:value-type="string"><text:p>Keep the notes</text:p></table:table-cell></table:table-row></table:table></document-content>"#;
+        let xml = xml
+            .replace(
+                "<text:p>Purpose</text:p></table:table-cell></table:table-row><table:table-row>",
+                "<text:p>Purpose</text:p></table:table-cell><table:table-cell office:value-type=\"string\"><text:p>Conflict / Conflict Type</text:p></table:table-cell></table:table-row><table:table-row>",
+            )
+            .replace(
+                "<text:p>Introduce the alliance</text:p></table:table-cell></table:table-row>",
+                "<text:p>Introduce the alliance</text:p></table:table-cell><table:table-cell office:value-type=\"string\"><text:p>External: river flood</text:p></table:table-cell></table:table-row>",
+            );
         {
             let file = fs::File::create(&source).unwrap();
             let mut archive = zip::ZipWriter::new(file);
@@ -10819,6 +10840,16 @@ mod tests {
         let scene = app.get_scene_metadata(result.scenes[0]).unwrap();
         assert_eq!(scene.title, "Crossing the bridge");
         assert_eq!(scene.purpose, "Introduce the alliance");
+        assert!(
+            app.scene_custom_field_values(result.scenes[0])
+                .unwrap()
+                .iter()
+                .any(|(definition, value)| {
+                    definition.name == "Source Conflict Type"
+                        && value
+                            == &Some(story_core::FieldValue::Text("External: river flood".into()))
+                })
+        );
         assert_eq!(app.list_structural_nodes().unwrap().len(), 2);
         assert_eq!(fs::read(&source).unwrap(), original);
         app.validate_project().unwrap();
@@ -10833,6 +10864,17 @@ mod tests {
                 .unwrap()
                 .purpose,
             "Introduce the alliance"
+        );
+        assert!(
+            restored
+                .scene_custom_field_values(result.scenes[0])
+                .unwrap()
+                .iter()
+                .any(|(definition, value)| {
+                    definition.name == "Source Conflict Type"
+                        && value
+                            == &Some(story_core::FieldValue::Text("External: river flood".into()))
+                })
         );
     }
 

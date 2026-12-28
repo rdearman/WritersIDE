@@ -40,13 +40,24 @@ story-app 2/2, CLI 20/20, and strict Clippy for affected crates passed.
 Follow-up commit `cf031ac3` asserts that reopening the synthetic imported
 project retains its Scene, both Character entities and Scene purpose.
 
-Read-only manual imports of the three local author workbooks created
-21/61/62 Scenes and validated their staged WIDE projects, but all returned
-incomplete/nonzero because merged layout, chart representation and Arc-only
-cast-name diagnostics remain. This is exploratory evidence only: the local
-workbooks and generated project copies are private, untracked and excluded
-from Git. B15 and human acceptance remain open. The follow-up regression
-checks persisted scene and cast data after reopening the imported project.
+Read-only checks of the three local author workbooks created 21/61/62 Scenes,
+15/21/20 Characters, 5/5/4 Plotlines and 14/19/20 Locations in disposable
+temporary destinations. Their sources were not modified and no project copy
+was retained. This exposed ODS layout padding incorrectly reported as repeated
+source records; empty repeated rows are now ignored, while populated repeats
+above the safe 100-row expansion bound are reported as unsupported rather than
+silently truncated. The mapper now also recognises the workbook's combined
+`Conflict / Conflict Type` column as a retained Scene custom field. Synthetic
+ODS coverage verifies the bound and persistence of that mapped value.
+
+Focused results: ODS repeated-row test 1/1; synthetic Ranperen app import and
+reopen test 1/1; strict Clippy for story-import/story-app passed. The real
+workbook imports still report incomplete: all three have source-name dossier
+warnings and merged-layout notices; both ODS workbooks also contain chart data
+which is preserved in provenance/Research but not represented as rendered
+charts. This is not human acceptance or a fidelity claim. Local workbooks
+remain untracked. Commit `539b09c4` separately adds the current-source PTY
+assertion for the historical moved-Chapter indentation report.
 
 ## Latest T4 and critical gate — 28 December 2026
 
