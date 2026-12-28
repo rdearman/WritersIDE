@@ -1,5 +1,37 @@
 # Beta 1 development handover — 28 December 2026
 
+## Latest T4 and critical gate — 28 December 2026
+
+Full serial T4 ran against exact pushed source
+`3f21f6ebde1720e9d32422838d67440f7f502c0c` in isolated worktree
+`/tmp/wide-t4-3f21f6eb` with
+`cargo test --locked --workspace --no-fail-fast -- --test-threads=1`.
+The full log is `/tmp/wide-t4-3f21f6eb.log`. Workspace: 1,424 passed,
+0 failed, 4 ignored (1,415.79 s). Production PTY: 266 passed, 4 failed,
+1 ignored (5,243.28 s). Total: 1,690 passed, 4 failed, 5 ignored; total
+test-reported duration 6,659.07 s. T4 failed.
+
+Three failures are the recursive-Scene B34 tests explicitly deferred by
+#120. The fourth, `review_menu_exposes_spellcheck_and_grammar_actions_in_a_real_pty`,
+failed before Spell Check dispatch because its harness sent Escape, waited a
+fixed 250 ms, then sent F10 and a fixed arrow burst. The working tree now
+waits for rendered startup and menu state and navigates one observed menu at
+a time. The updated exact Review-menu PTY passed three consecutive times.
+The six-case Spell Check group passed 6/6 on its second serial run. Its first
+group run had one Ignore Once assertion failure; that exact test passed three
+isolated reruns and passed again in the critical gate. No application defect
+has been reproduced, but retain this as an intermittent input/timing
+observation rather than claiming it is conclusively harness-only.
+
+The critical regression script now covers 39 workflows, including Review
+menu discoverability. It passed 39/39, 0 failed, 0 ignored, on the current
+working test source; complete log `/tmp/wide-critical-3f21f6eb.log`. The
+Review-menu test synchronization change is test-only and was made after the
+full T4 run, so the full T4 has not been rerun on that updated test source.
+T4 is not green; human acceptance is not established. The five ignored tests
+are four workspace tests and the protected local Arrowmaking PTY, which needs
+`WIDE_PRIVATE_ARROWMAKING_PROJECT`.
+
 ## Latest full T4 attempt — 28 December 2026
 
 The complete serial command `cargo test --locked --workspace --no-fail-fast -- --test-threads=1`

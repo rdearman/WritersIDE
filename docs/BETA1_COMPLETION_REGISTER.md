@@ -1,5 +1,40 @@
 # Beta 1 completion register
 
+## Latest T4 and critical regression status — 28 December 2026
+
+Full serial T4 ran on exact pushed source `3f21f6ebde1720e9d32422838d67440f7f502c0c`
+in detached worktree `/tmp/wide-t4-3f21f6eb` using
+`cargo test --locked --workspace --no-fail-fast -- --test-threads=1`.
+Complete output is `/tmp/wide-t4-3f21f6eb.log`. Workspace: 1,424 passed,
+0 failed, 4 ignored (1,415.79 seconds). Production PTY: 266 passed,
+4 failed, 1 ignored (5,243.28 seconds). Overall: 1,690 passed, 4 failed,
+5 ignored; test-reported duration 6,659.07 seconds. This T4 **failed**.
+
+Three PTY failures exercise B34 recursive-Scene behaviour explicitly deferred
+by #120: `nested_scene_outline_is_visible_and_collapsible_through_the_production_pty`,
+`nested_scene_subtree_removal_and_restore_work_through_a_real_pty`, and
+`outline_duplicate_retains_recursive_scene_parent_in_the_production_pty`.
+The fourth was `review_menu_exposes_spellcheck_and_grammar_actions_in_a_real_pty`.
+Its test setup sent Escape, waited a fixed 250 ms, then sent F10 and a fixed
+sequence of menu arrows; the assertion failed before Spell Check dispatch.
+The PTY setup now waits for the rendered startup/workspace and menu, then
+uses state-aware top-level navigation. In the current working tree that exact
+test passed three consecutive times; Spell Check's six-test group passed
+6/6 on its second serial group run. The first six-test group had one
+`Ignore once` assertion failure; that exact test then passed 3/3 and passed in
+the expanded gate. Treat that isolated group failure as an unresolved
+intermittent PTY/application-input observation, not as a proven product fix
+or confirmed application defect.
+
+The expanded `tools/test_critical_regressions.sh` now includes the Review-menu
+workflow and passed 39/39 production PTYs on the current test source, with no
+failures or ignored cases; log `/tmp/wide-critical-3f21f6eb.log`. The
+state-aware Review-menu correction is test-only and is not part of the full
+T4 run above. Therefore T4 remains failed and has not been repeated after
+that correction. Human acceptance remains separate and pending. The five
+ignored cases are four workspace tests and the protected local Arrowmaking
+PTY requiring `WIDE_PRIVATE_ARROWMAKING_PROJECT`; none are counted as passes.
+
 ## Latest full T4 attempt — 28 December 2026
 
 The complete serial T4 command `cargo test --locked --workspace --no-fail-fast -- --test-threads=1`

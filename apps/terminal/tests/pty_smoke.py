@@ -10455,8 +10455,11 @@ def main():
             return
 
         if review_menu:
-            os.write(master, b"\x1b")  # dismiss the visible first-run welcome
-            read_for(0.25)
+            # Wait for the actual startup panel and project workspace before
+            # sending menu input. A fixed delay here allowed F10 and the
+            # following arrows to arrive while startup was still drawing,
+            # which made the full serial suite occasionally miss Review.
+            wait_for_application_ready_for_navigation()
             if review_thesaurus:
                 if wait_for_workspace_title("Outline", timeout=1.0):
                     if not move_outline_selection_until(lambda row: "Arrival" in row, "down"):
@@ -10476,16 +10479,20 @@ def main():
                     read_for(0.2)
             menu_start = len(output)
             os.write(master, b"\x1b[21~")  # F10
-            read_for(0.2)
-            found_review = False
-            for _ in range(10):
-                if wait_for_screen_fragments((b"Spell Check",), menu_start, timeout=0.15):
-                    found_review = True
-                    break
-                os.write(master, b"\x1b[C")
-                read_for(0.1)
-            if not found_review:
-                raise AssertionError("Review menu did not expose Spell Check")
+            menu_deadline = time.monotonic() + 3.0
+            while current_menu_category() is None and time.monotonic() < menu_deadline:
+                read_for(0.05)
+            if current_menu_category() is None:
+                raise AssertionError(
+                    "F10 did not open a rendered menu; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            focus_menu_category("Review")
+            if not wait_for_screen_fragments((b"Spell Check",), menu_start, timeout=3.0):
+                raise AssertionError(
+                    "Review menu did not expose Spell Check after state-aware navigation; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             # Menu viewports show a subset of a long command group at once.
             # Walk the selectable entries just as a keyboard user would; do
             # not require every command to fit in the initial viewport.
