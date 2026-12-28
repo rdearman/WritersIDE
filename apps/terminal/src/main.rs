@@ -30451,10 +30451,7 @@ impl AppState {
                     return Ok(());
                 }
                 if !approved {
-                    self.message = format!(
-                        "Review the requested active-buffer permission for {} in Tools → Plugin Manager",
-                        choice.label
-                    );
+                    self.message = plugin_permission_review_message(&choice);
                     return Ok(());
                 }
                 if choice.parameters.is_empty() {
@@ -51407,6 +51404,24 @@ fn plugin_context_for_capture(
         );
     }
     context
+}
+
+fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
+    let requested = choice
+        .requires
+        .iter()
+        .map(|capability| match capability.as_str() {
+            "manuscript.insert" => "active manuscript insertion",
+            "selection.read" => "selected-text read",
+            "character.read" => "current-project character read",
+            _ => capability.as_str(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "Review requested plugin permissions ({requested}) for {} in Tools → Plugin Manager",
+        choice.label
+    )
 }
 
 fn invoke_external_plugin(
@@ -86728,6 +86743,23 @@ mod tests {
         let (dismiss, dismiss_args) = command_palette_invocation("dismiss review.json 2").unwrap();
         assert_eq!(dismiss.id, "extract.dismiss");
         assert_eq!(dismiss_args, Some("review.json 2"));
+    }
+
+    #[test]
+    fn plugin_permission_prompt_describes_non_buffer_scopes_correctly() {
+        let choice = PluginCommandChoice {
+            plugin_id: "example.cast".into(),
+            command_id: "read-cast".into(),
+            label: "Example Cast · Read Cast".into(),
+            context: "characters".into(),
+            parameters: Vec::new(),
+            requires: vec!["character.read".into()],
+            terminal_access: false,
+            shortcuts: Vec::new(),
+        };
+        let prompt = plugin_permission_review_message(&choice);
+        assert!(prompt.contains("current-project character read"));
+        assert!(!prompt.contains("active-buffer"));
     }
 
     #[test]

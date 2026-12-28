@@ -11617,7 +11617,7 @@ sandbox end-to-end verification remain open. Linux `bwrap` networking is
 restricted in the current environment. No files under the author-owned
 `plugins/character-generator/` or `ranperen/` trees are part of this change.
 
-The Plugins-menu increment is committed and pushed as `83b49f9201fa1cefd990d5fcc87ffb145c5de6eb`. The scoped Character-read increment below is the current uncommitted work.
+The Plugins-menu increment is committed and pushed as `83b49f9201fa1cefd990d5fcc87ffb145c5de6eb`. The scoped Character-read increment is committed and pushed as `cb36bfcc` (full revision recorded by Git). The current uncommitted follow-up names the actual requested capability class in the missing-permission message, rather than incorrectly calling every request active-buffer access; a focused unit test covers the non-buffer case.
 
 ## B67 scoped Character read checkpoint — 28 December 2026
 
@@ -11632,6 +11632,4 @@ The production plugin PTY invokes a synthetic plugin with a single Mara
 Venn character, verifies the returned name, and verifies the character-only
 context has no buffer ID value. The same journey retains direct menu
 execution, selection-only read, validated undoable manuscript insertion,
-normal save and quit. Final focused PTY passed 1/1 in 12.41 s. Formatting,
-strict Clippy and scoped diff checks pass. This capability has not received
-human acceptance.
+normal save and quit. Final focused PTY passed 1/1 in 19.42 s; the Plugin Manager/menu unit passed 1/1. One trial with a raw Ctrl+Q did not complete the quit prompt; the PTY now uses the existing explicit save/quit workflow helper, and passes. This is a test workflow correction, not a product defect classification. Formatting check and strict Clippy pass after the permission-prompt change; the focused unit test passes 1/1. This capability has not received human acceptance.
