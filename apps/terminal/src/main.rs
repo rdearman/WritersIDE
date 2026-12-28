@@ -2248,8 +2248,19 @@ const VIEW_MENU_INDEX: usize = 5;
 const PUBLISH_MENU_INDEX: usize = 7;
 const OUTLINE_MENU_INDEX: usize = 10;
 const RESEARCH_MENU_INDEX: usize = 11;
+const PLUGIN_MENU_INDEX: usize = 14;
 
 fn menu_category_available(state: &AppState, index: usize) -> bool {
+    if index == PLUGIN_MENU_INDEX {
+        return state.plugin_host.as_ref().is_some_and(|host| {
+            host.plugins().any(|plugin| {
+                !plugin.manifest.commands.is_empty()
+                    && host
+                        .settings(&plugin.manifest.plugin.id)
+                        .is_some_and(|settings| settings.enabled)
+            })
+        });
+    }
     if index == OUTLINE_MENU_INDEX {
         return is_manuscript_outliner(state.workspace) || state.workspace == Workspace::Characters;
     }
@@ -30180,6 +30191,11 @@ impl AppState {
         {
             self.menu = None;
             self.message = "Open Research or the Reference Library to use research actions".into();
+            return;
+        }
+        if top == PLUGIN_MENU_INDEX && !menu_category_available(self, top) {
+            self.menu = None;
+            self.message = "No enabled plugin commands are available".into();
             return;
         }
         self.menu = Some(MenuState { top, selected: 0 });
@@ -86647,6 +86663,13 @@ reason = "Read the selected passage to count its words"
             )
             .unwrap(),
         );
+        assert!(
+            !visible_menu_category_indices(&state).contains(&PLUGIN_MENU_INDEX),
+            "a disabled plugin must not create a Plugins menu"
+        );
+        state.open_menu_category(PLUGIN_MENU_INDEX);
+        assert!(state.menu.is_none());
+        assert!(state.message.contains("No enabled plugin commands"));
         state.open_menu_category(
             MENU_CATEGORIES
                 .iter()
@@ -86728,6 +86751,7 @@ reason = "Read the selected passage to count its words"
             "plugin was not enabled: {}",
             state.message
         );
+        assert!(visible_menu_category_indices(&state).contains(&PLUGIN_MENU_INDEX));
         state
             .handle_plugin_manager_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE))
             .unwrap();
@@ -86892,6 +86916,16 @@ reason = "Read the selected passage to count its words"
         assert_eq!(request.command_id, "greet");
         assert_eq!(request.parameters["name"], "Mara");
         assert!(!request.terminal_access);
+        state
+            .plugin_host
+            .as_mut()
+            .unwrap()
+            .disable("example.words")
+            .unwrap();
+        assert!(
+            !visible_menu_category_indices(&state).contains(&PLUGIN_MENU_INDEX),
+            "disabling the last enabled plugin must remove the Plugins menu"
+        );
     }
 
     #[test]

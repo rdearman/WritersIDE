@@ -2,7 +2,8 @@
 
 **Status:** API v1 contract and partial terminal integration. Plugins can be
 discovered, permission-reviewed, enabled or disabled from Tools → Plugin
-Manager. The flat Plugins menu exposes a context-filtered command picker;
+Manager. The flat Plugins menu appears only while an enabled plugin has
+commands and exposes a context-filtered command picker;
 parameter and manifest-schema-backed configuration editors are available.
 Commands without project capabilities run through the bounded IPC host. The
 `manuscript.insert` / `active_buffer` capability is also supported: WIDE sends
@@ -17,8 +18,8 @@ then the configured Alt+G dispatch through real terminal input and verifies
 that WIDE is restored after each external process. Enabled, context-compatible
 plugin commands also appear individually in Search All Commands and use the
 same permission and parameter workflow as the Plugins picker. Dynamic
-individual entries in the flat Plugins menu remain incomplete; that menu still
-exposes the context-filtered command picker.
+individual command rows in the flat Plugins menu remain incomplete; that menu
+still exposes the context-filtered command picker.
 
 ## Process boundary
 

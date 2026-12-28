@@ -19,7 +19,7 @@ launch, and terminal restoration after external processes. `cargo fmt
 --check` and strict Clippy for `story-plugin-host` plus terminal passed on
 the pushed palette increment. No human acceptance or full T4 is claimed.
 
-The current uncommitted increment implements `selection.read` for the exact
+Commit `7472e242` implements `selection.read` for the exact
 selected manuscript text only. For this grant, the plugin receives neither
 project/buffer identity nor document revision, cursor, or surrounding prose.
 The production insertion PTY also tests the read path after the author selects
@@ -29,9 +29,15 @@ dispatch support and scope matching that treated
 application corrections, the complete production PTY passed 1/1 (9.95 s).
 Focused unit coverage confirms exact selection text and no wider context leak;
 the Plugin Manager/palette unit test passes 1/1. Strict Clippy and formatting
-pass. Final commit/push for this uncommitted increment remain. Broader
-read scopes, entity/outline service transactions and Undo/Redo, dynamic
-per-command flat-menu rows, and B60 provider integration remain outstanding.
+pass. Broader read scopes, entity/outline service transactions and Undo/Redo,
+dynamic per-command flat-menu rows, and B60 provider integration remain
+outstanding.
+
+Current uncommitted menu-lifecycle increment hides the top-level Plugins menu
+when no enabled plugin has commands and refuses direct menu invocation in that
+state; the existing manager test passes with disabled → enabled → disabled
+visibility assertions. Strict Clippy also passes. Final status/docs commit is
+pending.
 Linux required sandboxing still fails closed in this environment; explicit
 unsandboxed trust is required. Author-owned plugin work and generated Python
 bytecode remain unstaged.
