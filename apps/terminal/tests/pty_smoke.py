@@ -2073,6 +2073,36 @@ def main():
                     "the author-approved Character proposal was not applied through WIDE; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Associate Character")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Character Association", b"Mara Venn", b"Opening"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the validated Character-to-Scene association was not previewed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Associated Mara Venn with Scene Opening through example.insert",), timeout=5.0
+            ):
+                raise AssertionError("the author-approved Character association was not applied")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Undid plugin Character association",), timeout=5.0
+            ):
+                raise AssertionError("plugin Character association was not undoable")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Redid plugin Character association",), timeout=5.0
+            ):
+                raise AssertionError("plugin Character association was not redoable")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("plugin insertion did not save through the normal project save")

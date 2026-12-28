@@ -1,5 +1,20 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 active-Scene Character association — 28 December 2026
+
+External plugins can now request one `association.create/active_scene` typed
+proposal. WIDE binds it to the invocation's project revision and active Scene,
+resolves the Character and Scene for an author-facing preview, then rechecks
+project identity/revision and both records before applying through the existing
+scene-participation service. The v1 proposal uses the `mentioned` role. Edit
+Undo/Redo compares the complete participant set before restoring it; conflicts
+refuse rather than overwrite later author changes. No plugin database access
+was added. The synthetic Python SDK production PTY covers menu invocation,
+preview, apply, Edit-menu Undo/Redo, save and reopen; the app unit covers a
+conflicting intervening association.
+
+Verification: `cargo test --locked -p story-app external_character_association_has_conflict_checked_undo_and_redo -- --nocapture` passes 1/1; `cargo check --locked -p writers-ide-terminal` passes; the combined plugin PTY passes 1/1 (53.44 s). Full T4 and human acceptance are not claimed. An initial PTY failed because its menu label exceeded the row width; shortening the synthetic test label fixed discovery. A second harness attempt passed a bare byte string instead of a one-element marker tuple; the corrected targeted run passed. Remaining B67 gaps include outline mutation proposals, multi-proposal atomic batches, plugin removal/install lifecycle, additional failure/sandbox verification and the B60 provider broker. `plugins/character-generator/` and `ranperen/` remain author-owned and unstaged.
+
 ## B67 Character creation through the plugin boundary — 28 December 2026
 
 Added `character.create/current_project` to the supported capability registry.

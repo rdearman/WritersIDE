@@ -212,6 +212,11 @@ label = "Create Character"
 requires = ["character.create"]
 
 [[commands]]
+id = "associate-character"
+label = "Associate Character"
+requires = ["character.read", "association.create"]
+
+[[commands]]
 id = "replace-selection"
 label = "Replace Selection"
 contexts = ["manuscript"]
@@ -251,6 +256,11 @@ reason = "Read structural outline metadata without manuscript prose"
 capability = "character.create"
 scope = "current_project"
 reason = "Propose a new Character through WIDE's validated create workflow"
+
+[[permissions]]
+capability = "association.create"
+scope = "active_scene"
+reason = "Associate an existing Character with the focused Scene after review"
 
 [[permissions]]
 capability = "manuscript.replace"
@@ -314,6 +324,20 @@ def handle(request):
                     "goals": "Find the hidden ledger",
                     "role": "supporting",
                 },
+            }],
+        }
+    if command_id == "associate-character":
+        character = next(
+            item for item in context["values"]["characters"] if item["full_name"] == "Mara Venn"
+        )
+        return {
+            "message": "Ready to associate Mara with this Scene",
+            "proposals": [{
+                "type": "associate_character",
+                "project_id": context["project_id"],
+                "expected_project_revision": context["project_revision"],
+                "scene_id": context["scene_id"],
+                "character_id": character["id"],
             }],
         }
     if command_id == "replace-selection":
@@ -390,6 +414,11 @@ if __name__ == "__main__":
         scope: "current_project".into(),
         reason: "Propose a new Character through WIDE's validated create workflow".into(),
     };
+    let association_permission = PermissionRequest {
+        capability: "association.create".into(),
+        scope: "active_scene".into(),
+        reason: "Associate an existing Character with the focused Scene after review".into(),
+    };
     host.review_permissions(
         "example.insert",
         &BTreeSet::from([
@@ -401,6 +430,7 @@ if __name__ == "__main__":
             scene_permission,
             outline_permission,
             create_character_permission,
+            association_permission,
         ]),
         true,
     )
@@ -434,6 +464,11 @@ if __name__ == "__main__":
             .unwrap()
             .iter()
             .any(|character| character.name == "Nadia")
+    );
+    assert_eq!(
+        reopened.scene_character_participation(scene).unwrap(),
+        vec![(mara, story_core::ParticipationRole::Mentioned)],
+        "the accepted and redone plugin association persists on the captured Scene"
     );
 }
 

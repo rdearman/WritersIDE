@@ -11,6 +11,20 @@ for #122 or authorize direct modifications to existing author-owned plugin
 directories. #127 remains an optional AI consumer: any WIDE integration must
 use the same host, grants and application-service mutation path.
 
+## Current implementation checkpoint — active-Scene association
+
+The host's `AssociateCharacter` proposal is connected to the terminal under
+the independently granted `association.create/active_scene` capability. WIDE
+binds it to the active Scene and captured project revision, previews resolved
+identities, and applies through the existing scene-participation service.
+Conflict-checked Undo/Redo refuses if the full participant set has changed.
+A production Python-SDK PTY verifies menu invocation, preview, apply, Edit-menu
+Undo/Redo, save and reopen. This covers one association operation; general
+multi-proposal transactions and outline mutation proposals remain outstanding.
+B60's provider broker is also unimplemented: optional AI requests must use
+this IPC/capability host and WIDE's existing provider configuration, with
+credentials kept in WIDE.
+
 ## Required boundary
 
 WIDE hosts external executables as separate child processes. The protocol is

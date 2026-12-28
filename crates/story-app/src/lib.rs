@@ -76,6 +76,15 @@ struct PluginCharacterCreationUndo {
 }
 
 #[derive(Clone)]
+struct PluginCharacterAssociationUndo {
+    scene: SceneId,
+    character: CharacterId,
+    before: Vec<(CharacterId, ParticipationRole)>,
+    after: Vec<(CharacterId, ParticipationRole)>,
+    applied: bool,
+}
+
+#[derive(Clone)]
 struct SceneMergeSceneState {
     metadata: Scene,
     text: String,
@@ -1934,6 +1943,7 @@ pub struct WriterApp {
     compile_recovery_notice: RefCell<Option<String>>,
     last_scene_merge_undo: Option<SceneMergeUndoState>,
     last_plugin_character_creation: Option<PluginCharacterCreationUndo>,
+    last_plugin_character_association: Option<PluginCharacterAssociationUndo>,
 }
 impl WriterApp {
     /// Return externally changed manuscript text for read-only review. This
@@ -2298,6 +2308,7 @@ impl WriterApp {
             compile_recovery_notice: RefCell::new(None),
             last_scene_merge_undo: None,
             last_plugin_character_creation: None,
+            last_plugin_character_association: None,
         })
     }
     pub fn get_project(&self) -> Result<Project> {
@@ -2559,6 +2570,7 @@ impl WriterApp {
             compile_recovery_notice: RefCell::new(recovery_notice),
             last_scene_merge_undo: None,
             last_plugin_character_creation: None,
+            last_plugin_character_association: None,
         })
     }
 
@@ -7056,6 +7068,7 @@ impl WriterApp {
             .collect();
         canonical.aliases.sort_by_key(|alias| alias.to_lowercase());
         self.store.add_character_record(&canonical)?;
+        self.last_plugin_character_association = None;
         let custom_metadata = self
             .store
             .custom_field_values_for_owner(CustomFieldOwner::Character(canonical.id))?;
@@ -7128,6 +7141,89 @@ impl WriterApp {
             current.applied = true;
         }
         Ok(Some(undo.character.id))
+    }
+    /// Add a Character to one active Scene through the normal project service.
+    /// The inverse is guarded by the full participant set so Undo cannot
+    /// silently overwrite later author edits.
+    pub fn associate_character_from_plugin(
+        &mut self,
+        scene: SceneId,
+        character: CharacterId,
+    ) -> Result<bool> {
+        self.get_scene(scene)?;
+        self.get_character(character)?;
+        let mut before = self.scene_character_participation(scene)?;
+        before.sort_by_key(|(id, _)| id.to_string());
+        if before.iter().any(|(id, _)| *id == character) {
+            return Err(AppError::Domain(
+                "Character is already associated with this Scene".into(),
+            ));
+        }
+        let mut after = before.clone();
+        after.push((character, ParticipationRole::Mentioned));
+        after.sort_by_key(|(id, _)| id.to_string());
+        self.set_scene_characters(scene, &after)?;
+        self.last_plugin_character_creation = None;
+        self.last_plugin_character_association = Some(PluginCharacterAssociationUndo {
+            scene,
+            character,
+            before,
+            after,
+            applied: true,
+        });
+        Ok(true)
+    }
+    pub fn can_undo_plugin_character_association(&self) -> bool {
+        self.last_plugin_character_association
+            .as_ref()
+            .is_some_and(|undo| undo.applied)
+    }
+    pub fn can_redo_plugin_character_association(&self) -> bool {
+        self.last_plugin_character_association
+            .as_ref()
+            .is_some_and(|undo| !undo.applied)
+    }
+    pub fn undo_plugin_character_association(&mut self) -> Result<Option<CharacterId>> {
+        let Some(undo) = self.last_plugin_character_association.clone() else {
+            return Ok(None);
+        };
+        if !undo.applied {
+            return Ok(None);
+        }
+        let mut current = self.scene_character_participation(undo.scene)?;
+        current.sort_by_key(|(id, _)| id.to_string());
+        if current != undo.after {
+            return Err(StorageError::Conflict(
+                "Scene character associations changed after plugin association; Undo was refused to preserve those edits".into(),
+            )
+            .into());
+        }
+        self.set_scene_characters(undo.scene, &undo.before)?;
+        if let Some(current) = self.last_plugin_character_association.as_mut() {
+            current.applied = false;
+        }
+        Ok(Some(undo.character))
+    }
+    pub fn redo_plugin_character_association(&mut self) -> Result<Option<CharacterId>> {
+        let Some(undo) = self.last_plugin_character_association.clone() else {
+            return Ok(None);
+        };
+        if undo.applied {
+            return Ok(None);
+        }
+        let mut current = self.scene_character_participation(undo.scene)?;
+        current.sort_by_key(|(id, _)| id.to_string());
+        if current != undo.before {
+            return Err(StorageError::Conflict(
+                "Scene character associations changed after plugin Undo; Redo was refused to preserve those edits".into(),
+            )
+            .into());
+        }
+        self.set_scene_characters(undo.scene, &undo.after)?;
+        if let Some(current) = self.last_plugin_character_association.as_mut() {
+            current.applied = true;
+        }
+        Ok(Some(undo.character))
     }
     pub fn get_character(&self, id: CharacterId) -> Result<story_core::Character> {
         Ok(self.store.get_character(id)?)
@@ -17641,5 +17737,41 @@ unexpected_prose = "must not be silently discarded"
             mapped.presentation.chapter_title_template.as_deref(),
             Some("Chapter {number}")
         );
+    }
+
+    #[test]
+    fn external_character_association_has_conflict_checked_undo_and_redo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let existing = app.create_character("Existing").unwrap();
+        let added = app.create_character("Added").unwrap();
+        app.link_character(scene, existing, ParticipationRole::Major)
+            .unwrap();
+
+        assert!(app.associate_character_from_plugin(scene, added).unwrap());
+        assert_eq!(app.scene_character_participation(scene).unwrap().len(), 2);
+        assert!(app.can_undo_plugin_character_association());
+        assert_eq!(
+            app.undo_plugin_character_association().unwrap(),
+            Some(added)
+        );
+        assert_eq!(
+            app.scene_character_participation(scene).unwrap(),
+            vec![(existing, ParticipationRole::Major)]
+        );
+        assert!(app.can_redo_plugin_character_association());
+        assert_eq!(
+            app.redo_plugin_character_association().unwrap(),
+            Some(added)
+        );
+        assert_eq!(app.scene_character_participation(scene).unwrap().len(), 2);
+
+        let other = app.create_character("Other").unwrap();
+        app.link_character(scene, other, ParticipationRole::Minor)
+            .unwrap();
+        assert!(app.undo_plugin_character_association().is_err());
+        assert_eq!(app.scene_character_participation(scene).unwrap().len(), 3);
     }
 }

@@ -122,7 +122,17 @@ Character record, narrative references and custom metadata against the
 creation baseline and refuses if later author changes would be lost. Creation
 defaults are recognised as part of that baseline. The focused production PTY
 exercises the Python SDK plugin, review, create, save and reopen path.
-Character association and outline mutation proposals remain unsupported.
+The separately granted `association.create/active_scene` capability accepts
+one `associate_character` proposal naming the captured project revision, the
+active Scene and an existing Character. WIDE presents the resolved Character
+and Scene names for confirmation, rechecks the project revision and both
+identities, then uses the existing scene-participation application service.
+The association uses the `mentioned` participation role because API v1's
+proposal does not silently choose POV or a stronger role. Edit Undo/Redo
+compares the complete participant set before restoring it; if later author
+changes would be lost, the inverse is refused. A plugin may request
+`character.read/current_project` separately when it needs stable Character IDs
+for selection. Outline mutation proposals remain unsupported.
 
 `character.relationship.read/current_project` is a separate opt-in capability
 for sparse directed relationship records. It returns only relationships that
@@ -203,10 +213,16 @@ report a concise diagnostic. Standard output is reserved for the protocol.
 
 ## B60 optional AI integration
 
-Optional AI providers must use this same process/IPC and capability model. A
-provider plugin can request network access explicitly and can propose
-content, but cannot write manuscript data directly. WIDE validates and applies
-accepted AI proposals through the same application services and undo model.
+Optional AI commands and providers use this same process/IPC and capability
+model. The planned broker capability asks WIDE to invoke a provider/model
+already configured by the author; provider credentials remain in WIDE and are
+never sent in plugin environment variables or configuration. Provider access
+must be destination- and policy-checked by WIDE; a generic network grant does
+not authorize the broker to send project content to an arbitrary service.
+Plugins may return content or typed proposals, but cannot write manuscript
+data directly. WIDE previews, validates and applies accepted proposals through
+the existing application services and Undo/Redo model. This provider broker
+is not implemented yet; direct plugin network access is not its substitute.
 No competing AI-specific project mutation or host protocol is permitted.
 
 ## Current implementation boundary
@@ -222,8 +238,8 @@ with terminal restoration. Production PTY journeys cover a trusted Python
 terminal command with direct terminal access, individual menu launch,
 configured shortcut dispatch, individual command-palette launch, scoped reads,
 manuscript proposals, and Character creation followed by save and reopen.
-Character creation is previewed, project-revision checked, service mediated
-and guarded by Undo/Redo; association and outline proposals remain
-unsupported. Remaining B67 lifecycle/security cases and B60 provider
+Character creation and active-Scene Character association are previewed,
+project-revision checked, service mediated and guarded by conflict-checked
+Undo/Redo. Outline proposals remain unsupported. Remaining B67 lifecycle/security cases and B60 provider
 brokering are mandatory work. Commands which ask for unsupported project data
 or return unsupported proposal types are rejected.
