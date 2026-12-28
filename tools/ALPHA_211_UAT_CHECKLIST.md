@@ -29,9 +29,9 @@ for failure injection.
 
 - Automated production PTYs: whole-Book Markdown export and current-Scene
   export passed on the packaged source revision.
-- Alpha 210's critical gate passed 37/37; this is not T4.
+- This package's critical gate passed 37/37 with zero failures or ignored
+  cases. This is not T4.
 - Full T4 workspace and production PTY qualification is outstanding.
 - Human acceptance is pending. In particular, retest the historical Alpha
   208 project-resume, Spell Check lifecycle, SSH clipboard and Character
   dossier findings recorded in #126, plus the Alpha 210 P0 close path.
-

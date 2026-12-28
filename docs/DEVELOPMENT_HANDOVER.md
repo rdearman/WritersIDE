@@ -2,7 +2,7 @@
 
 ## Current functional increment — direct manuscript export
 
-The active change adds **File → Export Manuscript as Markdown…** and the
+The change adds **File → Export Manuscript as Markdown…** and the
 Search All Commands alias “export manuscript”. It delegates to the existing
 Markdown compile service and destination browser, saving dirty manuscript
 buffers first and leaving the current authoring workspace in place. The
@@ -11,9 +11,14 @@ passages in the resulting `Manuscript Export.md`, and reopens the source
 project to verify that both original Scene documents remain unchanged. The
 new whole-Book export PTY and the existing safe current-Scene export PTY each
 pass 1/1. Formatting, terminal `cargo check --locked` and strict all-target
-terminal Clippy pass. This increment is not yet committed or packaged;
-human acceptance remains pending. The latest immutable package is Alpha 210
-from `b13229c11d7907896f08d08328cd0235bee9aee8`.
+terminal Clippy pass. Commit `18559970f0ff3c3081f2bf1df478152cf3cc2b00` is
+pushed. Alpha 211 is packaged from that commit at
+`test-builds/alpha-uat-211-1855997`; its 37-workflow critical gate and
+checksums pass, and `current-test` targets it. A checklist wording error
+incorrectly refers to Alpha 210's gate rather than Alpha 211's own passing
+gate. The immutable package remains untouched; the next package will carry
+the corrected checklist. Human acceptance remains pending. Full T4 is
+outstanding.
 
 ## Active P0 close/backup follow-up — 28 December 2026
 
