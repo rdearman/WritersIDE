@@ -1,4 +1,28 @@
-# Current checkpoint — 20 December 2026
+# Current source checkpoint — 28 December 2026
+
+Serial T4 on `15ab2755ec6b1a52467f71364d468ccb182ee780` completed with 1,690
+passed, 4 failed, and 5 ignored (workspace: 1,424/0/4; production PTY:
+266/4/1). Full log: `/tmp/wide-t4-15ab2755.log`. Three failed PTYs exercise
+recursive Scene hierarchies explicitly deferred as B34 by #120. The fourth
+was an Analysis-readability PTY harness issue: fixed-rate navigation keys
+could leave selection on a different report under load. The test now uses
+state-aware report selection and passed four exact runs after that change.
+Full T4 has not been rerun with the corrected harness, so release-gate status
+remains failed. Ignored tests are not passes: four workspace tests and one
+private Arrowmaking fixture requiring `WIDE_PRIVATE_ARROWMAKING_PROJECT`.
+Human acceptance remains pending.
+
+Retained #120 B15 is not yet fully satisfied. Scrivener supports modern and
+legacy layouts and CLI import, but all 24 manifest-bearing projects in the
+sanitized collection report remain marked incomplete because warnings and
+unsupported items need fidelity review; two folders had no manifest. Ranperen
+spreadsheet import has no adapter and cannot be implemented reliably from the
+available requirements alone: the three reference workbook schemas are not
+in `fixtures/`. Representative workbooks and author mapping decisions are
+required. See the development handover and
+`docs/SCRIVENER_COLLECTION_IMPORT_RESULTS_2026-12-22.md`.
+
+## Historical checkpoint — 20 December 2026
 
 Alpha 190 was packaged from source `42e0d13a8ae3715608729909d380ed3c9bab4c90`
 at `test-builds/alpha-uat-190-42e0d13`; `current-test` points to it. The

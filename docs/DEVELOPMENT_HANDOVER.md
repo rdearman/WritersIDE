@@ -42,6 +42,20 @@ plus the identified harness failure. It is not a clean T4 pass. Retained
 Beta 1 implementation and human acceptance remain separately tracked in
 `docs/BETA1_COMPLETION_REGISTER.md`; current author acceptance is pending.
 
+**Retained import gap:** #120 B15 names both Scrivener and Ranperen import.
+The current Scrivener implementation handles modern and legacy layouts and
+has a shared CLI, but the sanitized 26-folder run in
+`docs/SCRIVENER_COLLECTION_IMPORT_RESULTS_2026-12-22.md` marks all 24
+manifest-bearing imports incomplete because importer warnings/unsupported
+items remain; two folders lacked manifests. Matching token counts do not
+prove hierarchy, formatting, synopsis, notes or metadata fidelity. No
+Ranperen workbook is present in `fixtures/` (excluding the protected
+Scrivener symlink), and the design requires inspecting three actual workbook
+schemas before mappings can be specified. Ranperen import therefore remains
+**not implemented and blocked on representative source workbooks/mapping
+clarification**; do not describe B15 as complete. No private fixture content
+was copied or committed.
+
 ## T4 regression qualification — 28 December 2026
 
 The complete serial command

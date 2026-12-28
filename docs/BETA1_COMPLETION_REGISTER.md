@@ -15,6 +15,17 @@ is not yet part of a full T4 rerun. Therefore T4 is still recorded as
 **incomplete/failed**, not passed. Four workspace tests and the private local
 Arrowmaking PTY are ignored, not passed. Human acceptance remains pending.
 
+**B15 import completeness:** Scrivener modern/legacy support and its shared
+CLI exist, but the sanitized 26-folder run
+(`docs/SCRIVENER_COLLECTION_IMPORT_RESULTS_2026-12-22.md`) marks all 24
+manifest-bearing imports incomplete because warnings and unsupported items
+remain; two folders lacked Scrivener manifests. Equal source/imported
+word-token counts establish no formatting or metadata fidelity. Ranperen
+import is not implemented: the three reference workbook schemas required by
+the engineering design are absent from the repository. This is a retained
+Beta 1 gap requiring representative workbooks and mapping decisions; it is
+not a deferred feature. Do not claim B15 complete.
+
 ## T4 regression qualification — 28 December 2026
 
 Full serial T4 command
