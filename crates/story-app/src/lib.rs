@@ -92,6 +92,82 @@ struct PluginCharacterRelationshipUndo {
 }
 
 #[derive(Clone)]
+struct PluginCharacterUpdateUndo {
+    before: Character,
+    after: Character,
+    fields: BTreeSet<String>,
+    applied: bool,
+}
+
+fn plugin_character_field(character: &Character, field: &str) -> Option<serde_json::Value> {
+    let value = match field {
+        "preferred_name" => serde_json::Value::String(character.preferred_name.clone()),
+        "aliases" => serde_json::to_value(&character.aliases).ok()?,
+        "description" => serde_json::Value::String(character.description.clone()),
+        "background" => serde_json::Value::String(character.background.clone()),
+        "goals" => serde_json::Value::String(character.goals.clone()),
+        "motivations" => serde_json::Value::String(character.motivations.clone()),
+        "secrets" => serde_json::Value::String(character.secrets.clone()),
+        "internal_conflict" => serde_json::Value::String(character.internal_conflict.clone()),
+        "external_conflict" => serde_json::Value::String(character.external_conflict.clone()),
+        "status" => serde_json::Value::String(character.status.clone()),
+        "role" => serde_json::Value::String(character.role.clone()),
+        "public_mask" => serde_json::Value::String(character.public_mask.clone()),
+        "vulnerability" => serde_json::Value::String(character.vulnerability.clone()),
+        "moral_boundary" => serde_json::Value::String(character.moral_boundary.clone()),
+        "notes" => serde_json::Value::String(character.notes.clone()),
+        "primary_plotline_id" => character
+            .primary_plotline_id
+            .map(|id| serde_json::Value::String(id.to_string()))
+            .unwrap_or(serde_json::Value::Null),
+        _ => return None,
+    };
+    Some(value)
+}
+
+fn copy_plugin_character_fields(
+    target: &mut Character,
+    source: &Character,
+    fields: &BTreeSet<String>,
+) {
+    for field in fields {
+        match field.as_str() {
+            "preferred_name" => target.preferred_name.clone_from(&source.preferred_name),
+            "aliases" => target.aliases.clone_from(&source.aliases),
+            "description" => target.description.clone_from(&source.description),
+            "background" => target.background.clone_from(&source.background),
+            "goals" => target.goals.clone_from(&source.goals),
+            "motivations" => target.motivations.clone_from(&source.motivations),
+            "secrets" => target.secrets.clone_from(&source.secrets),
+            "internal_conflict" => target
+                .internal_conflict
+                .clone_from(&source.internal_conflict),
+            "external_conflict" => target
+                .external_conflict
+                .clone_from(&source.external_conflict),
+            "status" => target.status.clone_from(&source.status),
+            "role" => target.role.clone_from(&source.role),
+            "public_mask" => target.public_mask.clone_from(&source.public_mask),
+            "vulnerability" => target.vulnerability.clone_from(&source.vulnerability),
+            "moral_boundary" => target.moral_boundary.clone_from(&source.moral_boundary),
+            "notes" => target.notes.clone_from(&source.notes),
+            "primary_plotline_id" => target.primary_plotline_id = source.primary_plotline_id,
+            _ => unreachable!("plugin Character fields are validated before use"),
+        }
+    }
+}
+
+fn plugin_character_fields_match(
+    left: &Character,
+    right: &Character,
+    fields: &BTreeSet<String>,
+) -> bool {
+    fields
+        .iter()
+        .all(|field| plugin_character_field(left, field) == plugin_character_field(right, field))
+}
+
+#[derive(Clone)]
 struct SceneMergeSceneState {
     metadata: Scene,
     text: String,
@@ -1952,6 +2028,7 @@ pub struct WriterApp {
     last_plugin_character_creation: Option<PluginCharacterCreationUndo>,
     last_plugin_character_association: Option<PluginCharacterAssociationUndo>,
     last_plugin_character_relationship: Option<PluginCharacterRelationshipUndo>,
+    last_plugin_character_update: Option<PluginCharacterUpdateUndo>,
 }
 impl WriterApp {
     /// Return externally changed manuscript text for read-only review. This
@@ -2318,6 +2395,7 @@ impl WriterApp {
             last_plugin_character_creation: None,
             last_plugin_character_association: None,
             last_plugin_character_relationship: None,
+            last_plugin_character_update: None,
         })
     }
     pub fn get_project(&self) -> Result<Project> {
@@ -2581,6 +2659,7 @@ impl WriterApp {
             last_plugin_character_creation: None,
             last_plugin_character_association: None,
             last_plugin_character_relationship: None,
+            last_plugin_character_update: None,
         })
     }
 
@@ -7092,6 +7171,7 @@ impl WriterApp {
         self.store.add_character_record(&canonical)?;
         self.last_plugin_character_association = None;
         self.last_plugin_character_relationship = None;
+        self.last_plugin_character_update = None;
         let custom_metadata = self
             .store
             .custom_field_values_for_owner(CustomFieldOwner::Character(canonical.id))?;
@@ -7188,6 +7268,7 @@ impl WriterApp {
         self.set_scene_characters(scene, &after)?;
         self.last_plugin_character_creation = None;
         self.last_plugin_character_relationship = None;
+        self.last_plugin_character_update = None;
         self.last_plugin_character_association = Some(PluginCharacterAssociationUndo {
             scene,
             character,
@@ -7264,6 +7345,7 @@ impl WriterApp {
         self.set_character_relationship(after)?;
         self.last_plugin_character_creation = None;
         self.last_plugin_character_association = None;
+        self.last_plugin_character_update = None;
         self.last_plugin_character_relationship = Some(PluginCharacterRelationshipUndo {
             before,
             after: after.clone(),
@@ -7340,6 +7422,198 @@ impl WriterApp {
     }
     pub fn get_character(&self, id: CharacterId) -> Result<story_core::Character> {
         Ok(self.store.get_character(id)?)
+    }
+    /// Return the result of applying a validated plugin dossier patch without
+    /// persisting it. The plugin boundary uses this for its author-facing
+    /// proposal preview; callers still apply only through the service below.
+    pub fn preview_plugin_character_update(
+        &self,
+        id: CharacterId,
+        fields: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<story_core::Character> {
+        if fields.is_empty() || fields.len() > 24 {
+            return Err(AppError::Domain(
+                "Character update must contain between 1 and 24 fields".into(),
+            ));
+        }
+        let mut character = self.get_character(id)?;
+        for (field, value) in fields {
+            if field == "aliases" {
+                let aliases = value
+                    .as_array()
+                    .ok_or_else(|| AppError::Domain("aliases must be a list of strings".into()))?;
+                if aliases.len() > 64
+                    || aliases.iter().any(|alias| {
+                        alias.as_str().is_none_or(|text| {
+                            text.trim().is_empty() || text.len() > 256 || text.contains('\0')
+                        })
+                    })
+                {
+                    return Err(AppError::Domain(
+                        "aliases must contain at most 64 non-empty strings of 256 bytes or fewer"
+                            .into(),
+                    ));
+                }
+            } else if field != "primary_plotline_id"
+                && value
+                    .as_str()
+                    .is_some_and(|text| text.len() > 16 * 1024 || text.contains('\0'))
+            {
+                return Err(AppError::Domain(format!(
+                    "Character field '{field}' exceeds limits or contains NUL"
+                )));
+            }
+            let text = || {
+                value.as_str().ok_or_else(|| {
+                    AppError::Domain(format!("Character field '{field}' must be text"))
+                })
+            };
+            match field.as_str() {
+                "preferred_name" => character.preferred_name = text()?.trim().into(),
+                "description" => character.description = text()?.into(),
+                "background" => character.background = text()?.into(),
+                "goals" => character.goals = text()?.into(),
+                "motivations" => character.motivations = text()?.into(),
+                "secrets" => character.secrets = text()?.into(),
+                "internal_conflict" => character.internal_conflict = text()?.into(),
+                "external_conflict" => character.external_conflict = text()?.into(),
+                "status" => character.status = text()?.into(),
+                "role" => {
+                    character.role = match text()?.trim().to_ascii_lowercase().as_str() {
+                        "major" => "major",
+                        "supporting" => "supporting",
+                        "walk_on" => "walk_on",
+                        _ => {
+                            return Err(AppError::Domain(
+                                "role must be major, supporting, or walk_on".into(),
+                            ));
+                        }
+                    }
+                    .into();
+                }
+                "public_mask" => character.public_mask = text()?.into(),
+                "vulnerability" => character.vulnerability = text()?.into(),
+                "moral_boundary" => character.moral_boundary = text()?.into(),
+                "notes" => character.notes = text()?.into(),
+                "aliases" => {
+                    let aliases = serde_json::from_value::<Vec<String>>(value.clone())
+                        .map_err(|error| AppError::Domain(format!("invalid aliases: {error}")))?;
+                    character.aliases = aliases
+                        .into_iter()
+                        .map(|alias| alias.trim().to_owned())
+                        .filter(|alias| !alias.is_empty())
+                        .collect();
+                }
+                "primary_plotline_id" => {
+                    character.primary_plotline_id = match value {
+                        serde_json::Value::Null => None,
+                        serde_json::Value::String(id) => {
+                            let id = PlotlineId(uuid::Uuid::parse_str(id).map_err(|error| {
+                                AppError::Domain(format!("invalid plotline identity: {error}"))
+                            })?);
+                            if !self
+                                .list_plotlines()?
+                                .iter()
+                                .any(|plotline| plotline.id == id)
+                            {
+                                return Err(AppError::Domain(
+                                    "primary plotline does not exist in this project".into(),
+                                ));
+                            }
+                            Some(id)
+                        }
+                        _ => {
+                            return Err(AppError::Domain(
+                                "primary_plotline_id must be a WIDE plotline identity or null"
+                                    .into(),
+                            ));
+                        }
+                    };
+                }
+                _ => {
+                    return Err(AppError::Domain(format!(
+                        "unsupported Character update field '{field}'"
+                    )));
+                }
+            }
+        }
+        Ok(character)
+    }
+    /// Apply an author-approved partial Character dossier update. Undo and
+    /// Redo compare only the fields changed by this proposal, so unrelated
+    /// later author edits are retained while conflicts on targeted fields fail
+    /// closed.
+    pub fn update_character_from_plugin(
+        &mut self,
+        id: CharacterId,
+        fields: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<()> {
+        let before = self.get_character(id)?;
+        let after = self.preview_plugin_character_update(id, fields)?;
+        let changed_fields = fields.keys().cloned().collect::<BTreeSet<_>>();
+        self.update_character(&after)?;
+        self.last_plugin_character_creation = None;
+        self.last_plugin_character_association = None;
+        self.last_plugin_character_relationship = None;
+        self.last_plugin_character_update = Some(PluginCharacterUpdateUndo {
+            before,
+            after,
+            fields: changed_fields,
+            applied: true,
+        });
+        Ok(())
+    }
+    pub fn can_undo_plugin_character_update(&self) -> bool {
+        self.last_plugin_character_update
+            .as_ref()
+            .is_some_and(|undo| undo.applied)
+    }
+    pub fn can_redo_plugin_character_update(&self) -> bool {
+        self.last_plugin_character_update
+            .as_ref()
+            .is_some_and(|undo| !undo.applied)
+    }
+    pub fn undo_plugin_character_update(&mut self) -> Result<bool> {
+        let Some(undo) = self.last_plugin_character_update.clone() else {
+            return Ok(false);
+        };
+        if !undo.applied {
+            return Ok(false);
+        }
+        let mut current = self.get_character(undo.after.id)?;
+        if !plugin_character_fields_match(&current, &undo.after, &undo.fields) {
+            return Err(StorageError::Conflict(
+                "a Character field changed after the plugin update; Undo was refused to preserve that edit".into(),
+            )
+            .into());
+        }
+        copy_plugin_character_fields(&mut current, &undo.before, &undo.fields);
+        self.update_character(&current)?;
+        if let Some(current) = self.last_plugin_character_update.as_mut() {
+            current.applied = false;
+        }
+        Ok(true)
+    }
+    pub fn redo_plugin_character_update(&mut self) -> Result<bool> {
+        let Some(undo) = self.last_plugin_character_update.clone() else {
+            return Ok(false);
+        };
+        if undo.applied {
+            return Ok(false);
+        }
+        let mut current = self.get_character(undo.before.id)?;
+        if !plugin_character_fields_match(&current, &undo.before, &undo.fields) {
+            return Err(StorageError::Conflict(
+                "a Character field changed after plugin Undo; Redo was refused to preserve that edit".into(),
+            )
+            .into());
+        }
+        copy_plugin_character_fields(&mut current, &undo.after, &undo.fields);
+        self.update_character(&current)?;
+        if let Some(current) = self.last_plugin_character_update.as_mut() {
+            current.applied = true;
+        }
+        Ok(true)
     }
     pub fn update_character(&mut self, character: &story_core::Character) -> Result<()> {
         Ok(self.store.update_character(character)?)
@@ -17964,5 +18238,42 @@ unexpected_prose = "must not be silently discarded"
             Some(author_edit),
             "conflict refusal must preserve the author's later directional edit"
         );
+    }
+
+    #[test]
+    fn external_character_dossier_update_has_field_scoped_undo_and_redo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let id = app.create_character("Mara Venn").unwrap();
+        let fields = BTreeMap::from([
+            ("goals".into(), serde_json::json!("Find the hidden ledger")),
+            ("primary_plotline_id".into(), serde_json::Value::Null),
+        ]);
+
+        let preview = app.preview_plugin_character_update(id, &fields).unwrap();
+        assert_eq!(preview.goals, "Find the hidden ledger");
+        assert!(app.get_character(id).unwrap().goals.is_empty());
+        app.update_character_from_plugin(id, &fields).unwrap();
+        assert_eq!(
+            app.get_character(id).unwrap().goals,
+            "Find the hidden ledger"
+        );
+
+        app.set_character_field(id, "background", "A later author edit")
+            .unwrap();
+        assert!(app.undo_plugin_character_update().unwrap());
+        let undone = app.get_character(id).unwrap();
+        assert!(undone.goals.is_empty());
+        assert_eq!(undone.background, "A later author edit");
+
+        assert!(app.redo_plugin_character_update().unwrap());
+        let redone = app.get_character(id).unwrap();
+        assert_eq!(redone.goals, "Find the hidden ledger");
+        assert_eq!(redone.background, "A later author edit");
+
+        app.set_character_field(id, "goals", "Changed by author")
+            .unwrap();
+        assert!(app.undo_plugin_character_update().is_err());
+        assert_eq!(app.get_character(id).unwrap().goals, "Changed by author");
     }
 }

@@ -260,6 +260,12 @@ pub enum PluginProposal {
         name: String,
         fields: BTreeMap<String, serde_json::Value>,
     },
+    UpdateCharacter {
+        project_id: String,
+        expected_project_revision: String,
+        character_id: String,
+        fields: BTreeMap<String, serde_json::Value>,
+    },
     AssociateCharacter {
         project_id: String,
         expected_project_revision: String,
@@ -990,6 +996,11 @@ pub fn validate_response(
                 expected_project_revision,
                 ..
             }
+            | PluginProposal::UpdateCharacter {
+                project_id,
+                expected_project_revision,
+                ..
+            }
             | PluginProposal::AssociateCharacter {
                 project_id,
                 expected_project_revision,
@@ -1020,8 +1031,38 @@ pub fn validate_response(
                 "association proposal does not target the captured scene".into(),
             ));
         }
+        if let PluginProposal::UpdateCharacter { character_id, .. } = proposal
+            && invocation
+                .context
+                .values
+                .get("character_id")
+                .and_then(serde_json::Value::as_str)
+                != Some(character_id)
+        {
+            return Err(PluginError::Protocol(
+                "Character update proposal does not target the captured Character".into(),
+            ));
+        }
         if let PluginProposal::CreateCharacter { name, fields, .. } = proposal {
             validate_character_proposal(name, fields)?;
+        }
+        if let PluginProposal::UpdateCharacter {
+            character_id,
+            fields,
+            ..
+        } = proposal
+        {
+            uuid::Uuid::parse_str(character_id).map_err(|_| {
+                PluginError::Protocol(
+                    "Character update target must be a WIDE Character UUID".into(),
+                )
+            })?;
+            if fields.is_empty() {
+                return Err(PluginError::Protocol(
+                    "Character update must contain at least one field".into(),
+                ));
+            }
+            validate_character_proposal("Existing Character", fields)?;
         }
         if let PluginProposal::CreateOutlineItem {
             kind,
@@ -1205,6 +1246,7 @@ impl PluginProposal {
             Self::InsertText { .. } => "manuscript.insert".into(),
             Self::ReplaceText { .. } => "manuscript.replace".into(),
             Self::CreateCharacter { .. } => "character.create".into(),
+            Self::UpdateCharacter { .. } => "character.update".into(),
             Self::AssociateCharacter { .. } => "association.create".into(),
             Self::CreateOutlineItem { .. } => "outline.create".into(),
             Self::SetCharacterRelationship { .. } => "character.relationship.write".into(),
@@ -1267,6 +1309,9 @@ fn validate_character_proposal(
             return Err(PluginError::Protocol(format!(
                 "unsupported Character proposal field '{key}'"
             )));
+        }
+        if key == "primary_plotline_id" && value.is_null() {
+            continue;
         }
         let Some(text) = value.as_str() else {
             return Err(PluginError::Protocol(format!(
@@ -2201,6 +2246,110 @@ reason = "Insert author-approved generated text"
                 "manuscript",
                 &invocation,
                 response
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn character_update_proposal_is_bound_to_granted_project_revision_and_target() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
+        let permission = PermissionRequest {
+            capability: "character.update".into(),
+            scope: "current_project".into(),
+            reason: "Update selected Character dossier fields through WIDE".into(),
+        };
+        plugin.manifest.permissions.push(permission.clone());
+        plugin.manifest.commands[0].contexts = vec!["characters".into()];
+        plugin.manifest.commands[0].requires = vec!["character.update".into()];
+        let mut settings = trusted_settings(&plugin);
+        settings.grants.insert(permission);
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state
+            .plugins
+            .insert(plugin.manifest.plugin.id.clone(), settings);
+        let command = &plugin.manifest.commands[0];
+        let target = "00000000-0000-0000-0000-000000000001";
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "character-update-invoke".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("project-r1".into()),
+                values: BTreeMap::from([(
+                    "character_id".into(),
+                    serde_json::Value::String(target.into()),
+                )]),
+                ..ScopedContext::default()
+            },
+        };
+        let proposal = PluginProposal::UpdateCharacter {
+            project_id: "project-a".into(),
+            expected_project_revision: "project-r1".into(),
+            character_id: target.into(),
+            fields: BTreeMap::from([
+                ("goals".into(), serde_json::json!("Find the hidden ledger")),
+                ("primary_plotline_id".into(), serde_json::Value::Null),
+            ]),
+        };
+        let response = PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals: vec![proposal.clone()],
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "characters",
+                &invocation,
+                response.clone()
+            )
+            .is_ok()
+        );
+
+        let mut wrong_target = response.clone();
+        if let PluginProposal::UpdateCharacter { character_id, .. } = &mut wrong_target.proposals[0]
+        {
+            *character_id = "00000000-0000-0000-0000-000000000002".into();
+        }
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "characters",
+                &invocation,
+                wrong_target
+            )
+            .is_err()
+        );
+
+        let mut stale_revision = response;
+        if let PluginProposal::UpdateCharacter {
+            expected_project_revision,
+            ..
+        } = &mut stale_revision.proposals[0]
+        {
+            *expected_project_revision = "project-r2".into();
+        }
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "characters",
+                &invocation,
+                stale_revision
             )
             .is_err()
         );

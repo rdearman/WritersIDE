@@ -212,6 +212,12 @@ label = "Create Character"
 requires = ["character.create"]
 
 [[commands]]
+id = "update-character"
+label = "Update Character"
+contexts = ["characters"]
+requires = ["character.update"]
+
+[[commands]]
 id = "associate-character"
 label = "Associate Character"
 requires = ["character.read", "association.create"]
@@ -268,6 +274,11 @@ reason = "Read structural outline metadata without manuscript prose"
 capability = "character.create"
 scope = "current_project"
 reason = "Propose a new Character through WIDE's validated create workflow"
+
+[[permissions]]
+capability = "character.update"
+scope = "current_project"
+reason = "Update selected Character dossier fields through WIDE"
 
 [[permissions]]
 capability = "association.create"
@@ -345,6 +356,20 @@ def handle(request):
                     "description": "Synthetic plugin acceptance character",
                     "goals": "Find the hidden ledger",
                     "role": "supporting",
+                },
+            }],
+        }
+    if command_id == "update-character":
+        return {
+            "message": "Ready to update the selected Character dossier",
+            "proposals": [{
+                "type": "update_character",
+                "project_id": context["project_id"],
+                "expected_project_revision": context["project_revision"],
+                "character_id": context["values"]["character_id"],
+                "fields": {
+                    "goals": "Find the hidden ledger",
+                    "primary_plotline_id": None,
                 },
             }],
         }
@@ -479,6 +504,11 @@ if __name__ == "__main__":
         scope: "current_project".into(),
         reason: "Propose a new Character through WIDE's validated create workflow".into(),
     };
+    let update_character_permission = PermissionRequest {
+        capability: "character.update".into(),
+        scope: "current_project".into(),
+        reason: "Update selected Character dossier fields through WIDE".into(),
+    };
     let association_permission = PermissionRequest {
         capability: "association.create".into(),
         scope: "active_scene".into(),
@@ -505,6 +535,7 @@ if __name__ == "__main__":
             scene_permission,
             outline_permission,
             create_character_permission,
+            update_character_permission,
             association_permission,
             outline_create_permission,
             relationship_write_permission,
@@ -555,6 +586,11 @@ if __name__ == "__main__":
         .expect("accepted plugin relationship persists");
     assert_eq!(relationship.private_attitude, "Mara distrusts Orin's offer");
     assert_eq!(relationship.trust, Some(-25));
+    assert_eq!(
+        reopened.get_character(mara).unwrap().goals,
+        "Find the hidden ledger",
+        "the approved plugin dossier update survives undo/redo and project reopening"
+    );
     let plugin_sections = reopened
         .list_structural_nodes()
         .unwrap()

@@ -1,5 +1,19 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 selected Character dossier update proposal — 28 December 2026
+
+The external plugin boundary now accepts a bounded partial update for the
+selected Character's allow-listed standard dossier fields. WIDE binds the
+proposal to the invocation's project ID/revision and stable selected Character
+ID, previews current and proposed values, then applies through the canonical
+application service. Conflict-checked Undo/Redo restores only fields included
+in the patch, preserving unrelated edits. Null `primary_plotline_id` clears
+the optional assignment. Host and application tests pass; the production PTY passes the selected-profile
+preview, acceptance, Undo/Redo, return-to-Outline and save/reopen journey. Human acceptance remains pending. This does not
+authorize direct database access. Other structural mutation contracts,
+plugin installation/removal lifecycle, sandbox verification and the B60
+provider broker remain outstanding.
+
 ## B67 multi-item outline proposal batches — in progress
 
 The plugin host and terminal are being extended so one external plugin response

@@ -876,6 +876,7 @@ struct AppState {
     plugin_shortcut_dialog: Option<PluginShortcutDialog>,
     plugin_proposal_preview: Option<PluginProposalPreview>,
     plugin_character_proposal_preview: Option<PluginCharacterProposalPreview>,
+    plugin_character_update_preview: Option<PluginCharacterUpdatePreview>,
     plugin_character_association_preview: Option<PluginCharacterAssociationPreview>,
     plugin_outline_proposal_preview: Option<PluginOutlineProposalPreview>,
     plugin_relationship_proposal_preview: Option<PluginRelationshipProposalPreview>,
@@ -1639,6 +1640,17 @@ struct PluginCharacterProposalPreview {
     project_id: String,
     project_revision: String,
     character: story_core::Character,
+}
+
+#[derive(Clone, Debug)]
+struct PluginCharacterUpdatePreview {
+    plugin_name: String,
+    command_label: String,
+    project_id: String,
+    project_revision: String,
+    before: story_core::Character,
+    after: story_core::Character,
+    fields: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Clone, Debug)]
@@ -12236,6 +12248,7 @@ impl AppState {
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -30484,6 +30497,7 @@ impl AppState {
                                 | "selection.read"
                                 | "character.read"
                                 | "character.create"
+                                | "character.update"
                                 | "association.create"
                                 | "outline.create"
                                 | "character.relationship.read"
@@ -30499,6 +30513,7 @@ impl AppState {
                             "selection.read" => "selection",
                             "character.read" => "current_project",
                             "character.create" => "current_project",
+                            "character.update" => "current_project",
                             "association.create" => "active_scene",
                             "outline.create" => "selected_outline_parent",
                             "character.relationship.read" => "current_project",
@@ -31293,6 +31308,44 @@ impl AppState {
         }
         Ok(())
     }
+    fn handle_plugin_character_update_preview_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(preview) = self.plugin_character_update_preview.take() else {
+            return Ok(());
+        };
+        match key.code {
+            KeyCode::Esc => {
+                self.help_panel = None;
+                self.message = "Rejected plugin Character update · project unchanged".into();
+            }
+            KeyCode::Enter => {
+                let project_id = self.app.get_project()?.id.to_string();
+                let (cache_instance, cache_revision) = self.app.cache_revision();
+                if project_id != preview.project_id
+                    || format!("{cache_instance}:{cache_revision}") != preview.project_revision
+                    || self.app.get_character(preview.before.id).is_err()
+                {
+                    self.help_panel = None;
+                    self.message = "Plugin Character update expired because the project or target changed; project unchanged".into();
+                    return Ok(());
+                }
+                self.help_panel = None;
+                self.app
+                    .update_character_from_plugin(preview.before.id, &preview.fields)?;
+                self.message = format!(
+                    "Updated {} through {} · Undo available",
+                    preview.after.full_name, preview.plugin_name
+                );
+            }
+            _ => {
+                self.plugin_character_update_preview = Some(preview);
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
     fn handle_plugin_character_association_preview_key(
         &mut self,
         key: KeyEvent,
@@ -32030,7 +32083,8 @@ impl AppState {
                         .is_none()
                     && !self.app.can_undo_plugin_character_creation()
                     && !self.app.can_undo_plugin_character_association()
-                    && !self.app.can_undo_plugin_character_relationship() =>
+                    && !self.app.can_undo_plugin_character_relationship()
+                    && !self.app.can_undo_plugin_character_update() =>
             {
                 return Some("There is no edit or structural change to undo");
             }
@@ -32065,7 +32119,8 @@ impl AppState {
                     && !self.app.has_scene_merge_redo()
                     && !self.app.can_redo_plugin_character_creation()
                     && !self.app.can_redo_plugin_character_association()
-                    && !self.app.can_redo_plugin_character_relationship() =>
+                    && !self.app.can_redo_plugin_character_relationship()
+                    && !self.app.can_redo_plugin_character_update() =>
             {
                 return Some("There is no edit or structural change to redo");
             }
@@ -37989,6 +38044,10 @@ impl AppState {
                         || self.app.has_scene_merge_undo());
                 if focused_outline_has_structural_undo {
                     self.undo_edit();
+                } else if self.app.can_undo_plugin_character_update() {
+                    if self.app.undo_plugin_character_update()? {
+                        self.message = "Undid plugin Character update · Redo available".into();
+                    }
                 } else if self.app.can_undo_plugin_character_relationship() {
                     if self.app.undo_plugin_character_relationship()? {
                         self.message =
@@ -38031,6 +38090,10 @@ impl AppState {
                         || self.app.has_scene_merge_redo());
                 if focused_outline_has_structural_redo {
                     self.redo_edit();
+                } else if self.app.can_redo_plugin_character_update() {
+                    if self.app.redo_plugin_character_update()? {
+                        self.message = "Redid plugin Character update · Undo available".into();
+                    }
                 } else if self.app.can_redo_plugin_character_relationship() {
                     if self.app.redo_plugin_character_relationship()? {
                         self.message =
@@ -51777,6 +51840,7 @@ fn capture_plugin_buffer(
                 | "selection.read"
                 | "character.read"
                 | "character.create"
+                | "character.update"
                 | "association.create"
                 | "outline.create"
                 | "character.relationship.read"
@@ -51926,6 +51990,7 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
             "selection.read" => "selected-text read",
             "character.read" => "current-project character read",
             "character.create" => "create one Character through WIDE's validated project service",
+            "character.update" => "update selected Character dossier fields through WIDE's conflict-checked service",
             "association.create" => "associate one existing Character with the active Scene through WIDE's project service",
             "outline.create" => "create one Section or Chapter beneath the captured Outline selection through WIDE's project service",
             "character.relationship.read" => "current-project directional relationship read",
@@ -51969,12 +52034,30 @@ fn invoke_external_plugin(
     if request
         .requires
         .iter()
-        .any(|capability| capability == "character.create")
+        .any(|capability| matches!(capability.as_str(), "character.create" | "character.update"))
     {
         let project = state.app.get_project()?;
         let (cache_instance, cache_revision) = state.app.cache_revision();
         invocation.context.project_id = Some(project.id.to_string());
         invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
+    }
+    if request
+        .requires
+        .iter()
+        .any(|capability| capability == "character.update")
+    {
+        let pane = state
+            .focused_registered_pane()
+            .ok_or("focus a Character profile before running this plugin command")?;
+        if pane.workspace != Workspace::Characters {
+            return Err("focus a Character profile before running this plugin command".into());
+        }
+        let character = character_workspace_selected_id(state, pane, state.selected)
+            .ok_or("select a Character profile before running this plugin command")?;
+        invocation.context.values.insert(
+            "character_id".into(),
+            serde_json::Value::String(character.to_string()),
+        );
     }
     if request
         .requires
@@ -52217,6 +52300,43 @@ fn invoke_external_plugin(
     let execution = invocation_result?;
     if !execution.response.proposals.is_empty() {
         match (captured_buffer, execution.response.proposals.as_slice()) {
+            (
+                _,
+                [
+                    PluginProposal::UpdateCharacter {
+                        project_id,
+                        expected_project_revision,
+                        character_id,
+                        fields,
+                    },
+                ],
+            ) if invocation.context.project_id.as_deref() == Some(project_id)
+                && invocation.context.project_revision.as_deref()
+                    == Some(expected_project_revision)
+                && invocation
+                    .context
+                    .values
+                    .get("character_id")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(character_id) =>
+            {
+                let character_id = story_core::CharacterId(uuid::Uuid::parse_str(character_id)?);
+                let before = state.app.get_character(character_id)?;
+                let after = state
+                    .app
+                    .preview_plugin_character_update(character_id, fields)?;
+                let preview = PluginCharacterUpdatePreview {
+                    plugin_name: request.plugin_id.clone(),
+                    command_label: request.command_label,
+                    project_id: project_id.clone(),
+                    project_revision: expected_project_revision.clone(),
+                    before,
+                    after,
+                    fields: fields.clone(),
+                };
+                state.help_panel = Some(plugin_character_update_panel(&preview));
+                state.plugin_character_update_preview = Some(preview);
+            }
             (
                 _,
                 [
@@ -52589,6 +52709,77 @@ fn plugin_character_proposal_panel(preview: &PluginCharacterProposalPreview) -> 
         title: "Plugin Proposed Character".into(),
         lines,
         scroll: 0,
+    }
+}
+
+fn plugin_character_update_panel(preview: &PluginCharacterUpdatePreview) -> HelpPanel {
+    let mut lines = vec![
+        format!("{} · {}", preview.plugin_name, preview.command_label),
+        String::new(),
+        format!("Update Character: {}", preview.after.full_name),
+        String::new(),
+    ];
+    for (field, value) in &preview.fields {
+        let label = match field.as_str() {
+            "preferred_name" => "Preferred name",
+            "aliases" => "Aliases",
+            "description" => "Description",
+            "background" => "Background",
+            "goals" => "Goals",
+            "motivations" => "Motivations",
+            "secrets" => "Secrets",
+            "internal_conflict" => "Internal conflict",
+            "external_conflict" => "External conflict",
+            "status" => "Status",
+            "role" => "Role",
+            "public_mask" => "Public mask",
+            "vulnerability" => "Vulnerability",
+            "moral_boundary" => "Moral boundary",
+            "notes" => "Notes",
+            "primary_plotline_id" => "Primary plotline",
+            _ => field,
+        };
+        let current = plugin_character_field_display(&preview.before, field);
+        let proposed = plugin_character_field_display(&preview.after, field);
+        lines.push(format!("{label}: {current} → {proposed}"));
+        if value.is_null() && field == "primary_plotline_id" {
+            lines.pop();
+            lines.push(format!("{label}: {current} → (none)"));
+        }
+    }
+    lines.extend([
+        String::new(),
+        "Enter applies through WIDE · Undo restores changed fields · Esc rejects".into(),
+    ]);
+    HelpPanel {
+        title: "Plugin Proposed Character Update".into(),
+        lines,
+        scroll: 0,
+    }
+}
+
+fn plugin_character_field_display(character: &story_core::Character, field: &str) -> String {
+    match field {
+        "preferred_name" => character.preferred_name.clone(),
+        "aliases" => character.aliases.join(", "),
+        "description" => character.description.clone(),
+        "background" => character.background.clone(),
+        "goals" => character.goals.clone(),
+        "motivations" => character.motivations.clone(),
+        "secrets" => character.secrets.clone(),
+        "internal_conflict" => character.internal_conflict.clone(),
+        "external_conflict" => character.external_conflict.clone(),
+        "status" => character.status.clone(),
+        "role" => character.role.clone(),
+        "public_mask" => character.public_mask.clone(),
+        "vulnerability" => character.vulnerability.clone(),
+        "moral_boundary" => character.moral_boundary.clone(),
+        "notes" => character.notes.clone(),
+        "primary_plotline_id" => character
+            .primary_plotline_id
+            .map(|id| id.to_string())
+            .unwrap_or_else(|| "(none)".into()),
+        _ => "(unsupported field)".into(),
     }
 }
 
@@ -75972,6 +76163,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.handle_plugin_character_proposal_preview_key(k)?;
             return Ok(false);
         }
+        if panel_title == Some("Plugin Proposed Character Update") {
+            s.handle_plugin_character_update_preview_key(k)?;
+            return Ok(false);
+        }
         if panel_title == Some("Plugin Proposed Character Association") {
             s.handle_plugin_character_association_preview_key(k)?;
             return Ok(false);
@@ -97364,6 +97559,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -110965,6 +111161,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -111140,6 +111337,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -111435,6 +111633,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -111614,6 +111813,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -111948,6 +112148,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -112127,6 +112328,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -114482,6 +114684,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -114878,6 +115081,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -119516,6 +119720,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -119705,6 +119910,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -119946,6 +120152,7 @@ reason = "Read the selected passage to count its words"
             plugin_shortcut_dialog: None,
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
+            plugin_character_update_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,

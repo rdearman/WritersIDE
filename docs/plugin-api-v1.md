@@ -125,6 +125,18 @@ Character record, narrative references and custom metadata against the
 creation baseline and refuses if later author changes would be lost. Creation
 defaults are recognised as part of that baseline. The focused production PTY
 exercises the Python SDK plugin, review, create, save and reopen path.
+
+The separately granted `character.update/current_project` capability accepts one
+`update_character` proposal containing a stable captured Character ID and a
+bounded partial patch of allow-listed dossier fields. WIDE rejects updates to a
+Character other than the one selected when the command was invoked, and rejects
+stale project revisions. It shows current and proposed values before the author
+confirms. Accepted changes pass through the canonical Character application
+service; no plugin receives a database path or handle. Edit Undo/Redo restores
+only fields in the patch and refuses when one of those fields has subsequently
+changed, preserving unrelated dossier edits. The production PTY verifies the
+selected Character preview, acceptance, Undo/Redo and save/reopen persistence.
+A null `primary_plotline_id` explicitly clears that optional association.
 The separately granted `association.create/active_scene` capability accepts
 one `associate_character` proposal naming the captured project revision, the
 active Scene and an existing Character. WIDE presents the resolved Character

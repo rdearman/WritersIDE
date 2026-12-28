@@ -2133,9 +2133,62 @@ def main():
                 (b"Redid plugin Character relationship",), timeout=5.0
             ):
                 raise AssertionError("plugin Character relationship was not redoable")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Characters")
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Characters", timeout=4.0):
+                raise AssertionError("Navigate did not open the Characters workspace for a dossier update")
             os.write(master, b"\x1b")
+            read_for(0.15)
+            os.write(master, b"\x1b")
+            read_for(0.15)
+            if not wait_for_screen_fragments((b"Mara Venn",), timeout=3.0):
+                raise AssertionError("the selected Character profile did not render before plugin update")
+            update_start = len(output)
+            os.write(master, b"\x10Update Character")
+            if not wait_for_screen_fragments(
+                (b"Command Palette", b"Plugin", b"Update Character"), update_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "Search All Commands did not expose the contextual dossier plugin; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1200:]))
+                )
+            os.write(master, b"\x1b[B\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Character Update", b"Mara Venn", b"Find the hidden ledger"),
+                update_start,
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the plugin dossier update was not previewed for the selected stable Character; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Updated Mara Venn through example.insert",), timeout=5.0
+            ):
+                raise AssertionError("the approved dossier update was not applied through WIDE")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Undid plugin Character update",), timeout=5.0
+            ):
+                raise AssertionError("plugin Character dossier update was not undoable")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Redid plugin Character update",), timeout=5.0
+            ):
+                raise AssertionError("plugin Character dossier update was not redoable")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Outline")
+            os.write(master, b"\r")
             if not wait_for_workspace_title("Outline", timeout=4.0):
-                raise AssertionError("Escape did not return from the manuscript to the Outline")
+                raise AssertionError("Navigate did not return from the Character workspace to the Outline")
             if not move_outline_selection_until(lambda row: "Chapter" in row, "up"):
                 raise AssertionError("the Chapter parent was not selectable for plugin outline creation")
             open_global_menu_category("Plugins")
