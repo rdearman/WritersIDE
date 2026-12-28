@@ -1,5 +1,20 @@
 # Beta 1 completion register
 
+## Direct manuscript export — 28 December 2026
+
+File now exposes **Export Manuscript as Markdown…** as a direct author-facing
+route to the existing Markdown compile service and destination dialogue. This
+completes discoverability for exporting the whole Book alongside the existing
+**Export Current Scene…** workflow without introducing a second renderer or
+publication implementation. A production PTY creates a two-Scene Book,
+exports through the File menu, verifies both sentinel passages in the
+generated Markdown, confirms the authoring pane remains available, and
+reopens the project to verify both source documents are unchanged. The new
+whole-book PTY and the existing scene-export PTY pass 1/1 each. `cargo fmt
+--all -- --check`, terminal `cargo check --locked`, and strict terminal
+all-target Clippy pass. Package-level verification remains for the next
+coherent checkpoint. Human acceptance is pending.
+
 ## P0 close/backup preflight correction — 28 December 2026
 
 The previously reproduced `File → Close Project` freeze occurred before the

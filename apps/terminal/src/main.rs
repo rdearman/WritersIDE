@@ -1912,6 +1912,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 14] = [
         "file.open-text",
         "file.new-external-text",
         "file.export-current-scene",
+        "file.export-manuscript-markdown",
         "file.close-reference",
         "file.import-document",
         "series.remove-selected-book",
@@ -3319,6 +3320,7 @@ enum CommandAction {
     SaveBuffer,
     SaveBufferAs,
     ExportCurrentScene,
+    ExportManuscriptMarkdown,
     SplitCurrentDocument,
     MergeSelectedScenes,
     OpenMenuCategory(usize),
@@ -3691,6 +3693,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 11,
             advanced: false,
             action: CommandAction::ExportCurrentScene,
+        },
+        CommandSpec {
+            id: "file.export-manuscript-markdown",
+            label: "Export Manuscript as Markdown…",
+            description: "Compile the complete manuscript to a new external Markdown file",
+            category: "File",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["export manuscript", "export whole book", "save manuscript as markdown"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Projects & Files",
+            menu_priority: 12,
+            advanced: false,
+            action: CommandAction::ExportManuscriptMarkdown,
         },
         CommandSpec {
             id: "file.close-reference",
@@ -36348,6 +36365,13 @@ impl AppState {
             CommandAction::SaveBuffer => self.save_buffer(false)?,
             CommandAction::SaveBufferAs => self.save_buffer(true)?,
             CommandAction::ExportCurrentScene => self.start_current_scene_export()?,
+            CommandAction::ExportManuscriptMarkdown => {
+                if let Err(error) = self.start_file_browser(FileBrowserPurpose::Compile(
+                    story_document::CompileFormat::Markdown,
+                )) {
+                    self.message = format!("Could not open the manuscript export browser: {error}");
+                }
+            }
             CommandAction::SplitCurrentDocument => {
                 if let Err(error) = self.start_split_current_document() {
                     self.message = format!("Document was not split: {error}");

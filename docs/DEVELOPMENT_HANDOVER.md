@@ -1,4 +1,19 @@
-# Beta 1 development handover — 22 December 2026
+# Beta 1 development handover — 28 December 2026
+
+## Current functional increment — direct manuscript export
+
+The active change adds **File → Export Manuscript as Markdown…** and the
+Search All Commands alias “export manuscript”. It delegates to the existing
+Markdown compile service and destination browser, saving dirty manuscript
+buffers first and leaving the current authoring workspace in place. The
+production PTY exports two separately stored Scenes, checks both unique
+passages in the resulting `Manuscript Export.md`, and reopens the source
+project to verify that both original Scene documents remain unchanged. The
+new whole-Book export PTY and the existing safe current-Scene export PTY each
+pass 1/1. Formatting, terminal `cargo check --locked` and strict all-target
+terminal Clippy pass. This increment is not yet committed or packaged;
+human acceptance remains pending. The latest immutable package is Alpha 210
+from `b13229c11d7907896f08d08328cd0235bee9aee8`.
 
 ## Active P0 close/backup follow-up — 28 December 2026
 
@@ -11148,3 +11163,14 @@ complete 36-workflow sequence on this fix. Next: format/syntax/diff checks,
 commit and push this harness-only correction, then retry the safe package
 build, which will rerun the full critical gate before publication. No Alpha
 209 bundle was published; Alpha 208 remains the last available fallback.
+# Current checkpoint — direct manuscript export
+
+`File → Export Manuscript as Markdown…` is now an author-facing shortcut to
+the established Markdown compile and safe destination flow. It exports all
+included manuscript content through the publication service; it does not
+replace the open workspace. Production PTYs pass for whole-Book export (both
+of two Scene passages verified in output and source after reopen) and current
+Scene export (safe no-overwrite behavior). The exact change is in the active
+working tree and is not yet committed or packaged. Format check remains
+required. Human acceptance is pending. Alpha 210 remains the latest immutable
+package from `b13229c11d7907896f08d08328cd0235bee9aee8`.

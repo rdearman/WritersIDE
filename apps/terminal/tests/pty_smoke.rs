@@ -9754,6 +9754,65 @@ fn production_pty_exports_the_focused_scene_without_replacing_or_overwriting_it(
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_exports_the_complete_book_as_markdown_from_the_file_menu() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let project = root.path().join("Manuscript Export");
+    let mut app = WriterApp::create_project(&project, "Manuscript Export").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "First Scene", 0).unwrap();
+    let second = app.create_scene(chapter, "Second Scene", 1).unwrap();
+    for (scene, body) in [
+        (first, "FIRST_EXPORT_SENTINEL"),
+        (second, "SECOND_EXPORT_SENTINEL"),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), body).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("export-manuscript")
+        .output()
+        .expect("exercise complete-manuscript export through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "whole-manuscript export PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let exported = std::fs::read_to_string(project.join("Manuscript Export.md")).unwrap();
+    assert!(
+        exported.contains("FIRST_EXPORT_SENTINEL"),
+        "first scene missing from export: {exported}"
+    );
+    assert!(
+        exported.contains("SECOND_EXPORT_SENTINEL"),
+        "second scene missing from export: {exported}"
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(first).unwrap().0,
+        "FIRST_EXPORT_SENTINEL"
+    );
+    assert_eq!(
+        reopened.load_scene_text(second).unwrap().0,
+        "SECOND_EXPORT_SENTINEL"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scrivener_current_project_preview_exclusion_is_honoured_in_production() {
     let _guard = lock_pty_test();
     use std::{fs, process::Command};

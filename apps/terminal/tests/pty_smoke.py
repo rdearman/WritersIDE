@@ -571,6 +571,7 @@ def main():
     desktop_paste = modes == ["desktop-paste"]
     new_external_text = modes == ["new-external-text"]
     export_current_scene = modes == ["export-current-scene"]
+    export_manuscript = modes == ["export-manuscript"]
     rendered_tabs_off = modes == ["rendered-tabs-off"]
     rendered_tabs_on = modes == ["rendered-tabs-on"]
     rendered_markdown_default = modes == ["rendered-markdown-default"]
@@ -8499,6 +8500,43 @@ def main():
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
             print("PTY current Scene export passed: exported a Markdown copy without changing the open buffer and refused overwrite.")
+            return
+        if export_manuscript:
+            dismiss_startup_welcome_if_present()
+            if not (
+                wait_for_workspace_title("Outline", timeout=5.0)
+                or wait_for_workspace_title("Editor", timeout=3.0)
+            ):
+                raise AssertionError("manuscript export fixture did not open an authoring workspace")
+            open_global_menu_category("File")
+            select_visible_menu_item("Export Manuscript as Markdown…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Compile", b"Manuscript Export.md"), timeout=3.0):
+                raise AssertionError(
+                    "whole-manuscript export did not open the Markdown destination dialogue: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Compiled",), timeout=8.0):
+                raise AssertionError(
+                    "whole-manuscript export did not report completion: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not (
+                wait_for_pane_title(1, "Outline", timeout=1.0)
+                or wait_for_pane_title(1, "Editor", timeout=1.0)
+            ):
+                raise AssertionError("whole-manuscript export unexpectedly replaced the Outline pane")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after whole-manuscript export")
+            print("PTY whole-manuscript export passed: File menu compiles the complete Book as Markdown without changing the open workspace.")
             return
         if rendered_newlines:
             if not wait_for_workspace_title("Editor", timeout=5.0):
