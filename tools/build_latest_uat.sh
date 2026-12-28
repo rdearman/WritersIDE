@@ -34,4 +34,20 @@ PACKAGE_ARGS=(--commit "$REVISION" --output-root "$ROOT/test-builds")
 if [[ "${WIDE_UAT_ALLOW_CRITICAL_FAILURE:-0}" == "1" ]]; then
   PACKAGE_ARGS+=(--allow-critical-failure)
 fi
+for evidence in \
+  "WIDE_UAT_REGRESSION_SUMMARY:--regression-summary" \
+  "WIDE_UAT_REGRESSION_LOG:--regression-log" \
+  "WIDE_UAT_CHECKLIST:--uat-checklist"; do
+  variable=${evidence%%:*}
+  option=${evidence#*:}
+  path=${!variable:-}
+  if [[ -n "$path" ]]; then
+    if [[ -L "$path" || ! -f "$path" ]]; then
+      echo "$variable must name a regular, non-symlink evidence file: $path" >&2
+      exit 2
+    fi
+    if [[ "$path" != /* ]]; then path="$ROOT/$path"; fi
+    PACKAGE_ARGS+=("$option" "$path")
+  fi
+done
 (cd "$WORKTREE" && ./tools/package_uat.sh "${PACKAGE_ARGS[@]}")

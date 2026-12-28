@@ -1,45 +1,64 @@
 # Beta 1 development handover — 28 December 2026
 
-## Full regression qualification and current corrective checkpoint
+## T4 regression qualification — 28 December 2026
 
-The complete T4 command
+The complete serial command
 `cargo test --locked --workspace --no-fail-fast -- --test-threads=1`
-ran against detached exact revision
-`73dfe81c5e33da91f49621a69afa416fbb37fdb4` (worktree
-`/tmp/wide-t4-73dfe81`; full log `/tmp/wide-t4-73dfe81.log`). The command
-completed all phases in about 105 minutes of test-reported execution:
+completed against exact pushed revision
+`8a29ec0ef856dd242f69a2bd66f9066326809f17`, in detached worktree
+`/tmp/wide-t4-73dfe81`. Full output is retained at
+`/tmp/wide-t4-8a29ec0e.log` and its extracted diagnostics at
+`/tmp/wide-t4-8a29ec0e-failures.log`. Test-reported duration was 6,227.06
+seconds across workspace and terminal phases (the PTY phase took 5,138.11
+seconds).
 
-- Workspace: 1,416 passed, 8 failed, 4 ignored (1,428 tests).
-- Production PTY: 265 passed, 5 failed, 1 ignored (271 tests).
-- Total: 1,681 passed, 13 failed, 5 ignored. This T4 **failed**.
+- Rust workspace: 1,424 passed, 0 failed, 4 ignored.
+- Production PTY: 265 passed, 5 failed, 1 ignored.
+- Overall: 1,689 passed, 5 failed, 5 ignored. T4 **failed**.
 
-The seven terminal unit failures were investigated. Six were stale regression
-expectations exposed by the async close-preflight and recent File-menu changes;
-the command registry also exposed a real duplicate palette alias (`export
-manuscript`) shared by whole-Book export and Compile. The alias is now unique,
-close tests wait for the asynchronous state inspection, the recent File actions
-are represented in the menu expectation, and both generated keybinding
-references have been regenerated. All seven exact unit tests now pass.
+Three failures are the retained recursive-Scene (B34) PTYs explicitly outside
+Beta 1 acceptance in #120: `nested_scene_outline_is_visible_and_collapsible_through_the_production_pty`,
+`nested_scene_subtree_removal_and_restore_work_through_a_real_pty`, and
+`outline_scene_moves_across_adjacent_scene_parents_and_returns`. Preserve
+those tests and report them separately; do not expand Scene-leaf scope to make
+them pass.
 
-The production PTY F10 failure expected “Back Up Project” in the initial
-viewport although the expanded flat File menu scrolls that row below the
-visible area. The test now navigates to and verifies the row; it passes. The
-Find/Replace one-shot test failed once at the full-suite position before the
-replacement field rendered. It passes alone and in the 11-test serial
-Find/Replace group; this remains a suite-context sensitivity with no product
-failure reproduced. The two failing recursive-Scene PTYs are B34, explicitly
-deferred by #120 and outside Beta 1 acceptance. The local Ollama socket test
-and nested screen/tmux PTY failed only because sandbox socket creation was
-denied; both exact tests pass outside that sandbox. These classifications do
-not turn the original T4 into a pass. Run the complete suite again at a
-coherent release checkpoint after the current regression-test corrections.
+Two retained-scope PTYs failed only in the full-suite position:
+`last_scene_cards_pane_can_return_to_interactive_outline_in_a_real_pty` and
+`rendered_empty_lines_and_caret_survive_production_edit_and_reopen`. Both
+passed exact individual reruns against the same product revision (37.54 and
+4.85 seconds). The first failure captured the normal asynchronous verified
+exit backup still pending at its five-second test deadline. The second sampled
+the PTY immediately after a burst of Undo/Redo input, before the final caret
+frame rendered. These are classified as suite-context-sensitive harness
+timing, not confirmed application defects. The test harness now waits up to
+30 seconds for the backup-driven clean exit and up to 3 seconds for the
+asserted caret frame; exact targeted reruns pass on the updated test source.
+Assertions and expected content are unchanged.
 
-The 38-workflow critical gate passes 38/38 (0 failed, 0 ignored), including
-P0 close/backup routes, pane identity, editing, structural movement/Undo,
-import, compile, story clock, clipboard and the direct complete-Book export.
-Its exact output is the completed `bash tools/test_critical_regressions.sh`
-run from this checkpoint. Focused F&R group passes 11/11. A complete T4 run
-against the new exact commit is still required; no human acceptance is claimed.
+After the full T4, `bash tools/test_critical_regressions.sh` passed all 38
+production workflows (0 failed, 0 ignored), including close/backup exits,
+pane identity, bulk and subtree editing, character workspaces, proofreading,
+writing challenge, persistence, Scrivener, chronology, publication, and whole
+Book export. `cargo fmt --all -- --check`, terminal strict all-target Clippy,
+Python syntax compilation, and scoped `git diff --check` pass. The full-suite
+failures remain recorded; no overall T4 pass or human acceptance is claimed.
+
+The immediate packaged checkpoint is Alpha 214. It contains the corrected
+test synchronization and this current evidence. Its full T4 product baseline
+is commit `8a29ec0e`; the packaging commit changes only UAT/regression
+documentation and PTY synchronization, not application implementation. The
+critical 38-case gate and targeted tests were rerun after the test-only
+changes. Human acceptance of the P0 backup/exit path, Alpha 208/213 findings,
+external clipboard and all newly packaged workflows remains pending.
+
+To supply evidence when independently packaging, set regular non-symlink
+files via `WIDE_UAT_REGRESSION_SUMMARY=/path/to/summary.md`,
+`WIDE_UAT_REGRESSION_LOG=/path/to/full.log`, and
+`WIDE_UAT_CHECKLIST=/path/to/checklist.md` before running
+`./tools/build_latest_uat.sh`. With all three unset, the script retains its
+normal critical-gate/package-smoke path. Do not represent a failed T4 as a
+pass; keep its complete log in the package.
 
 ## Current functional increment — direct manuscript export
 

@@ -1,37 +1,38 @@
 # Beta 1 completion register
 
-## T4 regression reconciliation — 28 December 2026
+## T4 regression qualification — 28 December 2026
 
 Full serial T4 command
 `cargo test --locked --workspace --no-fail-fast -- --test-threads=1`
-completed against exact revision
-`73dfe81c5e33da91f49621a69afa416fbb37fdb4` in detached worktree
-`/tmp/wide-t4-73dfe81`; log: `/tmp/wide-t4-73dfe81.log`. Workspace results:
-1,416 passed, 8 failed, 4 ignored. Production PTY: 265 passed, 5 failed,
-1 ignored. Overall: 1,681 passed, 13 failed, 5 ignored. T4 failed.
+completed on product revision `8a29ec0ef856dd242f69a2bd66f9066326809f17`.
+Full log: `/tmp/wide-t4-8a29ec0e.log`; extracted failure diagnostics:
+`/tmp/wide-t4-8a29ec0e-failures.log`. Workspace: 1,424 passed, 0 failed,
+4 ignored. Production PTY: 265 passed, 5 failed, 1 ignored. Overall: 1,689
+passed, 5 failed, 5 ignored; T4 failed.
 
-The terminal failures were reconciled as follows. (1) The generated keybinding
-reference and disposition inventory lagged the registry; regenerated both,
-then validation passes. (2) Four state tests asserted synchronous project
-close preflight; the supported production flow is asynchronous, so tests now
-poll the worker and confirm the same external-file, close, status and shortcut
-outcomes; all four pass. (3) The registry had a real duplicate palette alias
-for whole-Book export and Compile; the export alias is now “export complete
-book” and the uniqueness test passes. (4) The flat File menu test expected the
-backup row before it could fit in the initial viewport; it now navigates to
-the row and passes. (5) Find/Replace one-shot failed once in T4 at the
-replacement-field rendering assertion; it passes as an exact test and in the
-serial 11-test Find/Replace group, so suite-context sensitivity remains
-unclassified. (6) Two failures exercise recursive Scene nesting/removal (B34),
-explicitly deferred by #120. (7) The `story-ollama` loopback listener and
-`screen` socket test were denied by the sandbox; each exact test passes in an
-unsandboxed run. The original T4 outcome remains failed and is not retroactively
-relabelled.
+Three failures exercise B34 recursive Scene behavior explicitly deferred by
+#120: nested Scene outline, nested Scene subtree removal, and movement across
+nested Scene parents. Retain the tests and do not add recursive Scene work to
+the Beta 1 acceptance scope. Two in-scope PTYs failed at full-suite position
+but pass alone on the same product revision: the last-Scene-Cards-pane exit
+test and rendered empty-line/caret workflow. Captured diagnostics show the
+former was still awaiting its asynchronous verified exit backup at the test's
+five-second deadline; the latter sampled the PTY before the final caret frame
+after batched Undo/Redo. The test harness now waits for the actual expected
+exit and caret rendering (bounded at 30 and 3 seconds respectively); exact
+reruns pass and assertions remain unchanged. Classify both as suite-context
+timing pending a future integrated run, not as proven product fixes.
 
-The corrected exact unit failures, full-screen menu PTY and 11 related
-Find/Replace PTYs pass. The 38-workflow critical production gate passes 38/38
-(0 failed, 0 ignored). These results do not replace a complete exact-commit
-T4 rerun or human acceptance.
+The corrected 38-workflow critical production gate passes 38/38, with zero
+failed or ignored cases. Formatting, strict terminal Clippy, Python syntax and
+scoped whitespace checks pass. The gate is targeted verification; it does not
+convert the full T4 result to pass. Human acceptance remains separate.
+
+The independent `./tools/build_latest_uat.sh` flow accepts optional exact
+evidence inputs: `WIDE_UAT_REGRESSION_SUMMARY`, `WIDE_UAT_REGRESSION_LOG`, and
+`WIDE_UAT_CHECKLIST`. Each must point to a regular non-symlink file; the
+package records the complete supplied failure output and does not turn a
+failed T4 into a pass.
 
 ## Direct manuscript export — 28 December 2026
 

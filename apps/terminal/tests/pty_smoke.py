@@ -8555,9 +8555,18 @@ def main():
             for keys in (b"\r", b"Y", b"\x7f", b"\x7f", b"\x1b[D", b"\x1b[3~", b"\x1a", b"\x19", b"\x1a"):
                 os.write(master, keys)
                 read_for(0.08)
+            # Keep the caret assertion, but wait for the terminal to render
+            # the final Undo/Redo sequence. Under the complete serial suite,
+            # fixed 80 ms reads occasionally sampled the preceding frame.
+            caret_deadline = time.monotonic() + 3.0
             rows = terminal_snapshot(output, screen_rows, screen_columns)
             anchor = next((i for i, row in enumerate(rows) if "ALPHA bold" in row), None)
             caret = next((i for i, row in enumerate(rows) if "> X" in row), None)
+            while (anchor is None or caret != anchor + 6) and time.monotonic() < caret_deadline:
+                read_for(0.1)
+                rows = terminal_snapshot(output, screen_rows, screen_columns)
+                anchor = next((i for i, row in enumerate(rows) if "ALPHA bold" in row), None)
+                caret = next((i for i, row in enumerate(rows) if "> X" in row), None)
             if anchor is None or caret != anchor + 6:
                 raise AssertionError("newline edits or undo/redo displaced the caret: " + repr(rows))
             os.write(master, b"\x13")
@@ -11765,7 +11774,12 @@ def main():
                 read_for(0.3)
             os.write(master, b"\x11")
             read_for(0.3)
-            quit_deadline = time.monotonic() + 5.0
+            # Normal Quit now performs an asynchronous verified whole-project
+            # backup. Five seconds was enough in isolation but occasionally
+            # expired under the full serial suite while that backup was still
+            # visibly progressing. Preserve the clean-exit assertion and give
+            # the bounded production workflow time to finish.
+            quit_deadline = time.monotonic() + 30.0
             finished_pid = 0
             status = 0
             while finished_pid == 0 and time.monotonic() < quit_deadline:
