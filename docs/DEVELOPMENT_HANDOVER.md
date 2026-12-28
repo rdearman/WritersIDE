@@ -13,6 +13,16 @@ partial: canonical project mutation services with atomic Undo/Redo, install /
 removal, remaining lifecycle failures, platform sandbox verification, and the
 B60 provider/credential broker remain outstanding. Human acceptance is open.
 
+Verification for `f14f2892`: both targeted tests pass (1/1 each):
+`cargo test --locked -p story-plugin-host host_lifecycle_requires_review_persists_configuration_and_disables_commands -- --nocapture`
+and
+`cargo test --locked -p writers-ide-terminal --bin writers-ide-terminal plugin_manager_is_discoverable_from_tools_and_opens_without_running_plugins -- --nocapture`.
+`cargo fmt --all`, strict Clippy for `story-plugin-host` and
+`writers-ide-terminal`, and scoped `git diff --check` pass. Full T4 was not
+run. Attempts to comment on #82 and #123 failed because `gh` could not connect
+to `api.github.com`; post the concise implementation evidence when GitHub
+connectivity is available.
+
 ## B67 plugin command integration — 28 December 2026
 
 Plugin Manager has per-command shortcut configuration. Overrides persist,
