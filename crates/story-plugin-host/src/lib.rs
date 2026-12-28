@@ -144,7 +144,7 @@ pub struct PluginState {
     pub plugins: BTreeMap<String, PluginSettings>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct PluginSettings {
     #[serde(default)]
     pub enabled: bool,
@@ -155,8 +155,24 @@ pub struct PluginSettings {
     /// Manifest snapshot whose expanded capabilities the author reviewed.
     #[serde(default)]
     pub reviewed_manifest_fingerprint: String,
-    #[serde(default)]
+    #[serde(default = "empty_object")]
     pub configuration: serde_json::Value,
+}
+
+impl Default for PluginSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            trusted_unsandboxed: false,
+            grants: BTreeSet::new(),
+            reviewed_manifest_fingerprint: String::new(),
+            configuration: empty_object(),
+        }
+    }
+}
+
+fn empty_object() -> serde_json::Value {
+    serde_json::Value::Object(serde_json::Map::new())
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -258,6 +274,209 @@ pub struct DiscoveryReport {
 pub struct DiscoveryError {
     pub path: PathBuf,
     pub message: String,
+}
+
+/// Host-owned lifecycle and policy manager. It contains no database handle;
+/// WIDE supplies scoped context and applies returned proposals through its
+/// application-service transaction boundary.
+#[derive(Debug)]
+pub struct PluginHost {
+    roots: Vec<PathBuf>,
+    state_path: PathBuf,
+    plugin_data_root: PathBuf,
+    state: PluginState,
+    plugins: BTreeMap<String, InstalledPlugin>,
+    errors: Vec<DiscoveryError>,
+}
+
+impl PluginHost {
+    pub fn open(
+        roots: Vec<PathBuf>,
+        state_path: PathBuf,
+        plugin_data_root: PathBuf,
+    ) -> Result<Self, PluginError> {
+        reject_symlink_path(&state_path, "plugin state")?;
+        let state = if state_path.exists() {
+            load_state(&state_path)?
+        } else {
+            PluginState {
+                version: 1,
+                ..PluginState::default()
+            }
+        };
+        let mut host = Self {
+            roots,
+            state_path,
+            plugin_data_root,
+            state,
+            plugins: BTreeMap::new(),
+            errors: Vec::new(),
+        };
+        host.refresh()?;
+        Ok(host)
+    }
+
+    pub fn refresh(&mut self) -> Result<(), PluginError> {
+        self.plugins.clear();
+        self.errors.clear();
+        for root in &self.roots {
+            if !root.exists() {
+                continue;
+            }
+            match discover_plugins(root) {
+                Ok(report) => {
+                    self.errors.extend(report.errors);
+                    for plugin in report.plugins {
+                        let id = plugin.manifest.plugin.id.clone();
+                        match self.plugins.entry(id) {
+                            std::collections::btree_map::Entry::Vacant(entry) => {
+                                entry.insert(plugin);
+                            }
+                            std::collections::btree_map::Entry::Occupied(entry) => {
+                                self.errors.push(DiscoveryError {
+                                    path: plugin.root.clone(),
+                                    message: format!(
+                                        "duplicate plugin ID {} across plugin roots",
+                                        entry.key()
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+                Err(error) => self.errors.push(DiscoveryError {
+                    path: root.clone(),
+                    message: error.to_string(),
+                }),
+            }
+        }
+        Ok(())
+    }
+
+    pub fn plugins(&self) -> impl Iterator<Item = &InstalledPlugin> {
+        self.plugins.values()
+    }
+
+    pub fn discovery_errors(&self) -> &[DiscoveryError] {
+        &self.errors
+    }
+
+    pub fn settings(&self, plugin_id: &str) -> Option<&PluginSettings> {
+        self.state.plugins.get(plugin_id)
+    }
+
+    /// Record an author's explicit permission review. Passing an empty list
+    /// can enable a plugin that requests no capabilities. All requested
+    /// capabilities are otherwise denied unless selected here.
+    pub fn review_permissions(
+        &mut self,
+        plugin_id: &str,
+        approved: &BTreeSet<PermissionRequest>,
+        trusted_unsandboxed: bool,
+    ) -> Result<(), PluginError> {
+        let plugin = self.plugin(plugin_id)?;
+        let declared_permissions = plugin.manifest.permissions.clone();
+        let reviewed_manifest_fingerprint = plugin.manifest_fingerprint.clone();
+        if approved
+            .iter()
+            .any(|permission| !declared_permissions.contains(permission))
+        {
+            return Err(PluginError::Permission(
+                "permission review contains an undeclared capability".into(),
+            ));
+        }
+        self.update_state(|state| {
+            let settings = state.plugins.entry(plugin_id.into()).or_default();
+            settings.grants = approved.clone();
+            settings.trusted_unsandboxed = trusted_unsandboxed;
+            settings.reviewed_manifest_fingerprint = reviewed_manifest_fingerprint;
+            settings.enabled = true;
+        })
+    }
+
+    pub fn disable(&mut self, plugin_id: &str) -> Result<(), PluginError> {
+        if !self.state.plugins.contains_key(plugin_id) {
+            return Err(PluginError::Manifest(format!(
+                "unknown plugin '{plugin_id}'"
+            )));
+        }
+        self.update_state(|state| {
+            if let Some(settings) = state.plugins.get_mut(plugin_id) {
+                settings.enabled = false;
+            }
+        })
+    }
+
+    pub fn set_configuration(
+        &mut self,
+        plugin_id: &str,
+        configuration: serde_json::Value,
+    ) -> Result<(), PluginError> {
+        self.plugin(plugin_id)?;
+        self.update_state(|state| {
+            state
+                .plugins
+                .entry(plugin_id.into())
+                .or_default()
+                .configuration = configuration;
+        })
+    }
+
+    pub fn invoke(
+        &self,
+        plugin_id: &str,
+        command_id: &str,
+        context_name: &str,
+        invocation: &PluginInvocation,
+        config: RunnerConfig,
+        cancellation: &CancellationToken,
+    ) -> Result<PluginExecution, PluginError> {
+        let plugin = self.plugin(plugin_id)?;
+        let command = validate_invocation(plugin, &self.state, command_id, context_name)?;
+        if invocation.command_id != command_id || invocation.api_version != HOST_API_VERSION {
+            return Err(PluginError::Protocol(
+                "invocation identity or API version does not match the selected command".into(),
+            ));
+        }
+        validate_parameters(command, &invocation.parameters)?;
+        let data_dir = self.plugin_data_root.join(plugin_id);
+        let settings = self
+            .state
+            .plugins
+            .get(plugin_id)
+            .ok_or_else(|| PluginError::Permission("plugin has not been reviewed".into()))?;
+        let mut execution = run_plugin(
+            plugin,
+            settings,
+            invocation,
+            &data_dir,
+            config,
+            cancellation,
+        )?;
+        execution.response = validate_response(
+            plugin,
+            &self.state,
+            command,
+            context_name,
+            invocation,
+            execution.response,
+        )?;
+        Ok(execution)
+    }
+
+    fn plugin(&self, plugin_id: &str) -> Result<&InstalledPlugin, PluginError> {
+        self.plugins
+            .get(plugin_id)
+            .ok_or_else(|| PluginError::Manifest(format!("plugin '{plugin_id}' is not installed")))
+    }
+
+    fn update_state(&mut self, update: impl FnOnce(&mut PluginState)) -> Result<(), PluginError> {
+        let mut candidate = self.state.clone();
+        update(&mut candidate);
+        save_state(&self.state_path, &candidate)?;
+        self.state = candidate;
+        Ok(())
+    }
 }
 
 pub fn load_manifest(plugin_root: &Path) -> Result<InstalledPlugin, PluginError> {
@@ -715,6 +934,7 @@ pub fn run_plugin(
         return Err(PluginError::Protocol("request exceeds size limit".into()));
     }
     fs::create_dir_all(plugin_data_dir)?;
+    reject_symlink_path(plugin_data_dir, "plugin data")?;
     let sandboxed = config.isolation == IsolationMode::Required;
     let mut command = build_command(plugin, plugin_data_dir, config.isolation)?;
     command
@@ -868,13 +1088,20 @@ impl CancellationToken {
 }
 
 pub fn save_state(path: &Path, state: &PluginState) -> Result<(), PluginError> {
+    if state.version != 1 {
+        return Err(PluginError::State(format!(
+            "cannot save unsupported plugin-state version {}",
+            state.version
+        )));
+    }
+    reject_symlink_path(path, "plugin state")?;
     let parent = path
         .parent()
         .ok_or_else(|| PluginError::State("state path has no parent".into()))?;
     fs::create_dir_all(parent)?;
     let text =
         toml::to_string_pretty(state).map_err(|error| PluginError::State(error.to_string()))?;
-    let temporary = parent.join(format!(".plugins-{}.tmp", std::process::id()));
+    let temporary = parent.join(format!(".plugins-{}.tmp", uuid::Uuid::new_v4()));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     let mut file = options.open(&temporary)?;
@@ -894,6 +1121,7 @@ pub fn save_state(path: &Path, state: &PluginState) -> Result<(), PluginError> {
 }
 
 pub fn load_state(path: &Path) -> Result<PluginState, PluginError> {
+    reject_symlink_path(path, "plugin state")?;
     let text = fs::read_to_string(path)?;
     let state: PluginState =
         toml::from_str(&text).map_err(|error| PluginError::State(error.to_string()))?;
@@ -904,6 +1132,17 @@ pub fn load_state(path: &Path) -> Result<PluginState, PluginError> {
         )));
     }
     Ok(state)
+}
+
+fn reject_symlink_path(path: &Path, label: &str) -> Result<(), PluginError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => Err(PluginError::State(format!(
+            "{label} path may not be a symbolic link"
+        ))),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn build_command(
@@ -1483,5 +1722,134 @@ reason = "Insert author-approved generated text"
             &CancellationToken::default(),
         );
         assert!(matches!(result, Err(PluginError::Permission(_))));
+    }
+
+    #[test]
+    fn host_lifecycle_requires_review_persists_configuration_and_disables_commands() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugins_root = temp.path().join("plugins");
+        let plugin = synthetic_plugin(
+            &plugins_root,
+            "import json\nprint(json.dumps({'api_version':1,'status':'ok','proposals':[]}))\n",
+        );
+        let plugin_id = plugin.manifest.plugin.id.clone();
+        let command_id = plugin.manifest.commands[0].id.clone();
+        let host_state_path = temp.path().join("config/plugins.toml");
+        let host_data_path = temp.path().join("plugin-data");
+        let mut host = PluginHost::open(
+            vec![plugins_root.clone()],
+            host_state_path.clone(),
+            host_data_path.clone(),
+        )
+        .unwrap();
+        assert_eq!(host.plugins().count(), 1);
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "host-test".into(),
+            command_id: command_id.clone(),
+            parameters: serde_json::json!({}),
+            context: ScopedContext::default(),
+        };
+        assert!(matches!(
+            host.invoke(
+                &plugin_id,
+                &command_id,
+                "manuscript",
+                &invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            ),
+            Err(PluginError::Permission(_))
+        ));
+        host.review_permissions(
+            &plugin_id,
+            &plugin.manifest.permissions.iter().cloned().collect(),
+            true,
+        )
+        .unwrap();
+        host.set_configuration(&plugin_id, serde_json::json!({"locale":"en-GB"}))
+            .unwrap();
+        let execution = host
+            .invoke(
+                &plugin_id,
+                &command_id,
+                "manuscript",
+                &invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            )
+            .unwrap();
+        assert_eq!(execution.response.status, PluginResponseStatus::Ok);
+        host.disable(&plugin_id).unwrap();
+        assert!(matches!(
+            host.invoke(
+                &plugin_id,
+                &command_id,
+                "manuscript",
+                &invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            ),
+            Err(PluginError::Permission(_))
+        ));
+        drop(host);
+        let reopened =
+            PluginHost::open(vec![plugins_root], host_state_path, host_data_path).unwrap();
+        assert!(!reopened.settings(&plugin_id).unwrap().enabled);
+        assert_eq!(
+            reopened.settings(&plugin_id).unwrap().configuration["locale"],
+            "en-GB"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn plugin_state_and_data_paths_reject_symbolic_links() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("author-owned.toml");
+        fs::write(&target, "version = 1\n").unwrap();
+        let state_link = temp.path().join("plugins.toml");
+        std::os::unix::fs::symlink(&target, &state_link).unwrap();
+        assert!(matches!(
+            PluginHost::open(Vec::new(), state_link, temp.path().join("plugin-data"),),
+            Err(PluginError::State(_))
+        ));
+        assert_eq!(fs::read_to_string(target).unwrap(), "version = 1\n");
+
+        let data_target = temp.path().join("outside-data");
+        fs::create_dir(&data_target).unwrap();
+        let data_link = temp.path().join("plugin-data-link");
+        std::os::unix::fs::symlink(&data_target, &data_link).unwrap();
+        let plugin = synthetic_plugin(temp.path(), "pass\n");
+        assert!(matches!(
+            run_plugin(
+                &plugin,
+                &trusted_settings(&plugin),
+                &PluginInvocation {
+                    api_version: HOST_API_VERSION,
+                    invocation_id: "symlink-test".into(),
+                    command_id: "insert-text".into(),
+                    parameters: serde_json::json!({}),
+                    context: ScopedContext::default(),
+                },
+                &data_link,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            ),
+            Err(PluginError::State(_))
+        ));
+        assert_eq!(fs::read_dir(data_target).unwrap().count(), 0);
     }
 }

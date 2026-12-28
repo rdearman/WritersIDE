@@ -92,9 +92,10 @@ No competing AI-specific project mutation or host protocol is permitted.
 ## Current implementation boundary
 
 The `story-plugin-host` crate currently implements manifest discovery and
-validation, persisted host settings, process execution limits, permission
-checks, parameter validation and typed proposal validation. Terminal plugin
-management, dynamic menu/palette and keybinding registration, author approval
-dialogues, canonical proposal application/Undo/Redo, configuration UI, and
-end-to-end terminal restoration tests remain outstanding. Those are mandatory
-B67 work, not optional follow-up.
+validation, a lifecycle manager API for review/enable/disable/configuration,
+persisted host settings, process execution limits, permission checks,
+parameter validation and typed project/buffer-revision-bound proposal
+validation. Terminal plugin management, dynamic menu/palette and keybinding
+registration, author approval dialogues, canonical proposal application and
+Undo/Redo, configuration UI, and end-to-end terminal restoration tests remain
+outstanding. Those are mandatory B67 work, not optional follow-up.

@@ -33,7 +33,7 @@ cannot receive a database path through the contract. Unsandboxed operation is
 rejected unless the persisted plugin setting records author trust. Public
 contract and current limitations are in `docs/plugin-api-v1.md`.
 
-Focused results: `cargo test --offline -p story-plugin-host` 13/13; strict
+Focused results: `cargo test --locked -p story-plugin-host` 15/15; strict
 Clippy for that crate passes. `--locked` initially correctly rejected the new
 workspace lockfile entry; offline Cargo updated `Cargo.lock` using cached
 dependencies. This is a host-library milestone, not an integrated WIDE plugin
@@ -42,8 +42,10 @@ registration, manifest-defined shortcut registration, scoped project context
 broker, proposal-to-service transaction adapter or plugin PTY journeys yet.
 No plugin can currently change a project through this crate, and the crate
 does not itself provide Undo/Redo. Linux sandbox execution also remains
-unverified in this environment; the unit process tests explicitly use the
-trusted unsandboxed path. Do not call B67 complete or human accepted.
+unavailable in this environment: a direct `/usr/bin/bwrap --unshare-all ...`
+probe failed with `loopback: Failed to create NETLINK_ROUTE socket: Operation
+not permitted`. The runner fails closed; unit process tests explicitly use
+the trusted unsandboxed path. Do not call B67 complete or human accepted.
 
 Next B67 work: wire the host into terminal command/menu/palette routing and
 configuration; then add an application-service adapter that revalidates
