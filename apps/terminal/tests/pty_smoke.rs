@@ -159,6 +159,11 @@ contexts = ["manuscript"]
 requires = ["scene.read"]
 
 [[commands]]
+id = "read-outline"
+label = "Read Outline"
+requires = ["outline.read"]
+
+[[commands]]
 id = "replace-selection"
 label = "Replace Selection"
 contexts = ["manuscript"]
@@ -190,6 +195,11 @@ scope = "active_scene"
 reason = "Read current Scene planning metadata without manuscript prose"
 
 [[permissions]]
+capability = "outline.read"
+scope = "current_project"
+reason = "Read structural outline metadata without manuscript prose"
+
+[[permissions]]
 capability = "manuscript.replace"
 scope = "active_selection"
 reason = "Replace only the selected text after author review"
@@ -219,6 +229,11 @@ def handle(request):
         scene = context["values"]["scene"]["scene"]
         buffer_id = str(context.get("buffer_id") or "none")
         return {"message": "SCENE:" + scene["title"] + ":" + scene["synopsis"] + ":BUFFER:" + buffer_id}
+    if command_id == "read-outline":
+        items = context["values"]["outline"]["items"]
+        titles = ",".join(item["title"] for item in items)
+        buffer_id = str(context.get("buffer_id") or "none")
+        return {"message": "OUTLINE:" + titles + ":BUFFER:" + buffer_id}
     if command_id == "replace-selection":
         proposal = {
             "type": "replace_text",
@@ -283,6 +298,11 @@ if __name__ == "__main__":
         scope: "active_scene".into(),
         reason: "Read current Scene planning metadata without manuscript prose".into(),
     };
+    let outline_permission = PermissionRequest {
+        capability: "outline.read".into(),
+        scope: "current_project".into(),
+        reason: "Read structural outline metadata without manuscript prose".into(),
+    };
     host.review_permissions(
         "example.insert",
         &BTreeSet::from([
@@ -292,6 +312,7 @@ if __name__ == "__main__":
             relationship_permission,
             replace_permission,
             scene_permission,
+            outline_permission,
         ]),
         true,
     )

@@ -104,8 +104,7 @@ aliases, dossier text, role/status and primary plotline ID). It does not include
 manuscript buffers, scene prose, relationships or custom metadata. The host
 rejects a cast payload above 192 KiB before invocation. This enables scoped
 cast inspection such as duplicate-name detection; it does not grant any create,
-update, association or manuscript capability. Other project reads remain
-unsupported.
+update, association or manuscript capability.
 
 `character.relationship.read/current_project` is a separate opt-in capability
 for sparse directed relationship records. It returns only relationships that
@@ -119,6 +118,17 @@ focused Scene's core planning record, structural placement, word count and
 character/plotline/event associations. It does not include manuscript prose,
 custom metadata or a buffer ID. WIDE refuses invocation without an active
 Scene and caps the serialized payload at 192 KiB.
+
+`outline.read/current_project` is a separate permission for the active
+project's structural outline. `context.values.outline` has schema version 1
+and a flat `items` array. Each item has a stable WIDE identity, type, parent
+identity and sibling position; structural items include title, synopsis and
+planned words, while Scene items include planning fields and actual/planned
+word counts. Items are not a rendered row sequence: plugins reconstruct the
+hierarchy from parent references and order siblings by position. The payload
+excludes manuscript prose, buffer identities, custom metadata and archived
+items, and is capped at 192 KiB. The invocation also captures project ID and
+revision. This capability is read-only and does not authorize proposals.
 
 Set `terminal_access = true` only for a command that must use the controlling
 terminal (for example, a Python curses application). WIDE temporarily restores

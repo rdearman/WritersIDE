@@ -1987,6 +1987,16 @@ def main():
                     "the separately granted active-scene read did not return planning metadata without a buffer identity; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Read Outline")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"OUTLINE:Chapter,Opening:BUFFER:none",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the separately granted current-project outline read did not return stable structural items without a buffer identity; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("plugin insertion did not save through the normal project save")
@@ -2003,7 +2013,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("WIDE did not exit normally after applying the plugin proposal")
-            print("PTY plugin insertion passed: active-buffer scope, preview, apply, save and exit.")
+            print("PTY plugin workflow passed: manuscript proposal, scoped character/relationship/scene/outline reads, save and exit.")
             return
         if clipboard_tmux_only:
             dismiss_startup_welcome_if_present()

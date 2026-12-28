@@ -30431,6 +30431,7 @@ impl AppState {
                                 | "character.read"
                                 | "character.relationship.read"
                                 | "scene.read"
+                                | "outline.read"
                         )
                     });
                     let approved = choice.requires.iter().all(|capability| {
@@ -30441,6 +30442,7 @@ impl AppState {
                             "character.read" => "current_project",
                             "character.relationship.read" => "current_project",
                             "scene.read" => "active_scene",
+                            "outline.read" => "current_project",
                             _ => return false,
                         };
                         plugin.manifest.permissions.iter().any(|permission| {
@@ -51364,6 +51366,7 @@ fn capture_plugin_buffer(
                 | "character.read"
                 | "character.relationship.read"
                 | "scene.read"
+                | "outline.read"
         )
     }) {
         return Err("plugin requested a capability not yet supported by the WIDE host".into());
@@ -51508,6 +51511,7 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
             "character.read" => "current-project character read",
             "character.relationship.read" => "current-project directional relationship read",
             "scene.read" => "active-scene metadata read",
+            "outline.read" => "current-project outline and planning metadata read",
             _ => capability.as_str(),
         })
         .collect::<Vec<_>>()
@@ -51625,6 +51629,85 @@ fn invoke_external_plugin(
         invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
         invocation.context.scene_id = Some(scene_id.to_string());
         invocation.context.values.insert("scene".into(), scene);
+    }
+    if request
+        .requires
+        .iter()
+        .any(|capability| capability == "outline.read")
+    {
+        let project = state.app.get_project()?;
+        let (cache_instance, cache_revision) = state.app.cache_revision();
+        let mut items = state
+            .app
+            .list_structural_nodes()?
+            .into_iter()
+            .map(|node| {
+                let parent = if let Some(parent_scene_id) = node.parent_scene_id {
+                    serde_json::json!({"type": "scene", "id": parent_scene_id.to_string()})
+                } else if let Some(parent_id) = node.parent_id {
+                    serde_json::json!({"type": "structural", "id": parent_id.to_string()})
+                } else {
+                    serde_json::json!({"type": "book", "id": project.id.to_string()})
+                };
+                serde_json::json!({
+                    "type": "structural",
+                    "id": node.id.to_string(),
+                    "kind": node.kind,
+                    "title": node.title,
+                    "synopsis": node.synopsis,
+                    "parent": parent,
+                    "position": node.position,
+                    "planned_words": node.target_words,
+                })
+            })
+            .collect::<Vec<_>>();
+        items.extend(state.app.list_scenes(false)?.into_iter().map(|record| {
+            let parent = if let Some(parent_scene_id) = record.parent_scene_id {
+                serde_json::json!({"type": "scene", "id": parent_scene_id.to_string()})
+            } else if let Some(parent_id) = record.chapter_id {
+                serde_json::json!({"type": "structural", "id": parent_id.to_string()})
+            } else {
+                serde_json::json!({"type": "book", "id": project.id.to_string()})
+            };
+            serde_json::json!({
+                "type": "scene",
+                "id": record.scene.id.to_string(),
+                "title": record.scene.title,
+                "synopsis": record.scene.synopsis,
+                "status": record.scene.status,
+                "purpose": record.scene.purpose,
+                "goal": record.scene.goal,
+                "outcome": record.scene.outcome,
+                "planned_words": record.scene.target_words,
+                "actual_words": record.actual_words,
+                "pov_character_id": record.scene.pov_character.map(|id| id.to_string()),
+                "start_location_id": record.scene.start_location.map(|id| id.to_string()),
+                "end_location_id": record.scene.end_location.map(|id| id.to_string()),
+                "parent": parent,
+                "position": record.position,
+            })
+        }));
+        items.sort_by(|left, right| {
+            let key = |item: &serde_json::Value| {
+                (
+                    item["parent"]["type"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    item["parent"]["id"].as_str().unwrap_or_default().to_owned(),
+                    item["position"].as_u64().unwrap_or_default(),
+                    item["id"].as_str().unwrap_or_default().to_owned(),
+                )
+            };
+            key(left).cmp(&key(right))
+        });
+        let outline = serde_json::json!({"schema_version": 1, "items": items});
+        if serde_json::to_vec(&outline)?.len() > 192 * 1024 {
+            return Err("the authorised outline context exceeds the 192 KiB plugin limit".into());
+        }
+        invocation.context.project_id = Some(project.id.to_string());
+        invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
+        invocation.context.values.insert("outline".into(), outline);
     }
     let isolation = if trusted_unsandboxed {
         IsolationMode::TrustedUnsandboxed
@@ -86956,6 +87039,14 @@ mod tests {
         let prompt = plugin_permission_review_message(&choice);
         assert!(prompt.contains("current-project character read"));
         assert!(!prompt.contains("active-buffer"));
+        let outline_choice = PluginCommandChoice {
+            requires: vec!["outline.read".into()],
+            ..choice
+        };
+        assert!(
+            plugin_permission_review_message(&outline_choice)
+                .contains("current-project outline and planning metadata read")
+        );
     }
 
     #[test]

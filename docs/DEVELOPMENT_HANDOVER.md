@@ -11737,3 +11737,20 @@ assertion defects, not reproduced product failures. This does not establish UI
 cancellation, permission revocation, missing runtime, interactive-terminal
 process failure, or OS sandbox enforcement. Human acceptance is pending; no T4
 was run. Focused formatting and strict Clippy checks pass.
+
+## B67 current-project outline read checkpoint — 28 December 2026
+
+Added the separately granted `outline.read/current_project` scope. It exposes
+active structural records and Scenes as a flat schema-versioned set of stable
+IDs, parent identities, sibling positions and planning fields through
+`WriterApp` services. It does not serialize manuscript prose, editor buffer
+identity, custom metadata or archived entries; oversized payloads fail before
+plugin execution. A production PTY uses the SDK-backed synthetic plugin to
+read the Chapter and Scene from the Plugins menu and confirms that this
+project-only read has no buffer identity. Focused terminal PTY passed 1/1
+(29.09 s), including existing insertion/replacement and other scoped reads.
+The plugin permission-description unit test also passed 1/1 (the first command
+used `--exact` without the module prefix and matched zero tests; that run is
+not counted). `cargo fmt --all`, strict Clippy for terminal/plugin host, and
+scoped diff checks pass. B67 is still partial and human acceptance remains
+open.
