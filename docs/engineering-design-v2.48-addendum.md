@@ -123,6 +123,21 @@ The author-owned plugin directory remains unchanged and
 unstaged. This checkpoint is not a stable release qualification or B67
 completion claim.
 
+## Grant revocation increment — 28 December 2026
+
+The host now exposes an atomic persisted revocation operation that clears all
+capability grants, clears trusted-unsandboxed consent, invalidates the
+reviewed-manifest fingerprint, and disables the selected plugin. Plugin
+Manager's `V` key invokes that operation. It does not remove plugin files,
+configuration, or private plugin data. Host and terminal tests confirm that
+invocation is denied after revocation and that the state remains revoked after
+reopening. Commit `f14f2892f0ed81d48f42ba7a0f9fae350a5cace8` contains the
+implementation; `ef17773d6eec1d57815f69994fd64b4ef735e038` records exact
+verification commands and results. GitHub comments on #82 and #123 could not
+be posted because the API connection failed. The larger B67 mutation, Undo /
+Redo, sandbox, failure-lifecycle, B60 broker and human acceptance requirements
+remain open.
+
 ## Exact-selection replacement increment — 28 December 2026
 
 `manuscript.replace` uses the `active_selection` scope and must be paired with
