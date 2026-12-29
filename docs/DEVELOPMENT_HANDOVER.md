@@ -42,6 +42,19 @@ projection assertions; `git diff --check` passed for the SDK files. No host,
 database, private plugin, or author-owned project files changed in this
 increment.
 
+## B67 external outline-read production journey — 29 December 2026
+
+The Linux production PTY `production_pty_runs_external_plugin_and_restores_authoring_terminal`
+now uses the vendored Python SDK to read separately granted synthetic
+`outline.read/current_project` and `plotline.read/current_project` context.
+It verifies a Book-level Scene's stable identity, title, synopsis, parent and
+position reach the external process, then confirms controlling-terminal use,
+WIDE restoration and non-destructive plugin removal. The production PTY
+passed 1/1 in 13.38 seconds. Python SDK tests pass 18/18. The SDK and host
+remain separate processes and the plugin receives no database path. No T4 or
+human acceptance is claimed; cross-platform sandbox verification and the
+remaining B67/B60 register items remain open.
+
 ## Ranperen mixed scene-cast preservation — 29 December 2026
 
 The shared Ranperen mapper previously skipped every name in a participant

@@ -16,6 +16,14 @@ fn production_pty_runs_external_plugin_and_restores_authoring_terminal() {
     let project = root.path().join("Plugin PTY Project");
     let mut app = story_app::WriterApp::create_project(&project, "Plugin PTY Project").unwrap();
     let plotline_id = app.create_plotline("Synthetic Crown Plot").unwrap();
+    let scene_id = app
+        .create_scenes_batch_at_outline_parent(
+            Some((story_storage::OutlineParent::Book, 0)),
+            &["Arrival".to_owned()],
+        )
+        .unwrap()[0];
+    app.update_scene_synopses(&[scene_id], "A guest reaches the station.")
+        .unwrap();
     drop(app);
     fs::create_dir_all(&home).unwrap();
     let plugin_root = project.join(".writers-ide/plugins/example-pty");
@@ -34,18 +42,23 @@ entrypoint = "main.py"
 id = "write-marker"
 label = "Write a marker"
 terminal_access = true
-requires = ["plotline.read"]
+requires = ["plotline.read", "outline.read"]
 
 [[permissions]]
 capability = "plotline.read"
 scope = "current_project"
 reason = "Resolve a Character's existing primary plotline"
+
+[[permissions]]
+capability = "outline.read"
+scope = "current_project"
+reason = "Summarise the author's active project outline"
 "#,
     )
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        "import json, os, pathlib, sys\nfrom wide_plugin_api import parse_request, project_plotlines, response\nrequest = parse_request(sys.stdin.readline())\ndata = pathlib.Path(os.environ['WIDE_PLUGIN_DATA_DIR'])\n(data / 'ran.txt').write_text(request['command_id'], encoding='utf-8')\n(data / 'plotlines.json').write_text(json.dumps(project_plotlines(request)), encoding='utf-8')\nwith open('/dev/tty', 'w', encoding='utf-8') as terminal:\n    terminal.write('PLUGIN-INTERACTIVE-TTY\\n')\n    terminal.flush()\nprint(json.dumps(response(message='PLUGIN-PTY-COMPLETED')))\n",
+        "import json, os, pathlib, sys\nfrom wide_plugin_api import parse_request, project_outline, project_plotlines, response\nrequest = parse_request(sys.stdin.readline())\ndata = pathlib.Path(os.environ['WIDE_PLUGIN_DATA_DIR'])\n(data / 'ran.txt').write_text(request['command_id'], encoding='utf-8')\n(data / 'plotlines.json').write_text(json.dumps(project_plotlines(request)), encoding='utf-8')\n(data / 'outline.json').write_text(json.dumps(project_outline(request)), encoding='utf-8')\nwith open('/dev/tty', 'w', encoding='utf-8') as terminal:\n    terminal.write('PLUGIN-INTERACTIVE-TTY\\n')\n    terminal.flush()\nprint(json.dumps(response(message='PLUGIN-PTY-COMPLETED')))\n",
     )
     .unwrap();
     fs::copy(
@@ -64,11 +77,18 @@ reason = "Resolve a Character's existing primary plotline"
     .unwrap();
     host.review_permissions(
         "example.pty",
-        &[PermissionRequest {
-            capability: "plotline.read".into(),
-            scope: "current_project".into(),
-            reason: "Resolve a Character's existing primary plotline".into(),
-        }]
+        &[
+            PermissionRequest {
+                capability: "plotline.read".into(),
+                scope: "current_project".into(),
+                reason: "Resolve a Character's existing primary plotline".into(),
+            },
+            PermissionRequest {
+                capability: "outline.read".into(),
+                scope: "current_project".into(),
+                reason: "Summarise the author's active project outline".into(),
+            },
+        ]
         .into_iter()
         .collect::<BTreeSet<_>>(),
         true,
@@ -105,6 +125,18 @@ reason = "Resolve a Character's existing primary plotline"
     assert_eq!(plotline_context[0]["id"], plotline_id.to_string());
     assert_eq!(plotline_context[0]["name"], "Synthetic Crown Plot");
     assert_eq!(plotline_context[0]["scene_count"], 0);
+    let outline_context: serde_json::Value =
+        serde_json::from_slice(&fs::read(plugin_data.join("example.pty/outline.json")).unwrap())
+            .unwrap();
+    assert_eq!(outline_context.as_array().unwrap().len(), 1);
+    assert_eq!(outline_context[0]["id"], scene_id.to_string());
+    assert_eq!(outline_context[0]["title"], "Arrival");
+    assert_eq!(
+        outline_context[0]["synopsis"],
+        "A guest reaches the station."
+    );
+    assert_eq!(outline_context[0]["parent"]["type"], "book");
+    assert_eq!(outline_context[0]["position"], 0);
     let host = PluginHost::open(
         vec![project.join(".writers-ide/plugins")],
         plugin_config,

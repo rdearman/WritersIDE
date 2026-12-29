@@ -59,6 +59,16 @@ The SDK suite passes 18/18, including malformed-field cases and preservation
 of valid synopsis/word-count values. This protects the versioned scoped-read
 contract; it does not authorize access, change the host grant or close B67.
 
+**B67 external Outline read through API v1 — 29 December 2026:** the
+production external-plugin PTY now grants both `outline.read/current_project`
+and `plotline.read/current_project`, invokes the copied Python SDK through the
+real Plugins menu, and verifies that the executable receives a synthetic
+Book-level Scene's stable identity, synopsis and position plus the plotline
+catalogue. It also checks interactive terminal output, WIDE terminal
+restoration and non-destructive plugin removal. Production PTY passes 1/1
+(13.38 s); SDK passes 18/18. This is a read-contract integration check, not
+human acceptance or broad sandbox qualification.
+
 **B60/B67 dependency:** retained optional AI authoring capabilities use the
 B67 plugin boundary and existing `story-ollama` provider service. The current
 broker is restricted to localhost and stores no endpoint or credential in
