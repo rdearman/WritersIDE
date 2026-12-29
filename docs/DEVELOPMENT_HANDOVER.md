@@ -13353,7 +13353,8 @@ with an explanation instead of copying an ambiguous style.
 Focused terminal unit test
 `format_only_clipboard_applies_combined_style_with_one_undo` passes 1/1 and
 checks combined Bold+Italic transfer, semantic result, ordinary clipboard
-independence and exact single-step Undo restoration. Production PTY
+independence, removal of existing Bold and exact single-step Undo restoration
+for both formatting operations. Production PTY
 `formatting_only_clipboard_is_available_in_the_format_menu_in_a_real_pty`
 passes 1/1, using the flat Format menu, saving and reopening to verify the
 semantic markup. Continuous-view selection support and paste over mixed

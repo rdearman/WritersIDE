@@ -112391,7 +112391,7 @@ reason = "Read the selected passage to count its words"
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
-        let original = "**_source_** and destination";
+        let original = "**_source_** and destination and **bold text**";
         app.save_scene_text(scene, Some(&hash), original).unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
@@ -112418,22 +112418,33 @@ reason = "Read the selected passage to count its words"
         state.paste_formatting().unwrap();
         assert_eq!(
             state.editor.join("\n"),
-            "**_source_** and ***destination***"
+            "**_source_** and ***destination*** and **bold text**"
         );
+        let combined = state.editor.join("\n");
         let styled = inline_format_state_for_range(
-            &state.editor.join("\n"),
-            "**_source_** and ***destination***"
-                .find("destination")
-                .unwrap()
-                .."**_source_** and ***destination***"
-                    .find("destination")
-                    .unwrap()
-                    + "destination".len(),
+            &combined,
+            combined.find("destination").unwrap()
+                ..combined.find("destination").unwrap() + "destination".len(),
         )
         .unwrap();
         assert!(styled.bold && styled.italic);
         assert_eq!(state.clipboard, "ordinary manuscript clipboard");
 
+        state.undo_edit();
+        assert_eq!(state.editor.join("\n"), original);
+
+        let plain_start = original.find("and").unwrap();
+        state.editor_selection = Some(editor_position_from_byte(original, plain_start).unwrap());
+        state.cursor = editor_position_from_byte(original, plain_start + 3).unwrap();
+        state.copy_formatting().unwrap();
+        let bold_start = original.find("bold text").unwrap();
+        state.editor_selection = Some(editor_position_from_byte(original, bold_start).unwrap());
+        state.cursor = editor_position_from_byte(original, bold_start + "bold text".len()).unwrap();
+        state.paste_formatting().unwrap();
+        assert_eq!(
+            state.editor.join("\n"),
+            "**_source_** and destination and bold text"
+        );
         state.undo_edit();
         assert_eq!(state.editor.join("\n"), original);
     }
