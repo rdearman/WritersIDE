@@ -3780,6 +3780,25 @@ def main():
                         "timeline result did not open its corresponding manuscript scene; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
+                # Keep the authoring view and Timeline in independent panes.
+                # Opening the later timeline row should target the manuscript
+                # pane and leave the chronology workspace visible.
+                os.write(master, b"\x1cv")  # Ctrl+\, V: split side-by-side.
+                if not wait_for_screen_fragments((b"Split side-by-side",), menu_start, timeout=3.0):
+                    raise AssertionError("could not split the manuscript pane for Timeline review")
+                os.write(master, b"\x1c\t")  # Focus the new pane.
+                os.write(master, b"\x1b[19~")  # F8: Timeline.
+                if not wait_for_screen_fragments((b"Timeline",), menu_start, timeout=3.0):
+                    raise AssertionError("F8 did not open Timeline in the new pane")
+                os.write(master, b"\x1b[B")  # Move from Earlier to Later chronologically.
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"LATER-SCENE-PROSE", b"Timeline"), menu_start, timeout=4.0
+                ):
+                    raise AssertionError(
+                        "Timeline navigation replaced the Timeline pane or missed the manuscript scene; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 if not request_saved_quit():
                     raise AssertionError("plotline timeline workflow did not quit cleanly")
                 quit_deadline = time.monotonic() + 5.0

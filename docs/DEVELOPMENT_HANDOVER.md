@@ -11,6 +11,17 @@ time no longer become an ambiguous result. Verification passed:
 (1/1, 7.34 s). Human acceptance remains pending. No full T4 or UAT package was
 run for this increment.
 
+## B24 linked-pane Timeline navigation
+
+Timeline now initializes its selection from the current Scene or to its first
+item instead of inheriting an unrelated Outliner/Analysis index. Enter opens
+the selected Scene in an existing manuscript pane when one is available,
+leaving Timeline visible; the prior manuscript buffer remains loaded and dirty
+when it had unsaved edits. Focused state test and the production PTY journey
+passed after this correction. The PTY initially exposed the stale-index defect
+(`8 of 3`); the test now verifies the two-pane path. Human acceptance remains
+pending.
+
 ## Recent B30 continuous-view formatting increment
 
 Inline and Block Quote formatting commands now recognize selections spanning

@@ -27907,6 +27907,31 @@ impl AppState {
         }
         Ok(())
     }
+    fn open_scene_from_timeline(&mut self, id: SceneId) -> Result<(), Box<dyn std::error::Error>> {
+        let timeline_pane = self.pane_states.focused_id();
+        let editor_pane = self
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| {
+                pane.pane_id != timeline_pane
+                    && pane.workspace == Workspace::Editor
+                    && pane_is_authoring_view(pane)
+            })
+            .map(|pane| pane.pane_id);
+        if let Some(editor_pane) = editor_pane {
+            if !self.focus_manual_pane(editor_pane) {
+                return Err("the manuscript pane is no longer available".into());
+            }
+            self.open_scene(id)?;
+            self.message = format!(
+                "Opened {} in the manuscript pane · Timeline remains open",
+                self.app.get_scene(id)?.scene.title
+            );
+            return Ok(());
+        }
+        self.open_scene(id)
+    }
     fn start_scene_open_picker(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let scenes = self
             .app
@@ -38677,6 +38702,17 @@ impl AppState {
             if let Some(index) = contextual_row {
                 self.selected = index;
             }
+        }
+        if workspace == Workspace::Timeline {
+            let items = timeline_items(&self.app);
+            self.selected = scene
+                .and_then(|scene_id| {
+                    items.iter().position(
+                        |item| matches!(item, TimelineItem::Scene(row) if row.scene.id == scene_id),
+                    )
+                })
+                .unwrap_or(0)
+                .min(items.len().saturating_sub(1));
         }
         let focused_id = self.pane_states.focused_id();
         let title = workspace.title().to_owned();
@@ -84975,10 +85011,15 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         },
         KeyCode::Enter if s.workspace == Workspace::Timeline => {
             let timeline = timeline_items(&s.app);
-            let item = timeline
-                .get(s.selected)
-                .cloned()
-                .ok_or("timeline selection is out of range")?;
+            let selected = s
+                .focused_registered_pane()
+                .map_or(s.selected, |pane| pane.selected);
+            let item = timeline.get(selected).cloned().ok_or_else(|| {
+                format!(
+                    "timeline selection is out of range ({selected} of {})",
+                    timeline.len()
+                )
+            })?;
             match item {
                 TimelineItem::Scene(scene) => {
                     s.selected = s
@@ -84986,7 +85027,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         .iter()
                         .position(|row| row.0 == scene.scene.id)
                         .ok_or("timeline scene no longer exists")?;
-                    s.open_selected()?;
+                    s.open_scene_from_timeline(scene.scene.id)?;
                 }
                 TimelineItem::Event(event) => {
                     let event_index = s
@@ -124084,6 +124125,72 @@ reason = "Resolve the selected Character's primary plotline"
             .map(|row| analytics_result_scene_id(&app, row).unwrap().unwrap())
             .collect::<std::collections::HashSet<_>>();
         assert_eq!(resolved, [first, second].into_iter().collect());
+    }
+
+    #[test]
+    fn timeline_navigation_uses_manuscript_pane_and_keeps_unsaved_buffer_and_timeline() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let current = app.create_scene(chapter, "Current", 0).unwrap();
+        let destination = app.create_scene(chapter, "Destination", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(current).unwrap();
+        let current_key = format!("scene:{current}");
+        let current_buffer = state.editor.get_buffer_mut(&current_key).unwrap();
+        current_buffer.replace_lines(vec!["Uncommitted author prose".into()]);
+        current_buffer.dirty = true;
+
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let timeline_pane = state
+            .pane_states
+            .panes
+            .iter()
+            .find(|pane| pane.pane_id != state.pane_states.focused_id())
+            .map(|pane| pane.pane_id)
+            .unwrap();
+        assert!(state.focus_manual_pane(timeline_pane));
+        state
+            .switch_view_in_focused_window(Workspace::Timeline)
+            .unwrap();
+        state.refresh().unwrap();
+        let destination_index = timeline_items(&state.app)
+            .iter()
+            .position(
+                |item| matches!(item, TimelineItem::Scene(scene) if scene.scene.id == destination),
+            )
+            .unwrap();
+        state.selected = destination_index;
+        state.pane_states.get_mut(timeline_pane).unwrap().selected = destination_index;
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        let timeline = state.pane_states.get(timeline_pane).unwrap();
+        assert_eq!(timeline.workspace, Workspace::Timeline);
+        assert_eq!(
+            timeline.source_key,
+            workspace_source_key(Workspace::Timeline)
+        );
+        let editor = state
+            .pane_states
+            .get(state.pane_states.focused_id())
+            .unwrap();
+        assert_eq!(editor.workspace, Workspace::Editor);
+        assert_eq!(editor.source_key, format!("scene:{destination}"));
+        let preserved = state.editor.get_buffer(&current_key).unwrap();
+        assert_eq!(preserved.join("\n"), "Uncommitted author prose");
+        assert!(preserved.dirty);
     }
 
     #[test]
