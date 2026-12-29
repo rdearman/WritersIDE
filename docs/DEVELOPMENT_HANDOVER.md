@@ -12030,7 +12030,10 @@ required fields and API version.
 
 Verification: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s
 plugins/sdk/python/tests -v` passed 8/8; `cargo test --locked -p
-story-plugin-host` passed 27/27. This is a protocol-contract increment, not
+story-plugin-host` passed 28/28, including the Rust request/response serde
+compatibility case. `cargo fmt --all -- --check` and scoped diff checks pass.
+Follow-up `d7ca15a8` clarifies that the Python SDK preserves, rather than
+strips, unknown additive fields. This is a protocol-contract increment, not
 human acceptance, full T4 qualification or completion of B67. Remaining B67
 work and existing standalone plugin trees remain as recorded in the
 completion register.

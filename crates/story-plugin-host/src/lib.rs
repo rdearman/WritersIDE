@@ -2103,6 +2103,31 @@ reason = "Insert author-approved generated text"
     }
 
     #[test]
+    fn api_v1_wire_types_keep_legacy_defaults_and_accept_additive_fields() {
+        let invocation: PluginInvocation = serde_json::from_value(serde_json::json!({
+            "api_version": 1,
+            "invocation_id": "inv-1",
+            "command_id": "read",
+            "parameters": {},
+            "context": {"values": {}, "future_context_field": true},
+            "future_envelope_field": {"version": 2}
+        }))
+        .unwrap();
+        assert_eq!(invocation.configuration, empty_object());
+        assert!(invocation.context.project_id.is_none());
+
+        let response: PluginResponse = serde_json::from_value(serde_json::json!({
+            "api_version": 1,
+            "status": "ok",
+            "future_response_field": "safe-to-ignore"
+        }))
+        .unwrap();
+        assert_eq!(response.status, PluginResponseStatus::Ok);
+        assert_eq!(response.message, None);
+        assert!(response.proposals.is_empty());
+    }
+
+    #[test]
     fn manifest_api_compatibility_selects_supported_host_version() {
         let temp = tempfile::tempdir().unwrap();
         let plugin_dir = temp.path().join("compatible");
