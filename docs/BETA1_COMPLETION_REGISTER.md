@@ -84,7 +84,7 @@ each. The host remains authoritative for permissions, target and type
 validation, preview, mutation services and Undo/Redo. This extends the API
 surface but does not close the remaining B67 mutation and compatibility work.
 
-**Alpha UAT 215 checkpoint:** exact pushed source `c7e4be3358005f6ec91355acbd1fe5a2f5d912ac`; package manifest and the incomplete critical-gate log are in the immutable bundle. The critical gate stopped early in backup/close PTY cases while terminal processes waited in Linux journal I/O (`D`, `jbd2_log_wait_commit`). This is an environment-dependent observed failure with residual P0 risk, not a passed gate. Package smoke and focused plugin/character tests passed; human acceptance is pending.
+**Alpha UAT 215 checkpoint:** exact pushed source `c7e4be3358005f6ec91355acbd1fe5a2f5d912ac`; package manifest and the incomplete critical-gate log are in the immutable bundle. The critical gate stopped early in backup/close PTY cases while terminal processes waited in Linux journal I/O (`D`, `jbd2_log_wait_commit`). Both affected workflows passed isolated follow-up against the same source: failed-backup close choice 1/1 (10.93 s) and explicit exit with a stalled backup worker 1/1 (2.58 s). This makes the integrated failure environment/load-sensitive, but does not prove it harmless or qualify the package gate: its 39-workflow run remains incomplete and failed. Package smoke and focused plugin/character tests passed; human acceptance is pending.
 
 **Additional scoped-read checkpoint:** `character.relationship.read/current_project`
 is now a separate grant from `character.read`. It returns only persisted,

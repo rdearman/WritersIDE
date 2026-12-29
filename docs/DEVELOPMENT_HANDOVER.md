@@ -27,6 +27,16 @@ character-pane rendering change omits unset shared metadata values and keeps
 the separately displayed Gender row; it does not remove any metadata from the
 editor or project.
 
+Follow-up isolation of the two backup workflows that failed under the package
+gate passed against the same working application source: `production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`
+1/1 (10.93 s) and `production_pty_can_explicitly_exit_while_backup_worker_is_stalled`
+1/1 (2.58 s). Both package-gate failures recorded the process in
+`jbd2_log_wait_commit`; isolated execution did not reproduce them. Classify
+this as environment/load-sensitive evidence, not as a proven product defect
+or a proven harness defect. Alpha 215 remains marked with its failed,
+incomplete integrated gate; these targeted passes do not change its immutable
+manifest or qualify it as a regression-clean package.
+
 ## B67 Python SDK mutation helpers — 29 December 2026
 
 The versioned Python SDK now exposes `update_character(...)`,
