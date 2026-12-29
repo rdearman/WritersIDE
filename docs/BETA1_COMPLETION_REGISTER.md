@@ -10,9 +10,10 @@ Saved Analysis report definitions can now be edited, renamed and deleted from
 the Saved Reports dialog. Delete requires a second Enter and Escape cancels.
 Rename writes the replacement atomically before removing the old definition;
 the app service rejects destination collisions and symlink/non-file targets.
-Definitions with more than one filter remain protected from editing in this
-dialog until its UI can represent all filters; users receive a no-change
-message rather than losing filters.
+The Report Builder retains each selected filter when an existing definition
+is loaded for editing. The current application-level test verifies the two
+filters survive that transition; an end-to-end PTY retest of editing a saved
+multi-filter definition remains outstanding.
 
 Verification: story-app saved-report rename/delete tests pass 2/2, including
 collision and symlink refusal. Production PTY
@@ -20,9 +21,8 @@ collision and symlink refusal. Production PTY
 1/1, exercising create/run, edit/rename, deletion cancellation, confirmed
 deletion and project reopen through the actual Analysis menu. Strict Clippy
 for `story-app` and terminal and formatting pass. No full T4 or human
-acceptance is claimed. B23 still has export-content and human workflow
-acceptance work; the report builder's multi-filter/cross-tab scope also remains
-incomplete.
+acceptance is claimed. B23 still needs independent calculation-reference
+comparison and human workflow acceptance.
 
 ## Current packaging-gate status — 29 December 2026
 
