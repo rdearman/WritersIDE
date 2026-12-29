@@ -280,12 +280,15 @@ cannot select an endpoint, receive a credential, or obtain network access.
 Generated text is bounded for display, treated as untrusted, and shown as a
 read-only result. It cannot directly change project data. This is the initial
 common broker path for optional local AI through B67, not completion of every
-B60 workflow. The model is currently named by the plugin's proposal and shown
-to the author; persisted WIDE-level provider/model selection, the existing
-provisional-claim review integration, and end-to-end interactive provider
-failure tests remain outstanding. A generic network grant does not authorize
-provider access. No competing AI-specific project mutation protocol is
-permitted.
+B60 workflow. The author can set a persisted WIDE-level default model through
+Tools → Plugin Manager → `A local AI model`; that preference overrides a
+plugin's model suggestion. Leaving the value empty clears the preference and
+returns to the request's suggested model. WIDE stores only the provider's
+opaque model label, not an endpoint or credential. A generic network grant
+does not authorize provider access. The existing provisional-claim review
+integration and end-to-end interactive accepted-generation/provider-failure
+tests remain outstanding. No competing AI-specific project mutation protocol
+is permitted.
 
 The API v1 permission declaration is:
 

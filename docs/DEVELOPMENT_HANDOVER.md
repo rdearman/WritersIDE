@@ -1,5 +1,20 @@
 # Beta 1 development handover — 28 December 2026
 
+## B60/B67 persisted model preference — 29 December 2026
+
+The existing B67 Plugin Manager now exposes a WIDE-owned local Ollama model
+preference. It is persisted in `PluginState` with a serde default for existing
+state files. Setting it requires no plugin-specific configuration, endpoint,
+credential or network grant; it overrides a plugin's model suggestion at the
+shared `ai.generate/local_provider` broker preview. An empty value clears the
+preference. Host crate 25/25 and terminal Plugin Manager, model-precedence and
+AI-preview tests 3/3 pass; scoped `cargo check` and formatting pass. The host
+test covers reload persistence, invalid-value rejection and compatibility
+with a state file missing the new field. Production PTY now configures and
+reopens the preference through the actual Plugin Manager. No full T4 was run;
+human acceptance remains open. The provisional-claim review workflow and
+integrated provider-success/failure PTY coverage remain outstanding.
+
 ## B60/B67 local AI broker and persisted plugin configuration — 29 December 2026
 
 API v1 now has a separate `ai.generate/local_provider` permission and a

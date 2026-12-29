@@ -1770,6 +1770,40 @@ def main():
                     "the plugin's reviewed enablement was not loaded from isolated host state; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if not wait_for_screen_fragments((b"WIDE local AI model",), timeout=1.0):
+                raise AssertionError(
+                    "Plugin Manager did not expose the WIDE-level local AI model setting; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            model_start = len(output)
+            os.write(master, b"a")
+            if not wait_for_screen_fragments((b"Local AI Model",), model_start, timeout=2.0):
+                raise AssertionError("the local AI model editor did not open")
+            os.write(master, b"\r")
+            read_for(0.1)
+            os.write(master, b"qwen2.5:14b")
+            read_for(0.1)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"qwen2.5:14b",), model_start, timeout=2.0):
+                raise AssertionError("the local model edit was not reflected in the setting dialog")
+            os.write(master, b"\x1b[B")
+            read_for(0.1)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Saved WIDE local AI model preference",), model_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "the author-configured local AI model was not saved; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            open_global_menu_category("Tools")
+            select_visible_menu_item("Plugin Manager")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"WIDE local AI model", b"qwen2.5:14b"), timeout=2.0):
+                raise AssertionError(
+                    "the Plugin Manager did not show the persisted local model; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             os.write(master, b"\x1b")
             open_global_menu_category("Plugins")
             select_visible_menu_item("Write a marker")

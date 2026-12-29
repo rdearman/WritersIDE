@@ -1777,6 +1777,7 @@ struct PluginParameterDialog {
     selected: usize,
     edit_buffer: Option<String>,
     configure: bool,
+    local_ai_model: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -30371,13 +30372,54 @@ impl AppState {
             lines.push("No compatible plugins discovered".into());
             lines.push("Install a plugin directory under the documented plugin roots".into());
         }
+        lines.push(format!(
+            "WIDE local AI model · {}",
+            host.local_ai_model().unwrap_or("use plugin request")
+        ));
         self.help_panel = Some(HelpPanel {
             title: "Plugin Manager".into(),
             lines,
             scroll: 0,
         });
         self.plugin_permission_review = None;
-        self.message = "Plugin Manager · ↑/↓ select · Enter enable/disable · V revoke all grants · C configure · S shortcuts · R rescan · Esc close".into();
+        self.message = "Plugin Manager · ↑/↓ select · Enter enable/disable · V revoke all grants · C configure · S shortcuts · A local AI model · R rescan · Esc close".into();
+    }
+    fn open_local_ai_model_dialog(&mut self) {
+        let current = self
+            .plugin_host
+            .as_ref()
+            .and_then(PluginHost::local_ai_model)
+            .map(str::to_owned);
+        self.plugin_parameter_dialog = Some(PluginParameterDialog {
+            choice: PluginCommandChoice {
+                plugin_id: String::new(),
+                command_id: String::new(),
+                label: "WIDE local AI model".into(),
+                context: String::new(),
+                parameters: vec![story_plugin_host::PluginParameter {
+                    id: "model".into(),
+                    label: "Local Ollama model".into(),
+                    kind: story_plugin_host::ParameterKind::Text,
+                    required: false,
+                    default: None,
+                    choices: Vec::new(),
+                }],
+                requires: Vec::new(),
+                terminal_access: false,
+                shortcuts: Vec::new(),
+            },
+            values: vec![current.map_or(serde_json::Value::Null, serde_json::Value::String)],
+            selected: 0,
+            edit_buffer: None,
+            configure: true,
+            local_ai_model: true,
+        });
+        self.help_panel = Some(HelpPanel {
+            title: "Local AI Model".into(),
+            lines: Vec::new(),
+            scroll: 0,
+        });
+        self.refresh_plugin_parameter_panel();
     }
     fn available_plugin_command_choices(&self, query: &str) -> Vec<PluginCommandChoice> {
         let Some(host) = self.plugin_host.as_ref() else {
@@ -30642,6 +30684,7 @@ impl AppState {
                         selected: 0,
                         edit_buffer: None,
                         configure: false,
+                        local_ai_model: false,
                     });
                     self.refresh_plugin_parameter_panel();
                 }
@@ -30783,6 +30826,7 @@ impl AppState {
             selected: 0,
             edit_buffer: None,
             configure: true,
+            local_ai_model: false,
         });
         self.refresh_plugin_parameter_panel();
     }
@@ -31059,9 +31103,15 @@ impl AppState {
                 )
             })
             .collect::<Vec<_>>();
-        lines.push("Run command".into());
+        lines.push(if dialog.local_ai_model {
+            "Save local model preference · leave empty to clear".into()
+        } else {
+            "Run command".into()
+        });
         if let Some(panel) = self.help_panel.as_mut() {
-            panel.title = if dialog.configure {
+            panel.title = if dialog.local_ai_model {
+                "Local AI Model".into()
+            } else if dialog.configure {
                 format!("Plugin Configuration · {}", dialog.choice.label)
             } else {
                 format!("Plugin Parameters · {}", dialog.choice.label)
@@ -31071,6 +31121,8 @@ impl AppState {
         }
         self.message = if dialog.edit_buffer.is_some() {
             "Type a value · Enter accepts · Esc cancels this field".into()
+        } else if dialog.local_ai_model {
+            "Local AI model · Enter edits · Down selects Save · empty clears · Esc cancels".into()
         } else {
             if dialog.configure {
                 "Plugin configuration · ↑/↓ select · Enter edit/save · Esc cancel".into()
@@ -31234,7 +31286,24 @@ impl AppState {
                         parameters.insert(parameter.id.clone(), value.clone());
                     }
                 }
-                if dialog.configure {
+                if dialog.local_ai_model {
+                    let model = parameters
+                        .get("model")
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|model| !model.trim().is_empty())
+                        .map(str::to_owned);
+                    let result = self
+                        .plugin_host
+                        .as_mut()
+                        .ok_or("Plugin host became unavailable")?
+                        .set_local_ai_model(model);
+                    self.help_panel = None;
+                    self.plugin_parameter_dialog = None;
+                    self.message = match result {
+                        Ok(()) => "Saved WIDE local AI model preference".into(),
+                        Err(error) => format!("Local AI model preference was not saved: {error}"),
+                    };
+                } else if dialog.configure {
                     let configuration = serde_json::Value::Object(parameters);
                     let result = self
                         .plugin_host
@@ -31761,6 +31830,7 @@ impl AppState {
                 }
                 self.open_plugin_manager();
             }
+            KeyCode::Char('a' | 'A') => self.open_local_ai_model_dialog(),
             KeyCode::Up | KeyCode::Down if plugin_count > 0 => {
                 if let Some(panel) = self.help_panel.as_mut() {
                     panel.scroll = if key.code == KeyCode::Up {
@@ -52552,10 +52622,17 @@ fn invoke_external_plugin(
                     },
                 ],
             ) => {
+                let model = resolve_local_ai_model(
+                    state
+                        .plugin_host
+                        .as_ref()
+                        .and_then(PluginHost::local_ai_model),
+                    model,
+                );
                 let preview = PluginAiRequestPreview {
                     plugin_name: request.plugin_id.clone(),
                     command_label: request.command_label,
-                    model: model.clone(),
+                    model,
                     instruction: instruction.clone(),
                     source_text: source_text.clone(),
                 };
@@ -53267,6 +53344,10 @@ fn plugin_ai_request_panel(preview: &PluginAiRequestPreview) -> HelpPanel {
         lines,
         scroll: 0,
     }
+}
+
+fn resolve_local_ai_model<'a>(configured: Option<&'a str>, requested: &'a str) -> String {
+    configured.unwrap_or(requested).to_owned()
 }
 
 fn restore(t: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<(), io::Error> {
@@ -60727,7 +60808,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 } else if scene_sort_chooser {
                     " Sort Scene Rows · ↑/↓ select · Enter apply · Esc cancel ".into()
                 } else if plugin_manager {
-                    " Plugin Manager · ↑/↓ select · Enter enable/disable · V revoke grants · C configure · S shortcuts · R rescan · Esc close ".into()
+                    " Plugin Manager · ↑/↓ select · Enter enable/disable · V revoke · C configure · S shortcuts · A AI model · R rescan · Esc close ".into()
                 } else if plugin_permission_review {
                     " Review Plugin Permissions · ↑/↓ select · Space toggle · Enter enables · Esc cancel ".into()
                 } else if plugin_parameters {
@@ -76604,7 +76685,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             return Ok(false);
         }
         if panel_title.is_some_and(|title| {
-            title.starts_with("Plugin Parameters · ")
+            title == "Local AI Model"
+                || title.starts_with("Plugin Parameters · ")
                 || title.starts_with("Plugin Configuration · ")
         }) {
             s.handle_plugin_parameter_dialog_key(k)?;
@@ -81742,6 +81824,15 @@ mod tests {
         );
         assert!(panel.lines.iter().any(|line| line.contains("Esc cancels")));
         assert!(panel.lines.iter().any(|line| line == "second line"));
+    }
+
+    #[test]
+    fn wide_local_ai_model_preference_overrides_plugin_model_suggestion() {
+        assert_eq!(
+            resolve_local_ai_model(Some("author-model"), "plugin-model"),
+            "author-model"
+        );
+        assert_eq!(resolve_local_ai_model(None, "plugin-model"), "plugin-model");
     }
 
     #[test]
@@ -88629,6 +88720,40 @@ reason = "Read the selected passage to count its words"
                 .unwrap()
                 .settings("example.words")
                 .is_none()
+        );
+        state
+            .handle_plugin_manager_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.help_panel.as_ref().unwrap().title, "Local AI Model");
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        for character in "qwen2.5:14b".chars() {
+            state
+                .handle_plugin_parameter_dialog_key(KeyEvent::new(
+                    KeyCode::Char(character),
+                    KeyModifiers::NONE,
+                ))
+                .unwrap();
+        }
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_plugin_parameter_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(
+            state.plugin_host.as_ref().unwrap().local_ai_model(),
+            Some("qwen2.5:14b")
+        );
+        state.open_plugin_manager();
+        assert!(
+            state.help_panel.as_ref().unwrap().lines.iter().any(|line| {
+                line.contains("WIDE local AI model") && line.contains("qwen2.5:14b")
+            })
         );
         state
             .handle_plugin_manager_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))

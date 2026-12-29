@@ -45,7 +45,7 @@ terminal_access = true
     let plugin_data = home.join("data/writers-ide/plugin-data");
     let mut host = PluginHost::open(
         vec![project.join(".writers-ide/plugins")],
-        plugin_config,
+        plugin_config.clone(),
         plugin_data.clone(),
     )
     .unwrap();
@@ -75,6 +75,13 @@ terminal_access = true
         "write-marker",
         "the trusted plugin executed through the documented IPC boundary"
     );
+    let host = PluginHost::open(
+        vec![project.join(".writers-ide/plugins")],
+        plugin_config,
+        plugin_data,
+    )
+    .unwrap();
+    assert_eq!(host.local_ai_model(), Some("qwen2.5:14b"));
 }
 
 #[cfg(target_os = "linux")]

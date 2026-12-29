@@ -149,6 +149,10 @@ pub struct PluginState {
     pub version: u32,
     #[serde(default)]
     pub plugins: BTreeMap<String, PluginSettings>,
+    /// Author-selected default model for the shared local AI broker. This is
+    /// WIDE-owned preference state, not a plugin capability or credential.
+    #[serde(default)]
+    pub local_ai_model: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -410,6 +414,27 @@ impl PluginHost {
 
     pub fn settings(&self, plugin_id: &str) -> Option<&PluginSettings> {
         self.state.plugins.get(plugin_id)
+    }
+
+    /// Return the author's WIDE-level model preference for the local AI
+    /// broker. A plugin may suggest a model in a request, but this preference
+    /// takes precedence when present.
+    pub fn local_ai_model(&self) -> Option<&str> {
+        self.state.local_ai_model.as_deref()
+    }
+
+    /// Persist or clear the model used by WIDE's shared local AI broker.
+    /// Model identifiers are opaque provider labels; endpoints and
+    /// credentials are never accepted here.
+    pub fn set_local_ai_model(&mut self, model: Option<String>) -> Result<(), PluginError> {
+        if model.as_ref().is_some_and(|model| {
+            model.trim().is_empty() || model.len() > 128 || model.chars().any(char::is_control)
+        }) {
+            return Err(PluginError::State(
+                "local AI model must contain 1–128 printable bytes".into(),
+            ));
+        }
+        self.update_state(|state| state.local_ai_model = model)
     }
 
     /// Record an author's explicit permission review. Passing an empty list
@@ -2198,6 +2223,7 @@ reason = "Insert author-approved generated text"
         plugin.manifest.commands[0].requires = vec![permission.capability.clone()];
         let state = PluginState {
             version: 1,
+            local_ai_model: None,
             plugins: [(
                 plugin.manifest.plugin.id.clone(),
                 PluginSettings {
@@ -2826,6 +2852,7 @@ reason = "Insert author-approved generated text"
         let path = temp.path().join("config/plugins.toml");
         let state = PluginState {
             version: 1,
+            local_ai_model: Some("llama3.2:latest".into()),
             plugins: [(
                 "example.writer".into(),
                 PluginSettings {
@@ -2844,6 +2871,31 @@ reason = "Insert author-approved generated text"
         };
         save_state(&path, &state).unwrap();
         assert_eq!(load_state(&path).unwrap(), state);
+    }
+
+    #[test]
+    fn local_ai_model_preference_persists_validates_and_reads_legacy_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let state_path = temp.path().join("config/plugins.toml");
+        let mut host =
+            PluginHost::open(Vec::new(), state_path.clone(), temp.path().join("data")).unwrap();
+        assert_eq!(host.local_ai_model(), None);
+        host.set_local_ai_model(Some("qwen2.5:14b".into())).unwrap();
+        assert_eq!(host.local_ai_model(), Some("qwen2.5:14b"));
+        let reopened =
+            PluginHost::open(Vec::new(), state_path.clone(), temp.path().join("data")).unwrap();
+        assert_eq!(reopened.local_ai_model(), Some("qwen2.5:14b"));
+
+        assert!(host.set_local_ai_model(Some("  ".into())).is_err());
+        assert!(host.set_local_ai_model(Some("m\0del".into())).is_err());
+        assert!(host.set_local_ai_model(Some("m".repeat(129))).is_err());
+        assert_eq!(host.local_ai_model(), Some("qwen2.5:14b"));
+        host.set_local_ai_model(None).unwrap();
+        assert_eq!(host.local_ai_model(), None);
+
+        fs::write(&state_path, "version = 1\n\n[plugins]\n").unwrap();
+        let legacy = load_state(&state_path).unwrap();
+        assert_eq!(legacy.local_ai_model, None);
     }
 
     #[test]

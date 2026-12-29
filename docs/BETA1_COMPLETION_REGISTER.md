@@ -35,15 +35,15 @@ boundary still requires implementation and automated verification.
 `ai.generate/local_provider` and one bounded `ai_generate` proposal per
 invocation. WIDE previews the source/destination, requires author confirmation,
 uses the existing localhost-only `story-ollama` client, and displays the
-untrusted result read-only. Focused host, terminal-preview and Ollama HTTP
-contract tests pass. The host's existing `PluginHost::invoke` propagation of
-the author's persisted, schema-validated plugin configuration is now protected
-by a full host-path round-trip test. Host crate 24/24, `story-ollama` 4/4,
-terminal preview 1/1, Python SDK 7/7; production plugin PTY 1/1 at 49669a67.
-This remains partial: model choice is still proposal-supplied, WIDE-level
-provider/model selection and the existing provisional extraction/review flow
-have not been moved behind this broker, and the confirmed-generation/provider-failure PTY journey
-is not yet covered. No human acceptance or T4 qualification is claimed.
+untrusted result read-only. The host's persisted plugin configuration delivery
+is covered through the full invocation path. Host crate 25/25; `story-ollama`
+4/4; terminal Plugin Manager, model-precedence and preview tests 3/3; Python
+SDK 7/7; production plugin PTY 1/1 now also configures and reloads the model
+preference through Plugin Manager. The author can persist a WIDE-level model
+default, overriding proposal suggestions. This remains partial: the
+provisional extraction/review flow and confirmed-generation/provider-failure
+PTY journey are not yet routed through or covered by the broker. No human
+acceptance or T4 qualification is claimed.
 
 ### B67 implementation backlog
 
@@ -54,7 +54,7 @@ is not yet covered. No human acceptance or T4 qualification is claimed.
 | 3 | Installation/removal lifecycle and plugin directory/configuration cleanup rules. | **Partial.** Discovery, enable/disable, settings and rescan exist. Complete only with safe path ownership checks, author confirmation and preservation of plugin-owned data; verify that removal cannot target project or UAT data. |
 | 4 | Failure isolation and terminal/workspace restoration for malformed output, timeout, cancellation, crash, permission revocation and unavailable runtime. | **Partially implemented.** Host has bounded I/O, timeout, cancellation and cleanup. Production PTY verifies process exit, malformed protocol output and an actual 10-second invocation timeout: WIDE reports each failure, restores editor input, accepts edits, saves and reopens exact manuscript bytes. Host and Plugin Manager now provide persisted all-grant revocation. Unavailable-runtime author flow and interactive terminal-process failure still need coverage. |
 | 5 | Enforced sandbox operation for requested restricted capabilities, with an explicit fail-closed result where the platform cannot provide isolation. | **Environment-limited / not end-to-end verified.** Current Linux namespace restriction blocks the available `bwrap` setup. Verify supported platforms and retain a clear failure; trusted unsandboxed mode must never be described as sandboxed. |
-| 6 | B60 optional AI through B67, reusing `story-ollama` provider configuration and credential brokering; no direct plugin credential access or competing project mutation route. | **Partially implemented.** API v1 `ai.generate/local_provider` is a separately granted typed proposal. WIDE enforces model/instruction/source bounds, previews the local-only destination and source, asks before sending, calls the existing localhost-only `story-ollama` client and displays a read-only result. Plugins cannot provide endpoints, obtain credentials or modify the project through this capability. Remaining: WIDE-persisted provider/model selection, reuse of the existing provisional-claim review workflow, and production PTY coverage of confirmed generation and provider failure. |
+| 6 | B60 optional AI through B67, reusing `story-ollama` provider configuration and credential brokering; no direct plugin credential access or competing project mutation route. | **Partially implemented.** API v1 `ai.generate/local_provider` is a separately granted typed proposal. WIDE enforces model/instruction/source bounds, previews the local-only destination and source, asks before sending, calls the existing localhost-only `story-ollama` client and displays a read-only result. The author can persist a WIDE-level default model in Tools → Plugin Manager (`A local AI model`); it overrides a plugin's model suggestion and stores no endpoint or credential. Plugins cannot provide endpoints, obtain credentials or modify the project through this capability. Remaining: reuse of the existing provisional-claim review workflow and production PTY coverage of confirmed generation and provider failure. |
 | 7 | External compatibility and author acceptance: API version policy, SDK examples, standalone plugin contract checks, and representative real author workflows. | **Partial.** API v1 docs, Python SDK and synthetic production PTY exist. Sample plugins and human acceptance remain open; author-owned plugin trees must stay untouched. |
 
 **Additional scoped-read checkpoint:** `character.relationship.read/current_project`
