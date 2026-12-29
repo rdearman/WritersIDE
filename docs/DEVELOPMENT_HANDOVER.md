@@ -12447,7 +12447,8 @@ Undo/Redo history. The Python SDK exposes `move_outline_item(...)`; neither the
 plugin nor SDK has a database path or direct storage access. This is a bounded
 API extension, not a general arbitrary-target or bulk hierarchy transaction.
 
-Verification on the working revision: `cargo test --locked -p
+Verified and pushed revision: `079f1785` (`Add selected outline movement to
+plugin API`). Verification on that revision: `cargo test --locked -p
 story-plugin-host -- --test-threads=1` passed 35/35; the Python SDK suite passed
 17/17; the focused production PTY `production_pty_previews_and_applies_selected_plugin_outline_movement`
 passed 1/1 (8.59 s), including rendered reorder, Undo/Redo, save and normal
