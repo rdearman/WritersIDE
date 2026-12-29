@@ -3019,6 +3019,35 @@ enum TimelineItem {
     Event(story_storage::EventSummary),
 }
 
+fn timeline_item_selection_key(item: &TimelineItem) -> String {
+    match item {
+        TimelineItem::Scene(scene) => format!("scene:{}", scene.scene.id),
+        TimelineItem::Event(event) => format!("event:{}", event.id),
+    }
+}
+
+fn timeline_item_index_for_key(items: &[TimelineItem], key: &str) -> Option<usize> {
+    items
+        .iter()
+        .position(|item| timeline_item_selection_key(item) == key)
+}
+
+fn sync_focused_timeline_selection(state: &mut AppState) {
+    if state.workspace != Workspace::Timeline {
+        return;
+    }
+    let key = timeline_items(&state.app)
+        .get(state.selected)
+        .map(timeline_item_selection_key);
+    let selected = state.selected;
+    if let Some(pane) = state.focused_registered_pane_mut()
+        && pane.workspace == Workspace::Timeline
+    {
+        pane.selected = selected;
+        pane.selection_key = key;
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct RevisionHunk {
     diff_lines: std::ops::Range<usize>,
@@ -15248,6 +15277,28 @@ impl AppState {
         let selected_search_scene = (self.workspace == Workspace::Search)
             .then(|| selected_scene_for_workspace(self))
             .flatten();
+        let timeline_anchors = self
+            .pane_states
+            .panes
+            .iter()
+            .filter(|pane| pane.workspace == Workspace::Timeline)
+            .map(|pane| {
+                let items = timeline_items(&self.app);
+                (
+                    pane.pane_id,
+                    pane.selection_key
+                        .clone()
+                        .or_else(|| items.get(pane.selected).map(timeline_item_selection_key)),
+                    if pane.scroll == pane.selected {
+                        items.get(pane.selected).map(timeline_item_selection_key)
+                    } else {
+                        items.get(pane.scroll).map(timeline_item_selection_key)
+                    },
+                    pane.selected,
+                    pane.scroll,
+                )
+            })
+            .collect::<Vec<_>>();
         self.refresh_scene_catalog()?;
         if self.workspace == Workspace::Outline {
             let rows = outline_rows(self);
@@ -15276,6 +15327,9 @@ impl AppState {
             // could target a different character.
             let row_count = workspace_items(self).len();
             self.selected = self.selected.min(row_count.saturating_sub(1));
+        } else if self.workspace == Workspace::Timeline {
+            let items = timeline_items(&self.app);
+            self.selected = self.selected.min(items.len().saturating_sub(1));
         } else if !self.scenes.is_empty() {
             self.selected = self.selected.min(self.scenes.len() - 1);
         }
@@ -15322,6 +15376,33 @@ impl AppState {
             if let Some(pane) = self.pane_states.get_mut(pane_id) {
                 pane.selected = selected;
                 pane.scroll = scroll;
+            }
+        }
+        // Chronology edits reorder the Timeline independently of manuscript
+        // order. Preserve the selected event/scene identity across refresh so
+        // a changed date cannot silently redirect subsequent author input.
+        let timeline_view_updates = timeline_anchors
+            .into_iter()
+            .filter_map(|(pane_id, selected_key, scroll_key, selected, scroll)| {
+                let items = timeline_items(&self.app);
+                let selected = selected_key
+                    .as_deref()
+                    .and_then(|key| timeline_item_index_for_key(&items, key))
+                    .unwrap_or_else(|| selected.min(items.len().saturating_sub(1)));
+                let scroll = scroll_key
+                    .as_deref()
+                    .and_then(|key| timeline_item_index_for_key(&items, key))
+                    .unwrap_or_else(|| scroll.min(items.len().saturating_sub(1)));
+                Some((pane_id, selected, scroll))
+            })
+            .collect::<Vec<_>>();
+        for (pane_id, selected, scroll) in timeline_view_updates {
+            if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                pane.selected = selected;
+                pane.scroll = scroll;
+            }
+            if pane_id == self.pane_states.focused_id() || self.workspace == Workspace::Timeline {
+                self.selected = selected;
             }
         }
         if self
@@ -19094,6 +19175,14 @@ impl AppState {
         }
         if pane.workspace == Workspace::Search {
             return selected_scene_for_workspace(self);
+        }
+        if pane.workspace == Workspace::Timeline {
+            return timeline_items(&self.app)
+                .get(pane.selected)
+                .and_then(|item| match item {
+                    TimelineItem::Scene(scene) => Some(scene.scene.id),
+                    TimelineItem::Event(_) => None,
+                });
         }
         if pane.workspace == Workspace::Editor
             && let Some(id) = pane
@@ -27910,16 +27999,24 @@ impl AppState {
     }
     fn open_scene_from_timeline(&mut self, id: SceneId) -> Result<(), Box<dyn std::error::Error>> {
         let timeline_pane = self.pane_states.focused_id();
+        let is_authoring_editor = |pane: &PaneState| {
+            pane.pane_id != timeline_pane
+                && pane.workspace == Workspace::Editor
+                && pane_is_authoring_view(pane)
+        };
         let editor_pane = self
             .pane_states
-            .panes
-            .iter()
-            .find(|pane| {
-                pane.pane_id != timeline_pane
-                    && pane.workspace == Workspace::Editor
-                    && pane_is_authoring_view(pane)
-            })
-            .map(|pane| pane.pane_id);
+            .preferred_other_pane_id
+            .and_then(|pane_id| self.pane_states.get(pane_id))
+            .filter(|pane| is_authoring_editor(pane))
+            .map(|pane| pane.pane_id)
+            .or_else(|| {
+                self.pane_states
+                    .panes
+                    .iter()
+                    .find(|pane| is_authoring_editor(pane))
+                    .map(|pane| pane.pane_id)
+            });
         if let Some(editor_pane) = editor_pane {
             if !self.focus_manual_pane(editor_pane) {
                 return Err("the manuscript pane is no longer available".into());
@@ -38602,11 +38699,16 @@ impl AppState {
         // navigating Search → Cards → Outline. Prefer the selected item so a
         // view transition does not silently move the Outliner to an older
         // document identity.
-        let scene = selected_scene_for_workspace(self).or_else(|| {
-            self.pane_states
-                .get(focused_id)
-                .and_then(|pane| pane.scene_id)
-        });
+        let scene = selected_scene_for_workspace(self)
+            .or_else(|| {
+                self.pane_states
+                    .get(focused_id)
+                    .and_then(|pane| pane.scene_id)
+            })
+            .or_else(|| {
+                self.contextual_editor_pane_id(None)
+                    .and_then(|pane_id| self.scene_id_for_pane(pane_id))
+            });
         if workspace == Workspace::Editor {
             self.switch(Workspace::Editor);
             let focused_id = self.pane_states.focused_id();
@@ -38718,6 +38820,13 @@ impl AppState {
         let focused_id = self.pane_states.focused_id();
         let title = workspace.title().to_owned();
         let content = workspace_reference_text(self, workspace);
+        let selection_key = (workspace == Workspace::Timeline)
+            .then(|| {
+                timeline_items(&self.app)
+                    .get(self.selected)
+                    .map(timeline_item_selection_key)
+            })
+            .flatten();
         {
             let pane = self
                 .pane_states
@@ -38733,6 +38842,7 @@ impl AppState {
             pane.content = content;
             pane.shared_scene = false;
             pane.scroll = 0;
+            pane.selection_key = selection_key;
         }
         let selected = self.selected;
         if let Some(pane) = self.pane_states.get_mut(focused_id) {
@@ -44924,6 +45034,7 @@ impl AppState {
                 parse_book_story_time(start, origin)?,
                 parse_book_story_time(end, origin)?,
             )?;
+            self.refresh()?;
             self.message = format!("Updated story-time bounds for scene {id}");
         } else if let Some(rest) = cmd.strip_prefix("scene-time-boundaries ") {
             let fields = rest.split_whitespace().collect::<Vec<_>>();
@@ -73543,7 +73654,7 @@ fn timeline_workspace_rows_for_state(state: &AppState, selected: usize) -> Vec<S
         Some(TimelineItem::Scene(scene)) => Some(scene.scene.id),
         _ => None,
     };
-    timeline_workspace_rows_with_scene(&state.app, items, editor_scene.or(selected_scene))
+    timeline_workspace_rows_with_scene(&state.app, items, selected_scene.or(editor_scene))
 }
 
 fn timeline_workspace_rows_with_scene(
@@ -85292,7 +85403,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     .focused_registered_pane()
                     .is_some_and(|pane| pane.outline_detail_focused) =>
         {
-            s.selected = s.selected.saturating_sub(1)
+            let current = s
+                .focused_registered_pane()
+                .filter(|pane| pane.workspace == Workspace::Timeline)
+                .map_or(s.selected, |pane| pane.selected);
+            s.selected = if s.workspace == Workspace::Timeline {
+                current.saturating_sub(1)
+            } else {
+                s.selected.saturating_sub(1)
+            };
+            sync_focused_timeline_selection(s);
         }
         KeyCode::Down | KeyCode::Char('j')
             if s.workspace != Workspace::Outline
@@ -85300,7 +85420,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     .focused_registered_pane()
                     .is_some_and(|pane| pane.outline_detail_focused) =>
         {
-            s.selected = next_list_selection(s.selected, workspace_selectable_count(s));
+            let current = s
+                .focused_registered_pane()
+                .filter(|pane| pane.workspace == Workspace::Timeline)
+                .map_or(s.selected, |pane| pane.selected);
+            s.selected = if s.workspace == Workspace::Timeline {
+                next_list_selection(current, workspace_selectable_count(s))
+            } else {
+                next_list_selection(s.selected, workspace_selectable_count(s))
+            };
+            sync_focused_timeline_selection(s);
         }
         KeyCode::Enter if s.workspace == Workspace::Revisions => {
             if let Some((scene, snapshot)) = revision_items(s).get(s.revision_index) {
@@ -125001,6 +125130,162 @@ reason = "Resolve the selected Character's primary plotline"
         let preserved = state.editor.get_buffer(&current_key).unwrap();
         assert_eq!(preserved.join("\n"), "Uncommitted author prose");
         assert!(preserved.dirty);
+    }
+
+    #[test]
+    fn timeline_refresh_preserves_selected_scene_identity_when_chronology_reorders_rows() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Alpha", 0).unwrap();
+        let selected = app.create_scene(chapter, "Zulu", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(selected).unwrap();
+        state
+            .switch_view_in_focused_window(Workspace::Timeline)
+            .unwrap();
+        let timeline_pane = state.focused_pane_id();
+        let selected_index = timeline_items(&state.app)
+            .iter()
+            .position(
+                |item| matches!(item, TimelineItem::Scene(scene) if scene.scene.id == selected),
+            )
+            .unwrap();
+        assert_eq!(selected_index, 1);
+        state.selected = selected_index;
+        let selected_key = timeline_items(&state.app)
+            .get(selected_index)
+            .map(timeline_item_selection_key);
+        let timeline_state = state.pane_states.get_mut(timeline_pane).unwrap();
+        timeline_state.selected = selected_index;
+        timeline_state.selection_key = selected_key;
+
+        let origin = story_core::StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap();
+        state.app.set_story_calendar_origin(origin).unwrap();
+        let mut scene = state.app.get_scene(selected).unwrap().scene;
+        scene.start_time = origin.parse_time("1958-04-02 10:00").unwrap();
+        state.app.update_scene_metadata(&scene).unwrap();
+        state.refresh().unwrap();
+
+        assert_eq!(state.selected, 0);
+        assert_eq!(state.pane_states.get(timeline_pane).unwrap().selected, 0);
+        assert!(
+            matches!(timeline_items(&state.app).first(), Some(TimelineItem::Scene(row)) if row.scene.id == selected)
+        );
+        assert_eq!(state.active_scene(), Some(selected));
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        assert_eq!(state.selected, 1);
+        assert_eq!(state.pane_states.get(timeline_pane).unwrap().selected, 1);
+        assert_eq!(state.active_scene(), Some(first));
+        assert!(
+            timeline_items(&state.app)
+                .iter()
+                .any(|item| matches!(item, TimelineItem::Scene(row) if row.scene.id == first))
+        );
+        assert!(
+            timeline_workspace_rows_for_state(&state, 0)
+                .iter()
+                .any(|row| row.contains("1958-04-02 10:00"))
+        );
+    }
+
+    #[test]
+    fn timeline_drilldown_uses_the_preferred_editor_pane_without_touching_other_editors() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first_scene = app.create_scene(chapter, "First editor", 0).unwrap();
+        let second_scene = app.create_scene(chapter, "Preferred editor", 1).unwrap();
+        let destination = app
+            .create_scene(chapter, "Timeline destination", 2)
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first_scene).unwrap();
+        let first_editor_pane = state.focused_pane_id();
+        let first_buffer_key = format!("scene:{first_scene}");
+        let first_buffer = state.editor.get_buffer_mut(&first_buffer_key).unwrap();
+        first_buffer.replace_lines(vec!["Unsaved first-pane prose".into()]);
+        first_buffer.dirty = true;
+
+        state.pane_bounds = pane_layout::PaneRect {
+            x: 0,
+            y: 1,
+            width: 160,
+            height: 50,
+        };
+        state
+            .split_focused_window(pane_layout::Orientation::Vertical)
+            .unwrap();
+        let preferred_editor_pane = state.pane_states.additional()[0].pane_id;
+        assert!(state.focus_manual_pane(preferred_editor_pane));
+        state.open_scene(second_scene).unwrap();
+        let second_buffer_key = format!("scene:{second_scene}");
+        let second_buffer = state.editor.get_buffer_mut(&second_buffer_key).unwrap();
+        second_buffer.replace_lines(vec!["Unsaved preferred-pane prose".into()]);
+        second_buffer.dirty = true;
+
+        state
+            .split_focused_window(pane_layout::Orientation::Horizontal)
+            .unwrap();
+        let timeline_pane = state.pane_states.additional()[1].pane_id;
+        assert!(state.focus_manual_pane(timeline_pane));
+        state
+            .switch_view_in_focused_window(Workspace::Timeline)
+            .unwrap();
+        state.refresh().unwrap();
+        assert_eq!(
+            state.pane_states.preferred_other_pane_id,
+            Some(preferred_editor_pane)
+        );
+        let destination_index = timeline_items(&state.app)
+            .iter()
+            .position(
+                |item| matches!(item, TimelineItem::Scene(scene) if scene.scene.id == destination),
+            )
+            .unwrap();
+        state.selected = destination_index;
+        state.pane_states.get_mut(timeline_pane).unwrap().selected = destination_index;
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+
+        assert_eq!(state.pane_states.focused_id(), preferred_editor_pane);
+        assert_eq!(
+            state
+                .pane_states
+                .get(preferred_editor_pane)
+                .unwrap()
+                .source_key,
+            format!("scene:{destination}")
+        );
+        assert_eq!(
+            state.pane_states.get(first_editor_pane).unwrap().source_key,
+            first_buffer_key
+        );
+        assert_eq!(
+            state.pane_states.get(timeline_pane).unwrap().workspace,
+            Workspace::Timeline
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&first_buffer_key)
+                .unwrap()
+                .join("\n"),
+            "Unsaved first-pane prose"
+        );
+        assert!(state.editor.get_buffer(&first_buffer_key).unwrap().dirty);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&second_buffer_key)
+                .unwrap()
+                .join("\n"),
+            "Unsaved preferred-pane prose"
+        );
+        assert!(state.editor.get_buffer(&second_buffer_key).unwrap().dirty);
     }
 
     #[test]

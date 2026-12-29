@@ -1,5 +1,26 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B24 Timeline selection and target pane identity
+
+Timeline selection now follows stable Scene/Event identity across chronology
+refreshes instead of remaining attached to an old row number. Up/Down updates
+the pane-local selection and its semantic key. The story clock follows the
+selected Timeline Scene, and scene-time edits refresh the ordering immediately.
+Opening a Timeline in a split or metadata context resolves its initial Scene
+from the authoring editor context. Enter on a Timeline Scene opens it in the
+pane most recently focused before the Timeline, using the stable preferred
+pane identity; it falls back to another available authoring editor only when
+that pane is no longer usable.
+
+Verification: `timeline_refresh_preserves_selected_scene_identity_when_chronology_reorders_rows`
+passed 1/1; `production_pty_story_clock_edits_calendar_chronology_and_reopens`
+passed 1/1 (35.03 s), exercising the selected 39-hour countdown, expired
+deadline, duration edit, split Timeline, unsaved prose, Save and reopen. The
+previous `timeline_drilldown_uses_the_preferred_editor_pane_without_touching_other_editors`
+unit remains in the source and passed earlier. No T4, package or human
+acceptance is claimed. B24 and B03 remain partial for the broader timeline,
+continuity and pane requirements.
+
 ## Current increment — B30 Select All in continuous manuscript views
 
 Ctrl+A now selects the complete continuous view across ordered authoritative

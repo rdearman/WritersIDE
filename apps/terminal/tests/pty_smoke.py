@@ -21146,10 +21146,12 @@ def main():
             # The selected timeline item supplies the fictional clock. The
             # story origin is Monday 09:00, so Wednesday 18:00 is 57 hours
             # elapsed and 39 hours before Friday 09:00.
-            os.write(master, b"\x1b[B")
             if not wait_for_screen_fragments((b"remaining 39h",), timeout=3.0):
-                raise AssertionError("Wednesday timeline selection did not show 39 hours remaining: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
-            os.write(master, b"\x1b[B\x1b[B")
+                raise AssertionError("the selected Wednesday scene did not show 39 hours remaining after chronology editing: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            os.write(master, b"\x1b[B")
+            if not wait_for_screen_fragments((b"remaining 11h",), timeout=3.0):
+                raise AssertionError("the overnight scene did not show 11 hours remaining: " + repr(terminal_snapshot(output, 24, 80)))
+            os.write(master, b"\x1b[B")
             if not wait_for_screen_fragments((b"expired 1h ago",), timeout=3.0):
                 raise AssertionError("the post-deadline scene was not identified as expired: " + repr(terminal_snapshot(output, 24, 80)))
 
@@ -21189,10 +21191,9 @@ def main():
                 raise AssertionError("Timeline did not return after editing Scene Metadata")
             set_size(master, 36, 180)
             screen_rows, screen_columns = 36, 180
-            # Return Timeline to the edited Wednesday entry so the clock is
-            # explicitly checked against that scene rather than its previously
-            # selected overnight entry.
-            os.write(master, b"\x1b[A")
+            # The linked inspector edit preserves the selected Wednesday scene
+            # by identity as its duration changes; no relative navigation is
+            # needed when Timeline is reopened.
             if not wait_for_screen_fragments((b"duration 9h 0m", b"remaining 39h"), timeout=4.0):
                 raise AssertionError("Timeline did not recalculate duration and deadline after Scene Metadata editing: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
             os.write(master, b"\x10Manuscript\r")
