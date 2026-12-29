@@ -9,15 +9,18 @@ and requires a second author confirmation before sending anything. It calls
 the existing `story-ollama` localhost-only client at `127.0.0.1:11434` and
 shows the generated result as read-only, untrusted text. Plugins do not choose
 network destinations, receive credentials or gain a project mutation route.
-No generic network grant is involved. A separate B67 correctness fix now
-sends the author's persisted, schema-validated plugin configuration in
-`invocation.configuration`; it had been stored but the terminal sent an empty
-object.
+No generic network grant is involved. Review of configuration propagation
+confirmed `PluginHost::invoke` already replaces the terminal's placeholder
+configuration with the author's persisted, schema-validated value. The new
+regression test exercises that full host path; no configuration-delivery
+product defect remains.
 
-Focused verification: host crate 24/24, including AI bounds and persisted
+Focused verification: host crate 24/24, including AI bounds and full
 configuration round-trip; `story-ollama` 4/4 including its local-only HTTP
 contract; terminal preview UI test 1/1; Python SDK tests 7/7. The Ollama tests required permission to bind an ephemeral
-loopback port and made no external request. `cargo check`, strict Clippy,
+loopback port and made no external request. Production plugin PTY workflow
+passed 1/1 in 101.50 s at commit `49669a67` (menu/palette/shortcut, scoped
+reads, previewed proposals, Undo/Redo, save/reopen and normal exit). `cargo check`, strict Clippy,
 format and diff checks pass. Full T4 and human acceptance were not run/claimed.
 Remaining B60/B67 integration includes WIDE-persisted
 provider/model selection, routing provisional claim extraction through the
