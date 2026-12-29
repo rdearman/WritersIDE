@@ -493,6 +493,20 @@ struct AnalyticsExportPicker {
 }
 
 #[derive(Clone, Debug)]
+enum AnalyticsReportDialog {
+    Builder {
+        name: String,
+        dimension: story_analysis::report_builder::ReportDimension,
+        measure: story_analysis::report_builder::ReportMeasure,
+        focus: usize,
+    },
+    Saved {
+        reports: Vec<story_analysis::report_builder::ReportDefinition>,
+        selected: usize,
+    },
+}
+
+#[derive(Clone, Debug)]
 enum SceneStatusPickerPurpose {
     EditScenes,
     SaveQuery,
@@ -805,6 +819,7 @@ struct AppState {
     character_choice_picker: Option<CharacterChoicePicker>,
     scene_status_picker: Option<SceneStatusPicker>,
     analytics_export_picker: Option<AnalyticsExportPicker>,
+    analytics_report_dialog: Option<AnalyticsReportDialog>,
     unicode_scope_picker: Option<UnicodeScopePicker>,
     unicode_policy_dialog: Option<UnicodePolicyDialog>,
     editor_preferences_dialog: Option<EditorPreferencesDialog>,
@@ -2385,6 +2400,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
     ],
     &[
         "writing.stats",
+        "analysis.report-builder",
+        "analysis.saved-reports",
         "analysis.export",
         "chronology.settings",
         "chronology.story-start",
@@ -6778,6 +6795,22 @@ fn command_registry() -> Vec<CommandSpec> {
             false,
         ),
         legacy_command(
+            "analysis.report-builder",
+            "Report Builder…",
+            "Define and run a reusable report grouped by plotline, character, POV, or location",
+            "Analysis",
+            "report-builder",
+            false,
+        ),
+        legacy_command(
+            "analysis.saved-reports",
+            "Saved Reports…",
+            "Open and run a report definition saved with this project",
+            "Analysis",
+            "saved-reports",
+            false,
+        ),
+        legacy_command(
             "workspace.open",
             "Open Workspace",
             "Switch to a named workspace",
@@ -8001,6 +8034,7 @@ fn registered_global_command_for_key(state: &AppState, key: KeyEvent) -> Option<
         || state.character_choice_picker.is_some();
     let modal_is_open = modal_is_open
         || state.analytics_export_picker.is_some()
+        || state.analytics_report_dialog.is_some()
         || state.structural_conversion.is_some()
         || state.bulk_node_insert.is_some()
         || state.challenge_draft_picker.is_some()
@@ -12414,6 +12448,7 @@ impl AppState {
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -14429,6 +14464,7 @@ impl AppState {
                         .unwrap_or_default(),
                     analytics_results_focused: false,
                     analytics_selected_result: None,
+                    custom_analytics_report: None,
                     analytics_selection_snapshot: None,
                     selection_key,
                     outline_detail_focused: false,
@@ -20918,6 +20954,7 @@ impl AppState {
             analytics_expanded_categories: BTreeSet::new(),
             analytics_results_focused: false,
             analytics_selected_result: None,
+            custom_analytics_report: None,
             analytics_selection_snapshot: None,
             selection_key: selected_key,
             outline_detail_focused: false,
@@ -21049,6 +21086,7 @@ impl AppState {
             analytics_expanded_categories: BTreeSet::new(),
             analytics_results_focused: false,
             analytics_selected_result: None,
+            custom_analytics_report: None,
             analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,
@@ -24276,6 +24314,7 @@ impl AppState {
                     analytics_expanded_categories,
                     analytics_results_focused: false,
                     analytics_selected_result: None,
+                    custom_analytics_report: None,
                     analytics_selection_snapshot: None,
                     selection_key: None,
                     outline_detail_focused: false,
@@ -24423,6 +24462,7 @@ impl AppState {
                     analytics_expanded_categories,
                     analytics_results_focused: false,
                     analytics_selected_result: None,
+                    custom_analytics_report: None,
                     analytics_selection_snapshot: None,
                     selection_key: None,
                     outline_detail_focused: false,
@@ -24522,6 +24562,7 @@ impl AppState {
                 analytics_expanded_categories: BTreeSet::new(),
                 analytics_results_focused: false,
                 analytics_selected_result: None,
+                custom_analytics_report: None,
                 analytics_selection_snapshot: None,
                 selection_key: None,
                 outline_detail_focused: false,
@@ -29229,6 +29270,11 @@ impl AppState {
         Ok(())
     }
     fn switch(&mut self, w: Workspace) {
+        if w == Workspace::Analytics
+            && let Some(pane) = self.pane_states.get_mut(self.focused_pane_id())
+        {
+            pane.custom_analytics_report = None;
+        }
         if self.workspace != w {
             self.escape_return_context = None;
         }
@@ -33922,6 +33968,29 @@ impl AppState {
         }
         if command_id == "edit.preferences" && arguments.is_none() {
             self.open_editor_preferences_dialog();
+            return Ok(());
+        }
+        if command_id == "analysis.report-builder" && arguments.is_none() {
+            self.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
+                name: String::new(),
+                dimension: story_analysis::report_builder::ReportDimension::Plotline,
+                measure: story_analysis::report_builder::ReportMeasure::SceneCount,
+                focus: 0,
+            });
+            self.message =
+                "Report Builder · name, grouping, measure · Ctrl+S saves and runs".into();
+            return Ok(());
+        }
+        if command_id == "analysis.saved-reports" && arguments.is_none() {
+            let reports = self.app.list_analysis_report_definitions()?;
+            if reports.is_empty() {
+                self.message = "No saved reports · use Analysis → Report Builder first".into();
+            } else {
+                self.analytics_report_dialog = Some(AnalyticsReportDialog::Saved {
+                    reports,
+                    selected: 0,
+                });
+            }
             return Ok(());
         }
         if command_id == "scene.create" && arguments.is_none() {
@@ -47648,6 +47717,70 @@ impl AppState {
         self.message = format!("Analysis {format} exported · {}", path.display());
         Ok(())
     }
+
+    fn finish_analytics_report_builder(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(AnalyticsReportDialog::Builder {
+            name,
+            dimension,
+            measure,
+            ..
+        }) = self.analytics_report_dialog.clone()
+        else {
+            return Ok(());
+        };
+        let definition = story_analysis::report_builder::ReportDefinition {
+            version: 1,
+            name: name.trim().to_owned(),
+            group_by: dimension,
+            measure,
+            filters: Vec::new(),
+        };
+        let path = self.app.save_analysis_report_definition(&definition)?;
+        self.analytics_report_dialog = None;
+        self.run_analytics_report(definition)?;
+        self.message = format!(
+            "Saved report definition and opened report · {}",
+            path.display()
+        );
+        Ok(())
+    }
+
+    fn run_analytics_report(
+        &mut self,
+        definition: story_analysis::report_builder::ReportDefinition,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut scenes = self.app.analytics_dataset()?;
+        for scene in &mut scenes {
+            if let Ok(id) = uuid::Uuid::parse_str(&scene.scene_id) {
+                scene.actual_words = self.displayed_scene_words(SceneId(id), scene.actual_words);
+            }
+        }
+        story_analysis::report_builder::run_report(&definition, &scenes)?;
+        self.switch(Workspace::Analytics);
+        let pane_id = self.focused_pane_id();
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            pane.custom_analytics_report = Some(pane_registry::CustomAnalyticsReport {
+                definition: definition.clone(),
+            });
+            pane.analytics_expanded_categories = ["Overview".to_owned()].into_iter().collect();
+            pane.analytics_results_focused = false;
+            pane.analytics_selected_result = None;
+        }
+        let sections = analytics_sections(&workspace_items(self));
+        let expanded = self
+            .focused_registered_pane()
+            .map(|pane| pane.analytics_expanded_categories.clone())
+            .unwrap_or_default();
+        let navigation = analytics_navigation_entries(&sections, &expanded);
+        self.selected = navigation
+            .iter()
+            .position(|entry| entry.subsection_index.is_some())
+            .unwrap_or(0);
+        self.scroll = 0;
+        refresh_analytics_result_selection(self);
+        self.message = format!("Opened saved report · {}", definition.name);
+        Ok(())
+    }
     fn finish_active_challenge(
         &mut self,
         requested_outcome: &str,
@@ -60423,6 +60556,9 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.analytics_export_picker.is_some() {
         draw_analytics_export_picker_overlay(f, s);
     }
+    if s.analytics_report_dialog.is_some() {
+        draw_analytics_report_dialog_overlay(f, s);
+    }
     if s.unicode_scope_picker.is_some() {
         draw_unicode_scope_picker_overlay(f, s);
     }
@@ -61226,6 +61362,133 @@ fn draw_analytics_export_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         .collect::<Vec<_>>();
     lines.push(Line::from("↑/↓ choose · Enter export · Esc cancel"));
     f.render_widget(Paragraph::new(lines), inner);
+}
+
+fn report_dimension_label(
+    dimension: story_analysis::report_builder::ReportDimension,
+) -> &'static str {
+    use story_analysis::report_builder::ReportDimension as D;
+    match dimension {
+        D::Plotline => "Plotline",
+        D::Character => "Character",
+        D::PointOfView => "Point of View",
+        D::Location => "Location",
+    }
+}
+
+fn report_measure_label(measure: story_analysis::report_builder::ReportMeasure) -> &'static str {
+    use story_analysis::report_builder::ReportMeasure as M;
+    match measure {
+        M::SceneCount => "Scene count",
+        M::ActualWords => "Actual words",
+        M::PlannedWords => "Planned words",
+    }
+}
+
+fn cycle_report_dimension(
+    dimension: story_analysis::report_builder::ReportDimension,
+    forward: bool,
+) -> story_analysis::report_builder::ReportDimension {
+    use story_analysis::report_builder::ReportDimension as D;
+    let values = [D::Plotline, D::Character, D::PointOfView, D::Location];
+    let index = values
+        .iter()
+        .position(|value| *value == dimension)
+        .unwrap_or(0);
+    values[(index + if forward { 1 } else { values.len() - 1 }) % values.len()]
+}
+
+fn cycle_report_measure(
+    measure: story_analysis::report_builder::ReportMeasure,
+    forward: bool,
+) -> story_analysis::report_builder::ReportMeasure {
+    use story_analysis::report_builder::ReportMeasure as M;
+    let values = [M::SceneCount, M::ActualWords, M::PlannedWords];
+    let index = values
+        .iter()
+        .position(|value| *value == measure)
+        .unwrap_or(0);
+    values[(index + if forward { 1 } else { values.len() - 1 }) % values.len()]
+}
+
+fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(dialog) = &s.analytics_report_dialog else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.saturating_sub(4).min(72);
+    let requested_height = match dialog {
+        AnalyticsReportDialog::Builder { .. } => 11,
+        AnalyticsReportDialog::Saved { reports, .. } => {
+            reports.len().saturating_add(5).min(18) as u16
+        }
+    };
+    let height = requested_height.min(area.height.saturating_sub(2));
+    if width < 34 || height < 8 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Analysis · Report Builder ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    match dialog {
+        AnalyticsReportDialog::Builder {
+            name,
+            dimension,
+            measure,
+            focus,
+        } => {
+            let rows = [
+                format!("{} Name: {}_", if *focus == 0 { "▸" } else { " " }, name),
+                format!(
+                    "{} Group by: {}",
+                    if *focus == 1 { "▸" } else { " " },
+                    report_dimension_label(*dimension)
+                ),
+                format!(
+                    "{} Measure: {}",
+                    if *focus == 2 { "▸" } else { " " },
+                    report_measure_label(*measure)
+                ),
+                "Groups: Plotline · Character · POV · Location".into(),
+                "Measures: Scene count · Actual words · Planned words".into(),
+                "Tab / ↑↓ fields · ←→ change · Enter next · Ctrl+S save and run · Esc cancel"
+                    .into(),
+            ];
+            f.render_widget(Paragraph::new(rows.join("\n")), inner);
+        }
+        AnalyticsReportDialog::Saved { reports, selected } => {
+            let items = reports
+                .iter()
+                .map(|definition| {
+                    ListItem::new(format!(
+                        "{} · {} · {}",
+                        definition.name,
+                        report_dimension_label(definition.group_by),
+                        report_measure_label(definition.measure)
+                    ))
+                })
+                .collect::<Vec<_>>();
+            let mut state = ListState::default().with_selected(Some(*selected));
+            f.render_stateful_widget(
+                List::new(items)
+                    .highlight_symbol("▸ ")
+                    .highlight_style(Style::default().fg(Color::White).bg(Color::Blue))
+                    .block(Block::default().title("↑/↓ choose · Enter run · Esc close")),
+                inner,
+                &mut state,
+            );
+        }
+    }
 }
 
 fn draw_scene_status_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
@@ -68365,6 +68628,13 @@ fn analytics_result_scene_id(
     row: &str,
 ) -> Result<Option<SceneId>, Box<dyn std::error::Error>> {
     let row = row.trim_start();
+    if let Some(rest) = row.strip_prefix("Custom report Scene ·") {
+        let id = rest
+            .split_once('·')
+            .map(|(id, _)| id.trim())
+            .ok_or("custom report Scene result is missing its stable identity")?;
+        return Ok(Some(SceneId(uuid::Uuid::parse_str(id)?)));
+    }
     let title = if let Some(title) = row.strip_prefix("Heatmap ·") {
         title
             .split_once('│')
@@ -73207,7 +73477,65 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
         .collect()
 }
 
+fn custom_analytics_report_rows(
+    state: &AppState,
+    definition: &story_analysis::report_builder::ReportDefinition,
+) -> Vec<String> {
+    let mut data = match state.app.analytics_dataset() {
+        Ok(data) => data,
+        Err(error) => return vec![format!("Custom report unavailable: {error}")],
+    };
+    for scene in &mut data {
+        if let Ok(id) = uuid::Uuid::parse_str(&scene.scene_id) {
+            scene.actual_words = state.displayed_scene_words(SceneId(id), scene.actual_words);
+        }
+    }
+    let reports = match story_analysis::report_builder::run_report(definition, &data) {
+        Ok(rows) => rows,
+        Err(error) => return vec![format!("Custom report unavailable: {error}")],
+    };
+    let titles = state
+        .app
+        .list_scenes(false)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|record| (record.scene.id.to_string(), record.scene.title))
+        .collect::<BTreeMap<_, _>>();
+    let measure = report_measure_label(definition.measure);
+    let mut rows = vec![
+        format!("Custom report · {}", definition.name),
+        format!("Group by · {}", report_dimension_label(definition.group_by)),
+        format!("Measure · {measure}"),
+    ];
+    for result in reports {
+        let percent = result
+            .percent
+            .map(|value| format!(" · {value}%"))
+            .unwrap_or_else(|| " · percentage unavailable (zero denominator)".into());
+        let overlap = if result.overlapping {
+            " · associations overlap; totals may exceed 100%"
+        } else {
+            ""
+        };
+        rows.push(format!(
+            "Report · {} · {} / {} {measure}{percent}{overlap}",
+            result.label, result.value, result.denominator
+        ));
+        for scene_id in result.scene_ids {
+            let title = titles
+                .get(&scene_id)
+                .map(String::as_str)
+                .unwrap_or("Missing scene");
+            rows.push(format!("Custom report Scene · {scene_id} · {title}"));
+        }
+    }
+    rows
+}
+
 fn analytics_workspace_items(s: &AppState, pane: Option<&PaneState>) -> Vec<String> {
+    if let Some(report) = pane.and_then(|pane| pane.custom_analytics_report.as_ref()) {
+        return custom_analytics_report_rows(s, &report.definition);
+    }
     let mut data = match s.app.analytics_dataset() {
         Ok(data) => data,
         Err(error) => return vec![format!("Analysis unavailable: {error}")],
@@ -76720,6 +77048,71 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             }
             KeyCode::Enter | KeyCode::Char(' ') => s.finish_analytics_export_picker()?,
             _ => {}
+        }
+        return Ok(false);
+    }
+    if let Some(dialog) = s.analytics_report_dialog.as_mut() {
+        match dialog {
+            AnalyticsReportDialog::Builder {
+                name,
+                dimension,
+                measure,
+                focus,
+            } => match k.code {
+                KeyCode::Esc => {
+                    s.analytics_report_dialog = None;
+                    s.message = "Report Builder cancelled · no report saved".into();
+                }
+                KeyCode::Tab | KeyCode::Down => *focus = (*focus + 1) % 3,
+                KeyCode::BackTab | KeyCode::Up => *focus = (*focus + 2) % 3,
+                KeyCode::Left | KeyCode::Right if *focus == 1 => {
+                    *dimension = cycle_report_dimension(*dimension, k.code == KeyCode::Right);
+                }
+                KeyCode::Left | KeyCode::Right if *focus == 2 => {
+                    *measure = cycle_report_measure(*measure, k.code == KeyCode::Right);
+                }
+                KeyCode::Backspace if *focus == 0 => {
+                    name.pop();
+                }
+                KeyCode::Char(character)
+                    if *focus == 0
+                        && !k
+                            .modifiers
+                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    if !character.is_control() && name.len() < 80 {
+                        name.push(character);
+                    }
+                }
+                KeyCode::Enter if *focus < 2 => *focus += 1,
+                KeyCode::Enter => s.finish_analytics_report_builder()?,
+                KeyCode::Char('s') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                    s.finish_analytics_report_builder()?
+                }
+                _ => {}
+            },
+            AnalyticsReportDialog::Saved { reports, selected } => match k.code {
+                KeyCode::Esc => {
+                    s.analytics_report_dialog = None;
+                    s.message = "Saved Reports closed".into();
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    *selected = selected.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    *selected = selected
+                        .saturating_add(1)
+                        .min(reports.len().saturating_sub(1));
+                }
+                KeyCode::Enter => {
+                    let Some(definition) = reports.get(*selected).cloned() else {
+                        return Ok(false);
+                    };
+                    s.run_analytics_report(definition)?;
+                    s.analytics_report_dialog = None;
+                }
+                _ => {}
+            },
         }
         return Ok(false);
     }
@@ -99515,6 +99908,7 @@ reason = "Read the selected passage to count its words"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -113343,6 +113737,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -113523,6 +113918,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -113823,6 +114219,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -114007,6 +114404,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -114346,6 +114744,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -114530,6 +114929,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -116890,6 +117290,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -117291,6 +117692,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -121033,6 +121435,68 @@ reason = "Resolve the selected Character's primary plotline"
     }
 
     #[test]
+    fn saved_custom_report_runs_in_analytics_and_drills_down_by_scene_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Custom Reports");
+        let mut app = WriterApp::create_project(&project, "Custom Reports").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Opening", 0).unwrap();
+        let second = app.create_scene(chapter, "Station", 1).unwrap();
+        let (_, first_hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&first_hash), "One two three four.")
+            .unwrap();
+        let (_, second_hash) = app.load_scene_text(second).unwrap();
+        app.save_scene_text(second, Some(&second_hash), "One two.")
+            .unwrap();
+        let plot = app.create_plotline("Harbor thread").unwrap();
+        app.set_scene_plotlines(
+            first,
+            &[story_core::ScenePlotline {
+                plotline_id: plot,
+                role: "primary".into(),
+                share_basis_points: None,
+            }],
+            story_core::WordAttributionPolicy::Overlap,
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
+            name: "Words by plotline".into(),
+            dimension: story_analysis::report_builder::ReportDimension::Plotline,
+            measure: story_analysis::report_builder::ReportMeasure::ActualWords,
+            focus: 2,
+        });
+        state.finish_analytics_report_builder().unwrap();
+        assert_eq!(state.workspace, Workspace::Analytics);
+        assert!(state.analytics_report_dialog.is_none());
+        let rows = workspace_items(&state);
+        assert!(
+            rows.iter()
+                .any(|row| row.starts_with("Custom report · Words by plotline"))
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.contains("Report · Harbor thread · 4 / 6 Actual words"))
+        );
+        let drill = rows
+            .iter()
+            .find(|row| row.starts_with("Custom report Scene ·"))
+            .unwrap();
+        assert_eq!(
+            analytics_result_scene_id(&state.app, drill).unwrap(),
+            Some(first)
+        );
+        state
+            .dispatch_registered_command_id_with_args("analysis.saved-reports", None)
+            .unwrap();
+        assert!(matches!(
+            state.analytics_report_dialog,
+            Some(AnalyticsReportDialog::Saved { reports, selected: 0 }) if reports.len() == 1
+        ));
+        assert_eq!(state.app.load_scene_text(second).unwrap().0, "One two.");
+    }
+
+    #[test]
     fn plotline_coverage_reports_explicit_denominators_overlaps_and_absence() {
         let scene = |id: &str, title: &str, words: u32, plotlines: &[(&str, &str)]| {
             story_analysis::SceneAnalysisInput {
@@ -121934,6 +122398,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -122128,6 +122593,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -122374,6 +122840,7 @@ reason = "Resolve the selected Character's primary plotline"
             character_choice_picker: None,
             scene_status_picker: None,
             analytics_export_picker: None,
+            analytics_report_dialog: None,
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
@@ -129416,6 +129883,7 @@ reason = "Resolve the selected Character's primary plotline"
             analytics_expanded_categories: BTreeSet::new(),
             analytics_results_focused: false,
             analytics_selected_result: None,
+            custom_analytics_report: None,
             analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,
@@ -129601,6 +130069,7 @@ reason = "Resolve the selected Character's primary plotline"
             analytics_expanded_categories: BTreeSet::new(),
             analytics_results_focused: false,
             analytics_selected_result: None,
+            custom_analytics_report: None,
             analytics_selection_snapshot: None,
             selection_key: Some(format!("scene:{later}")),
             outline_detail_focused: false,
@@ -129757,6 +130226,7 @@ reason = "Resolve the selected Character's primary plotline"
             analytics_expanded_categories: BTreeSet::new(),
             analytics_results_focused: false,
             analytics_selected_result: None,
+            custom_analytics_report: None,
             analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,
@@ -129912,6 +130382,7 @@ reason = "Resolve the selected Character's primary plotline"
             analytics_expanded_categories: BTreeSet::new(),
             analytics_results_focused: false,
             analytics_selected_result: None,
+            custom_analytics_report: None,
             analytics_selection_snapshot: None,
             selection_key: None,
             outline_detail_focused: false,

@@ -933,6 +933,8 @@ pub(super) struct PaneState {
     /// The report is rebuilt while drawing; retaining the row identity keeps
     /// Enter routed to the result the author actually saw selected.
     pub(super) analytics_selected_result: Option<String>,
+    /// A report-builder result belongs to the pane that requested it.
+    pub(super) custom_analytics_report: Option<CustomAnalyticsReport>,
     /// Optional text captured when opening Linguistic Analysis from a
     /// manuscript selection. This is a report snapshot, not another editable
     /// document buffer; it remains local to the pane and is intentionally not
@@ -1048,6 +1050,11 @@ pub(super) struct AnalyticsSelectionSnapshot {
     pub(super) text: String,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct CustomAnalyticsReport {
+    pub(super) definition: story_analysis::report_builder::ReportDefinition,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct ContinuousEditPane {
     /// `Some` for a structural container view; `None` for a selected-scene
@@ -1122,6 +1129,7 @@ impl PaneState {
             analytics_expanded_categories: BTreeSet::new(),
             analytics_results_focused: false,
             analytics_selected_result: None,
+            custom_analytics_report: None,
             analytics_selection_snapshot: None,
             outline_detail_focused: false,
             outline_detail_field: 0,

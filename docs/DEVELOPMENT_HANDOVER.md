@@ -1,5 +1,31 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B21–23 reusable Analysis reports — 29 December 2026
+
+The Analysis menu now opens a terminal Report Builder for named reports grouped
+by plotline, character, POV or location, measured by scene count, actual words
+or planned words. Definitions are stored as versioned TOML under the project
+metadata directory, with symlink/path checks, atomic writes and deterministic
+listing. Reports recalculate from current scene inputs and drill down using
+stable Scene identities; existing Analysis export actions read the active
+report rows. The report engine also supports AND filters by stable association
+identity or `unassigned`, with explicit denominators and overlap indication.
+
+Verification on this source: report-engine tests 3/3, story-app portable
+save/list/reopen 1/1, and production PTY
+`report_builder_saves_runs_and_reopens_a_definition_in_a_real_pty` 1/1. The
+PTY enters a mixed-case name character-by-character, saves/runs from the
+Analysis menu, opens and reruns from Saved Reports, and exits. Formatting,
+strict Clippy for the three affected crates and `git diff --check` pass. No
+full T4 was run and no human acceptance is claimed.
+
+This is a partial B21–23 increment, not completion of the report builder:
+terminal filter, cross-tabulation and scope controls are absent, and saved
+definitions cannot yet be edited, renamed or deleted. Full analytics breadth,
+independent numerical comparison, export-content verification, T4 and author
+acceptance remain open. The full register is in
+`docs/BETA1_COMPLETION_REGISTER.md`.
+
 ## B30 selected-scene continuous editing — 29 December 2026
 
 Outline multi-selection now offers **Open Selected Scenes as Continuous

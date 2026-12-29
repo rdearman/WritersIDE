@@ -17379,6 +17379,70 @@ fn selected_scenes_open_as_continuous_view_through_outline_menu_in_a_real_pty() 
 
 #[cfg(target_os = "linux")]
 #[test]
+fn report_builder_saves_runs_and_reopens_a_definition_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Report Builder PTY");
+    let mut app = WriterApp::create_project(&project, "Report Builder PTY").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let hash = app.load_scene_text(scene).unwrap().1;
+    app.save_scene_text(scene, Some(&hash), "One two three four.")
+        .unwrap();
+    let plot = app.create_plotline("Harbor thread").unwrap();
+    app.set_scene_plotlines(
+        scene,
+        &[story_core::ScenePlotline {
+            plotline_id: plot,
+            role: "primary".into(),
+            share_basis_points: None,
+        }],
+        story_core::WordAttributionPolicy::Overlap,
+    )
+    .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("report-builder")
+        .output()
+        .expect("run custom Analysis report workflow through the production PTY");
+    assert!(
+        result.status.success(),
+        "Report Builder PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let reports = reopened.list_analysis_report_definitions().unwrap();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].name, "UAT Plotline Words");
+    assert_eq!(
+        reports[0].group_by,
+        story_analysis::report_builder::ReportDimension::Plotline
+    );
+    assert_eq!(
+        reports[0].measure,
+        story_analysis::report_builder::ReportMeasure::ActualWords
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scene_and_reference_removal_dialogues_are_cancellable_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

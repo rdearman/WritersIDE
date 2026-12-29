@@ -379,6 +379,7 @@ def main():
     outline_enter = modes == ["outline-enter"]
     continuous_find = modes == ["continuous-find"]
     selected_scenes_continuous = modes == ["selected-scenes-continuous"]
+    report_builder = modes == ["report-builder"]
     special_character = modes == ["special-character"]
     named_layouts = modes == ["named-layouts"]
     split_navigation = modes in (
@@ -14155,6 +14156,75 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after selected-scene editing")
             print("Selected Scenes continuous editing passed through Ctrl+Space, the Outline menu, and persisted to the original source document.")
+            return
+
+        if report_builder:
+            if not wait_for_screen_fragments((b"Guided Tour", b"Quick Start"), timeout=10.0):
+                raise AssertionError("the first-run welcome screen did not become ready")
+            os.write(master, b"\x1b")
+            read_for(0.25)
+            menu_start = open_global_menu_category("Analysis")
+            select_visible_menu_item("Report Builder…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Report Builder", b"Name:"), menu_start, timeout=3.0):
+                raise AssertionError("Report Builder did not open from the Analysis menu")
+            type_text_and_wait_for_field("UAT Plotline Words", "Name:", menu_start)
+            os.write(master, b"\t\t\x1b[C\x13")  # measure: Actual words; save and run
+            if not wait_for_screen_fragments(
+                (b"Harbor thread", b"4 / 4 Actual words"),
+                menu_start,
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the configured plotline report was not rendered with its denominator; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            saved_files = list((pathlib.Path(project) / ".writers-ide" / "reports").glob("*.toml"))
+            if [path.name for path in saved_files] != ["uat-plotline-words.toml"]:
+                raise AssertionError(
+                    "Report Builder did not persist the exact entered project definition; "
+                    f"found {[path.name for path in saved_files]!r}"
+                )
+            saved_menu_start = open_global_menu_category("Analysis")
+            select_visible_menu_item("Saved Reports…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"UAT Plotline Words",), saved_menu_start, timeout=3.0
+            ):
+                os.write(master, b"\x1b")
+                read_for(0.3)
+                raise AssertionError(
+                    "Saved Reports did not list the new project report; "
+                    f"files={[path.name for path in saved_files]!r}; screen after Esc: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Harbor thread", b"4 / 4 Actual words"), saved_menu_start, timeout=3.0
+            ):
+                raise AssertionError(
+                    "Enter did not run the selected saved report; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            read_for(0.15)
+            if current_menu_category() is not None:
+                os.write(master, b"\x1b")
+                read_for(0.15)
+            quit_requested = request_saved_quit()
+            quit_deadline = time.monotonic() + 6.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError(
+                    "application did not exit after the saved report workflow; "
+                    f"quit requested={quit_requested}; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            print("Report Builder passed through the Analysis menu: definition saved with the project, report rendered, and Saved Reports lists it.")
             return
 
         if outline_enter:

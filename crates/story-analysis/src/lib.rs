@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use story_core::{ParticipationRole, TimeOrdering};
 use unicode_segmentation::UnicodeSegmentation;
 
+pub mod report_builder;
+
 /// A locally loaded MyThes-compatible dictionary. The parser accepts the
 /// redistributable text data format used by LibreOffice's Mythes packages; no
 /// network access or native runtime library is required.
