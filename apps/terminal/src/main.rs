@@ -51152,6 +51152,71 @@ impl AppState {
             self.message = "Selected all text in the read-only reference".into();
             return;
         }
+        let continuous_sources = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.continuous_edit.as_ref())
+            .map(|context| {
+                context
+                    .sources
+                    .iter()
+                    .map(|source| (source.key.clone(), source.title.clone()))
+                    .collect::<Vec<_>>()
+            });
+        if let Some(sources) = continuous_sources.filter(|sources| !sources.is_empty()) {
+            let Some((first_key, _)) = sources.first() else {
+                return;
+            };
+            let Some((last_key, _)) = sources.last() else {
+                return;
+            };
+            let Some(buffer) = self.editor.get_buffer(last_key) else {
+                self.message =
+                    "The last document in the continuous manuscript view is unavailable".into();
+                return;
+            };
+            let last_line = buffer.lines().len().saturating_sub(1);
+            let cursor = (
+                last_line,
+                buffer
+                    .lines()
+                    .get(last_line)
+                    .map_or(0, |line| grapheme_count(line)),
+            );
+            let first_buffer = self.editor.get_buffer(first_key);
+            if first_buffer.is_none() {
+                self.message =
+                    "The first document in the continuous manuscript view is unavailable".into();
+                return;
+            }
+            let last_scene = last_key
+                .strip_prefix("scene:")
+                .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                .map(SceneId);
+            let pane_id = self.focused_pane_id();
+            if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                pane.source_key = last_key.clone();
+                pane.scene_id = last_scene;
+                pane.shared_scene = last_scene.is_some();
+                pane.cursor = cursor;
+                pane.editor_selection = None;
+                pane.selection_anchor = None;
+                if let Some(context) = pane.continuous_edit.as_mut() {
+                    context.selection_anchor = Some(pane_registry::ContinuousSelectionAnchor {
+                        source_key: first_key.clone(),
+                        byte_offset: 0,
+                    });
+                }
+            }
+            self.cursor = cursor;
+            self.editor_selection = None;
+            self.extra_cursors.clear();
+            self.ensure_editor_cursor_visible_for_buffer(last_key);
+            self.message = format!(
+                "Selected all text across {} documents in the continuous manuscript view",
+                sources.len()
+            );
+            return;
+        }
         let Some(text) = self
             .focused_registered_buffer()
             .map(|buffer| buffer.lines().join("\n"))
@@ -114902,6 +114967,99 @@ reason = "Resolve the selected Character's primary plotline"
         assert_eq!(
             state.editor.get_buffer(&scene_key).unwrap().join("\n"),
             "Opening scene text"
+        );
+    }
+
+    #[test]
+    fn select_all_in_continuous_view_covers_all_sources_and_cut_undo_restores_them() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let scene_one = app.create_scene(chapter, "First scene", 0).unwrap();
+        let scene_two = app.create_scene(chapter, "Second scene", 1).unwrap();
+        let body_hash = app.load_content_unit_text(body).unwrap().1;
+        app.save_content_unit_text(body, Some(&body_hash), "Chapter-owned prose")
+            .unwrap();
+        let first_hash = app.load_scene_text(scene_one).unwrap().1;
+        app.save_scene_text(scene_one, Some(&first_hash), "First scene prose")
+            .unwrap();
+        let second_hash = app.load_scene_text(scene_two).unwrap().1;
+        app.save_scene_text(scene_two, Some(&second_hash), "Second scene prose")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_outline_container(chapter).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        assert_eq!(
+            state.selected_text().as_deref(),
+            Some("Chapter-owned prose\n\nFirst scene prose\n\nSecond scene prose")
+        );
+        assert!(state.message.contains("across 3 documents"));
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
+        )
+        .unwrap();
+        for key in [
+            format!("content-unit:{body}"),
+            format!("scene:{scene_one}"),
+            format!("scene:{scene_two}"),
+        ] {
+            assert_eq!(state.editor.get_buffer(&key).unwrap().join("\n"), "");
+        }
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("content-unit:{body}"))
+                .unwrap()
+                .join("\n"),
+            "Chapter-owned prose"
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene_one}"))
+                .unwrap()
+                .join("\n"),
+            "First scene prose"
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene_two}"))
+                .unwrap()
+                .join("\n"),
+            "Second scene prose"
+        );
+        state.save_all_dirty_buffers().unwrap();
+        let reopened = WriterApp::open_project(&project).unwrap();
+        assert_eq!(
+            reopened.load_content_unit_text(body).unwrap().0,
+            "Chapter-owned prose"
+        );
+        assert_eq!(
+            reopened.load_scene_text(scene_one).unwrap().0,
+            "First scene prose"
+        );
+        assert_eq!(
+            reopened.load_scene_text(scene_two).unwrap().0,
+            "Second scene prose"
         );
     }
 

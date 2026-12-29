@@ -14877,6 +14877,36 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
 
+            # Ctrl+A in the continuous editor must select every authoritative
+            # source in the visible view, not only the final Scene buffer.
+            os.write(master, b"\x01")  # Ctrl+A.
+            if not wait_for_screen_fragments(
+                (b"Selected all text across 2 documents",), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Ctrl+A did not select the complete continuous manuscript view; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            start = open_global_menu_category("Edit")
+            select_visible_menu_item("Delete Selection")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Selection deleted",), start, timeout=3.0):
+                raise AssertionError("Edit > Delete Selection did not remove the full continuous selection")
+            deleted_screen = " ".join(
+                " ".join(terminal_snapshot(output, screen_rows, screen_columns)).split()
+            )
+            if "Direct chapter prose remains unchanged." in deleted_screen or "Opening paragraph remains editable." in deleted_screen:
+                raise AssertionError(
+                    "Ctrl+A selected only one constituent document of the continuous view: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1a")  # One Undo restores both source buffers.
+            if not wait_for_screen_fragments(
+                (b"Direct chapter prose remains unchanged.", b"Opening paragraph remains editable."),
+                timeout=3.0,
+            ):
+                raise AssertionError("Undo did not restore every source after full-view deletion")
+
             # Shift+Down crosses the direct-prose boundary while retaining a
             # source-aware selection. Copy is handled by WIDE's internal
             # clipboard. Extend into the scene, replace the cross-document

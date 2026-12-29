@@ -1,5 +1,24 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B30 Select All in continuous manuscript views
+
+Ctrl+A now selects the complete continuous view across ordered authoritative
+source buffers, including container-owned prose and descendant Scenes. The
+selection keeps source boundaries; Delete, Cut, copy and grouped Undo operate
+through the existing shared-buffer services without flattening the hierarchy.
+The focused unit test checks the actual Ctrl+A and Ctrl+X dispatch, selected
+text across three sources, source-preserving deletion, one grouped Undo, save
+and reopen. The production Outline PTY checks Ctrl+A, Edit > Delete Selection,
+visible removal from both Chapter-owned prose and Scene, and one Undo restoring
+both; the existing journey then continues with cross-document formatting,
+replacement, paste, persistence and returning to Outline.
+
+Verification: `select_all_in_continuous_view_covers_all_sources_and_cut_undo_restores_them`
+passed 1/1; `continuous_outline_edits_ordered_source_buffers_and_explicitly_switches_to_outline`
+passed 1/1 in 15.12 seconds. No T4, package or human acceptance is claimed.
+B30 remains partial for the other boundary, concurrent-view and large-manuscript
+cases recorded in the matrix.
+
 ## Current increment — B39 return from selected-passage analysis
 
 Selected-passage Linguistic Analysis now offers a keyboard-selectable return
