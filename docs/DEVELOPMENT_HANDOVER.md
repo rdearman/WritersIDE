@@ -20,15 +20,22 @@ requirements; candidate evaluations are recorded in
 
 ## Current B22–23 report-builder increment
 
-Report Builder now lets authors add multiple independent AND filters, remove
-the last filter or clear all filters. Saved-report editing initializes the
-dialog with every stored filter and preserves them on rename/save. The app
-test verifies two-filter selection, report denominator, Scene drill-down,
-stored definition and edit round-trip. The production PTY creates two filters
-through the Analysis menu, runs the report, renames it through Saved Reports,
-then tests deletion cancel and confirm. Focused results: app test 1/1 and PTY
-1/1 (17.62 s). Cross-tab/scope controls, export-content validation, T4 and
-human acceptance remain open.
+Report Builder supports multiple independent AND filters and an optional
+second grouping axis (cross-tab) across plotline, character, POV and location.
+Rows show both labels, values and explicit denominators, retain overlapping
+association warnings and drill down by contributing Scene identity. Saved
+report definitions preserve cross-tab settings and all filters across project
+reopen and edit/rename. Older report files without the optional cross-tab
+field remain readable. The production PTY creates and runs a cross-tab report
+with two filters, then exercises saved report edit/rename and deletion
+cancel/confirm. Cross-tab output initially clipped the last character of the
+measure in the narrow result pane; the report row was shortened and the PTY
+now asserts the complete measure is visible. Focused verification: story-
+analysis report tests 5/5; story-app save/reopen 1/1; terminal unit 1/1;
+production PTY 1/1 (17.56 s); `cargo fmt --all -- --check`, strict Clippy for
+story-analysis/story-app/terminal, scoped `git diff --check` and Python AST
+parse pass. Configurable manuscript scopes, export-content verification, T4
+and human acceptance remain open.
 
 ## Previous checkpoint — B23 saved-report management
 

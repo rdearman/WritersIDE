@@ -17943,6 +17943,7 @@ unexpected_prose = "must not be silently discarded"
             version: 1,
             name: "Words by Plotline".into(),
             group_by: story_analysis::report_builder::ReportDimension::Plotline,
+            cross_tab_by: Some(story_analysis::report_builder::ReportDimension::Character),
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
             filters: Vec::new(),
         };
@@ -17982,6 +17983,7 @@ unexpected_prose = "must not be silently discarded"
             version: 1,
             name: "Words by Plotline".into(),
             group_by: story_analysis::report_builder::ReportDimension::Plotline,
+            cross_tab_by: None,
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
             filters: Vec::new(),
         };
@@ -17990,6 +17992,7 @@ unexpected_prose = "must not be silently discarded"
             version: 1,
             name: "Chapter Word Budget".into(),
             group_by: story_analysis::report_builder::ReportDimension::Character,
+            cross_tab_by: None,
             measure: story_analysis::report_builder::ReportMeasure::PlannedWords,
             filters: Vec::new(),
         };
@@ -18019,6 +18022,7 @@ unexpected_prose = "must not be silently discarded"
             version: 1,
             name: name.into(),
             group_by: story_analysis::report_builder::ReportDimension::Plotline,
+            cross_tab_by: None,
             measure: story_analysis::report_builder::ReportMeasure::SceneCount,
             filters: Vec::new(),
         };

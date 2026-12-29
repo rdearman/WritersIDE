@@ -498,6 +498,7 @@ enum AnalyticsReportDialog {
         name: String,
         previous_name: Option<String>,
         dimension: story_analysis::report_builder::ReportDimension,
+        cross_tab_by: Option<story_analysis::report_builder::ReportDimension>,
         measure: story_analysis::report_builder::ReportMeasure,
         filters: Vec<ReportFilterChoice>,
         selected_filters: Vec<story_analysis::report_builder::ReportFilter>,
@@ -34008,6 +34009,7 @@ impl AppState {
                 name: String::new(),
                 previous_name: None,
                 dimension: story_analysis::report_builder::ReportDimension::Plotline,
+                cross_tab_by: None,
                 measure: story_analysis::report_builder::ReportMeasure::SceneCount,
                 filters: report_filter_choices(&self.app)?,
                 selected_filters: Vec::new(),
@@ -34015,7 +34017,7 @@ impl AppState {
                 focus: 0,
             });
             self.message =
-                "Report Builder · name, grouping, measure, optional filter · Ctrl+S saves and runs"
+                "Report Builder · group, optional cross-tab and filters · Ctrl+S saves and runs"
                     .into();
             return Ok(());
         }
@@ -47793,6 +47795,7 @@ impl AppState {
             name,
             previous_name,
             dimension,
+            cross_tab_by,
             measure,
             selected_filters,
             ..
@@ -47804,6 +47807,7 @@ impl AppState {
             version: 1,
             name: name.trim().to_owned(),
             group_by: dimension,
+            cross_tab_by,
             measure,
             filters: selected_filters,
         };
@@ -47850,6 +47854,7 @@ impl AppState {
             name: definition.name.clone(),
             previous_name: Some(definition.name),
             dimension: definition.group_by,
+            cross_tab_by: definition.cross_tab_by,
             measure: definition.measure,
             filters,
             selected_filters: definition.filters,
@@ -61563,6 +61568,27 @@ fn cycle_report_dimension(
     values[(index + if forward { 1 } else { values.len() - 1 }) % values.len()]
 }
 
+fn cycle_report_cross_tab(
+    current: Option<story_analysis::report_builder::ReportDimension>,
+    group_by: story_analysis::report_builder::ReportDimension,
+    forward: bool,
+) -> Option<story_analysis::report_builder::ReportDimension> {
+    use story_analysis::report_builder::ReportDimension as D;
+    let values = std::iter::once(None)
+        .chain(
+            [D::Plotline, D::Character, D::PointOfView, D::Location]
+                .into_iter()
+                .filter(|dimension| *dimension != group_by)
+                .map(Some),
+        )
+        .collect::<Vec<_>>();
+    let index = values
+        .iter()
+        .position(|value| *value == current)
+        .unwrap_or(0);
+    values[(index + if forward { 1 } else { values.len() - 1 }) % values.len()]
+}
+
 fn cycle_report_measure(
     measure: story_analysis::report_builder::ReportMeasure,
     forward: bool,
@@ -61583,7 +61609,7 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(72);
     let requested_height = match dialog {
-        AnalyticsReportDialog::Builder { .. } => 13,
+        AnalyticsReportDialog::Builder { .. } => 14,
         AnalyticsReportDialog::Saved { reports, .. } => {
             reports.len().saturating_add(5).min(18) as u16
         }
@@ -61609,6 +61635,7 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         AnalyticsReportDialog::Builder {
             name,
             dimension,
+            cross_tab_by,
             measure,
             filters,
             selected_filters,
@@ -61641,17 +61668,22 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
                     report_dimension_label(*dimension)
                 ),
                 format!(
-                    "{} Measure: {}",
+                    "{} Cross-tab by: {}",
                     if *focus == 2 { "▸" } else { " " },
+                    cross_tab_by.map_or("None", report_dimension_label)
+                ),
+                format!(
+                    "{} Measure: {}",
+                    if *focus == 3 { "▸" } else { " " },
                     report_measure_label(*measure)
                 ),
                 format!(
                     "{} Filter: {filter_label}",
-                    if *focus == 3 { "▸" } else { " " }
+                    if *focus == 4 { "▸" } else { " " }
                 ),
                 format!("Active AND filters: {active_filters}"),
                 "Alt+A add current · Alt+R remove last · No filter clears all".into(),
-                "Groups: Plotline · Character · POV · Location".into(),
+                "Cross-tab: None · Plotline · Character · POV · Location".into(),
                 "Measures: Scene count · Actual words · Planned words".into(),
                 "Tab / ↑↓ fields · ←→ values · Enter next · Ctrl+S save and run · Esc cancel"
                     .into(),
@@ -61669,7 +61701,16 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
                     ListItem::new(format!(
                         "{} · {} · {}",
                         definition.name,
-                        report_dimension_label(definition.group_by),
+                        definition.cross_tab_by.map_or_else(
+                            || report_dimension_label(definition.group_by).to_owned(),
+                            |cross_tab_by| {
+                                format!(
+                                    "{} × {}",
+                                    report_dimension_label(definition.group_by),
+                                    report_dimension_label(cross_tab_by)
+                                )
+                            }
+                        ),
                         report_measure_label(definition.measure)
                     ))
                 })
@@ -73702,9 +73743,19 @@ fn custom_analytics_report_rows(
         .map(|record| (record.scene.id.to_string(), record.scene.title))
         .collect::<BTreeMap<_, _>>();
     let measure = report_measure_label(definition.measure);
+    let grouping = definition.cross_tab_by.map_or_else(
+        || report_dimension_label(definition.group_by).to_owned(),
+        |cross_tab_by| {
+            format!(
+                "{} × {}",
+                report_dimension_label(definition.group_by),
+                report_dimension_label(cross_tab_by)
+            )
+        },
+    );
     let mut rows = vec![
         format!("Custom report · {}", definition.name),
-        format!("Group by · {}", report_dimension_label(definition.group_by)),
+        format!("Group by · {grouping}"),
         format!("Measure · {measure}"),
     ];
     for result in reports {
@@ -73717,9 +73768,13 @@ fn custom_analytics_report_rows(
         } else {
             ""
         };
+        let label = result.cross_tab_label.as_ref().map_or_else(
+            || result.label.clone(),
+            |cross_label| format!("{} × {cross_label}", result.label),
+        );
         rows.push(format!(
-            "Report · {} · {} / {} {measure}{percent}{overlap}",
-            result.label, result.value, result.denominator
+            "{} · {}/{} {measure}{percent}{overlap}",
+            label, result.value, result.denominator
         ));
         for scene_id in result.scene_ids {
             let title = titles
@@ -77264,6 +77319,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             AnalyticsReportDialog::Builder {
                 name,
                 dimension,
+                cross_tab_by,
                 measure,
                 filters,
                 selected_filters,
@@ -77275,22 +77331,29 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.analytics_report_dialog = None;
                     s.message = "Report Builder cancelled · no report saved".into();
                 }
-                KeyCode::Tab | KeyCode::Down => *focus = (*focus + 1) % 4,
-                KeyCode::BackTab | KeyCode::Up => *focus = (*focus + 3) % 4,
+                KeyCode::Tab | KeyCode::Down => *focus = (*focus + 1) % 5,
+                KeyCode::BackTab | KeyCode::Up => *focus = (*focus + 4) % 5,
                 KeyCode::Left | KeyCode::Right if *focus == 1 => {
                     *dimension = cycle_report_dimension(*dimension, k.code == KeyCode::Right);
+                    if *cross_tab_by == Some(*dimension) {
+                        *cross_tab_by = None;
+                    }
                 }
                 KeyCode::Left | KeyCode::Right if *focus == 2 => {
+                    *cross_tab_by =
+                        cycle_report_cross_tab(*cross_tab_by, *dimension, k.code == KeyCode::Right);
+                }
+                KeyCode::Left | KeyCode::Right if *focus == 3 => {
                     *measure = cycle_report_measure(*measure, k.code == KeyCode::Right);
                 }
-                KeyCode::Left | KeyCode::Right if *focus == 3 && !filters.is_empty() => {
+                KeyCode::Left | KeyCode::Right if *focus == 4 && !filters.is_empty() => {
                     *filter_index = if k.code == KeyCode::Right {
                         (*filter_index + 1) % filters.len()
                     } else {
                         (*filter_index + filters.len() - 1) % filters.len()
                     };
                 }
-                KeyCode::Char('a' | 'A') if k.modifiers == KeyModifiers::ALT && *focus == 3 => {
+                KeyCode::Char('a' | 'A') if k.modifiers == KeyModifiers::ALT && *focus == 4 => {
                     if let Some(filter) = filters
                         .get(*filter_index)
                         .and_then(|choice| choice.filter.clone())
@@ -77309,7 +77372,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.message = "Report filters cleared".into();
                     }
                 }
-                KeyCode::Char('r' | 'R') if k.modifiers == KeyModifiers::ALT && *focus == 3 => {
+                KeyCode::Char('r' | 'R') if k.modifiers == KeyModifiers::ALT && *focus == 4 => {
                     if selected_filters.pop().is_some() {
                         s.message = format!(
                             "Removed last report filter · {} active AND filter(s)",
@@ -77332,7 +77395,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         name.push(character);
                     }
                 }
-                KeyCode::Enter if *focus < 3 => *focus += 1,
+                KeyCode::Enter if *focus < 4 => *focus += 1,
                 KeyCode::Enter => s.finish_analytics_report_builder()?,
                 KeyCode::Char('s') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                     s.finish_analytics_report_builder()?
@@ -121842,11 +121905,12 @@ reason = "Resolve the selected Character's primary plotline"
             name: "Words by plotline".into(),
             previous_name: None,
             dimension: story_analysis::report_builder::ReportDimension::Plotline,
+            cross_tab_by: Some(story_analysis::report_builder::ReportDimension::Character),
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
             filters,
             selected_filters: vec![plot_filter.clone()],
             filter_index: pov_filter_index,
-            focus: 3,
+            focus: 4,
         });
         handle(
             &mut state,
@@ -121868,7 +121932,7 @@ reason = "Resolve the selected Character's primary plotline"
         );
         assert!(
             rows.iter()
-                .any(|row| row.contains("Report · Harbor thread · 4 / 4 Actual words")),
+                .any(|row| row.contains("Harbor thread × Mara · 4/4 Actual words")),
             "unexpected multi-filter report rows: {rows:?}"
         );
         let drill = rows
@@ -121882,6 +121946,10 @@ reason = "Resolve the selected Character's primary plotline"
         let saved = state.app.list_analysis_report_definitions().unwrap();
         assert_eq!(saved[0].filters.len(), 2);
         assert!(saved[0].filters.contains(&plot_filter));
+        assert_eq!(
+            saved[0].cross_tab_by,
+            Some(story_analysis::report_builder::ReportDimension::Character)
+        );
         state.edit_saved_analysis_report(saved[0].clone()).unwrap();
         assert!(matches!(
             state.analytics_report_dialog.as_ref(),

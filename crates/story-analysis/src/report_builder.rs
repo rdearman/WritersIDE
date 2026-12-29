@@ -34,6 +34,9 @@ pub struct ReportDefinition {
     pub version: u16,
     pub name: String,
     pub group_by: ReportDimension,
+    /// Optional second axis for a cross-tabulated report.
+    #[serde(default)]
+    pub cross_tab_by: Option<ReportDimension>,
     pub measure: ReportMeasure,
     #[serde(default)]
     pub filters: Vec<ReportFilter>,
@@ -43,6 +46,8 @@ pub struct ReportDefinition {
 pub struct ReportResult {
     pub entity_id: Option<String>,
     pub label: String,
+    /// Label on the optional cross-tab axis.
+    pub cross_tab_label: Option<String>,
     pub value: u64,
     pub denominator: u64,
     pub percent: Option<u64>,
@@ -61,6 +66,11 @@ impl ReportDefinition {
         }
         if self.name.trim().is_empty() {
             return Err("report name cannot be empty".into());
+        }
+        if self.cross_tab_by == Some(self.group_by) {
+            return Err(
+                "report cross-tab dimension must differ from its grouping dimension".into(),
+            );
         }
         if self
             .filters
@@ -110,42 +120,65 @@ pub fn run_report(
         ReportMeasure::PlannedWords => selected.iter().filter_map(|scene| scene.target_words).sum(),
     };
 
-    let mut groups = BTreeMap::<Option<String>, (String, u64, Vec<String>)>::new();
+    let mut groups = BTreeMap::<
+        (Option<String>, Option<String>),
+        (String, Option<String>, u64, Vec<String>),
+    >::new();
     for scene in &selected {
         let values = dimension_values(scene, definition.group_by);
+        let cross_values = definition
+            .cross_tab_by
+            .map(|dimension| dimension_values(scene, dimension))
+            .unwrap_or_else(|| vec![(None, String::new())]);
         for (id, label) in values {
-            let value = match definition.measure {
-                ReportMeasure::SceneCount => 1,
-                ReportMeasure::ActualWords => u64::from(scene.actual_words),
-                ReportMeasure::PlannedWords => scene.target_words.unwrap_or(0),
-            };
-            let group = groups
-                .entry(id.clone())
-                .or_insert_with(|| (label, 0, Vec::new()));
-            group.1 += value;
-            group.2.push(scene.scene_id.clone());
+            for (cross_id, cross_label) in &cross_values {
+                let value = match definition.measure {
+                    ReportMeasure::SceneCount => 1,
+                    ReportMeasure::ActualWords => u64::from(scene.actual_words),
+                    ReportMeasure::PlannedWords => scene.target_words.unwrap_or(0),
+                };
+                let group = groups
+                    .entry((id.clone(), cross_id.clone()))
+                    .or_insert_with(|| {
+                        (
+                            label.clone(),
+                            definition.cross_tab_by.map(|_| cross_label.clone()),
+                            0,
+                            Vec::new(),
+                        )
+                    });
+                group.2 += value;
+                group.3.push(scene.scene_id.clone());
+            }
         }
     }
 
-    let multiple_per_scene = selected
-        .iter()
-        .any(|scene| dimension_values(scene, definition.group_by).len() > 1);
+    let multiple_per_scene = selected.iter().any(|scene| {
+        dimension_values(scene, definition.group_by).len() > 1
+            || definition
+                .cross_tab_by
+                .is_some_and(|dimension| dimension_values(scene, dimension).len() > 1)
+    });
     let mut result = groups
         .into_iter()
-        .map(|(entity_id, (label, value, scene_ids))| ReportResult {
-            entity_id,
-            label,
-            value,
-            denominator,
-            percent: (denominator != 0).then(|| value.saturating_mul(100) / denominator),
-            overlapping: multiple_per_scene,
-            scene_ids,
-        })
+        .map(
+            |((entity_id, _cross_id), (label, cross_tab_label, value, scene_ids))| ReportResult {
+                entity_id,
+                label,
+                cross_tab_label,
+                value,
+                denominator,
+                percent: (denominator != 0).then(|| value.saturating_mul(100) / denominator),
+                overlapping: multiple_per_scene,
+                scene_ids,
+            },
+        )
         .collect::<Vec<_>>();
     if result.is_empty() {
         result.push(ReportResult {
             entity_id: None,
             label: "Unassigned".into(),
+            cross_tab_label: definition.cross_tab_by.map(|_| "Unassigned".to_owned()),
             value: 0,
             denominator,
             percent: None,
@@ -153,7 +186,14 @@ pub fn run_report(
             scene_ids: Vec::new(),
         });
     }
-    result.sort_by_key(|row| row.label.to_lowercase());
+    result.sort_by_key(|row| {
+        (
+            row.label.to_lowercase(),
+            row.cross_tab_label
+                .as_ref()
+                .map(|label| label.to_lowercase()),
+        )
+    });
     Ok(result)
 }
 
@@ -229,6 +269,7 @@ mod tests {
             version: 1,
             name: "Words by plotline".into(),
             group_by: ReportDimension::Plotline,
+            cross_tab_by: None,
             measure: ReportMeasure::ActualWords,
             filters: vec![ReportFilter {
                 dimension: ReportDimension::Character,
@@ -275,6 +316,7 @@ mod tests {
             version: 1,
             name: "Words by plotline for Ada".into(),
             group_by: ReportDimension::Plotline,
+            cross_tab_by: None,
             measure: ReportMeasure::ActualWords,
             filters: vec![ReportFilter {
                 dimension: ReportDimension::Character,
@@ -293,11 +335,72 @@ mod tests {
     }
 
     #[test]
+    fn configured_report_cross_tabs_dimensions_and_preserves_scene_drill_down() {
+        let mut first = scene("one", 100);
+        first.plotlines = vec![
+            PlotlineOnScene {
+                id: "main".into(),
+                name: "Main".into(),
+            },
+            PlotlineOnScene {
+                id: "subplot".into(),
+                name: "Subplot".into(),
+            },
+        ];
+        first.characters.push(CharacterOnScene {
+            id: "ada".into(),
+            name: "Ada".into(),
+            role: ParticipationRole::Major,
+        });
+        let mut second = scene("two", 50);
+        second.plotlines.push(PlotlineOnScene {
+            id: "main".into(),
+            name: "Main".into(),
+        });
+        second.characters.push(CharacterOnScene {
+            id: "ben".into(),
+            name: "Ben".into(),
+            role: ParticipationRole::Pov,
+        });
+        let definition = ReportDefinition {
+            version: 1,
+            name: "Plot by character".into(),
+            group_by: ReportDimension::Plotline,
+            cross_tab_by: Some(ReportDimension::Character),
+            measure: ReportMeasure::ActualWords,
+            filters: Vec::new(),
+        };
+
+        let report = run_report(&definition, &[first, second]).unwrap();
+        let main_ada = report
+            .iter()
+            .find(|row| row.label == "Main" && row.cross_tab_label.as_deref() == Some("Ada"))
+            .unwrap();
+        let main_ben = report
+            .iter()
+            .find(|row| row.label == "Main" && row.cross_tab_label.as_deref() == Some("Ben"))
+            .unwrap();
+        let subplot_ada = report
+            .iter()
+            .find(|row| row.label == "Subplot" && row.cross_tab_label.as_deref() == Some("Ada"))
+            .unwrap();
+
+        assert_eq!((main_ada.value, main_ada.denominator), (100, 150));
+        assert_eq!(main_ada.scene_ids, ["one"]);
+        assert_eq!((main_ben.value, main_ben.denominator), (50, 150));
+        assert_eq!(main_ben.scene_ids, ["two"]);
+        assert_eq!((subplot_ada.value, subplot_ada.denominator), (100, 150));
+        assert_eq!(subplot_ada.scene_ids, ["one"]);
+        assert!(main_ada.overlapping && main_ben.overlapping && subplot_ada.overlapping);
+    }
+
+    #[test]
     fn configured_report_distinguishes_unassigned_from_zero_denominator() {
         let definition = ReportDefinition {
             version: 1,
             name: "POV counts".into(),
             group_by: ReportDimension::PointOfView,
+            cross_tab_by: None,
             measure: ReportMeasure::SceneCount,
             filters: Vec::new(),
         };
@@ -309,5 +412,18 @@ mod tests {
         assert_eq!(empty[0].label, "Unassigned");
         assert_eq!(empty[0].value, 0);
         assert_eq!(empty[0].percent, None);
+    }
+
+    #[test]
+    fn older_saved_report_without_cross_tab_field_remains_readable() {
+        let source = r#"
+version = 1
+name = "Older report"
+group_by = "plotline"
+measure = "scene_count"
+filters = []
+"#;
+        let definition = ReportDefinition::from_toml(source).unwrap();
+        assert_eq!(definition.cross_tab_by, None);
     }
 }

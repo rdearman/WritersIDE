@@ -14260,7 +14260,9 @@ def main():
             if not wait_for_screen_fragments((b"Report Builder", b"Name:"), menu_start, timeout=3.0):
                 raise AssertionError("Report Builder did not open from the Analysis menu")
             type_text_and_wait_for_field("UAT Plotline Words", "Name:", menu_start)
-            for key in (b"\t", b"\t", b"\x1b[C", b"\t", b"\x1b[C", b"\x1b[C"):
+            for key in (
+                b"\t", b"\t", b"\x1b[C", b"\t", b"\x1b[C", b"\t", b"\x1b[C", b"\x1b[C"
+            ):
                 os.write(master, key)
                 read_for(0.12)
             if not wait_for_screen_fragments((b"Filter: Plotline \xc2\xb7 Harbor thread",), menu_start, timeout=2.0):
@@ -14282,7 +14284,7 @@ def main():
                 )
             os.write(master, b"\x13")  # save and run
             if not wait_for_screen_fragments(
-                (b"Harbor thread", b"4 / 4 Actual words"),
+                (b"Harbor thread", b"Mara", b"4/4 Actual words"),
                 menu_start,
                 timeout=5.0,
             ):
@@ -14311,7 +14313,7 @@ def main():
                 )
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Harbor thread", b"4 / 4 Actual words"), saved_menu_start, timeout=3.0
+                (b"Harbor thread", b"Mara", b"4/4 Actual words"), saved_menu_start, timeout=3.0
             ):
                 raise AssertionError(
                     "Enter did not run the selected saved report; screen: "
@@ -14336,7 +14338,7 @@ def main():
             type_text_and_wait_for_field("Renamed Report", "Name: ", saved_menu_start)
             os.write(master, b"\x13")
             if not wait_for_screen_fragments(
-                (b"Renamed Report", b"Harbor thread", b"4 / 4 Actual words"),
+                (b"Renamed Report", b"Harbor thread", b"4/4 Actual words"),
                 saved_menu_start,
                 timeout=5.0,
             ):
