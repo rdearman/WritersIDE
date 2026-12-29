@@ -49319,6 +49319,9 @@ impl AppState {
     }
 
     fn toggle_block_quote_selection(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.toggle_continuous_block_quote_selection()? {
+            return Ok(());
+        }
         let Some((start_position, end_position)) = self.selection_bounds() else {
             self.message = "Select one or more paragraphs to apply block quote formatting".into();
             return Ok(());
@@ -49390,6 +49393,198 @@ impl AppState {
         self.message = "Block quote formatting updated".into();
         Ok(())
     }
+
+    fn toggle_continuous_block_quote_selection(
+        &mut self,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let pane_id = self.focused_pane_id();
+        let Some(pane) = self.pane_states.get(pane_id) else {
+            return Ok(false);
+        };
+        let Some(context) = pane.continuous_edit.as_ref() else {
+            return Ok(false);
+        };
+        let Some(anchor) = context.selection_anchor.clone() else {
+            return Ok(false);
+        };
+        let Some(active_index) = context
+            .sources
+            .iter()
+            .position(|source| source.key == pane.source_key)
+        else {
+            return Ok(false);
+        };
+        let Some(anchor_index) = context
+            .sources
+            .iter()
+            .position(|source| source.key == anchor.source_key)
+        else {
+            return Ok(false);
+        };
+        let Some(active_buffer) = self.editor.get_buffer(&pane.source_key) else {
+            return Ok(false);
+        };
+        let active_offset =
+            editor_position_byte(active_buffer.lines(), pane.cursor.0, pane.cursor.1);
+        let (first_index, first_offset, last_index, last_offset) =
+            if (anchor_index, anchor.byte_offset) <= (active_index, active_offset) {
+                (
+                    anchor_index,
+                    anchor.byte_offset,
+                    active_index,
+                    active_offset,
+                )
+            } else {
+                (
+                    active_index,
+                    active_offset,
+                    anchor_index,
+                    anchor.byte_offset,
+                )
+            };
+        if (first_index, first_offset) == (last_index, last_offset) {
+            return Ok(false);
+        }
+
+        let mut updates = Vec::new();
+        for index in first_index..=last_index {
+            let source = &context.sources[index];
+            let Some(buffer) = self.editor.get_buffer(&source.key) else {
+                return Err(format!("continuous source {} is unavailable", source.key).into());
+            };
+            let original = buffer.lines().join("\n");
+            let selection_start = if index == first_index {
+                first_offset
+            } else {
+                0
+            };
+            let selection_end = if index == last_index {
+                last_offset
+            } else {
+                original.len()
+            };
+            if selection_start > selection_end
+                || selection_end > original.len()
+                || !original.is_char_boundary(selection_start)
+                || !original.is_char_boundary(selection_end)
+            {
+                return Err("continuous block quote selection is not a valid source range".into());
+            }
+            if selection_start == selection_end {
+                continue;
+            }
+            let start = original[..selection_start]
+                .rfind('\n')
+                .map_or(0, |position| position + 1);
+            let end = original[selection_end..]
+                .find('\n')
+                .map_or(original.len(), |position| selection_end + position);
+            let selected = &original[start..end];
+            let lines = selected.split('\n').collect::<Vec<_>>();
+            let non_empty = lines.iter().any(|line| !line.trim().is_empty());
+            if !non_empty {
+                continue;
+            }
+            let remove = lines
+                .iter()
+                .filter(|line| !line.trim().is_empty())
+                .all(|line| line.starts_with("> ") || *line == ">");
+            let replacement = lines
+                .iter()
+                .map(|line| {
+                    if line.trim().is_empty() {
+                        (*line).to_owned()
+                    } else if remove {
+                        line.strip_prefix("> ")
+                            .or_else(|| line.strip_prefix('>'))
+                            .unwrap_or(line)
+                            .to_owned()
+                    } else {
+                        format!("> {line}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let mut updated = original.clone();
+            updated.replace_range(start..end, &replacement);
+            if original != updated {
+                updates.push((
+                    source.key.clone(),
+                    original,
+                    updated,
+                    start,
+                    start + replacement.len(),
+                ));
+            }
+        }
+        if updates.is_empty() {
+            self.message = "Select non-empty prose to apply block quote formatting".into();
+            return Ok(true);
+        }
+
+        let history_group = uuid::Uuid::new_v4();
+        let group_size = updates.len();
+        let mut selected_start = None;
+        let mut selected_end = None;
+        for (key, original, updated, start, end) in &updates {
+            let buffer = self
+                .editor
+                .get_buffer_mut(key)
+                .ok_or_else(|| format!("continuous source {key} is no longer loaded"))?;
+            buffer.undo_stack.push(EditorSnapshot {
+                lines: buffer.lines().to_vec(),
+                group_id: Some(history_group),
+                group_size: Some(group_size),
+            });
+            if buffer.undo_stack.len() > 100 {
+                buffer.undo_stack.remove(0);
+            }
+            buffer.redo_stack.clear();
+            let lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+            buffer.replace_lines(lines);
+            buffer.dirty = true;
+            self.remap_pane_views_after_shared_text_change(key, original, updated);
+            if selected_start.is_none() {
+                selected_start = Some((key.clone(), *start));
+            }
+            selected_end = Some((key.clone(), *end));
+        }
+        let (start_key, start_byte) =
+            selected_start.ok_or("block quote selection start was lost")?;
+        let (end_key, end_byte) = selected_end.ok_or("block quote selection end was lost")?;
+        let end_lines = self
+            .editor
+            .get_buffer(&end_key)
+            .ok_or("block quote selection end source is unavailable")?
+            .lines()
+            .to_vec();
+        let end_position = editor_position_from_byte(&end_lines.join("\n"), end_byte)
+            .ok_or("block quote selection end is not a valid source position")?;
+        let end_scene = end_key
+            .strip_prefix("scene:")
+            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+            .map(SceneId);
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            pane.source_key = end_key;
+            pane.scene_id = end_scene;
+            pane.shared_scene = pane.scene_id.is_some();
+            pane.cursor = end_position;
+            pane.editor_selection = None;
+            if let Some(context) = pane.continuous_edit.as_mut() {
+                context.selection_anchor = Some(pane_registry::ContinuousSelectionAnchor {
+                    source_key: start_key,
+                    byte_offset: start_byte,
+                });
+            }
+        }
+        self.cursor = end_position;
+        self.editor_selection = None;
+        self.ensure_editor_cursor_visible();
+        self.message =
+            format!("Block quote formatting updated across {group_size} manuscript documents");
+        Ok(true)
+    }
+
     fn current_paragraph_byte_range(&self, source: &str) -> (usize, usize) {
         let lines = source.split('\n').collect::<Vec<_>>();
         let row = self.cursor.0.min(lines.len().saturating_sub(1));
@@ -114156,6 +114351,37 @@ reason = "Resolve the selected Character's primary plotline"
             "**Open**ing scene text"
         );
         state.redo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "Direct chapter prose"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            "Opening scene text"
+        );
+        {
+            let pane = state.pane_states.get_mut(pane_id).unwrap();
+            pane.source_key = scene_key.clone();
+            pane.scene_id = Some(scene);
+            pane.shared_scene = true;
+            pane.cursor = (0, 4);
+            pane.continuous_edit.as_mut().unwrap().selection_anchor =
+                Some(pane_registry::ContinuousSelectionAnchor {
+                    source_key: body_key.clone(),
+                    byte_offset: 0,
+                });
+        }
+        state.cursor = (0, 4);
+        state.toggle_block_quote_selection().unwrap();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "> Direct chapter prose"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            "> Opening scene text"
+        );
+        state.undo_edit();
         assert_eq!(
             state.editor.get_buffer(&body_key).unwrap().join("\n"),
             "Direct chapter prose"

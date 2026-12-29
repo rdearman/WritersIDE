@@ -2,17 +2,17 @@
 
 ## Current increment — B30 continuous-view formatting (in progress)
 
-Inline formatting commands now recognize selections spanning stable
-Content Unit and Scene buffers. Formatting is applied within each original
-source, with one grouped Undo/Redo history operation; it does not concatenate
-the sources into an editable replacement document. Toggling the same format
-back off removes the per-source delimiters. Verification includes
+Inline and Block Quote formatting commands now recognize selections spanning
+stable Content Unit and Scene buffers. Formatting is applied within each
+original source, with one grouped Undo/Redo history operation; it does not
+concatenate the sources into an editable replacement document. Toggling an
+inline format back off removes the per-source delimiters. Verification includes
 `continuous_cross_document_formatting_preserves_sources_and_undoes_as_one_edit`
-and the production Outline PTY, which invokes Format → Bold Selection across
-Chapter-owned prose and a descendant Scene and checks grouped Undo before
-continuing its author journey. Human acceptance remains pending. Next: verify
-the focused suite and lint, then continue to the next actionable completion
-matrix gap.
+and the production Outline PTY, which invokes Format → Bold Selection and
+Format → Block Quote Selection across Chapter-owned prose and a descendant
+Scene and checks grouped Undo before continuing its author journey. Human
+acceptance remains pending. Next: verify the focused suite and lint, then
+continue to the next actionable completion matrix gap.
 
 ## B24 plotline timeline lanes — pushed checkpoint
 

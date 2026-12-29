@@ -14748,6 +14748,24 @@ def main():
                 timeout=3.0,
             ):
                 raise AssertionError("one Undo did not restore both source buffers after cross-document formatting")
+            format_start = open_global_menu_category("Format")
+            select_visible_menu_item("Block Quote Selection")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Block quote formatting updated across 2 manuscript documents",),
+                format_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Format > Block Quote Selection did not apply across both source buffers; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1a")  # Grouped Undo restores the original paragraphs.
+            if not wait_for_screen_fragments(
+                (b"Direct chapter prose remains unchanged.", b"Opening paragraph remains editable."),
+                timeout=3.0,
+            ):
+                raise AssertionError("one Undo did not restore both sources after cross-document block quotes")
             os.write(master, b"X")  # replace the range across both source buffers
             read_for(0.15)
             os.write(master, b"\x1a")  # one Undo restores both affected buffers
