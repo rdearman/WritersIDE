@@ -31,3 +31,8 @@ Run the dependency-free contract tests from this directory:
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 ```
+
+See [`plugins/examples/selection-word-count`](../../examples/selection-word-count/README.md)
+for a complete read-only manifest and executable, and the production host test
+`documented_read_only_python_example_runs_through_the_host_contract` for its
+granted selection read and response validation.

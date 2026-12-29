@@ -2142,6 +2142,61 @@ reason = "Insert author-approved generated text"
     }
 
     #[test]
+    fn documented_read_only_python_example_runs_through_the_host_contract() {
+        let temp = tempfile::tempdir().unwrap();
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/examples");
+        let mut host = PluginHost::open(
+            vec![examples],
+            temp.path().join("config/plugins.toml"),
+            temp.path().join("plugin-data"),
+        )
+        .unwrap();
+        let permission = PermissionRequest {
+            capability: "selection.read".into(),
+            scope: "selection".into(),
+            reason: "Count the passage selected by the author".into(),
+        };
+        host.review_permissions(
+            "wide.example.selection-word-count",
+            &BTreeSet::from([permission]),
+            true,
+        )
+        .unwrap();
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "example-test".into(),
+            command_id: "count-selection".into(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                values: BTreeMap::from([(
+                    "selected_text".into(),
+                    serde_json::json!("Four synthetic words here."),
+                )]),
+                ..ScopedContext::default()
+            },
+        };
+        let result = host
+            .invoke(
+                "wide.example.selection-word-count",
+                "count-selection",
+                "manuscript",
+                &invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            )
+            .unwrap();
+        assert_eq!(
+            result.response.message.as_deref(),
+            Some("Selected passage: 4 words")
+        );
+        assert!(result.response.proposals.is_empty());
+    }
+
+    #[test]
     fn discovery_rejects_entrypoint_traversal_and_duplicate_ids() {
         let temp = tempfile::tempdir().unwrap();
         let plugins = temp.path().join("plugins");
