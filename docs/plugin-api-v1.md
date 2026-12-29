@@ -13,9 +13,10 @@ The repository also provides a zero-dependency Python client at
 `plugins/sdk/python/wide_plugin_api.py`; it parses the versioned request,
 keeps diagnostics on stderr, and emits one validated response line. Plugin
 authors can vendor this helper into an independently installed executable.
-The complete read-only `selection.read` example is in
+The complete `selection.read` and previewable `manuscript.replace` example is in
 `plugins/examples/selection-word-count/`; its integration test executes the
-example through the WIDE host with an explicit grant.
+example through the WIDE host with explicit grants and validates the bound
+replacement proposal.
 Commands without project capabilities run through the bounded IPC host. The
 `manuscript.insert` / `active_buffer` capability is also supported: WIDE sends
 only captured project/buffer identity, revisions and cursor byte offset,

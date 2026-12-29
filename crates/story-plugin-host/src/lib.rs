@@ -2142,7 +2142,7 @@ reason = "Insert author-approved generated text"
     }
 
     #[test]
-    fn documented_read_only_python_example_runs_through_the_host_contract() {
+    fn documented_python_example_runs_read_and_validated_edit_through_host() {
         let temp = tempfile::tempdir().unwrap();
         let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/examples");
         let mut host = PluginHost::open(
@@ -2156,9 +2156,14 @@ reason = "Insert author-approved generated text"
             scope: "selection".into(),
             reason: "Count the passage selected by the author".into(),
         };
+        let replace_permission = PermissionRequest {
+            capability: "manuscript.replace".into(),
+            scope: "active_selection".into(),
+            reason: "Preview and propose changing the selected passage".into(),
+        };
         host.review_permissions(
             "wide.example.selection-word-count",
-            &BTreeSet::from([permission]),
+            &BTreeSet::from([permission, replace_permission]),
             true,
         )
         .unwrap();
@@ -2194,6 +2199,66 @@ reason = "Insert author-approved generated text"
             Some("Selected passage: 4 words")
         );
         assert!(result.response.proposals.is_empty());
+
+        let selected = "Four synthetic words here.";
+        let replacement_invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "example-replace-test".into(),
+            command_id: "uppercase-selection".into(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                values: BTreeMap::from([
+                    (
+                        "selected_text".into(),
+                        serde_json::Value::String(selected.into()),
+                    ),
+                    ("selection_start_byte".into(), serde_json::json!(7)),
+                    (
+                        "selection_end_byte".into(),
+                        serde_json::json!(7 + selected.len()),
+                    ),
+                ]),
+                project_id: Some("synthetic-project".into()),
+                project_revision: Some("instance:12".into()),
+                buffer_id: Some("synthetic-buffer".into()),
+                document_revision: Some("7".into()),
+                ..ScopedContext::default()
+            },
+        };
+        let replacement = host
+            .invoke(
+                "wide.example.selection-word-count",
+                "uppercase-selection",
+                "manuscript",
+                &replacement_invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            )
+            .unwrap();
+        let [
+            PluginProposal::ReplaceText {
+                project_id,
+                expected_project_revision,
+                buffer_id,
+                expected_revision,
+                start_byte,
+                end_byte,
+                text,
+            },
+        ] = replacement.response.proposals.as_slice()
+        else {
+            panic!("the example must return one validated replacement proposal")
+        };
+        assert_eq!(project_id, "synthetic-project");
+        assert_eq!(expected_project_revision, "instance:12");
+        assert_eq!(buffer_id, "synthetic-buffer");
+        assert_eq!(expected_revision, "7");
+        assert_eq!((*start_byte, *end_byte), (7, 7 + selected.len()));
+        assert_eq!(text, "FOUR SYNTHETIC WORDS HERE.");
     }
 
     #[test]

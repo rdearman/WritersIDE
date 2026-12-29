@@ -2,13 +2,14 @@
 
 ## B67 executable example contract — 29 December 2026
 
-Added `plugins/examples/selection-word-count/`, a dependency-free read-only
-Python plugin with a v1 manifest and `selection.read` grant. Its instructions
-show installation into a disposable project's plugin root and explicitly
-state that WIDE does not uninstall/delete plugin files. A host test discovers,
-reviews/grants and invokes the real example, then validates its four-word
-response and empty proposal list. This covers the read-only sample side of
-#82; a sample validated edit/import workflow and author UAT remain open. No
+Added `plugins/examples/selection-word-count/`, a dependency-free Python
+plugin with a v1 manifest, a separately granted read-only word count and a
+separately granted uppercase replacement proposal. The replacement echoes
+captured stable project/buffer IDs, revisions and exact selected byte range;
+WIDE still owns preview and application. Instructions show installation into
+a disposable project's plugin root and say WIDE does not delete plugin files.
+A host test invokes both real example commands and validates the response and
+the revision-bound proposal. An import sample and author UAT remain open. No
 author-owned plugin tree was changed.
 
 ## B67 manifest API compatibility negotiation — 29 December 2026

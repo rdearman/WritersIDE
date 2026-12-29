@@ -12,7 +12,18 @@ label = "Count Selected Words"
 contexts = ["manuscript"]
 requires = ["selection.read"]
 
+[[commands]]
+id = "uppercase-selection"
+label = "Propose Uppercase Selection"
+contexts = ["manuscript"]
+requires = ["selection.read", "manuscript.replace"]
+
 [[permissions]]
 capability = "selection.read"
 scope = "selection"
 reason = "Count the passage selected by the author"
+
+[[permissions]]
+capability = "manuscript.replace"
+scope = "active_selection"
+reason = "Preview and propose changing the selected passage"
