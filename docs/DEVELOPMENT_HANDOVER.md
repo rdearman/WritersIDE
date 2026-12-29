@@ -1,6 +1,17 @@
 # Version 1.0 development handover — 29 December 2026
 
-## Current increment — B30 continuous-view formatting (in progress)
+## Current increment — B24 duplicate-label Timeline drill-down
+
+Plotline Timeline entries now show a short stable Scene ID and resolve
+navigation by that identity, so two scenes with the same title and fictional
+time no longer become an ambiguous result. Verification passed:
+`plotline_timeline_drilldown_uses_stable_identity_for_duplicate_scene_labels`
+(1/1) and production PTY
+`production_pty_analysis_drills_down_from_chronological_plotline_lanes`
+(1/1, 7.34 s). Human acceptance remains pending. No full T4 or UAT package was
+run for this increment.
+
+## Recent B30 continuous-view formatting increment
 
 Inline and Block Quote formatting commands now recognize selections spanning
 stable Content Unit and Scene buffers. Formatting is applied within each
@@ -21,11 +32,8 @@ multiple plotlines appears in each associated lane, while scenes without a
 plotline remain in an unassigned lane; undated entries sort last. Selecting a
 lane scene drills down to the matching manuscript scene. The report uses the
 existing chronology and plotline associations and does not alter manuscript
-order. Drill-down matches both the scene title and fictional start time so
-duplicate titles at different times remain distinguishable; an exact
-title-and-time collision is still reported as ambiguous. Unit coverage and a
-production PTY menu-to-scene workflow both pass. B24 remains partial, and
-human acceptance is pending. Commit `a696a64e` is pushed to `origin/master`.
+order. The subsequent stable-ID drill-down correction is recorded above.
+Commit `a696a64e` is pushed to `origin/master`.
 
 ## Current increment — B39 basic lexical diversity measures
 

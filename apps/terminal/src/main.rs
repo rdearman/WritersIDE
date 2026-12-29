@@ -69910,27 +69910,30 @@ fn analytics_result_scene_id(
         return Ok(Some(SceneId(uuid::Uuid::parse_str(id)?)));
     }
     if let Some(rest) = row.strip_prefix("Timeline scene ·") {
-        let (title, time) = rest
-            .split_once(" · at ")
-            .map(|(title, time)| (title.trim(), time.trim()))
-            .ok_or("plotline timeline result is missing its scene title or story time")?;
+        let (label, scene_prefix) = rest
+            .rsplit_once(" · #")
+            .ok_or("plotline timeline result is missing its stable scene identity")?;
+        if !label.contains(" · at ") {
+            return Err("plotline timeline result is missing its fictional story time".into());
+        }
+        let scene_prefix = scene_prefix.trim();
+        if scene_prefix.len() < 8 || !scene_prefix.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("plotline timeline result has an invalid stable scene identity".into());
+        }
         let matches = app
             .list_scenes(false)?
             .into_iter()
-            .filter(|record| {
-                record.scene.title == title
-                    && calendar_story_time(app, record.scene.start_time) == time
-            })
+            .filter(|record| record.scene.id.to_string().starts_with(scene_prefix))
             .map(|record| record.scene.id)
             .collect::<Vec<_>>();
         return match matches.as_slice() {
             [scene] => Ok(Some(*scene)),
             [] => Err(format!(
-                "No current scene matches Timeline result '{title}' at '{time}'"
+                "No current scene matches Timeline result identity '#{scene_prefix}'"
             )
             .into()),
             _ => Err(format!(
-                "Timeline result '{title}' at '{time}' matches multiple scenes; open it from the Outliner"
+                "Timeline result identity '#{scene_prefix}' is ambiguous; open it from the Outliner"
             )
             .into()),
         };
@@ -70174,9 +70177,15 @@ fn analytics_plotline_timeline_lane_rows(
         ));
         for scene in scenes {
             rows.push(format!(
-                "  Timeline scene · {} · at {}",
+                "  Timeline scene · {} · at {} · #{}",
                 scene.title,
-                calendar_story_time(app, scene.start_time)
+                calendar_story_time(app, scene.start_time),
+                scene
+                    .scene_id
+                    .to_string()
+                    .chars()
+                    .take(8)
+                    .collect::<String>()
             ));
         }
     }
@@ -70192,9 +70201,15 @@ fn analytics_plotline_timeline_lane_rows(
         ));
         for scene in unassigned {
             rows.push(format!(
-                "  Timeline scene · {} · at {}",
+                "  Timeline scene · {} · at {} · #{}",
                 scene.title,
-                calendar_story_time(app, scene.start_time)
+                calendar_story_time(app, scene.start_time),
+                scene
+                    .scene_id
+                    .to_string()
+                    .chars()
+                    .take(8)
+                    .collect::<String>()
             ));
         }
     }
@@ -123981,11 +123996,11 @@ reason = "Resolve the selected Character's primary plotline"
             .unwrap();
         let earlier_row = rows
             .iter()
-            .position(|row| row == "  Timeline scene · Earlier · at 1960-07-12 10:00")
+            .position(|row| row.starts_with("  Timeline scene · Earlier · at 1960-07-12 10:00 · #"))
             .unwrap();
         let later_row = rows
             .iter()
-            .position(|row| row == "  Timeline scene · Later · at 1960-07-13 18:00")
+            .position(|row| row.starts_with("  Timeline scene · Later · at 1960-07-13 18:00 · #"))
             .unwrap();
         assert!(main_lane < earlier_row && earlier_row < later_row);
         assert!(
@@ -124021,6 +124036,54 @@ reason = "Resolve the selected Character's primary plotline"
             analytics_plotline_timeline_lane_rows(&app, &data, &plotlines)[0]
                 .contains("chronology is disabled")
         );
+    }
+
+    #[test]
+    fn plotline_timeline_drilldown_uses_stable_identity_for_duplicate_scene_labels() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Same title", 0).unwrap();
+        let second = app.create_scene(chapter, "Same title", 1).unwrap();
+        let plotline = app.create_plotline("Main").unwrap();
+        for scene in [first, second] {
+            app.set_scene_plotlines(
+                scene,
+                &[story_core::ScenePlotline {
+                    plotline_id: plotline,
+                    role: "advances".into(),
+                    share_basis_points: None,
+                }],
+                story_core::WordAttributionPolicy::Overlap,
+            )
+            .unwrap();
+        }
+        let origin = story_core::StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap();
+        app.set_story_calendar_origin(origin).unwrap();
+        for scene_id in [first, second] {
+            let mut scene = app.get_scene(scene_id).unwrap().scene;
+            scene.start_time = origin.parse_time("1960-07-13 18:00").unwrap();
+            app.update_scene_metadata(&scene).unwrap();
+        }
+        let data = app.analytics_dataset().unwrap();
+        let rows = analytics_plotline_timeline_lane_rows(
+            &app,
+            &data,
+            &[(plotline.to_string(), "Main".into())],
+        );
+        let duplicate_rows = rows
+            .iter()
+            .filter(|row| {
+                row.starts_with("  Timeline scene · Same title · at 1960-07-13 18:00 · #")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(duplicate_rows.len(), 2);
+        assert_ne!(duplicate_rows[0], duplicate_rows[1]);
+        let resolved = duplicate_rows
+            .iter()
+            .map(|row| analytics_result_scene_id(&app, row).unwrap().unwrap())
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(resolved, [first, second].into_iter().collect());
     }
 
     #[test]
