@@ -115015,6 +115015,10 @@ reason = "Resolve the selected Character's primary plotline"
             KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL),
         )
         .unwrap();
+        assert_eq!(
+            state.clipboard,
+            "Chapter-owned prose\n\nFirst scene prose\n\nSecond scene prose"
+        );
         for key in [
             format!("content-unit:{body}"),
             format!("scene:{scene_one}"),
