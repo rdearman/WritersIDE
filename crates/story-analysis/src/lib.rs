@@ -180,6 +180,14 @@ pub struct ProofreadingConfig {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GrammarProofreadingConfig {
+    /// Grammar engine selected for interactive checks. Harper remains the
+    /// default; LanguageTool is an optional locally hosted provider.
+    #[serde(default)]
+    pub provider: GrammarProviderKind,
+    /// Local LanguageTool server base URL. Network manuscript submission is
+    /// deliberately not supported by this configuration.
+    #[serde(default = "default_language_tool_endpoint")]
+    pub language_tool_endpoint: String,
     /// Harper lint categories enabled for this project. The set is explicit so
     /// new categories in a later engine version do not silently change policy.
     pub categories: BTreeMap<String, GrammarCategorySetting>,
@@ -195,6 +203,18 @@ pub struct GrammarProofreadingConfig {
     /// Include grammar findings in compile diagnostics when explicitly enabled.
     #[serde(default)]
     pub compile_enabled: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GrammarProviderKind {
+    #[default]
+    Harper,
+    LanguageTool,
+}
+
+fn default_language_tool_endpoint() -> String {
+    "http://127.0.0.1:8081".into()
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -285,6 +305,8 @@ impl Default for GrammarProofreadingConfig {
             }
         }
         Self {
+            provider: GrammarProviderKind::Harper,
+            language_tool_endpoint: default_language_tool_endpoint(),
             categories,
             rule_overrides: BTreeMap::new(),
             excluded_terms: BTreeSet::new(),
@@ -467,6 +489,8 @@ pub struct ProofreadingFinding {
 pub struct GrammarCapability {
     pub engine: &'static str,
     pub supported_language_tags: &'static [&'static str],
+    /// Some providers obtain the installed language list at runtime.
+    pub language_support_is_service_defined: bool,
     pub offline: bool,
     pub markup_aware: bool,
 }
@@ -485,6 +509,190 @@ pub trait GrammarProvider: Send + Sync {
     ) -> Result<Vec<ProofreadingFinding>, String>;
 }
 
+/// LanguageTool accessed through a locally running, author-managed server.
+/// The adapter intentionally rejects non-loopback URLs so manuscript text is
+/// never sent to a public proofreading service.
+#[derive(Clone, Debug)]
+pub struct LanguageToolGrammarProvider {
+    check_url: reqwest::Url,
+    client: reqwest::blocking::Client,
+}
+
+impl LanguageToolGrammarProvider {
+    pub fn new(endpoint: &str) -> Result<Self, String> {
+        let mut url = reqwest::Url::parse(endpoint)
+            .map_err(|error| format!("invalid LanguageTool endpoint: {error}"))?;
+        let loopback = matches!(
+            url.host_str(),
+            Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
+        );
+        if url.scheme() != "http" || !loopback || url.port().is_none_or(|port| port == 0) {
+            return Err(
+                "LanguageTool must use an explicit HTTP loopback endpoint such as http://127.0.0.1:8081".into(),
+            );
+        }
+        let path = url.path().trim_end_matches('/');
+        let check_path = match path {
+            "" | "/" => "/v2/check",
+            "/v2" => "/v2/check",
+            "/v2/check" => "/v2/check",
+            _ => return Err("LanguageTool endpoint path must be empty, /v2, or /v2/check".into()),
+        };
+        url.set_path(check_path);
+        url.set_query(None);
+        url.set_fragment(None);
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|error| format!("could not initialise LanguageTool client: {error}"))?;
+        Ok(Self {
+            check_url: url,
+            client,
+        })
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct LanguageToolResponse {
+    #[serde(default)]
+    matches: Vec<LanguageToolMatch>,
+}
+
+#[derive(serde::Deserialize)]
+struct LanguageToolMatch {
+    offset: usize,
+    length: usize,
+    message: String,
+    #[serde(default)]
+    replacements: Vec<LanguageToolReplacement>,
+    #[serde(default)]
+    rule: LanguageToolRule,
+}
+
+#[derive(Default, serde::Deserialize)]
+struct LanguageToolRule {
+    #[serde(default)]
+    id: String,
+    #[serde(default, rename = "issueType")]
+    issue_type: String,
+    #[serde(default)]
+    category: LanguageToolCategory,
+}
+
+#[derive(Default, serde::Deserialize)]
+struct LanguageToolCategory {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(serde::Deserialize)]
+struct LanguageToolReplacement {
+    value: String,
+}
+
+fn utf16_span_to_utf8(text: &str, offset: usize, length: usize) -> Option<std::ops::Range<usize>> {
+    let target_end = offset.checked_add(length)?;
+    let byte_at = |target: usize| {
+        let mut units = 0usize;
+        for (byte, character) in text.char_indices() {
+            if units == target {
+                return Some(byte);
+            }
+            units += character.len_utf16();
+        }
+        (units == target).then_some(text.len())
+    };
+    let start = byte_at(offset)?;
+    let end = byte_at(target_end)?;
+    let range = start..end;
+    (range.start <= range.end && range.end <= text.len()).then_some(range)
+}
+
+impl GrammarProvider for LanguageToolGrammarProvider {
+    fn capability(&self) -> GrammarCapability {
+        GrammarCapability {
+            engine: "LanguageTool (local)",
+            supported_language_tags: &[],
+            language_support_is_service_defined: true,
+            offline: true,
+            markup_aware: false,
+        }
+    }
+
+    fn check(
+        &self,
+        text: &str,
+        language: &str,
+        config: &GrammarProofreadingConfig,
+    ) -> Result<Vec<ProofreadingFinding>, String> {
+        let response = self
+            .client
+            .post(self.check_url.clone())
+            .form(&[("text", text), ("language", language)])
+            .send()
+            .map_err(|error| format!("local LanguageTool request failed: {error}"))?
+            .error_for_status()
+            .map_err(|error| format!("local LanguageTool returned an error: {error}"))?
+            .json::<LanguageToolResponse>()
+            .map_err(|error| format!("invalid local LanguageTool response: {error}"))?;
+        Ok(language_tool_findings(text, response, config))
+    }
+}
+
+fn language_tool_findings(
+    text: &str,
+    response: LanguageToolResponse,
+    config: &GrammarProofreadingConfig,
+) -> Vec<ProofreadingFinding> {
+    let mut findings = Vec::new();
+    for matched in response.matches {
+        // WIDE's existing Spell Check flow owns spelling diagnostics.
+        if matched.rule.category.id.eq_ignore_ascii_case("TYPOS")
+            || matched.rule.issue_type.eq_ignore_ascii_case("misspelling")
+            || config.rule_overrides.get(&matched.rule.id) == Some(&false)
+        {
+            continue;
+        }
+        let setting = config
+            .categories
+            .get(&matched.rule.category.name)
+            .or_else(|| config.categories.get(&matched.rule.category.id));
+        if setting.is_some_and(|setting| !setting.enabled || setting.severity == "off") {
+            continue;
+        }
+        let Some(byte_range) = utf16_span_to_utf8(text, matched.offset, matched.length) else {
+            continue;
+        };
+        if config.excluded_terms.iter().any(|term| {
+            text.get(byte_range.clone())
+                .is_some_and(|actual| actual.trim().eq_ignore_ascii_case(term.trim()))
+        }) {
+            continue;
+        }
+        let category = if matched.rule.category.name.is_empty() {
+            matched.rule.category.id
+        } else {
+            matched.rule.category.name
+        };
+        findings.push(ProofreadingFinding {
+            byte_range,
+            category,
+            severity: setting
+                .map_or_else(|| "suggestion".into(), |setting| setting.severity.clone()),
+            message: matched.message,
+            suggestions: matched
+                .replacements
+                .into_iter()
+                .map(|replacement| replacement.value)
+                .collect(),
+        });
+    }
+    findings.sort_by_key(|finding| (finding.byte_range.start, finding.byte_range.end));
+    findings
+}
+
 /// The embedded Harper implementation used by WIDE's Grammar Check workflow.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HarperGrammarProvider;
@@ -494,6 +702,7 @@ impl GrammarProvider for HarperGrammarProvider {
         GrammarCapability {
             engine: "Harper",
             supported_language_tags: &["en-GB", "en-US", "en-CA", "en-AU", "en-IN"],
+            language_support_is_service_defined: false,
             offline: true,
             markup_aware: true,
         }
@@ -538,7 +747,13 @@ pub fn grammar_check_with_config(
     language: &str,
     config: &GrammarProofreadingConfig,
 ) -> Result<Vec<ProofreadingFinding>, String> {
-    HarperGrammarProvider.check(text, language, config)
+    match config.provider {
+        GrammarProviderKind::Harper => HarperGrammarProvider.check(text, language, config),
+        GrammarProviderKind::LanguageTool => {
+            LanguageToolGrammarProvider::new(&config.language_tool_endpoint)?
+                .check(text, language, config)
+        }
+    }
 }
 
 /// Check with optional custom Weirpacks. Each pack is parsed and compiled by
@@ -657,6 +872,9 @@ fn validate_grammar_config(config: &GrammarProofreadingConfig) -> Result<(), Str
         .any(|rule| rule.trim().is_empty())
     {
         return Err("grammar rule names cannot be empty".into());
+    }
+    if config.provider == GrammarProviderKind::LanguageTool {
+        LanguageToolGrammarProvider::new(&config.language_tool_endpoint)?;
     }
     Ok(())
 }
@@ -876,10 +1094,10 @@ pub fn typography_suggestions(text: &str, language: &str) -> Vec<TypographySugge
 mod proofread_tests {
     use super::{
         GrammarCategorySetting, GrammarProofreadingConfig, GrammarProvider, HarperGrammarProvider,
-        ProofreadingConfig, ProofreadingPreset, ProofreadingRule, grammar_capability,
-        grammar_check, grammar_check_with_config, grammar_check_with_passage_languages,
-        grammar_check_with_weirpacks, harper_rule_names, proofread, proofread_with_config,
-        typography_suggestions,
+        LanguageToolGrammarProvider, ProofreadingConfig, ProofreadingPreset, ProofreadingRule,
+        grammar_capability, grammar_check, grammar_check_with_config,
+        grammar_check_with_passage_languages, grammar_check_with_weirpacks, harper_rule_names,
+        proofread, proofread_with_config, typography_suggestions,
     };
 
     #[test]
@@ -1076,6 +1294,33 @@ mod proofread_tests {
         );
         assert_eq!(provider.capability().engine, "Harper");
         assert!(provider.capability().offline);
+    }
+
+    #[test]
+    fn local_languagetool_maps_utf16_spans_and_drops_duplicate_spelling_findings() {
+        let text = "😀 é They is wrong.";
+        let config = GrammarProofreadingConfig::default();
+        let response = serde_json::from_str::<super::LanguageToolResponse>(
+            r#"{"matches":[{"offset":5,"length":7,"message":"Agreement","replacements":[{"value":"They are"}],"rule":{"id":"TEST_AGREEMENT","issueType":"grammar","category":{"id":"GRAMMAR","name":"Grammar"}}},{"offset":13,"length":5,"message":"Spelling","replacements":[{"value":"word"}],"rule":{"id":"MORFOLOGIK_RULE_EN_GB","issueType":"misspelling","category":{"id":"TYPOS","name":"Possible Typo"}}}]}"#,
+        )
+        .unwrap();
+        let findings = super::language_tool_findings(text, response, &config);
+
+        assert_eq!(
+            findings.len(),
+            1,
+            "spelling remains in the Spell Check workflow"
+        );
+        assert_eq!(text.get(findings[0].byte_range.clone()), Some("They is"));
+        assert_eq!(findings[0].suggestions, ["They are"]);
+        assert_eq!(findings[0].category, "Grammar");
+    }
+
+    #[test]
+    fn local_languagetool_provider_rejects_non_loopback_servers() {
+        assert!(LanguageToolGrammarProvider::new("https://api.languagetool.org").is_err());
+        assert!(LanguageToolGrammarProvider::new("http://example.com:8081").is_err());
+        assert!(LanguageToolGrammarProvider::new("http://127.0.0.1:8081").is_ok());
     }
 
     #[test]

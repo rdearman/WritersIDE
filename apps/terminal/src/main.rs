@@ -46395,6 +46395,17 @@ impl AppState {
                             .map(|term| format!("Excluded: {term}")),
                     )
                     .chain(std::iter::once(format!(
+                        "Grammar provider: {}",
+                        match config.grammar.provider {
+                            story_analysis::GrammarProviderKind::Harper =>
+                                "Harper (embedded)".to_owned(),
+                            story_analysis::GrammarProviderKind::LanguageTool => format!(
+                                "LanguageTool (local) · {}",
+                                config.grammar.language_tool_endpoint
+                            ),
+                        }
+                    )))
+                    .chain(std::iter::once(format!(
                         "Background checks: {}",
                         if config.grammar.background_enabled {
                             "on"
@@ -46413,6 +46424,12 @@ impl AppState {
                     .chain(std::iter::once(String::new()))
                     .chain(std::iter::once(
                         "Usage: grammar-settings CATEGORY on|off|severity LEVEL".into(),
+                    ))
+                    .chain(std::iter::once(
+                        "       grammar-settings engine harper|languagetool".into(),
+                    ))
+                    .chain(std::iter::once(
+                        "       grammar-settings endpoint http://127.0.0.1:8081".into(),
                     ))
                     .chain(std::iter::once(
                         "       grammar-settings rule RULE_ID on|off".into(),
@@ -46442,14 +46459,38 @@ impl AppState {
             let Some(action) = parts.next() else {
                 return Err("usage: grammar-settings CATEGORY on|off|severity LEVEL | grammar-settings exclude add|remove TERM".into());
             };
-            if category == "rule" {
+            if category == "engine" {
+                config.grammar.provider = match action {
+                    "harper" => story_analysis::GrammarProviderKind::Harper,
+                    "languagetool" => story_analysis::GrammarProviderKind::LanguageTool,
+                    _ => return Err("use grammar-settings engine harper|languagetool".into()),
+                };
+                self.app.save_proofreading_config(&config)?;
+                self.message = match config.grammar.provider {
+                    story_analysis::GrammarProviderKind::Harper => {
+                        "Grammar provider set to embedded Harper".into()
+                    }
+                    story_analysis::GrammarProviderKind::LanguageTool => format!(
+                        "Grammar provider set to local LanguageTool at {} · manuscript text stays on this computer",
+                        config.grammar.language_tool_endpoint
+                    ),
+                };
+            } else if category == "endpoint" {
+                let endpoint = action;
+                story_analysis::LanguageToolGrammarProvider::new(endpoint)?;
+                config.grammar.language_tool_endpoint = endpoint.to_owned();
+                self.app.save_proofreading_config(&config)?;
+                self.message = format!("Local LanguageTool endpoint saved: {endpoint}");
+            } else if category == "rule" {
                 let rule = action.to_owned();
                 let enabled = match parts.next() {
                     Some("on") => true,
                     Some("off") => false,
                     _ => return Err("use grammar-settings rule RULE_ID on|off".into()),
                 };
-                if !story_analysis::harper_rule_names().contains(&rule) {
+                if config.grammar.provider == story_analysis::GrammarProviderKind::Harper
+                    && !story_analysis::harper_rule_names().contains(&rule)
+                {
                     return Err(format!("unknown Harper rule: {rule}").into());
                 }
                 config.grammar.rule_overrides.insert(rule.clone(), enabled);
@@ -126017,6 +126058,27 @@ reason = "Resolve the selected Character's primary plotline"
         assert!(config.grammar.excluded_terms.contains("Acme Corp"));
         assert!(config.grammar.background_enabled);
         assert!(config.grammar.compile_enabled);
+
+        state
+            .execute_legacy_palette_command("grammar-settings endpoint http://127.0.0.1:8090")
+            .unwrap();
+        state
+            .execute_legacy_palette_command("grammar-settings engine languagetool")
+            .unwrap();
+        let config = state.app.proofreading_config().unwrap();
+        assert_eq!(
+            config.grammar.provider,
+            story_analysis::GrammarProviderKind::LanguageTool
+        );
+        assert_eq!(
+            config.grammar.language_tool_endpoint,
+            "http://127.0.0.1:8090"
+        );
+        assert!(
+            state
+                .execute_legacy_palette_command("grammar-settings endpoint https://example.com")
+                .is_err()
+        );
     }
 
     #[test]

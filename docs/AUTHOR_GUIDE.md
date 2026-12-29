@@ -136,6 +136,20 @@ Use **Review → Spell Check** to inspect spelling findings. The checker can
 remain focused while the manuscript follows the current finding. Verify each
 suggestion before replacing text.
 
+English Grammar Check uses the embedded, offline Harper provider by default.
+An optional LanguageTool installation can be used through its local HTTP
+server; WIDE never sends manuscript text to the public LanguageTool service.
+With a local server running on `127.0.0.1:8081`, open **Ctrl+P → Grammar
+Settings**, then use `grammar-settings engine languagetool`. To choose another
+local port, use `grammar-settings endpoint http://127.0.0.1:PORT` before
+selecting the engine. Return to Harper with `grammar-settings engine harper`.
+LanguageTool is an optional external Java dependency and its installed language
+modules determine which language tags it accepts. Its result offsets are mapped
+back to WIDE UTF-8 text and spelling findings remain in Spell Check. This
+adapter currently sends source text as plain text, so semantic Markdown-aware
+span handling and a fully asynchronous continuous-view request remain
+outstanding. Do not configure a non-local server.
+
 Use the **Publish** menu to configure or run a supported compile. Select an
 output destination in the file browser and inspect the generated file. Check
 for missing assets or other diagnostics before sharing the result; format

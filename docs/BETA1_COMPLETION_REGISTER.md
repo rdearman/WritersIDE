@@ -1,5 +1,19 @@
 # Beta 1 completion register
 
+## B29 increment — optional local LanguageTool provider
+
+The grammar configuration now selects embedded Harper (default) or an
+author-managed LanguageTool HTTP server restricted to explicit loopback HTTP
+endpoints. The existing grammar finding model receives UTF-8 ranges translated
+from LanguageTool's UTF-16 offsets; spelling matches remain with Spell Check.
+No server or Java runtime is bundled. Focused evidence: story-analysis
+proofreading tests 16 passed / 0 failed / 1 ignored, terminal Grammar Settings
+save/reopen test 1/1, formatting and strict affected-crate Clippy passed. A
+live server request was not executed because sandbox socket binding is denied.
+Human acceptance remains pending. Rich semantic-markup source mapping,
+installed-language discovery and asynchronous continuous-view requests remain
+outstanding; B29 is still partial.
+
 ## Version 1.0 B30 increment — continuous-view Grammar Check
 
 Grammar Check from an open continuous Chapter/Section now analyzes each

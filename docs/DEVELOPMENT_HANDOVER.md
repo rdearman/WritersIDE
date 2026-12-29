@@ -1,5 +1,30 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B29 optional local LanguageTool provider
+
+The shared grammar-provider route now supports an opt-in LanguageTool adapter
+to an explicitly configured local loopback server. Harper remains the default.
+The project Grammar Settings command can switch engines or set an explicit
+`http://127.0.0.1:PORT` endpoint; external hosts and HTTPS endpoints are
+rejected, so this integration does not transmit manuscript text to a public
+service. LanguageTool's service-installed language modules determine language
+availability. Its UTF-16 response offsets are converted into WIDE UTF-8 spans,
+author exclusions and disabled rule IDs are honoured, and spelling diagnostics
+are omitted to keep the existing Spell Check workflow authoritative.
+
+Focused evidence: `cargo test -p story-analysis proofread_tests` passed 16,
+failed 0, ignored 1; the terminal per-project Grammar Settings test passed
+1/1; `cargo clippy -p story-analysis -p story-app -p writers-ide-terminal
+--all-targets -- -D warnings` passed; formatting passed. A local HTTP server
+test could not bind a socket in this sandbox, so live transport is not
+qualified here. Pure response mapping tests cover an emoji and accented text
+before findings. LanguageTool does not yet preserve rich Markdown source
+mapping, expose installed language discovery, or run continuously in the
+multi-document view without blocking; these remain B29 gaps. The latest
+previous UAT remains Alpha 218 from `6f22a9989959ef83137278ceb0e2c68325834f33`
+with its 39/39 critical production workflows passed; this increment is not in
+that immutable package. No full T4 or human acceptance is claimed.
+
 ## Latest implementation increment — B30 Grammar Check across continuous views
 
 Review → Grammar Check now examines all source documents in the focused
