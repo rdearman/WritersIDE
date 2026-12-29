@@ -21214,6 +21214,25 @@ def main():
         # Skip choice so the test follows the discoverable onboarding route.
         os.write(master, b"\x1b")  # use the welcome screen's visible Skip key
         read_for(0.4)
+        if quit_discard_baseline:
+            # This workflow intentionally skips the normal sample-prose
+            # assertion below, but it must still wait for the production
+            # project/editor to finish opening before typing. Under a loaded
+            # filesystem the old fixed 400 ms pause allowed input to race the
+            # editor startup and made the later persisted-working-version
+            # assertion fail before the discard behavior was exercised.
+            if not wait_for_workspace_title("Editor", timeout=8.0):
+                raise AssertionError(
+                    "the discard-baseline project did not finish opening in the Editor; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; child: " + child_process_state()
+                )
+            if not wait_for_screen_fragments((b"Original saved version.",), timeout=8.0):
+                raise AssertionError(
+                    "the saved baseline was not visible before the discard test typed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; child: " + child_process_state()
+                )
         if not modes:
             if not wait_for_screen_fragments(
                 (
