@@ -2514,6 +2514,11 @@ reason = "Insert author-approved generated text"
                         .into(),
                 },
                 PermissionRequest {
+                    capability: "character.read".into(),
+                    scope: "current_project".into(),
+                    reason: "Avoid proposing a duplicate canonical Character name".into(),
+                },
+                PermissionRequest {
                     capability: "plotline.read".into(),
                     scope: "current_project".into(),
                     reason: "Resolve an existing WIDE primary plotline by its display name".into(),
@@ -2535,13 +2540,21 @@ reason = "Insert author-approved generated text"
             context: ScopedContext {
                 project_id: Some("synthetic-project".into()),
                 project_revision: Some("instance:23".into()),
-                values: BTreeMap::from([(
-                    "plotlines".into(),
-                    serde_json::json!({
-                        "schema_version": 1,
-                    "plotlines": [{"id": "00000000-0000-0000-0000-000000000042", "name": "The Crown", "scene_count": 3}]
-                    }),
-                )]),
+                values: BTreeMap::from([
+                    (
+                        "characters".into(),
+                        serde_json::json!([
+                            {"id": "00000000-0000-0000-0000-000000000041", "full_name": "Ivo Sorn"}
+                        ]),
+                    ),
+                    (
+                        "plotlines".into(),
+                        serde_json::json!({
+                            "schema_version": 1,
+                            "plotlines": [{"id": "00000000-0000-0000-0000-000000000042", "name": "The Crown", "scene_count": 3}]
+                        }),
+                    ),
+                ]),
                 ..ScopedContext::default()
             },
         };
@@ -2589,6 +2602,35 @@ reason = "Insert author-approved generated text"
         assert_eq!(
             fields.get("primary_plotline_id"),
             Some(&serde_json::json!("00000000-0000-0000-0000-000000000042"))
+        );
+
+        let mut duplicate = invocation;
+        duplicate.invocation_id = "character-dossier-example-duplicate-test".into();
+        duplicate.parameters["name"] = serde_json::json!("Ivo Sorn");
+        let duplicate_result = host
+            .invoke(
+                "wide.example.character-dossier-proposal",
+                "prepare-character",
+                "characters",
+                &duplicate,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            )
+            .unwrap();
+        assert_eq!(
+            duplicate_result.response.status,
+            PluginResponseStatus::Error
+        );
+        assert!(duplicate_result.response.proposals.is_empty());
+        assert!(
+            duplicate_result
+                .response
+                .message
+                .as_deref()
+                .is_some_and(|message| message.contains("already exists"))
         );
     }
 

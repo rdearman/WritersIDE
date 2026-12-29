@@ -289,6 +289,17 @@ separately from `character.read`, and a plotline read does not authorize any
 write. The Python helper `project_plotlines(request)` validates and returns
 these rows; it does not grant or widen access.
 
+The zero-dependency Python SDK also provides `project_characters(request)`,
+`project_relationships(request)`, `active_scene(request)`,
+`project_outline(request)` and `selected_custom_metadata(request)` for the
+individually granted context projections described above. Each validates the
+outer shape and stable identities it relies on, and fails with
+`ProtocolError` when that context was not supplied or has an unsupported
+shape. These helpers never request or widen a grant. The Character dossier
+example uses the Character reader to prevent proposing an already-existing
+canonical name, and the plotline reader to resolve a display name to a WIDE
+identity before returning its proposal.
+
 ```toml
 [[commands]]
 id = "choose-primary-plotline"

@@ -1,6 +1,12 @@
 """Parameter-driven Character proposal example for WIDE API v1."""
 
-from wide_plugin_api import create_character, project_plotlines, response, serve
+from wide_plugin_api import (
+    create_character,
+    project_characters,
+    project_plotlines,
+    response,
+    serve,
+)
 
 
 def handle(request):
@@ -9,6 +15,11 @@ def handle(request):
     name = parameters["name"].strip()
     if not name:
         raise ValueError("Character name may not be blank")
+    if any(
+        character["full_name"].casefold() == name.casefold()
+        for character in project_characters(request)
+    ):
+        raise ValueError("A Character with this canonical name already exists in WIDE")
     goal = parameters.get("goal", "").strip()
     requested_plotline = parameters.get("primary_plotline", "").strip()
     fields = {

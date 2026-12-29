@@ -45,8 +45,12 @@ reason = "Create the author's reviewed Section or Chapter outline items"
 
 The manifest remains the authority for command IDs, contexts, parameters and
 permission requests. A plugin must not infer permission from data being
-present, open a WIDE database, or write project files. To propose a mutation,
-use the helpers `insert_text`, `replace_text`, `create_character`,
+present, open a WIDE database, or write project files. To read granted
+context, use `project_characters`, `project_relationships`, `active_scene`,
+`project_outline`, `project_plotlines` and `selected_custom_metadata`; each
+raises `ProtocolError` if its separately granted context is absent or has an
+unsupported shape. These helpers parse supplied data only; they cannot grant
+access. To propose a mutation, use the helpers `insert_text`, `replace_text`, `create_character`,
 `create_character_batch`, `associate_characters_with_scene`,
 `set_character_relationship_batch` and `create_outline_item`, or return the documented
 JSON proposal shape directly. Character batches contain 1–100 dossiers sharing
@@ -74,6 +78,8 @@ granted selection read and revision-bound replacement proposal.
 
 See [`plugins/examples/character-dossier-proposal`](../../examples/character-dossier-proposal/README.md)
 for a typed-parameter Character workflow, including a WIDE-previewed,
-project-revision-bound `create_character` proposal. The host test
+project-revision-bound `create_character` proposal. It uses the scoped
+Character and plotline readers to avoid a duplicate canonical name and resolve
+the optional primary plotline. The host test
 `documented_character_dossier_example_runs_through_host` installs the sample
 into a temporary plugin root and verifies its real executable response.

@@ -10,7 +10,7 @@ entrypoint = "main.py"
 id = "prepare-character"
 label = "Prepare Character Dossier"
 contexts = ["characters"]
-requires = ["character.create", "plotline.read"]
+requires = ["character.create", "character.read", "plotline.read"]
 
 [[commands.parameters]]
 id = "name"
@@ -34,6 +34,11 @@ required = false
 capability = "character.create"
 scope = "current_project"
 reason = "Propose one new Character dossier for WIDE to validate and present"
+
+[[permissions]]
+capability = "character.read"
+scope = "current_project"
+reason = "Avoid proposing a duplicate canonical Character name"
 
 [[permissions]]
 capability = "plotline.read"

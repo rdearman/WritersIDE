@@ -18,10 +18,15 @@ from wide_plugin_api import (
     create_outline_item,
     insert_text,
     parse_request,
+    active_scene,
+    project_characters,
+    project_outline,
     project_plotlines,
+    project_relationships,
     replace_text,
     response,
     serve,
+    selected_custom_metadata,
     set_character_relationship_batch,
     set_custom_metadata,
 )
@@ -80,6 +85,67 @@ class PluginApiTests(unittest.TestCase):
         del self.request["context"]["values"]["plotlines"]
         with self.assertRaises(ProtocolError):
             project_plotlines(self.request)
+
+    def test_scoped_project_context_helpers_validate_without_widening_access(self):
+        values = self.request["context"]["values"]
+        values["characters"] = [
+            {"id": "character-1", "full_name": "Mara Venn", "custom_metadata": []}
+        ]
+        values["relationships"] = [
+            {
+                "source_character_id": "character-1",
+                "target_character_id": "character-2",
+                "trust": -25,
+            }
+        ]
+        values["scene"] = {
+            "scene": {"id": "scene-1", "title": "Arrival"},
+            "actual_words": 42,
+        }
+        values["outline"] = {
+            "schema_version": 1,
+            "items": [
+                {
+                    "type": "scene",
+                    "id": "scene-1",
+                    "parent": {"type": "structural", "id": "chapter-1"},
+                    "position": 0,
+                }
+            ],
+        }
+        values["custom_metadata"] = [
+            [{"id": "field-1", "name": "Faction", "value_type": "text"}, {"value": "Crown"}]
+        ]
+
+        self.assertEqual(project_characters(self.request)[0]["full_name"], "Mara Venn")
+        self.assertEqual(project_relationships(self.request)[0]["trust"], -25)
+        self.assertEqual(active_scene(self.request)["scene"]["id"], "scene-1")
+        self.assertEqual(project_outline(self.request)[0]["id"], "scene-1")
+        self.assertEqual(selected_custom_metadata(self.request)[0][1]["value"], "Crown")
+        self.assertNotIn("buffer_id", self.request["context"])
+
+    def test_scoped_project_context_helpers_reject_missing_or_malformed_grants(self):
+        for reader in (
+            project_characters,
+            project_relationships,
+            active_scene,
+            project_outline,
+            selected_custom_metadata,
+        ):
+            with self.subTest(reader=reader.__name__), self.assertRaises(ProtocolError):
+                reader(self.request)
+
+        self.request["context"]["values"]["characters"] = [{"id": "character-1"}]
+        with self.assertRaises(ProtocolError):
+            project_characters(self.request)
+        self.request["context"]["values"]["relationships"] = [
+            {"source_character_id": "same", "target_character_id": "same", "trust": 0}
+        ]
+        with self.assertRaises(ProtocolError):
+            project_relationships(self.request)
+        self.request["context"]["values"]["outline"] = {"schema_version": 2, "items": []}
+        with self.assertRaises(ProtocolError):
+            project_outline(self.request)
         self.request["context"]["values"]["plotlines"] = {
             "schema_version": 2,
             "plotlines": [],

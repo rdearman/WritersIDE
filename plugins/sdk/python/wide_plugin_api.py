@@ -100,6 +100,112 @@ def project_plotlines(request: Mapping[str, Any]) -> list[dict[str, Any]]:
     return result
 
 
+def _context_value(request: Mapping[str, Any], name: str) -> Any:
+    context = request.get("context")
+    values = context.get("values") if isinstance(context, Mapping) else None
+    if not isinstance(values, Mapping) or name not in values:
+        raise ProtocolError(f"request has no authorised {name} context")
+    return values[name]
+
+
+def project_characters(request: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Return the explicitly granted current-project Character records.
+
+    WIDE supplies stable IDs and dossier fields only after the manifest's
+    ``character.read/current_project`` grant. This helper neither requests
+    access nor exposes manuscript buffers.
+    """
+    rows = _context_value(request, "characters")
+    if not isinstance(rows, list):
+        raise ProtocolError("Character context must be a list")
+    result: list[dict[str, Any]] = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, Mapping):
+            raise ProtocolError(f"Character row {index + 1} must be an object")
+        identity = row.get("id")
+        name = row.get("full_name")
+        if not isinstance(identity, str) or not identity or not isinstance(name, str) or not name:
+            raise ProtocolError(f"Character row {index + 1} has invalid identity or name")
+        result.append(dict(row))
+    return result
+
+
+def project_relationships(request: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Return sparse directed relationships covered by the separate grant."""
+    rows = _context_value(request, "relationships")
+    if not isinstance(rows, list):
+        raise ProtocolError("relationship context must be a list")
+    result: list[dict[str, Any]] = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, Mapping):
+            raise ProtocolError(f"relationship row {index + 1} must be an object")
+        source = row.get("source_character_id")
+        target = row.get("target_character_id")
+        trust = row.get("trust")
+        if (
+            not isinstance(source, str) or not source
+            or not isinstance(target, str) or not target or source == target
+            or (trust is not None and (type(trust) is not int or not -100 <= trust <= 100))
+        ):
+            raise ProtocolError(f"relationship row {index + 1} has invalid direction or trust")
+        result.append(dict(row))
+    return result
+
+
+def active_scene(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the bounded, explicitly granted active Scene planning record."""
+    value = _context_value(request, "scene")
+    if not isinstance(value, Mapping) or not isinstance(value.get("scene"), Mapping):
+        raise ProtocolError("active Scene context must contain a Scene record")
+    identity = value["scene"].get("id")
+    if not isinstance(identity, str) or not identity:
+        raise ProtocolError("active Scene context has no stable Scene identity")
+    return dict(value)
+
+
+def project_outline(request: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Return the versioned flat outline projection, without manuscript prose."""
+    value = _context_value(request, "outline")
+    if not isinstance(value, Mapping) or value.get("schema_version") != 1:
+        raise ProtocolError("request has no supported outline context")
+    rows = value.get("items")
+    if not isinstance(rows, list):
+        raise ProtocolError("outline context has no item list")
+    result: list[dict[str, Any]] = []
+    for index, row in enumerate(rows):
+        parent = row.get("parent") if isinstance(row, Mapping) else None
+        if (
+            not isinstance(row, Mapping)
+            or not isinstance(row.get("id"), str) or not row["id"]
+            or row.get("type") not in {"structural", "scene"}
+            or not isinstance(parent, Mapping)
+            or parent.get("type") not in {"book", "structural", "scene"}
+            or not isinstance(parent.get("id"), str) or not parent["id"]
+            or type(row.get("position")) is not int or row["position"] < 0
+        ):
+            raise ProtocolError(f"outline item {index + 1} has invalid identity, parent, or position")
+        result.append(dict(row))
+    return result
+
+
+def selected_custom_metadata(request: Mapping[str, Any]) -> list[list[Any]]:
+    """Return typed field-definition/value pairs for the selected entity."""
+    rows = _context_value(request, "custom_metadata")
+    if not isinstance(rows, list):
+        raise ProtocolError("custom metadata context must be a list")
+    result: list[list[Any]] = []
+    for index, pair in enumerate(rows):
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise ProtocolError(f"custom metadata pair {index + 1} must contain definition and value")
+        definition, value = pair
+        if not isinstance(definition, Mapping) or not isinstance(value, Mapping):
+            raise ProtocolError(f"custom metadata pair {index + 1} has invalid typed values")
+        if not isinstance(definition.get("id"), str) or not definition["id"]:
+            raise ProtocolError(f"custom metadata pair {index + 1} has no field identity")
+        result.append([dict(definition), dict(value)])
+    return result
+
+
 def _required_text(value: Any, field: str, *, maximum: int = 4096) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field} must be non-empty text")
