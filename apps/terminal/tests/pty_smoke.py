@@ -435,6 +435,7 @@ def main():
     outline_unfocused_selection = modes == ["outline-unfocused-selection"]
     chapter_sibling_insertion = modes == ["chapter-sibling-insertion"]
     format_menu = modes == ["format-menu"]
+    format_clipboard = modes == ["format-clipboard"]
     date_time_insertion = modes == ["date-time-insertion"]
     date_time_unavailable = modes == ["date-time-unavailable"]
     find_replace_focus = modes == ["find-replace-focus"]
@@ -17863,6 +17864,44 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after Format-menu action")
             print("PTY Format menu passed: imported hard wrap was joined, paragraph indent rendered, and content saved.")
+            return
+
+        if format_clipboard:
+            start = len(output)
+            os.write(master, b"\x1b")  # dismiss first-run onboarding
+            if not wait_for_screen_fragments((b"source and destination",), start, timeout=3.0):
+                raise AssertionError("the formatting clipboard manuscript did not open")
+            os.write(master, b"\x1b[H\x1b[C\x1b[C\x1b[C")  # caret inside bold+italic source
+            copy_start = open_global_menu_category("Format")
+            select_visible_menu_item("Copy Formatting")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Copied formatting [B I]",), copy_start, timeout=3.0):
+                raise AssertionError(
+                    "Format > Copy Formatting did not capture the visible source style; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[1;5F" + b"\x1b[1;2D" * 11)  # Ctrl+End, select destination.
+            paste_start = open_global_menu_category("Format")
+            select_visible_menu_item("Paste Formatting")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Pasted formatting [B I]",), paste_start, timeout=3.0):
+                raise AssertionError(
+                    "Format > Paste Formatting did not apply the copied style; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), paste_start, timeout=3.0):
+                raise AssertionError("format-only clipboard output was not saved")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("format-only clipboard workflow did not exit cleanly")
+            print("PTY formatting clipboard passed: menu commands copy combined style, apply it to another selection, and save.")
             return
 
         if outline_unfocused_selection:

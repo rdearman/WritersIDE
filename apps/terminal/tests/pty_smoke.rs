@@ -6854,6 +6854,53 @@ fn literal_tab_indentation_is_visible_in_rendered_terminal_with_formatting_marks
 
 #[cfg(target_os = "linux")]
 #[test]
+fn formatting_only_clipboard_is_available_in_the_format_menu_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Format Clipboard PTY");
+    let mut app = WriterApp::create_project(&project, "Format Clipboard PTY").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "**_source_** and destination")
+        .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("format-clipboard")
+        .output()
+        .expect("exercise Copy/Paste Formatting from the production Format menu");
+    assert!(
+        result.status.success(),
+        "format-only clipboard PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "**_source_** and ***destination***",
+        "the combined source style should be applied to the selected destination"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn rendered_empty_lines_and_caret_survive_production_edit_and_reopen() {
     let _guard = lock_pty_test();
     use std::process::Command;

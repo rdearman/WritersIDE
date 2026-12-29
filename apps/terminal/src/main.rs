@@ -862,6 +862,7 @@ struct AppState {
     pending_command_sequence: Option<PendingCommandSequence>,
     keybinding_manager: Option<KeybindingManagerState>,
     clipboard: String,
+    format_clipboard: Option<pane_registry::InlineFormatState>,
     outline_clipboard: Option<Vec<OutlineClipboardItem>>,
     pending_terminal_clipboard: Option<String>,
     snippets: BTreeMap<String, String>,
@@ -2279,6 +2280,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "edit.underline-selection",
         "edit.strikethrough-selection",
         "edit.block-quote-selection",
+        "format.copy-formatting",
+        "format.paste-formatting",
         "edit.indent",
         "edit.unindent",
         "edit.reflow-paragraph",
@@ -3409,6 +3412,69 @@ fn find_format_filter_label(format: Option<story_document::InlineFormatting>) ->
     }
 }
 
+fn inline_format_label(format: pane_registry::InlineFormatState) -> String {
+    let mut labels = Vec::new();
+    if format.bold {
+        labels.push("B");
+    }
+    if format.italic {
+        labels.push("I");
+    }
+    if format.underline {
+        labels.push("U");
+    }
+    if format.strikethrough {
+        labels.push("S");
+    }
+    if labels.is_empty() {
+        "plain".into()
+    } else {
+        labels.join(" ")
+    }
+}
+
+fn inline_format_state_for_range(
+    source: &str,
+    range: std::ops::Range<usize>,
+) -> Result<pane_registry::InlineFormatState, Box<dyn std::error::Error>> {
+    if range.start >= range.end
+        || range.end > source.len()
+        || !source.is_char_boundary(range.start)
+        || !source.is_char_boundary(range.end)
+    {
+        return Err("select non-empty manuscript text to copy or apply formatting".into());
+    }
+    let document = story_document::SemanticDocument::parse(source);
+    let mut state = pane_registry::InlineFormatState::default();
+    for (format, kind) in [
+        ("bold", story_document::SemanticKind::Strong),
+        ("italic", story_document::SemanticKind::Emphasis),
+        ("underline", story_document::SemanticKind::Underline),
+        ("strikethrough", story_document::SemanticKind::Strikethrough),
+    ] {
+        let mut included = false;
+        for node in document.nodes.iter().filter(|node| node.kind == kind) {
+            let contains = node.source.start <= range.start && node.source.end >= range.end;
+            let overlaps = node.source.start < range.end && range.start < node.source.end;
+            if overlaps && !contains {
+                return Err(format!(
+                    "selection contains mixed {format} formatting; copy or apply formatting to a uniformly formatted selection"
+                )
+                .into());
+            }
+            included |= contains;
+        }
+        match format {
+            "bold" => state.bold = included,
+            "italic" => state.italic = included,
+            "underline" => state.underline = included,
+            "strikethrough" => state.strikethrough = included,
+            _ => unreachable!("format list is exhaustive"),
+        }
+    }
+    Ok(state)
+}
+
 fn find_field_byte_offset(value: &str, grapheme_index: usize) -> usize {
     value
         .grapheme_indices(true)
@@ -3736,6 +3802,8 @@ enum CommandAction {
     ToggleUnderlineSelection,
     ToggleStrikethroughSelection,
     ToggleBlockQuoteSelection,
+    CopyFormatting,
+    PasteFormatting,
     IndentSelection,
     UnindentSelection,
     UnwrapParagraph,
@@ -5087,6 +5155,36 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::ToggleBlockQuoteSelection,
             task_group: "Editor Formatting",
             menu_priority: 16,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "format.copy-formatting",
+            label: "Copy Formatting",
+            description: "Copy the semantic inline formatting at the cursor or across a uniformly formatted selection",
+            category: "Format",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["copy format", "format painter", "copy style"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::CopyFormatting,
+            task_group: "Editor Formatting",
+            menu_priority: 17,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "format.paste-formatting",
+            label: "Paste Formatting",
+            description: "Apply copied inline formatting to the selection or subsequent typing",
+            category: "Format",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["paste format", "apply copied formatting", "paste style"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::PasteFormatting,
+            task_group: "Editor Formatting",
+            menu_priority: 18,
             advanced: false,
         },
         CommandSpec {
@@ -8495,6 +8593,8 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
             | "edit.uppercase"
             | "edit.lowercase"
             | "edit.title-case"
+            | "format.copy-formatting"
+            | "format.paste-formatting"
     ) {
         "Format"
     } else if id == "scene.create"
@@ -12501,6 +12601,7 @@ impl AppState {
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: tools.snippets,
@@ -39367,6 +39468,8 @@ impl AppState {
             CommandAction::CutSelection => self.cut_selected_text()?,
             CommandAction::CopySelection => self.copy_selected_text()?,
             CommandAction::PasteClipboard => self.paste_clipboard(),
+            CommandAction::CopyFormatting => self.copy_formatting()?,
+            CommandAction::PasteFormatting => self.paste_formatting()?,
             CommandAction::DeleteSelection => self.delete_selected_text(),
             CommandAction::DeleteWord => self.delete_word_at_cursor(),
             CommandAction::DeleteSentence => self.delete_sentence_at_cursor(),
@@ -50859,6 +50962,179 @@ impl AppState {
         }
         let text = self.clipboard.clone();
         self.insert_text_undoably(&text, "Pasted clipboard text");
+    }
+    fn copy_formatting(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let format = if let Some((start, end)) = self.selection_bounds() {
+            let buffer = self
+                .focused_registered_buffer()
+                .ok_or("focus an editable manuscript buffer before copying formatting")?;
+            if self
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.continuous_edit.is_some())
+            {
+                self.message =
+                    "Copy Formatting currently requires one manuscript document selection".into();
+                return Ok(());
+            }
+            let source = buffer.lines().join("\n");
+            let range = editor_position_byte(buffer.lines(), start.0, start.1)
+                ..editor_position_byte(buffer.lines(), end.0, end.1);
+            inline_format_state_for_range(&source, range)?
+        } else {
+            self.inline_format_at_cursor()
+        };
+        self.format_clipboard = Some(pane_registry::InlineFormatState {
+            armed: false,
+            ..format
+        });
+        self.message = format!(
+            "Copied formatting [{}] · select text and use Paste Formatting, or paste at the caret for subsequent typing",
+            inline_format_label(format)
+        );
+        Ok(())
+    }
+
+    fn paste_formatting(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(format) = self.format_clipboard else {
+            self.message = "Formatting clipboard is empty · use Copy Formatting first".into();
+            return Ok(());
+        };
+        if !self.focused_pane_is_editable_manuscript_buffer() {
+            self.message = "Focus an editable manuscript buffer before pasting formatting".into();
+            return Ok(());
+        }
+        let Some((start, end)) = self.selection_bounds() else {
+            let pane_id = self.focused_pane_id();
+            let Some(pane) = self.pane_states.get_mut(pane_id) else {
+                self.message = "Focused manuscript pane is unavailable".into();
+                return Ok(());
+            };
+            pane.insertion_format = pane_registry::InlineFormatState {
+                armed: true,
+                ..format
+            };
+            self.message = format!(
+                "Pasted formatting [{}] for subsequent typing",
+                inline_format_label(format)
+            );
+            return Ok(());
+        };
+        if self
+            .focused_registered_pane()
+            .is_some_and(|pane| pane.continuous_edit.is_some())
+        {
+            self.message =
+                "Paste Formatting currently requires a selection in one manuscript document".into();
+            return Ok(());
+        }
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("focused manuscript buffer is unavailable")?
+            .to_owned();
+        let source = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("focused manuscript buffer is unavailable")?
+            .lines()
+            .join("\n");
+        let selected_format = inline_format_state_for_range(
+            &source,
+            editor_position_byte(
+                self.editor
+                    .get_buffer(&buffer_id)
+                    .ok_or("focused manuscript buffer is unavailable")?
+                    .lines(),
+                start.0,
+                start.1,
+            )
+                ..editor_position_byte(
+                    self.editor
+                        .get_buffer(&buffer_id)
+                        .ok_or("focused manuscript buffer is unavailable")?
+                        .lines(),
+                    end.0,
+                    end.1,
+                ),
+        )?;
+        let mut selected_text_range = editor_position_byte(
+            self.editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused manuscript buffer is unavailable")?
+                .lines(),
+            start.0,
+            start.1,
+        )
+            ..editor_position_byte(
+                self.editor
+                    .get_buffer(&buffer_id)
+                    .ok_or("focused manuscript buffer is unavailable")?
+                    .lines(),
+                end.0,
+                end.1,
+            );
+        let selected_text = source
+            .get(selected_text_range.clone())
+            .ok_or("selected manuscript text is no longer available")?
+            .to_owned();
+        if selected_format == format {
+            self.message = "Selected text already has the copied formatting".into();
+            return Ok(());
+        }
+
+        // All style changes in one Paste Formatting action share a single
+        // manuscript undo snapshot.
+        self.push_undo();
+        for (enabled, current, opening, closing, label) in [
+            (format.bold, selected_format.bold, "**", "**", "bold"),
+            (format.italic, selected_format.italic, "*", "*", "italic"),
+            (
+                format.underline,
+                selected_format.underline,
+                "[",
+                "]{.underline}",
+                "underline",
+            ),
+            (
+                format.strikethrough,
+                selected_format.strikethrough,
+                "~~",
+                "~~",
+                "strikethrough",
+            ),
+        ] {
+            if enabled != current {
+                let current_lines = self
+                    .editor
+                    .get_buffer(&buffer_id)
+                    .ok_or("focused manuscript buffer is unavailable")?
+                    .lines();
+                let current_source = current_lines.join("\n");
+                self.editor_selection = Some(
+                    editor_position_from_byte(&current_source, selected_text_range.start)
+                        .ok_or("formatting selection start is no longer a text boundary")?,
+                );
+                self.cursor = editor_position_from_byte(&current_source, selected_text_range.end)
+                    .ok_or("formatting selection end is no longer a text boundary")?;
+                self.toggle_inline_format_with_delimiters_and_undo(opening, closing, label, false)?;
+                let updated_source = self
+                    .editor
+                    .get_buffer(&buffer_id)
+                    .ok_or("focused manuscript buffer is unavailable")?
+                    .lines()
+                    .join("\n");
+                let expected_offset = selected_text_range.start;
+                selected_text_range = updated_source
+                    .match_indices(&selected_text)
+                    .map(|(offset, text)| offset..offset + text.len())
+                    .min_by_key(|range| range.start.abs_diff(expected_offset))
+                    .ok_or("formatted selection could not be located after applying a style")?;
+            }
+        }
+        self.message = format!(
+            "Pasted formatting [{}] · one Undo reverses all copied format changes",
+            inline_format_label(format)
+        );
+        Ok(())
     }
     fn active_editor_language(&self) -> Option<String> {
         let project = self.app.get_project().ok()?;
@@ -102489,6 +102765,7 @@ reason = "Read the selected passage to count its words"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -112108,6 +112385,60 @@ reason = "Read the selected passage to count its words"
     }
 
     #[test]
+    fn format_only_clipboard_applies_combined_style_with_one_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        let original = "**_source_** and destination";
+        app.save_scene_text(scene, Some(&hash), original).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.clipboard = "ordinary manuscript clipboard".into();
+
+        let source_start = original.find("source").unwrap();
+        let source_end = source_start + "source".len();
+        state.editor_selection = Some(editor_position_from_byte(original, source_start).unwrap());
+        state.cursor = editor_position_from_byte(original, source_end).unwrap();
+        state.copy_formatting().unwrap();
+        assert_eq!(
+            state.format_clipboard,
+            Some(pane_registry::InlineFormatState {
+                bold: true,
+                italic: true,
+                ..pane_registry::InlineFormatState::default()
+            })
+        );
+
+        let target_start = original.find("destination").unwrap();
+        let target_end = target_start + "destination".len();
+        state.editor_selection = Some(editor_position_from_byte(original, target_start).unwrap());
+        state.cursor = editor_position_from_byte(original, target_end).unwrap();
+        state.paste_formatting().unwrap();
+        assert_eq!(
+            state.editor.join("\n"),
+            "**_source_** and ***destination***"
+        );
+        let styled = inline_format_state_for_range(
+            &state.editor.join("\n"),
+            "**_source_** and ***destination***"
+                .find("destination")
+                .unwrap()
+                .."**_source_** and ***destination***"
+                    .find("destination")
+                    .unwrap()
+                    + "destination".len(),
+        )
+        .unwrap();
+        assert!(styled.bold && styled.italic);
+        assert_eq!(state.clipboard, "ordinary manuscript clipboard");
+
+        state.undo_edit();
+        assert_eq!(state.editor.join("\n"), original);
+    }
+
+    #[test]
     fn text_expansion_uses_focused_buffer_when_active_identity_is_stale() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -116728,6 +117059,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -116909,6 +117241,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -117210,6 +117543,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -117395,6 +117729,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -117735,6 +118070,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -117920,6 +118256,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -120281,6 +120618,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -120683,6 +121021,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -126257,6 +126596,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -126452,6 +126792,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),
@@ -126699,6 +127040,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_command_sequence: None,
             keybinding_manager: None,
             clipboard: String::new(),
+            format_clipboard: None,
             outline_clipboard: None,
             pending_terminal_clipboard: None,
             snippets: BTreeMap::new(),

@@ -13339,3 +13339,29 @@ reopening. `cargo fmt` passes. Formatting-only searches and commands that
 replace formatting properties are still outstanding; this does not complete
 B42 or establish human acceptance. No full T4 was run. Existing unrelated
 author-owned plugin and Ranperen modifications remain unstaged.
+
+## B43 formatting-only clipboard — 29 December 2026
+
+Format → Copy Formatting captures semantic Bold, Italic, Underline and
+Strikethrough at the caret or from a uniformly formatted selection. Format →
+Paste Formatting applies the captured set to selected prose as one undoable
+manuscript edit, or arms the same set for subsequent typing when there is no
+selection. It uses the existing semantic-format toggle service and leaves the
+ordinary text clipboard unchanged. A mixed-format source selection is rejected
+with an explanation instead of copying an ambiguous style.
+
+Focused terminal unit test
+`format_only_clipboard_applies_combined_style_with_one_undo` passes 1/1 and
+checks combined Bold+Italic transfer, semantic result, ordinary clipboard
+independence and exact single-step Undo restoration. Production PTY
+`formatting_only_clipboard_is_available_in_the_format_menu_in_a_real_pty`
+passes 1/1, using the flat Format menu, saving and reopening to verify the
+semantic markup. Continuous-view selection support and paste over mixed
+existing styles still need verification/completion. B43 remains partial; no
+human acceptance or full T4 is claimed. `cargo fmt --all -- --check` passes.
+Strict terminal Clippy still reports the pre-existing
+`clippy::unnecessary_filter_map` at `main.rs:15398`, outside this change; the
+otherwise strict all-target Clippy run passes when that single known lint is
+allowed. The first PTY attempts exposed that the new command IDs were not
+routed into the Format menu by the existing category resolver. The resolver
+and flat-menu registry are now updated, and the production menu journey passes.
