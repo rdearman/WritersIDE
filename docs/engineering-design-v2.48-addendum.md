@@ -129,10 +129,12 @@ project or applies output to a changed buffer.
 Focused verification: terminal worker tests
 `plugin_ai_provider_runs_off_the_terminal_event_loop` and
 `plugin_ai_provider_worker_returns_failures_without_panicking` pass 2/2. A
-production PTY test with a delayed mock provider could not bind the fixed localhost Ollama
-port because it is already occupied in this environment. Provider-success and
-provider-failure PTYs remain outstanding; this focused change does not claim
-full B60 or B67 completion.
+production PTY test with a delayed mock provider could not bind the fixed
+localhost Ollama port because it is already occupied in this environment. A
+separate production PTY passes the actual plugin menu, source preview, explicit
+second confirmation, Escape before provider contact, save/quit and exact
+unchanged Scene reopen path. Provider-success/provider-failure PTYs remain
+outstanding; this focused change does not claim full B60 or B67 completion.
 
 ## Implementation checkpoint — 28 December 2026
 

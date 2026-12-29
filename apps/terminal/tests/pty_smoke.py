@@ -265,6 +265,7 @@ def main():
     create_fiction_paste = modes == ["create-fiction-paste"]
     clipboard_tmux_only = modes == ["clipboard-tmux-only"]
     plugin_run = modes == ["plugin-run"]
+    plugin_ai_preview = modes == ["plugin-ai-preview"]
     plugin_failure = modes == ["plugin-failure"]
     plugin_missing_runtime = modes == ["plugin-missing-runtime"]
     plugin_insert = modes == ["plugin-insert"]
@@ -1759,6 +1760,37 @@ def main():
         return False
 
     try:
+        if plugin_ai_preview:
+            dismiss_startup_welcome_if_present()
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
+                raise AssertionError("plugin AI consent test scene was not selectable")
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=4.0):
+                raise AssertionError("plugin AI consent test scene did not open")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Request Local Summary")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin AI Request", b"not sent until you confirm", b"Synthetic provider source."),
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "the plugin AI request was not shown for explicit consent; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments(
+                (b"Cancelled plugin AI request", b"no source was sent"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Escape did not cancel the unconfirmed provider request; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not request_saved_quit():
+                raise AssertionError("WIDE did not expose its normal save/quit flow after AI cancellation")
+            print("PTY local AI consent passed: source preview, explicit confirmation and cancellation without provider contact.")
+            return
         if plugin_run:
             dismiss_startup_welcome_if_present()
             open_global_menu_category("Tools")

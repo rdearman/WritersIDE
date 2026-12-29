@@ -353,7 +353,9 @@ returns to the request's suggested model. WIDE stores only the provider's
 opaque model label, not an endpoint or credential. A generic network grant
 does not authorize provider access. The existing provisional-claim review
 integration and end-to-end interactive accepted-generation/provider-failure
-tests remain outstanding. No competing AI-specific project mutation protocol
+tests remain outstanding. A production PTY verifies the visible source preview,
+second confirmation, Escape cancellation before provider contact, and exact
+unchanged persisted source. No competing AI-specific project mutation protocol
 is permitted.
 
 The confirmed provider call runs off the terminal event loop, so manuscript

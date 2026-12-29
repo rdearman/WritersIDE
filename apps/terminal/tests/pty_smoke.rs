@@ -86,6 +86,92 @@ terminal_access = true
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_plugin_ai_requires_consent_and_can_be_cancelled() {
+    let _guard = lock_pty_test();
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::process::Command;
+    use story_plugin_host::{PermissionRequest, PluginHost};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    let project = root.path().join("Plugin AI Consent Project");
+    let mut app =
+        story_app::WriterApp::create_project(&project, "Plugin AI Consent Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Synthetic provider source.")
+        .unwrap();
+    drop(app);
+    fs::create_dir_all(&home).unwrap();
+    let plugin_root = project.join(".writers-ide/plugins/example-ai-consent");
+    fs::create_dir_all(&plugin_root).unwrap();
+    fs::write(
+        plugin_root.join("plugin.toml"),
+        r#"[plugin]
+id = "example.ai-consent"
+name = "Example AI Consent"
+version = "1.0.0"
+api_version = 1
+runtime = "python3"
+entrypoint = "main.py"
+
+[[commands]]
+id = "request-summary"
+label = "Request Local Summary"
+contexts = ["manuscript"]
+requires = ["ai.generate"]
+
+[[permissions]]
+capability = "ai.generate"
+scope = "local_provider"
+reason = "Send the displayed source to WIDE's local provider only after separate author confirmation"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin_root.join("main.py"),
+        "import json\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'proposals': [{'type': 'ai_generate', 'model': 'synthetic-model', 'instruction': 'Summarise the passage', 'source_text': 'Synthetic provider source.'}]}))\n",
+    )
+    .unwrap();
+    let permission = PermissionRequest {
+        capability: "ai.generate".into(),
+        scope: "local_provider".into(),
+        reason: "Send the displayed source to WIDE's local provider only after separate author confirmation".into(),
+    };
+    let mut host = PluginHost::open(
+        vec![project.join(".writers-ide/plugins")],
+        home.join("config/writers-ide/plugins.toml"),
+        home.join("data/writers-ide/plugin-data"),
+    )
+    .unwrap();
+    host.review_permissions("example.ai-consent", &BTreeSet::from([permission]), true)
+        .unwrap();
+    drop(host);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("plugin-ai-preview")
+        .output()
+        .expect("exercise local AI consent in the production terminal");
+    assert!(
+        result.status.success(),
+        "plugin AI consent PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let app = story_app::WriterApp::open_project(&project).unwrap();
+    let (text, _) = app.load_scene_text(scene).unwrap();
+    assert_eq!(text, "Synthetic provider source.");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_previews_and_applies_undoable_plugin_buffer_insertion() {
     let _guard = lock_pty_test();
     use std::collections::BTreeSet;

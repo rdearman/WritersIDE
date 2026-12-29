@@ -12,14 +12,16 @@ cannot accumulate; dismissed output is discarded. Focused worker tests
 `plugin_ai_provider_runs_off_the_terminal_event_loop` and
 `plugin_ai_provider_worker_returns_failures_without_panicking` pass 2/2.
 
-The focused production PTY mock-provider attempt is blocked in this environment
-because `127.0.0.1:11434` is already in use. The sandbox first denied local
-binding; after a scoped retry outside that sandbox, the port was still occupied.
-No test request was sent to the existing service. Provider success/failure PTY
-coverage and provisional-claim review integration remain open. `cargo fmt
+`production_pty_plugin_ai_requires_consent_and_can_be_cancelled` passes 1/1
+(7.26 s): WIDE shows the source, requires a second confirmation, Escape cancels
+before provider contact, then save/quit/reopen confirms the Scene is unchanged.
+A separate delayed mock-provider attempt remains blocked because
+`127.0.0.1:11434` is already in use. The sandbox first denied local binding;
+after a scoped retry outside that sandbox, the port was still occupied. No test
+request was sent to the existing service. Provider-success/provider-failure
+PTY coverage and provisional-claim review integration remain open. `cargo fmt
 --all -- --check`, `cargo check --locked -p writers-ide-terminal`, and strict
-terminal Clippy pass. The production PTY limitation does not affect these
-worker tests.
+terminal Clippy pass.
 This does not claim B60/B67 completion or human acceptance. No author-owned
 plugin tree was staged or edited.
 
