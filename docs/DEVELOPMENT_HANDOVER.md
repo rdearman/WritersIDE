@@ -20,14 +20,19 @@ B67 remains mandatory for v1.0. The external plugin API now includes the
 selected Outline movement proposal alongside scoped plotline reading, mixed
 Section/Chapter creation, Character/metadata/relationship proposals, versioned
 JSONL IPC, explicit grants, terminal restoration and conflict-checked
-Undo/Redo. Host tests pass 35/35; Python SDK tests 17/17; focused movement PTY
-passes 1/1 (8.59 s), and the expanded existing plugin author journey passes
-1/1 (257.27 s). Formatting and strict affected-crate Clippy pass. This does
-not close B67: heterogeneous service transactions, further demonstrated
-outline/import proposal needs, cross-platform/sandbox qualification, B60
-provisional-claim/provider success-failure paths and human acceptance remain
-open. Author-owned `plugins/character-generator/` and `ranperen/` changes were
-not staged or modified.
+Undo/Redo. Latest pushed source is `8464f89eb3912a1b22f693b62e5db81149ad5d6c`.
+The `local-ai-selection-summary` example uses the shared WIDE provider broker;
+its manifest-backed host contract passes and a production PTY verifies scoped
+selection, source preview, cancellation before provider contact, terminal
+return and unchanged save/reopen. The complete Plugin Host suite passes 38/38;
+the production consent/cancel PTY passes 1/1 (7.01 s); strict Clippy for the
+Host and terminal, formatting and scoped diff checks pass. Alpha UAT 216
+remains the latest package and its incomplete failed critical gate is
+unchanged. This does not close B67: other justified mutation/import proposal
+needs, heterogeneous service transactions, cross-platform/sandbox
+qualification, B60 provisional-claim/provider success-failure paths and human
+acceptance remain open. Author-owned `plugins/character-generator/` and
+`ranperen/` changes were not staged or modified.
 
 ## B67 SDK outline-read contract — 29 December 2026
 
