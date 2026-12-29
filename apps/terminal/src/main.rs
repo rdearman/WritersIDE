@@ -882,6 +882,7 @@ struct AppState {
     plugin_outline_proposal_preview: Option<PluginOutlineProposalPreview>,
     plugin_relationship_proposal_preview: Option<PluginRelationshipProposalPreview>,
     plugin_ai_request_preview: Option<PluginAiRequestPreview>,
+    pending_plugin_ai_request: Option<PluginAiRequestPreview>,
     pending_plugin_run: Option<PendingPluginInvocation>,
 }
 
@@ -1745,6 +1746,17 @@ struct PluginAiRequestPreview {
     model: String,
     instruction: String,
     source_text: String,
+}
+
+struct PluginAiCompletion {
+    preview: PluginAiRequestPreview,
+    result: Result<String, String>,
+}
+
+struct PendingPluginAiWorker {
+    receiver: mpsc::Receiver<PluginAiCompletion>,
+    join: Option<thread::JoinHandle<()>>,
+    dismissed: Arc<AtomicBool>,
 }
 
 #[derive(Clone, Debug)]
@@ -12339,6 +12351,7 @@ impl AppState {
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings,
             command_bindings: Vec::new(),
@@ -31716,51 +31729,9 @@ impl AppState {
             }
             KeyCode::Enter => {
                 self.help_panel = None;
-                self.message = "Requesting author-approved inference from local Ollama…".into();
-                let result =
-                    story_ollama::OllamaClient::new("http://127.0.0.1:11434", &preview.model)?
-                        .complete_text(&preview.source_text, &preview.instruction);
-                match result {
-                    Ok(text) if text.len() <= 64 * 1024 => {
-                        let safe_text = text
-                            .chars()
-                            .map(|character| {
-                                if character.is_control() && character != '\n' && character != '\t'
-                                {
-                                    '�'
-                                } else {
-                                    character
-                                }
-                            })
-                            .collect::<String>();
-                        let mut lines = vec![
-                            format!(
-                                "{} · {} · local Ollama",
-                                preview.plugin_name, preview.command_label
-                            ),
-                            format!(
-                                "Model: {} · generated text is an untrusted suggestion",
-                                preview.model
-                            ),
-                            String::new(),
-                        ];
-                        lines.extend(safe_text.lines().map(str::to_owned));
-                        self.help_panel = Some(HelpPanel {
-                            title: "Plugin AI Result".into(),
-                            lines,
-                            scroll: 0,
-                        });
-                        self.message =
-                            "AI result is read-only · Esc closes it · manuscript unchanged".into();
-                    }
-                    Ok(_) => {
-                        self.message = "Local AI result exceeded the 64 KiB display limit · manuscript unchanged".into();
-                    }
-                    Err(error) => {
-                        self.message =
-                            format!("Local AI provider failed · manuscript unchanged: {error}");
-                    }
-                }
+                self.pending_plugin_ai_request = Some(preview);
+                self.message =
+                    "Requesting author-approved inference from local Ollama · continue authoring · Esc dismisses result".into();
             }
             _ => {
                 self.plugin_ai_request_preview = Some(preview);
@@ -53093,6 +53064,73 @@ fn launch_external_plugin_worker(
     }
 }
 
+fn launch_plugin_ai_worker(
+    preview: PluginAiRequestPreview,
+) -> Result<PendingPluginAiWorker, String> {
+    launch_plugin_ai_worker_with(preview, |preview| {
+        story_ollama::OllamaClient::new("http://127.0.0.1:11434", &preview.model)
+            .and_then(|client| client.complete_text(&preview.source_text, &preview.instruction))
+            .map_err(|error| error.to_string())
+    })
+}
+
+fn launch_plugin_ai_worker_with<F>(
+    preview: PluginAiRequestPreview,
+    request: F,
+) -> Result<PendingPluginAiWorker, String>
+where
+    F: FnOnce(&PluginAiRequestPreview) -> Result<String, String> + Send + 'static,
+{
+    let (sender, receiver) = mpsc::channel();
+    let worker_preview = preview.clone();
+    let dismissed = Arc::new(AtomicBool::new(false));
+    let join = thread::Builder::new()
+        .name("wide-plugin-local-ai".into())
+        .spawn(move || {
+            let result = request(&worker_preview);
+            let _ = sender.send(PluginAiCompletion {
+                preview: worker_preview,
+                result,
+            });
+        })
+        .map_err(|error| format!("could not start local AI request: {error}"))?;
+    Ok(PendingPluginAiWorker {
+        receiver,
+        join: Some(join),
+        dismissed,
+    })
+}
+
+fn plugin_ai_result_panel(preview: &PluginAiRequestPreview, text: &str) -> HelpPanel {
+    let safe_text = text
+        .chars()
+        .map(|character| {
+            if character.is_control() && character != '\n' && character != '\t' {
+                '�'
+            } else {
+                character
+            }
+        })
+        .collect::<String>();
+    let mut lines = vec![
+        format!(
+            "{} · {} · local Ollama",
+            preview.plugin_name, preview.command_label
+        ),
+        format!(
+            "Model: {} · generated text is an untrusted suggestion",
+            preview.model
+        ),
+        String::new(),
+    ];
+    lines.extend(safe_text.lines().map(str::to_owned));
+    HelpPanel {
+        title: "Plugin AI Result".into(),
+        lines,
+        scroll: 0,
+    }
+}
+
 fn plugin_execution_status(execution: &PluginExecution) -> String {
     let response = &execution.response;
     let detail = response
@@ -53609,12 +53647,72 @@ fn run(
     let mut backup_transition_bypass = false;
     let mut mouse_capture_enabled = false;
     let mut pending_plugin_worker: Option<PendingPluginWorker> = None;
+    let mut pending_plugin_ai_worker: Option<PendingPluginAiWorker> = None;
     loop {
         let initial_message = s.message.clone();
         if s.poll_pending_project_close_check() {
             needs_redraw = true;
         }
         if s.poll_pending_close_start_screen() {
+            needs_redraw = true;
+        }
+        if let Some(preview) = s.pending_plugin_ai_request.take() {
+            if pending_plugin_ai_worker.is_some() {
+                s.message =
+                    "A local AI request is already running; the additional request was not sent"
+                        .into();
+            } else {
+                match launch_plugin_ai_worker(preview) {
+                    Ok(worker) => {
+                        pending_plugin_ai_worker = Some(worker);
+                        needs_redraw = true;
+                    }
+                    Err(error) => {
+                        s.message = format!("Local AI request could not start: {error}");
+                        needs_redraw = true;
+                    }
+                }
+            }
+        }
+        let completed_plugin_ai = pending_plugin_ai_worker
+            .as_ref()
+            .and_then(|worker| match worker.receiver.try_recv() {
+                Ok(completion) => Some(Ok(completion)),
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(())),
+                Err(mpsc::TryRecvError::Empty) => None,
+            });
+        if let Some(completed_plugin_ai) = completed_plugin_ai {
+            let response_dismissed = pending_plugin_ai_worker
+                .as_ref()
+                .is_some_and(|worker| worker.dismissed.load(AtomicOrdering::Relaxed));
+            if let Some(mut worker) = pending_plugin_ai_worker.take()
+                && let Some(join) = worker.join.take()
+            {
+                let _ = join.join();
+            }
+            if !response_dismissed {
+                match completed_plugin_ai {
+                    Ok(completion) => match completion.result {
+                        Ok(text) if text.len() <= 64 * 1024 => {
+                            s.help_panel = Some(plugin_ai_result_panel(&completion.preview, &text));
+                            s.message =
+                                "AI result is read-only · Esc closes it · manuscript unchanged"
+                                    .into();
+                        }
+                        Ok(_) => {
+                            s.message = "Local AI result exceeded the 64 KiB display limit · manuscript unchanged".into();
+                        }
+                        Err(error) => {
+                            s.message =
+                                format!("Local AI provider failed · manuscript unchanged: {error}");
+                        }
+                    },
+                    Err(()) => {
+                        s.message =
+                            "Local AI request ended unexpectedly · WIDE remains available".into();
+                    }
+                }
+            }
             needs_redraw = true;
         }
         let completed_plugin =
@@ -54044,6 +54142,19 @@ fn run(
                         backup_transition_bypass,
                     );
                     let should_quit = if k.code == KeyCode::Esc
+                        && pending_plugin_ai_worker.is_some()
+                    {
+                        if let Some(worker) = pending_plugin_ai_worker.as_ref() {
+                            worker.dismissed.store(true, AtomicOrdering::Relaxed);
+                        }
+                        if let Some(worker) = pending_plugin_worker.as_ref() {
+                            worker.cancellation.cancel();
+                        }
+                        s.help_panel = None;
+                        s.message =
+                            "Dismissed local AI response · any in-flight provider request may finish in the background".into();
+                        false
+                    } else if k.code == KeyCode::Esc
                         && let Some(worker) = pending_plugin_worker.as_ref()
                     {
                         worker.cancellation.cancel();
@@ -81982,6 +82093,45 @@ mod tests {
     }
 
     #[test]
+    fn plugin_ai_provider_runs_off_the_terminal_event_loop() {
+        let preview = PluginAiRequestPreview {
+            plugin_name: "example.ai".into(),
+            command_label: "Summarise Selection".into(),
+            model: "author-model".into(),
+            instruction: "Summarise the source".into(),
+            source_text: "A short passage.".into(),
+        };
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let launch_started = Instant::now();
+        let mut worker = launch_plugin_ai_worker_with(preview, move |_| {
+            let _ = started_tx.send(());
+            release_rx
+                .recv_timeout(Duration::from_secs(2))
+                .map_err(|error| error.to_string())?;
+            Ok("A provisional summary.".into())
+        })
+        .expect("provider worker starts");
+        assert!(launch_started.elapsed() < Duration::from_millis(500));
+        started_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("provider request began in the worker");
+        assert!(matches!(
+            worker.receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+        release_tx.send(()).expect("release provider fixture");
+        let completion = worker
+            .receiver
+            .recv_timeout(Duration::from_secs(1))
+            .expect("worker returns its result without blocking the UI");
+        assert_eq!(completion.result.unwrap(), "A provisional summary.");
+        if let Some(join) = worker.join.take() {
+            join.join().expect("provider worker exits cleanly");
+        }
+    }
+
+    #[test]
     fn wide_local_ai_model_preference_overrides_plugin_model_suggestion() {
         assert_eq!(
             resolve_local_ai_model(Some("author-model"), "plugin-model"),
@@ -98293,6 +98443,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -111897,6 +112048,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -112075,6 +112227,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -112373,6 +112526,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -112555,6 +112709,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -112892,6 +113047,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -113074,6 +113230,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -115432,6 +115589,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -115831,6 +115989,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -120472,6 +120631,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -120664,6 +120824,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),
@@ -120908,6 +121069,7 @@ reason = "Read the selected passage to count its words"
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
+            pending_plugin_ai_request: None,
             pending_plugin_run: None,
             function_bindings: default_bindings(),
             command_bindings: Vec::new(),

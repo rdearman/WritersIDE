@@ -356,6 +356,13 @@ integration and end-to-end interactive accepted-generation/provider-failure
 tests remain outstanding. No competing AI-specific project mutation protocol
 is permitted.
 
+The confirmed provider call runs off the terminal event loop, so manuscript
+editing remains available while Ollama responds. Escape dismisses the pending
+result; it does not interrupt an HTTP request already in progress. WIDE keeps
+that worker tracked until it finishes and permits only one outstanding local
+AI request, including after dismissal. Provider output is discarded after
+dismissal and never applied to a project or buffer.
+
 The API v1 permission declaration is:
 
 ```toml

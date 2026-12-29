@@ -13,6 +13,9 @@ use the same host, grants and application-service mutation path.
 
 ## Current implementation checkpoint — active-Scene association
 
+> Historical initial checkpoint from 28 December; later implementation
+> updates below and in the development handover supersede its status summary.
+
 The host's `AssociateCharacter` proposal is connected to the terminal under
 the independently granted `association.create/active_scene` capability. WIDE
 binds it to the active Scene and captured project revision, previews resolved
@@ -110,6 +113,25 @@ terminal restoration and core authoring without a plugin runtime. AI provider
 credentials must remain in WIDE's existing provider configuration and be
 brokered through explicit grants rather than exposed to plugin process
 environment variables.
+
+## B60 provider responsiveness checkpoint — 29 December 2026
+
+After the author confirms `ai.generate/local_provider`, the existing
+`story-ollama` call runs in a background worker rather than on the terminal UI
+event loop. WIDE continues accepting editor input while the local provider
+responds. The generated text remains a bounded, untrusted, read-only result.
+Escape dismisses the result but does not claim to cancel a blocking HTTP
+request already in progress. One outstanding AI worker is retained until the
+request finishes, even after dismissal, preventing repeated requests from
+creating unbounded background workers. Worker completion never mutates the
+project or applies output to a changed buffer.
+
+Focused verification: terminal unit test
+`plugin_ai_provider_runs_off_the_terminal_event_loop` passes 1/1. A production
+PTY test with a delayed mock provider could not bind the fixed localhost Ollama
+port because it is already occupied in this environment. Provider-success and
+provider-failure PTYs remain outstanding; this focused change does not claim
+full B60 or B67 completion.
 
 ## Implementation checkpoint — 28 December 2026
 
