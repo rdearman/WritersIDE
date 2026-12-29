@@ -17379,6 +17379,109 @@ fn selected_scenes_open_as_continuous_view_through_outline_menu_in_a_real_pty() 
 
 #[cfg(target_os = "linux")]
 #[test]
+fn selected_chapter_subtrees_edit_together_in_manuscript_order_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Selected Chapter Subtrees");
+    let mut app = WriterApp::create_project(&project, "Selected Chapter Subtrees").unwrap();
+    let first_chapter = app.create_chapter(None, "First Chapter", 0).unwrap();
+    let first_body = app
+        .create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "First Chapter prose",
+            Some(first_chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let first_body_hash = app.load_content_unit_text(first_body).unwrap().1;
+    app.save_content_unit_text(
+        first_body,
+        Some(&first_body_hash),
+        "Direct prose in the first Chapter.",
+    )
+    .unwrap();
+    let first_scene = app.create_scene(first_chapter, "First Scene", 0).unwrap();
+    let first_scene_hash = app.load_scene_text(first_scene).unwrap().1;
+    app.save_scene_text(
+        first_scene,
+        Some(&first_scene_hash),
+        "First descendant Scene.",
+    )
+    .unwrap();
+    let second_chapter = app.create_chapter(None, "Second Chapter", 1).unwrap();
+    let second_body = app
+        .create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "Second Chapter prose",
+            Some(second_chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let second_body_hash = app.load_content_unit_text(second_body).unwrap().1;
+    app.save_content_unit_text(
+        second_body,
+        Some(&second_body_hash),
+        "Direct prose in the second Chapter.",
+    )
+    .unwrap();
+    let second_scene = app.create_scene(second_chapter, "Second Scene", 0).unwrap();
+    let second_scene_hash = app.load_scene_text(second_scene).unwrap().1;
+    app.save_scene_text(
+        second_scene,
+        Some(&second_scene_hash),
+        "Second descendant Scene.",
+    )
+    .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("selected-subtrees-continuous")
+        .output()
+        .expect("run selected Chapter subtree editing through the production PTY");
+    assert!(
+        result.status.success(),
+        "selected Chapter subtree PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_content_unit_text(first_body).unwrap().0,
+        "Edited Direct prose in the first Chapter."
+    );
+    assert_eq!(
+        reopened.load_scene_text(first_scene).unwrap().0,
+        "First descendant Scene."
+    );
+    assert_eq!(
+        reopened.load_content_unit_text(second_body).unwrap().0,
+        "Direct prose in the second Chapter."
+    );
+    assert_eq!(
+        reopened.load_scene_text(second_scene).unwrap().0,
+        "Second descendant Scene."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn report_builder_saves_runs_and_reopens_a_definition_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

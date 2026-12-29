@@ -71,6 +71,27 @@ next-match keyboard routing did not advance reliably in the harness; Alt+N is
 verified in the focused state test, and further production input-route
 verification remains required.
 
+## B30 selected structural subtrees — 29 December 2026
+
+The Outline's continuous-view action now accepts multiple selected Scenes and
+Chapter/Section roots. It obtains each selected subtree's direct prose and
+descendant source descriptors through the existing app service, unions them by
+stable source identity, then filters the whole manuscript's canonical order.
+Overlapping selections therefore appear once, and structural direct prose
+remains distinct from descendant Scene buffers. The menu label now reflects
+all selected Outline items. No flattened manuscript is stored.
+
+Verification: `selected_structural_subtrees_open_once_in_manuscript_order`
+passes for two Chapters plus an overlapping Scene selection, checking direct
+Chapter prose, descendant Scene identities and source order. Production PTY
+`selected_chapter_subtrees_edit_together_in_manuscript_order_in_a_real_pty`
+passes 1/1 through Ctrl+Space selection of two Chapters, the Outline menu,
+rendering of both direct prose documents and both Scenes, an edit, Save, Quit,
+reopen and exact source checks. The prior selected-Scenes unit and PTY also
+pass. Full cross-document text selection/copy/cut/delete, recovery,
+proofreading and human acceptance remain open. Collection-specific continuous
+views remain deferred to v1.1 under #88.
+
 ## Alpha UAT 216 and B67 checkpoint — 29 December 2026
 
 Alpha UAT 216 is available at `test-builds/alpha-uat-216-4bbcb19`; the

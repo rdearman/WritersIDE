@@ -379,6 +379,7 @@ def main():
     outline_enter = modes == ["outline-enter"]
     continuous_find = modes == ["continuous-find"]
     selected_scenes_continuous = modes == ["selected-scenes-continuous"]
+    selected_subtrees_continuous = modes == ["selected-subtrees-continuous"]
     report_builder = modes == ["report-builder"]
     special_character = modes == ["special-character"]
     named_layouts = modes == ["named-layouts"]
@@ -14130,10 +14131,10 @@ def main():
             if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=3.0):
                 raise AssertionError("Ctrl+Space did not add the second Scene")
             menu_start = open_named_menu("Outline")
-            select_visible_menu_item("Open Selected Scenes as Continuous View")
+            select_visible_menu_item("Open Selected Items as Continuous View")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Selected Scenes (2)", b"First source paragraph.", b"Second source paragraph."),
+                (b"Selected Items (2)", b"First source paragraph.", b"Second source paragraph."),
                 menu_start,
                 timeout=5.0,
             ):
@@ -14156,6 +14157,54 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after selected-scene editing")
             print("Selected Scenes continuous editing passed through Ctrl+Space, the Outline menu, and persisted to the original source document.")
+            return
+
+        if selected_subtrees_continuous:
+            dismiss_startup_welcome_if_present()
+            choose_pane_view(1, "Outline")
+            if not move_outline_selection_to_title("First Chapter"):
+                raise AssertionError("the first selected Chapter was not visible")
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"1 selected structural item(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not select the first Chapter")
+            if not move_outline_selection_to_title("Second Chapter"):
+                raise AssertionError("the second selected Chapter was not visible")
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected structural item(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not add the second Chapter")
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Open Selected Items as Continuous View")
+            os.write(master, b"\r")
+            expected = (
+                b"Selected Items (4)",
+                b"Direct prose in the first Chapter.",
+                b"First descendant Scene.",
+                b"Direct prose in the second Chapter.",
+                b"Second descendant Scene.",
+            )
+            if not wait_for_screen_fragments(expected, menu_start, timeout=5.0):
+                raise AssertionError(
+                    "selected Chapter subtrees were not rendered as one ordered live view; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"Edited ")
+            read_for(0.3)
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved",), menu_start, timeout=4.0):
+                raise AssertionError("the selected Chapter subtree edit did not save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 6.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError(
+                    "application did not exit after selected Chapter continuous editing; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            print("Selected Chapter subtree continuous editing passed through Ctrl+Space and the Outline menu; direct prose and descendant Scenes saved to their source documents.")
             return
 
         if report_builder:

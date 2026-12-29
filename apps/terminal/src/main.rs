@@ -1572,6 +1572,13 @@ fn map_text_offset_between_revisions(
     new_boundaries[boundary]
 }
 
+fn manuscript_document_key(identity: &story_app::ManuscriptDocumentIdentity) -> String {
+    match identity {
+        story_app::ManuscriptDocumentIdentity::Scene(id) => format!("scene:{id}"),
+        story_app::ManuscriptDocumentIdentity::ContentUnit(id) => format!("content-unit:{id}"),
+    }
+}
+
 fn remap_editor_position_between_texts(
     old_text: &str,
     new_text: &str,
@@ -6828,8 +6835,8 @@ fn command_registry() -> Vec<CommandSpec> {
         ),
         legacy_command(
             "document.open-selected-continuous",
-            "Open Selected Scenes as Continuous View",
-            "Edit selected Scenes together in manuscript order while keeping each document separate",
+            "Open Selected Items as Continuous View",
+            "Edit selected Outline subtrees together in manuscript order while keeping each document separate",
             "Outline",
             "open-selected-continuous",
             false,
@@ -27392,25 +27399,37 @@ impl AppState {
         self.open_continuous_documents(Some(root), root_title, references)
     }
 
-    fn open_selected_continuous_scenes(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.workspace != Workspace::Outline || self.selected_scenes.len() < 2 {
-            return Err("select at least two Scenes in Outline first".into());
+    fn open_selected_continuous_items(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let selected_structural_nodes = self
+            .focused_registered_pane()
+            .map(|pane| pane.selected_structural_nodes.clone())
+            .unwrap_or_default();
+        if self.workspace != Workspace::Outline
+            || self.selected_scenes.len() + selected_structural_nodes.len() < 2
+        {
+            return Err("select at least two Outline items first".into());
         }
-        let selected = &self.selected_scenes;
+        let mut selected_documents = std::collections::HashSet::new();
+        for scene in &self.selected_scenes {
+            selected_documents.insert(format!("scene:{scene}"));
+        }
+        for node in selected_structural_nodes {
+            for reference in self.app.list_manuscript_documents(Some(node))? {
+                selected_documents.insert(manuscript_document_key(&reference.identity));
+            }
+        }
         let references = self
             .app
-            .list_scenes(false)?
+            .list_manuscript_documents(None)?
             .into_iter()
-            .filter(|record| selected.contains(&record.scene.id))
-            .map(|record| story_app::ManuscriptDocumentReference {
-                identity: story_app::ManuscriptDocumentIdentity::Scene(record.scene.id),
-                title: record.scene.title,
+            .filter(|reference| {
+                selected_documents.contains(&manuscript_document_key(&reference.identity))
             })
             .collect::<Vec<_>>();
-        if references.len() != self.selected_scenes.len() {
-            return Err("one or more selected Scenes are no longer available".into());
+        if references.is_empty() {
+            return Err("the selected Outline items contain no available prose documents".into());
         }
-        let title = format!("Selected Scenes ({})", references.len());
+        let title = format!("Selected Items ({})", references.len());
         self.open_continuous_documents(None, title, references)?;
         Ok(())
     }
@@ -32702,8 +32721,11 @@ impl AppState {
             if self.workspace != Workspace::Outline {
                 return Some("Open Outline first");
             }
-            if self.selected_scenes.len() < 2 {
-                return Some("Select at least two Scenes with Ctrl+Space");
+            let structural_count = self
+                .focused_registered_pane()
+                .map_or(0, |pane| pane.selected_structural_nodes.len());
+            if self.selected_scenes.len() + structural_count < 2 {
+                return Some("Select at least two Outline items with Ctrl+Space");
             }
         }
         if spec.id == "document.merge-selected-scenes" {
@@ -34003,7 +34025,7 @@ impl AppState {
             return self.open_selected_outline_item();
         }
         if command_id == "document.open-selected-continuous" && arguments.is_none() {
-            return self.open_selected_continuous_scenes();
+            return self.open_selected_continuous_items();
         }
         if command_id == "scene.rename" && arguments.is_none() {
             self.start_scene_rename();
@@ -41158,7 +41180,7 @@ impl AppState {
             return Ok(());
         }
         match cmd {
-            "open-selected-continuous" => return self.open_selected_continuous_scenes(),
+            "open-selected-continuous" => return self.open_selected_continuous_items(),
             "reading-remove" => return self.begin_reading_removal(false),
             "reading-removed" => return self.toggle_removed_readings(),
             "reading-restore" => return self.begin_reading_removal(true),
@@ -112180,7 +112202,7 @@ reason = "Resolve the selected Character's primary plotline"
                 .collect::<Vec<_>>(),
             vec![format!("scene:{first}"), format!("scene:{last}")]
         );
-        assert_eq!(pane.title, "Selected Scenes (2)");
+        assert_eq!(pane.title, "Selected Items (2)");
         assert!(
             state
                 .editor
@@ -112195,6 +112217,66 @@ reason = "Resolve the selected Character's primary plotline"
             "Edited: First text"
         );
         assert_eq!(state.app.load_scene_text(last).unwrap().0, "Last text");
+    }
+
+    #[test]
+    fn selected_structural_subtrees_open_once_in_manuscript_order() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let first_chapter = app.create_chapter(None, "First chapter", 0).unwrap();
+        let first_body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "First chapter prose",
+                Some(first_chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let first_scene = app.create_scene(first_chapter, "First scene", 0).unwrap();
+        let middle_chapter = app.create_chapter(None, "Middle chapter", 1).unwrap();
+        let middle_scene = app.create_scene(middle_chapter, "Middle scene", 0).unwrap();
+        let last_scene = app.create_scene(middle_chapter, "Last scene", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.selected_scenes.insert(last_scene);
+        state
+            .focused_registered_pane_mut()
+            .unwrap()
+            .selected_structural_nodes
+            .extend([middle_chapter, first_chapter]);
+
+        let command = command_by_id("document.open-selected-continuous").unwrap();
+        assert_eq!(state.command_disabled_reason(command), None);
+        state
+            .dispatch_registered_command_id_with_args(command.id, None)
+            .unwrap();
+
+        let pane = state.pane_states.get(state.focused_pane_id()).unwrap();
+        let continuous = pane.continuous_edit.as_ref().unwrap();
+        assert_eq!(pane.title, "Selected Items (4)");
+        assert_eq!(
+            continuous
+                .sources
+                .iter()
+                .map(|source| source.key.clone())
+                .collect::<Vec<_>>(),
+            vec![
+                format!("content-unit:{first_body}"),
+                format!("scene:{first_scene}"),
+                format!("scene:{middle_scene}"),
+                format!("scene:{last_scene}"),
+            ]
+        );
+        assert_eq!(
+            continuous
+                .sources
+                .iter()
+                .filter(|source| source.key == format!("scene:{last_scene}"))
+                .count(),
+            1,
+            "the explicit Scene and selected Chapter subtree must deduplicate by stable identity"
+        );
     }
 
     #[test]
