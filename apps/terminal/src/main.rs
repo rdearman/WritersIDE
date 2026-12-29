@@ -1319,7 +1319,8 @@ struct ProofreadingReview {
 
 #[derive(Clone, Debug)]
 struct ProofreadingAction {
-    scene_id: SceneId,
+    scene_id: Option<SceneId>,
+    content_unit_id: Option<story_core::ContentUnitId>,
     scene_title: String,
     language: String,
     source_hash: String,
@@ -1333,6 +1334,16 @@ struct ProofreadingAction {
     severity: String,
     message: String,
     status: ProofreadingActionStatus,
+}
+
+impl ProofreadingAction {
+    fn source_key(&self) -> Option<String> {
+        match (self.scene_id, self.content_unit_id) {
+            (Some(scene), None) => Some(format!("scene:{scene}")),
+            (None, Some(unit)) => Some(format!("content-unit:{unit}")),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -12056,7 +12067,8 @@ impl AppState {
                             continue;
                         };
                         actions.push(ProofreadingAction {
-                            scene_id: result.scene_id,
+                            scene_id: Some(result.scene_id),
+                            content_unit_id: None,
                             scene_title: result.scene_title.clone(),
                             language: localized.language,
                             source_hash: result.source_hash.clone(),
@@ -20709,7 +20721,7 @@ impl AppState {
         let pane = self.focused_registered_pane()?;
         let review = pane.proofreading.as_ref()?;
         let finding = review.findings.get(review.selected)?;
-        let identity = format!("scene:{}", finding.scene_id);
+        let identity = finding.source_key()?;
         self.editor
             .get_buffer(&identity)
             .is_some()
@@ -21656,7 +21668,9 @@ impl AppState {
         highlight_range: std::ops::Range<usize>,
         expected_text: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        let source_key = format!("scene:{}", action.scene_id);
+        let Some(source_key) = action.source_key() else {
+            return Err("Grammar finding has no unique manuscript source identity".into());
+        };
         let origin_pane_id =
             self.pane_states
                 .get(review_pane_id)
@@ -21715,7 +21729,11 @@ impl AppState {
             .is_some_and(|pane| pane.source_key == source_key)
             && self.editor.get_buffer(&source_key).is_some();
         if !source_is_loaded {
-            self.open_scene(action.scene_id)?;
+            match (action.scene_id, action.content_unit_id) {
+                (Some(scene), None) => self.open_scene(scene)?,
+                (None, Some(unit)) => self.open_content_unit(unit)?,
+                _ => return Err("Grammar finding has no unique manuscript source identity".into()),
+            }
         }
         let source_text = self
             .editor
@@ -21763,6 +21781,7 @@ impl AppState {
                     .and_then(|pane| pane.proofreading.as_mut())
                 && let Some(finding) = review.findings.get_mut(review.selected)
                 && finding.scene_id == action.scene_id
+                && finding.content_unit_id == action.content_unit_id
                 && finding.source_hash == action.source_hash
                 && finding.byte_range == action.byte_range
                 && finding.expected_text == action.expected_text
@@ -21792,7 +21811,7 @@ impl AppState {
         let Some((review_pane_id, mut action)) = self.focused_registered_pane().and_then(|pane| {
             let review = pane.proofreading.as_ref()?;
             let action = review.findings.get(review.selected)?.clone();
-            (format!("scene:{}", action.scene_id) == buffer_id).then_some((pane.pane_id, action))
+            (action.source_key().as_deref() == Some(buffer_id)).then_some((pane.pane_id, action))
         }) else {
             return;
         };
@@ -23695,7 +23714,10 @@ impl AppState {
             self.message = "This finding has no automatic replacement suggestion".into();
             return Ok(());
         };
-        let buffer_id = format!("scene:{}", action.scene_id);
+        let Some(buffer_id) = action.source_key() else {
+            self.message = "Grammar finding has no unique manuscript source identity".into();
+            return Ok(());
+        };
         if !self.follow_proofreading_source(
             review_pane_id,
             &action,
@@ -23732,13 +23754,26 @@ impl AppState {
             return Ok(());
         }
         self.push_undo_for_buffer(&buffer_id);
-        let hash = match self.app.apply_scene_text_suggestion(
-            action.scene_id,
-            &action.source_hash,
-            action.byte_range.clone(),
-            &action.expected_text,
-            &replacement,
-        ) {
+        let result = match (action.scene_id, action.content_unit_id) {
+            (Some(scene), None) => self.app.apply_scene_text_suggestion(
+                scene,
+                &action.source_hash,
+                action.byte_range.clone(),
+                &action.expected_text,
+                &replacement,
+            ),
+            (None, Some(unit)) => self.app.apply_content_unit_text_suggestion(
+                unit,
+                &action.source_hash,
+                action.byte_range.clone(),
+                &action.expected_text,
+                &replacement,
+            ),
+            _ => Err(story_app::AppError::Domain(
+                "Grammar finding has no unique manuscript source identity".into(),
+            )),
+        };
+        let hash = match result {
             Ok(hash) => hash,
             Err(error) => {
                 if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
@@ -23748,7 +23783,11 @@ impl AppState {
                 return Ok(());
             }
         };
-        let (text, _) = self.app.load_scene_text(action.scene_id)?;
+        let text = match (action.scene_id, action.content_unit_id) {
+            (Some(scene), None) => self.app.load_scene_text(scene)?.0,
+            (None, Some(unit)) => self.app.load_content_unit_text(unit)?.0,
+            _ => return Err("Grammar finding has no unique manuscript source identity".into()),
+        };
         let buffer = self
             .editor
             .get_buffer_mut(&buffer_id)
@@ -29548,7 +29587,34 @@ impl AppState {
         {
             return format!("Spell Check > {}", review.document_title);
         }
-        if let Some(id) = self.focused_content_unit_id() {
+        let proofreading_content_unit = self.focused_registered_pane().and_then(|pane| {
+            pane.proofreading
+                .as_ref()?
+                .findings
+                .get(pane.proofreading.as_ref()?.selected)?
+                .content_unit_id
+        });
+        let origin_content_unit = self.focused_registered_pane().and_then(|pane| {
+            let PaneOwnership::ApplicationTemporary {
+                origin_pane_id: Some(origin),
+                ..
+            } = &pane.ownership
+            else {
+                return None;
+            };
+            self.pane_states.get(*origin).and_then(|origin| {
+                origin
+                    .source_key
+                    .strip_prefix("content-unit:")
+                    .and_then(|id| uuid::Uuid::parse_str(id).ok())
+                    .map(story_core::ContentUnitId)
+            })
+        });
+        if let Some(id) = self
+            .focused_content_unit_id()
+            .or(proofreading_content_unit)
+            .or(origin_content_unit)
+        {
             let Ok(unit) = self.app.get_content_unit(id) else {
                 return "Manuscript document unavailable".into();
             };
@@ -29575,7 +29641,7 @@ impl AppState {
                 .as_ref()?
                 .findings
                 .get(pane.proofreading.as_ref()?.selected)
-                .map(|finding| finding.scene_id)
+                .and_then(|finding| finding.scene_id)
         });
         let origin_scene = self.focused_registered_pane().and_then(|pane| {
             let PaneOwnership::ApplicationTemporary {
@@ -33879,6 +33945,12 @@ impl AppState {
                     }
                     if spec.id == "proofread.grammar-check" {
                         self.menu = None;
+                        if self
+                            .focused_registered_pane()
+                            .is_some_and(|pane| pane.continuous_edit.is_some())
+                        {
+                            return self.execute_legacy_palette_command("grammar-check");
+                        }
                         let scene = self
                             .focused_scene_id()
                             .or_else(|| self.active_scene())
@@ -46473,8 +46545,6 @@ impl AppState {
             }
         } else if cmd == "grammar-check" || cmd.starts_with("grammar-check ") {
             let scope = cmd.split_whitespace().nth(1).unwrap_or("current");
-            let target = self.focused_scene_id().or(self.active_scene());
-            let records = self.app.list_scenes(false)?;
             let chapter_id = scope
                 .strip_prefix("chapter:")
                 .map(|value| {
@@ -46483,7 +46553,16 @@ impl AppState {
                         .map_err(|_| "invalid chapter scope UUID")
                 })
                 .transpose()?;
-            let scene_id = if scope == "all" || chapter_id.is_some() {
+            let continuous_sources = (scope == "current")
+                .then(|| {
+                    self.focused_registered_pane()
+                        .and_then(|pane| pane.continuous_edit.as_ref())
+                        .map(|view| view.sources.clone())
+                })
+                .flatten();
+            let target = self.focused_scene_id().or(self.active_scene());
+            let scene_id = if scope == "all" || chapter_id.is_some() || continuous_sources.is_some()
+            {
                 None
             } else if scope == "current" {
                 Some(target.ok_or("select a scene first")?)
@@ -46496,29 +46575,82 @@ impl AppState {
                 )
             };
             let project = self.app.get_project()?;
-            let selected = records
-                .into_iter()
-                .filter(|record| {
+            let mut documents = Vec::new();
+            if let Some(sources) = continuous_sources {
+                for source in sources {
+                    if self
+                        .editor
+                        .get_buffer(&source.key)
+                        .is_some_and(|buffer| buffer.dirty)
+                    {
+                        return Err("save the continuous manuscript before running Grammar Check so suggestions match the saved source".into());
+                    }
+                    if let Some(identity) = source.key.strip_prefix("scene:") {
+                        let id = story_core::SceneId(uuid::Uuid::parse_str(identity)?);
+                        let record = self.app.get_scene(id)?;
+                        let (source_text, _) = self.app.load_scene_text(id)?;
+                        documents.push(UnicodeReviewDocument {
+                            title: source.title,
+                            language: record.scene.effective_language_code(&project).to_owned(),
+                            source_text,
+                            scene_id: Some(id),
+                            content_unit_id: None,
+                        });
+                    } else if let Some(identity) = source.key.strip_prefix("content-unit:") {
+                        let id = story_core::ContentUnitId(uuid::Uuid::parse_str(identity)?);
+                        let unit = self.app.get_content_unit(id)?;
+                        let (source_text, _) = self.app.load_content_unit_text(id)?;
+                        documents.push(UnicodeReviewDocument {
+                            title: source.title,
+                            language: unit.language_code.unwrap_or(project.language_code.clone()),
+                            source_text,
+                            scene_id: None,
+                            content_unit_id: Some(id),
+                        });
+                    } else {
+                        return Err(format!(
+                            "continuous manuscript has unsupported source identity {}",
+                            source.key
+                        )
+                        .into());
+                    }
+                }
+            } else {
+                let records = self.app.list_scenes(false)?;
+                for record in records.into_iter().filter(|record| {
                     scope == "all"
                         || scene_id == Some(record.scene.id)
                         || chapter_id.is_some_and(|chapter| Some(chapter) == record.chapter_id)
-                })
-                .collect::<Vec<_>>();
-            if selected.is_empty() {
-                return Err("no scenes matched the grammar-check scope".into());
+                }) {
+                    if self.scene_buffer_is_dirty(record.scene.id) {
+                        return Err("save the manuscript before running Grammar Check so suggestions match the saved source".into());
+                    }
+                    let (source_text, _) = self.app.load_scene_text(record.scene.id)?;
+                    let language = record.scene.effective_language_code(&project).to_owned();
+                    documents.push(UnicodeReviewDocument {
+                        title: record.scene.title,
+                        language,
+                        source_text,
+                        scene_id: Some(record.scene.id),
+                        content_unit_id: None,
+                    });
+                }
             }
-            if selected
-                .iter()
-                .any(|record| self.scene_buffer_is_dirty(record.scene.id))
-            {
-                return Err("save the manuscript before running Grammar Check so suggestions match the saved source".into());
+            if documents.is_empty() {
+                return Err("no manuscript documents matched the grammar-check scope".into());
             }
             let mut findings = Vec::new();
             let mut unsupported = Vec::new();
-            for record in selected {
-                let (text, source_hash) = self.app.load_scene_text(record.scene.id)?;
-                let language = record.scene.effective_language_code(&project);
-                let language_tags = self.app.list_passage_language_tags(record.scene.id)?;
+            for document in documents {
+                let (text, source_hash) = match (document.scene_id, document.content_unit_id) {
+                    (Some(scene), None) => self.app.load_scene_text(scene)?,
+                    (None, Some(unit)) => self.app.load_content_unit_text(unit)?,
+                    _ => return Err("grammar document has no unique source identity".into()),
+                };
+                let language_tags = match document.scene_id {
+                    Some(scene) => self.app.list_passage_language_tags(scene)?,
+                    None => Vec::new(),
+                };
                 let stale_tags = language_tags
                     .iter()
                     .filter(|tag| tag.anchor.state != "current")
@@ -46537,7 +46669,7 @@ impl AppState {
                 let config = self.app.proofreading_config()?;
                 match story_analysis::grammar_check_with_passage_languages_and_config(
                     &text,
-                    language,
+                    &document.language,
                     &overrides,
                     &config.grammar,
                 ) {
@@ -46549,8 +46681,9 @@ impl AppState {
                                 Self::proofreading_context(&text, finding.byte_range.clone())
                                     .ok_or("Grammar finding has an invalid source range")?;
                             findings.push(ProofreadingAction {
-                                scene_id: record.scene.id,
-                                scene_title: record.scene.title.clone(),
+                                scene_id: document.scene_id,
+                                content_unit_id: document.content_unit_id,
+                                scene_title: document.title.clone(),
                                 language: localized.language,
                                 source_hash: source_hash.clone(),
                                 byte_range: finding.byte_range,
@@ -46568,17 +46701,17 @@ impl AppState {
                         for unsupported_language in grammar_report.unsupported_languages {
                             unsupported.push(format!(
                                 "{} [{unsupported_language}]: offline grammar is unavailable; use local spelling tools",
-                                record.scene.title,
+                                document.title,
                             ));
                         }
                         if stale_tags > 0 {
                             unsupported.push(format!(
                                 "{}: skipped {stale_tags} passage language tag(s) that need re-anchoring",
-                                record.scene.title
+                                document.title
                             ));
                         }
                     }
-                    Err(error) => unsupported.push(format!("{}: {error}", record.scene.title)),
+                    Err(error) => unsupported.push(format!("{}: {error}", document.title)),
                 }
             }
             let finding_count = findings.len();
@@ -97726,6 +97859,83 @@ reason = "Read the selected passage to count its words"
     }
 
     #[test]
+    fn grammar_check_current_continuous_view_includes_and_corrects_container_prose() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app =
+            WriterApp::create_project(root.path().join("Continuous"), "Continuous").unwrap();
+        app.set_project_language("en-GB").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, body_hash) = app.load_content_unit_text(body).unwrap();
+        app.save_content_unit_text(body, Some(&body_hash), "They is ready.")
+            .unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, scene_hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&scene_hash), "Mara waits.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_outline_container(chapter).unwrap();
+        state
+            .execute_legacy_palette_command("grammar-check")
+            .unwrap();
+        let review_pane_id = state.focused_pane_id();
+        let review = state
+            .pane_states
+            .get(review_pane_id)
+            .unwrap()
+            .proofreading
+            .as_ref()
+            .unwrap();
+        assert!(!review.findings.is_empty());
+        assert!(
+            review
+                .findings
+                .iter()
+                .all(|finding| finding.scene_id.is_none() && finding.content_unit_id == Some(body))
+        );
+        let target = review
+            .findings
+            .iter()
+            .position(|finding| finding.expected_text == "is" && finding.suggestion.is_some())
+            .expect("the chapter-owned grammar finding is actionable");
+        state
+            .pane_states
+            .get_mut(review_pane_id)
+            .unwrap()
+            .proofreading
+            .as_mut()
+            .unwrap()
+            .selected = target;
+
+        state.accept_selected_proofreading_finding().unwrap();
+        assert_eq!(
+            state.app.load_content_unit_text(body).unwrap().0,
+            "They are ready."
+        );
+        assert_eq!(
+            state
+                .pane_states
+                .get(review_pane_id)
+                .unwrap()
+                .proofreading
+                .as_ref()
+                .unwrap()
+                .findings[target]
+                .status,
+            ProofreadingActionStatus::Accepted
+        );
+    }
+
+    #[test]
     fn unicode_inspection_uses_hidden_buffers_and_opens_crlf_findings() {
         let root = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
@@ -126301,7 +126511,8 @@ reason = "Resolve the selected Character's primary plotline"
         let (context_before, context_after) =
             AppState::proofreading_context(original, source_range..source_range + 2).unwrap();
         let action = ProofreadingAction {
-            scene_id: scene,
+            scene_id: Some(scene),
+            content_unit_id: None,
             scene_title: "Scene".into(),
             language: "en-GB".into(),
             source_hash: state.app.load_scene_text(scene).unwrap().1,
@@ -126413,7 +126624,8 @@ reason = "Resolve the selected Character's primary plotline"
         let mut state = AppState::new(app, default_bindings());
         state.workspace = Workspace::Editor;
         let finding = ProofreadingAction {
-            scene_id: SceneId(uuid::Uuid::new_v4()),
+            scene_id: Some(SceneId(uuid::Uuid::new_v4())),
+            content_unit_id: None,
             scene_title: "Opening".into(),
             language: "en-GB".into(),
             source_hash: "source-hash".into(),

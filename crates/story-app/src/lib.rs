@@ -10896,6 +10896,41 @@ impl WriterApp {
         text.replace_range(byte_range, replacement);
         self.save_scene_text(id, Some(expected_hash), &text)
     }
+    /// Apply an explicit proofreading suggestion to structural-container prose
+    /// only when its saved revision and exact source passage still match.
+    pub fn apply_content_unit_text_suggestion(
+        &mut self,
+        id: ContentUnitId,
+        expected_hash: &str,
+        byte_range: std::ops::Range<usize>,
+        expected_text: &str,
+        replacement: &str,
+    ) -> Result<String> {
+        let (mut text, current_hash) = self.load_content_unit_text(id)?;
+        if current_hash != expected_hash {
+            return Err(StorageError::Conflict(
+                "suggestion is stale because the manuscript changed after analysis".into(),
+            )
+            .into());
+        }
+        if byte_range.start > byte_range.end
+            || byte_range.end > text.len()
+            || !text.is_char_boundary(byte_range.start)
+            || !text.is_char_boundary(byte_range.end)
+        {
+            return Err(AppError::Domain(
+                "suggestion range is not a valid UTF-8 byte range".into(),
+            ));
+        }
+        if &text[byte_range.clone()] != expected_text {
+            return Err(StorageError::Conflict(
+                "suggestion is stale because the selected passage no longer matches".into(),
+            )
+            .into());
+        }
+        text.replace_range(byte_range, replacement);
+        self.save_content_unit_text(id, Some(expected_hash), &text)
+    }
     pub fn create_story_object(&mut self, name: &str, description: &str) -> Result<StoryObjectId> {
         Ok(self.store.create_story_object(name, description)?)
     }
@@ -12926,6 +12961,42 @@ unexpected_prose = "must not be silently discarded"
             Err(AppError::Storage(StorageError::Conflict(_)))
         ));
         assert_eq!(app.load_scene_text(scene).unwrap().0, "Mara said the word.");
+    }
+    #[test]
+    fn content_unit_suggestion_is_revision_checked_and_persisted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(dir.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let unit = app
+            .create_content_unit(
+                ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, initial_hash) = app.load_content_unit_text(unit).unwrap();
+        app.save_content_unit_text(unit, Some(&initial_hash), "They is ready.")
+            .unwrap();
+        let (source, analyzed_hash) = app.load_content_unit_text(unit).unwrap();
+        let start = source.find("is").unwrap();
+        app.apply_content_unit_text_suggestion(unit, &analyzed_hash, start..start + 2, "is", "are")
+            .unwrap();
+        assert_eq!(
+            app.load_content_unit_text(unit).unwrap().0,
+            "They are ready."
+        );
+        assert!(matches!(
+            app.apply_content_unit_text_suggestion(
+                unit,
+                &analyzed_hash,
+                start..start + 2,
+                "is",
+                "are",
+            ),
+            Err(AppError::Storage(StorageError::Conflict(_)))
+        ));
     }
     #[test]
     fn suggestion_replacement_preserves_grapheme_bytes_and_persists_after_reopen() {

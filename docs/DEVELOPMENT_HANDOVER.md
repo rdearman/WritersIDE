@@ -1,5 +1,28 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Latest implementation increment — B30 Grammar Check across continuous views
+
+Review → Grammar Check now examines all source documents in the focused
+continuous Chapter/Section view, including prose owned by the container and
+descendant Scenes. Findings retain either Scene or Content Unit identity.
+Selecting a finding follows its source while keeping the review focused. A
+suggestion is applied only after rechecking source hash, UTF-8 range and exact
+passage through the normal app save path; the matching editor buffer and Undo
+history are updated. The status line retains the container-prose breadcrumb
+instead of claiming no manuscript is open. Ordinary single-Scene Grammar Check
+continues through its asynchronous path.
+
+Verification: `story-app` test
+`content_unit_suggestion_is_revision_checked_and_persisted` passes 1/1;
+terminal unit `grammar_check_current_continuous_view_includes_and_corrects_container_prose`
+passes 1/1; production PTY
+`grammar_review_corrects_container_prose_from_a_continuous_view_in_a_real_pty`
+passes 1/1 (18.58 seconds) and reopens the project to assert persisted
+container prose while the adjacent Scene is unchanged. Existing single-Scene
+Grammar PTY passes 1/1. Formatting, Python syntax, and strict targeted Clippy
+pass. This remains partial B30; no
+T4 or human acceptance is claimed.
+
 ## B22/B23 selected publication-profile report scope
 
 Report Builder's flat Scope selector now offers each managed publication

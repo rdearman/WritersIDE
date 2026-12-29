@@ -1,5 +1,16 @@
 # Beta 1 completion register
 
+## Version 1.0 B30 increment — continuous-view Grammar Check
+
+Grammar Check from an open continuous Chapter/Section now analyzes each
+ordered source, including direct container prose. Findings carry stable Scene
+or Content Unit identity; corrections validate source hash, passage and UTF-8
+range before saving and update the corresponding shared buffer/undo history.
+The status line keeps the container-prose breadcrumb visible. Focused app and
+terminal unit tests, a production PTY correction-and-reopen journey, existing
+single-Scene Grammar PTY, formatting, Python syntax and targeted Clippy are the
+verification scope. Human acceptance is pending and B30 remains partial.
+
 The single row-per-requirement B01–B67 status matrix is maintained in
 [`V1_COMPLETION_MATRIX.md`](V1_COMPLETION_MATRIX.md). This register retains
 the detailed implementation and verification evidence.

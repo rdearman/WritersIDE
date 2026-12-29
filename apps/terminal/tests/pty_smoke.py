@@ -552,8 +552,13 @@ def main():
         ["spellcheck-origin-close"],
         ["spellcheck-escape"],
     )
-    review_proofread = modes in (["review-proofread"], ["review-proofread-escape"])
+    review_proofread = modes in (
+        ["review-proofread"],
+        ["review-proofread-escape"],
+        ["review-proofread-continuous"],
+    )
     review_proofread_escape = modes == ["review-proofread-escape"]
+    review_proofread_continuous = modes == ["review-proofread-continuous"]
     removed_scenes = modes == ["removed-scenes"]
     removed_scenes_panes = modes in (
         ["removed-scenes-panes"],
@@ -12420,22 +12425,37 @@ def main():
                 os.write(master, b"\x1b")  # dismiss first-run welcome
             if not wait_for_workspace_title("Outline", timeout=3.0) and not wait_for_workspace_title("Editor", timeout=0.1):
                 raise AssertionError("project did not open in a manuscript workspace")
+            if review_proofread_continuous and wait_for_workspace_title("Editor", timeout=0.1):
+                menu_start = open_global_menu_category("Navigate")
+                select_visible_menu_item("Outline")
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Outline", timeout=3.0):
+                    raise AssertionError("Navigate > Outline did not open before continuous Grammar Check")
             if wait_for_workspace_title("Outline", timeout=0.1):
-                if not move_outline_selection_until(lambda row: "Arrival" in row, "down"):
+                target_title = "Chapter" if review_proofread_continuous else "Arrival"
+                if not move_outline_selection_until(lambda row: target_title in row, "down"):
                     raise AssertionError(
-                        "the Opening scene was not selectable in the outline; screen: "
+                        "the target manuscript item was not selectable in the outline; screen: "
                         + repr(terminal_snapshot(output, 24, 80))
                     )
                 os.write(master, b"\r")  # open the selected scene
             if not wait_for_workspace_title("Editor") or not wait_for_screen_fragments((b"They is ready",), timeout=3.0):
-                raise AssertionError("the selected scene did not open with its saved prose")
+                raise AssertionError(
+                    "the selected manuscript item did not open with its saved prose: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
 
             menu_start = open_global_menu_category("Review")
             select_visible_menu_item("Grammar Check")
             read_for(0.2)  # let the menu selection redraw before dispatching Enter
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Grammar check started",), menu_start, timeout=2.0):
-                raise AssertionError("Review > Grammar Check did not return control with progress feedback")
+            if not review_proofread_continuous and not wait_for_screen_fragments(
+                (b"Grammar check started",), menu_start, timeout=2.0
+            ):
+                raise AssertionError(
+                    "Review > Grammar Check did not return control with progress feedback: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             if not wait_for_screen_fragments(
                 (
                     b"Grammar review",
@@ -12496,11 +12516,35 @@ def main():
                 print("PTY Grammar lifecycle passed: Escape retires its temporary pane and restores the author Editor.")
                 return
             os.write(master, b"a")  # apply the selected suggestion
-            if not wait_for_screen_fragments((b"They are ready", "Grammar · Arrival".encode()), menu_start, timeout=3.0):
+            review_markers = (
+                (
+                    b"They are ready",
+                    b"Chapter prose",
+                    b"Continuous Grammar Project > Chapter > Chapter prose",
+                )
+                if review_proofread_continuous
+                else (b"They are ready", "Grammar · Arrival".encode())
+            )
+            if not wait_for_screen_fragments(review_markers, menu_start, timeout=3.0):
                 raise AssertionError(
                     "the accepted correction or still-open Grammar review was not visible; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if review_proofread_continuous:
+                os.write(master, b"\x1b")
+                if not wait_for_workspace_title("Editor", timeout=3.0):
+                    raise AssertionError("Escape did not return from continuous Grammar review")
+                request_saved_quit()
+                quit_deadline = time.monotonic() + 10.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit cleanly after continuous proofreading")
+                print("PTY continuous Grammar passed: Chapter-owned prose is reviewed and corrected from its composite view.")
+                return
             os.write(master, b"\x1a")  # Ctrl+Z targets the finding's source Scene, not the review pane
             if not wait_for_screen_fragments((b"They is ready", "Grammar · Arrival".encode(), "○".encode()), menu_start, timeout=3.0):
                 raise AssertionError("Undo did not restore the finding while Grammar retained focus")
