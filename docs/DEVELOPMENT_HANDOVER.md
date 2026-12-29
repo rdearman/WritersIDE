@@ -12535,8 +12535,9 @@ was run, and human acceptance remains open.
 
 ## Current B67 increment: selected Outline subtree conversion — 29 December 2026
 
-Pushed implementation revision: `d0c615fa` (`Expose subtree conversion
-through plugin API`). This increment extends the versioned external plugin host with a
+Latest pushed revision: `7dbe97cc` (B67 coverage-register update); production
+implementation: `d0c615fa` (`Expose subtree conversion through plugin API`).
+This increment extends the versioned external plugin host with a
 separate `outline.convert/selected_outline_item` capability. It accepts only
 the exact captured Section/Chapter selection and a different Section/Chapter
 target at the captured project revision. The Python SDK helper is
