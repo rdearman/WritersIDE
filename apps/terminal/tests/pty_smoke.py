@@ -14292,6 +14292,22 @@ def main():
                     "the configured plotline report was not rendered with its denominator; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            export_menu_start = open_global_menu_category("Analysis")
+            select_visible_menu_item("Export Report…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Export Analysis Report", b"CSV"), export_menu_start):
+                raise AssertionError("Export Report did not open its format selection dialogue")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Analysis CSV exported",), export_menu_start):
+                raise AssertionError("the custom report CSV export did not complete")
+            exported_reports = list((pathlib.Path(project) / "exports").glob("analysis-report-*.csv"))
+            if len(exported_reports) != 1:
+                raise AssertionError(
+                    f"expected one custom report CSV export, found {exported_reports!r}"
+                )
+            exported_csv = exported_reports[0].read_text(encoding="utf-8")
+            if "Harbor thread × Mara" not in exported_csv or "4/4 Actual words" not in exported_csv:
+                raise AssertionError(f"the CSV omitted cross-tab result evidence: {exported_csv!r}")
             saved_files = list((pathlib.Path(project) / ".writers-ide" / "reports").glob("*.toml"))
             if [path.name for path in saved_files] != ["uat-plotline-words.toml"]:
                 raise AssertionError(

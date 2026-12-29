@@ -32,10 +32,11 @@ cancel/confirm. Cross-tab output initially clipped the last character of the
 measure in the narrow result pane; the report row was shortened and the PTY
 now asserts the complete measure is visible. Focused verification: story-
 analysis report tests 5/5; story-app save/reopen 1/1; terminal unit 1/1;
-production PTY 1/1 (17.56 s); `cargo fmt --all -- --check`, strict Clippy for
+production PTY 1/1 (20.85 s), including a CSV file check for the cross-tab
+cell and denominator; `cargo fmt --all -- --check`, strict Clippy for
 story-analysis/story-app/terminal, scoped `git diff --check` and Python AST
-parse pass. Configurable manuscript scopes, export-content verification, T4
-and human acceptance remain open.
+parse pass. Configurable manuscript scopes, non-CSV export-content
+verification, T4 and human acceptance remain open.
 
 ## Previous checkpoint — B23 saved-report management
 
