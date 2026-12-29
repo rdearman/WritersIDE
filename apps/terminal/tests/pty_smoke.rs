@@ -12673,6 +12673,57 @@ fn find_enter_advances_through_matches_in_the_production_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn semantic_format_find_replace_only_changes_matching_formatted_text_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Semantic Format Find PTY");
+    let mut app = WriterApp::create_project(&project, "Semantic Format Find PTY").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(
+        scene,
+        Some(&hash),
+        "plain word and **bold word** and *italic word*",
+    )
+    .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("find-format-filter")
+        .output()
+        .expect("exercise semantic-format Find and Replace in the production terminal");
+    assert!(
+        result.status.success(),
+        "semantic-format Find and Replace PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "plain word and **bold phrase** and *italic word*",
+        "format-filtered replacement must preserve other text and semantic formatting"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn find_replace_zero_matches_keeps_replacement_editable_and_preserves_prose() {
     let _guard = lock_pty_test();
     use std::process::Command;

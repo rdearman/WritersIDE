@@ -3373,6 +3373,7 @@ struct FindPanel {
     case_sensitive: bool,
     whole_word: bool,
     accent_sensitive: bool,
+    format_filter: Option<story_document::InlineFormatting>,
     scope: String,
     pattern: String,
     replacement: String,
@@ -3387,14 +3388,25 @@ struct FindPanel {
 
 fn find_panel_search_signature(panel: &FindPanel) -> String {
     format!(
-        "{}\0{:?}\0{}\0{}\0{}\0{}",
+        "{}\0{:?}\0{}\0{}\0{}\0{}\0{:?}",
         panel.scope,
         panel.mode,
         panel.pattern,
         panel.case_sensitive,
         panel.whole_word,
-        panel.accent_sensitive
+        panel.accent_sensitive,
+        panel.format_filter
     )
+}
+
+fn find_format_filter_label(format: Option<story_document::InlineFormatting>) -> &'static str {
+    match format {
+        None => "Any formatting",
+        Some(story_document::InlineFormatting::Bold) => "Bold",
+        Some(story_document::InlineFormatting::Italic) => "Italic",
+        Some(story_document::InlineFormatting::Underline) => "Underline",
+        Some(story_document::InlineFormatting::Strikethrough) => "Strikethrough",
+    }
 }
 
 fn find_field_byte_offset(value: &str, grapheme_index: usize) -> usize {
@@ -19405,6 +19417,10 @@ impl AppState {
                 record.scene.effective_language_code(&project),
                 panel.accent_sensitive,
             )?;
+            let matches = panel.format_filter.map_or(matches.clone(), |format| {
+                story_document::SemanticDocument::parse(text.clone())
+                    .filter_matches_by_format(&matches, format)
+            });
             if !matches.is_empty() {
                 let fingerprint = search_source_fingerprint(&text);
                 for matched in &matches {
@@ -19490,6 +19506,10 @@ impl AppState {
                 &language,
                 panel.accent_sensitive,
             )?;
+            let found = panel.format_filter.map_or(found.clone(), |format| {
+                story_document::SemanticDocument::parse(text.clone())
+                    .filter_matches_by_format(&found, format)
+            });
             let fingerprint = search_source_fingerprint(&text);
             for matched in found {
                 self.search_result_rows.push(format_search_result_row(
@@ -19569,6 +19589,7 @@ impl AppState {
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            format_filter: None,
             last_enter_search_signature: None,
         });
         self.run_find_panel_search()?;
@@ -19887,6 +19908,25 @@ impl AppState {
         options: story_core::FindOptions,
         accent_sensitive: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        self.stage_replace_preview_with_format(
+            scope,
+            pattern,
+            replacement,
+            options,
+            accent_sensitive,
+            None,
+        )
+    }
+
+    fn stage_replace_preview_with_format(
+        &mut self,
+        scope: &str,
+        pattern: &str,
+        replacement: &str,
+        options: story_core::FindOptions,
+        accent_sensitive: bool,
+        format_filter: Option<story_document::InlineFormatting>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let scenes = self.scenes_for_scope(scope)?;
         if let Some(panel) = self.find_panel.as_ref()
             && panel.pattern == pattern
@@ -19906,12 +19946,27 @@ impl AppState {
                 &language_tag,
                 accent_sensitive,
             )?;
+            let matching_ranges = format_filter.map_or(matches.clone(), |format| {
+                story_document::SemanticDocument::parse(source.clone())
+                    .filter_matches_by_format(&matches, format)
+            });
+            let matching_range_starts = matching_ranges
+                .iter()
+                .map(|matched| matched.start)
+                .collect::<std::collections::BTreeSet<_>>();
+            let selected_matches = matches
+                .iter()
+                .map(|matched| matching_range_starts.contains(&matched.start))
+                .collect::<Vec<_>>();
+            if matching_ranges.is_empty() {
+                continue;
+            }
             let (updated, count) = story_core::replace_selected_matches_with_locale(
                 &source,
                 pattern,
                 replacement,
                 options,
-                &vec![true; matches.len()],
+                &selected_matches,
                 &language_tag,
                 accent_sensitive,
             )?;
@@ -19930,7 +19985,7 @@ impl AppState {
                     language_tag,
                     accent_sensitive,
                     selected_file: true,
-                    selected_matches: vec![true; matches.len()],
+                    selected_matches,
                 });
             }
         }
@@ -19985,15 +20040,19 @@ impl AppState {
             .scene
             .effective_language_code(&self.app.get_project()?)
             .to_owned();
-        let matches = story_core::find_matches_with_locale(
+        let all_matches = story_core::find_matches_with_locale(
             &source,
             &panel.pattern,
             options,
             &language_tag,
             panel.accent_sensitive,
         )?;
+        let matches = panel.format_filter.map_or(all_matches.clone(), |format| {
+            story_document::SemanticDocument::parse(source.clone())
+                .filter_matches_by_format(&all_matches, format)
+        });
         if matches.is_empty() {
-            self.message = "No match in the current scene".into();
+            self.message = "No match with the selected formatting in the current scene".into();
             return Ok(());
         }
         let cursor = editor_position_byte(
@@ -20008,8 +20067,12 @@ impl AppState {
             .iter()
             .position(|matched| matched.start >= cursor)
             .unwrap_or(0);
-        let mut selected = vec![false; matches.len()];
-        selected[index] = true;
+        let source_index = all_matches
+            .iter()
+            .position(|candidate| candidate.start == matches[index].start)
+            .ok_or("selected formatting match no longer maps to source text")?;
+        let mut selected = vec![false; all_matches.len()];
+        selected[source_index] = true;
         let (updated, count) = story_core::replace_selected_matches_with_locale(
             &source,
             &panel.pattern,
@@ -47784,6 +47847,7 @@ impl AppState {
                 field: FindPanelField::Pattern,
                 history_position: None,
                 history_draft: None,
+                format_filter: None,
                 last_enter_search_signature: None,
             });
             self.run_find_panel_search()?;
@@ -61236,23 +61300,24 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         } else if panel.replacing {
             [
                 "Tab/Shift+Tab: fields · Enter: Preview all · Alt+N: Next/Skip · Alt+S: Scope",
-                "Alt+R: Replace This · Alt+T: Mode · Alt+C: Case · Alt+W: Whole word · Alt+A: Accents · Esc: Close",
+                "Alt+R: Replace This · Alt+T: Mode · Alt+C: Case · Alt+W: Whole word · Alt+A: Accents · Alt+F: Format · Esc: Close",
             ]
         } else {
             [
                 "Enter: Find · Alt+N: Next · Alt+S: Scope · Ctrl+H: Replace",
-                "Alt+T: Mode · Alt+C: Case · Alt+W: Whole word · Alt+A: Accents · Esc: Close",
+                "Alt+T: Mode · Alt+C: Case · Alt+W: Whole word · Alt+A: Accents · Alt+F: Format · Esc: Close",
             ]
         };
         let options = format!(
-            "Case-sensitive matching: [{}] · whole words {} · accents {} · Alt+C toggles case",
+            "Case-sensitive [{}] · whole words {} · accents {} · formatting: {}",
             if panel.case_sensitive { "x" } else { " " },
             if panel.whole_word { "on" } else { "off" },
             if panel.accent_sensitive {
                 "sensitive"
             } else {
                 "folded"
-            }
+            },
+            find_format_filter_label(panel.format_filter)
         );
         let match_count = if let Some(targets) = &s.pending_replace {
             targets.iter().map(|target| target.replacements).sum()
@@ -78377,6 +78442,7 @@ fn open_find_panel(s: &mut AppState, replacing: bool) {
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            format_filter: None,
             last_enter_search_signature: None,
         });
     }
@@ -78531,7 +78597,7 @@ fn handle_find_panel_key(
     if key.code == KeyCode::Enter {
         let panel = s.find_panel.as_ref().ok_or("find panel is closed")?.clone();
         if panel.replacing {
-            if let Err(error) = s.stage_replace_preview(
+            if let Err(error) = s.stage_replace_preview_with_format(
                 &panel.scope,
                 &panel.pattern,
                 &panel.replacement,
@@ -78541,6 +78607,7 @@ fn handle_find_panel_key(
                     whole_word: panel.whole_word,
                 },
                 panel.accent_sensitive,
+                panel.format_filter,
             ) {
                 s.message = error.to_string();
             }
@@ -78559,6 +78626,37 @@ fn handle_find_panel_key(
             } else if let Some(panel) = s.find_panel.as_mut() {
                 panel.last_enter_search_signature = Some(signature);
             }
+        }
+        return Ok(());
+    }
+    if key.code == KeyCode::Char('f') && key.modifiers == KeyModifiers::ALT {
+        let invalidated_replace = s.pending_replace.take().is_some();
+        let Some(panel) = s.find_panel.as_mut() else {
+            return Ok(());
+        };
+        panel.format_filter = match panel.format_filter {
+            None => Some(story_document::InlineFormatting::Bold),
+            Some(story_document::InlineFormatting::Bold) => {
+                Some(story_document::InlineFormatting::Italic)
+            }
+            Some(story_document::InlineFormatting::Italic) => {
+                Some(story_document::InlineFormatting::Underline)
+            }
+            Some(story_document::InlineFormatting::Underline) => {
+                Some(story_document::InlineFormatting::Strikethrough)
+            }
+            Some(story_document::InlineFormatting::Strikethrough) => None,
+        };
+        if invalidated_replace {
+            s.message =
+                "Replacement preview cancelled because its formatting filter changed".into();
+        }
+        if s.find_panel
+            .as_ref()
+            .is_some_and(|panel| !panel.replacing && !panel.pattern.is_empty())
+            && let Err(error) = s.run_find_panel_search()
+        {
+            s.message = error.to_string();
         }
         return Ok(());
     }
@@ -112457,6 +112555,53 @@ reason = "Read the selected passage to count its words"
     }
 
     #[test]
+    fn find_and_replace_can_filter_matches_by_semantic_formatting() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(
+            scene,
+            Some(&hash),
+            "plain word and **bold word** and *italic word*",
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        open_find_panel(&mut state, false);
+        let panel = state.find_panel.as_mut().unwrap();
+        panel.pattern = "word".into();
+        panel.format_filter = Some(story_document::InlineFormatting::Bold);
+
+        state.run_find_panel_search().unwrap();
+
+        assert_eq!(state.search_locations.len(), 1);
+        assert_eq!(state.selected_text().as_deref(), Some("word"));
+        assert_eq!(
+            find_format_filter_label(state.find_panel.as_ref().unwrap().format_filter),
+            "Bold"
+        );
+
+        state
+            .stage_replace_preview_with_format(
+                "current",
+                "word",
+                "phrase",
+                story_core::FindOptions::default(),
+                false,
+                Some(story_document::InlineFormatting::Bold),
+            )
+            .unwrap();
+        let target = &state.pending_replace.as_ref().unwrap()[0];
+        assert_eq!(target.replacements, 1);
+        assert_eq!(
+            target.proposed,
+            "plain word and **bold phrase** and *italic word*"
+        );
+    }
+
+    #[test]
     fn find_navigates_to_unopened_crlf_scene_at_the_correct_position() {
         for use_panel in [false, true] {
             let root = tempfile::tempdir().unwrap();
@@ -114330,6 +114475,7 @@ reason = "Resolve the selected Character's primary plotline"
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            format_filter: None,
             last_enter_search_signature: None,
         });
         state.run_find_panel_search().unwrap();
@@ -115631,6 +115777,7 @@ reason = "Resolve the selected Character's primary plotline"
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            format_filter: None,
             last_enter_search_signature: None,
         });
         state.run_find_panel_search().unwrap();
@@ -115867,6 +116014,7 @@ reason = "Resolve the selected Character's primary plotline"
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            format_filter: None,
             last_enter_search_signature: None,
         });
         state
@@ -116352,6 +116500,7 @@ reason = "Resolve the selected Character's primary plotline"
             field: FindPanelField::Pattern,
             history_position: None,
             history_draft: None,
+            format_filter: None,
             last_enter_search_signature: None,
         });
         state.replace_next_in_current_scene().unwrap();

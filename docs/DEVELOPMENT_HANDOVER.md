@@ -13320,3 +13320,22 @@ Editor rather than Outline; the harness now explicitly opens Navigate →
 Outline. The later test's project name contained “Spell Check” after close,
 so the assertion now checks for the activity pane title instead of matching
 the project breadcrumb.
+
+## B42 semantic-format Find and Replace — 29 December 2026
+
+Find and Replace now offers a semantic-format filter for Bold, Italic,
+Underline and Strikethrough. Alt+F cycles the filter; the selected constraint
+is part of the search signature, applies to continuous and scene search, and
+limits replacement previews and one-at-a-time replacement. Replacement keeps
+the existing surrounding formatting and does not alter unselected matches.
+The filter operates on semantic document ranges, not Markdown delimiter text.
+
+Verification: the story-document UTF-8 semantic-range test and terminal
+Find/Replace filtered-replacement unit test pass 1/1 each. Production PTY
+`semantic_format_find_replace_only_changes_matching_formatted_text_in_a_real_pty`
+passes 1/1: it searches three occurrences, filters to the bold occurrence,
+replaces only that occurrence, exits and verifies the persisted source after
+reopening. `cargo fmt` passes. Formatting-only searches and commands that
+replace formatting properties are still outstanding; this does not complete
+B42 or establish human acceptance. No full T4 was run. Existing unrelated
+author-owned plugin and Ranperen modifications remain unstaged.

@@ -439,6 +439,7 @@ def main():
     date_time_unavailable = modes == ["date-time-unavailable"]
     find_replace_focus = modes == ["find-replace-focus"]
     find_enter_navigation = modes == ["find-enter-navigation"]
+    find_format_filter = modes == ["find-format-filter"]
     find_replace_zero_matches = modes == ["find-replace-zero-matches"]
     find_replace_case_whole_word = modes == ["find-replace-case-whole-word"]
     find_replace_replace_all_undo = modes == ["find-replace-replace-all-undo"]
@@ -18251,6 +18252,43 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after Find Enter navigation")
             print("PTY Find Enter navigation passed: Enter advances through matches, wraps, and leaves prose unchanged.")
+            return
+
+        if find_format_filter:
+            search_start = len(output)
+            os.write(master, b"\x1b")  # dismiss first-run welcome if present
+            read_for(0.2)
+            if wait_for_workspace_title("Outline", timeout=1.0):
+                if not move_outline_selection_until(lambda row: "Arrival" in row, "down"):
+                    raise AssertionError("the formatting search scene was not selectable in Outline")
+                os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=3.0):
+                raise AssertionError("the formatting search test did not open its manuscript scene")
+            os.write(master, b"\x06word")  # Ctrl+F, then search the visible word in every format.
+            if not wait_for_screen_fragments((b"3 match(es)",), search_start, timeout=4.0):
+                raise AssertionError("unfiltered word search did not find all three occurrences")
+            os.write(master, b"\x1bf")  # Alt+F selects the Bold semantic format.
+            if not wait_for_screen_fragments((b"formatting: Bold", b"1 match(es) in 1 scene(s)"), search_start, timeout=4.0):
+                raise AssertionError(
+                    "Alt+F did not constrain Find to bold semantic text; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x08\tphrase\r")  # Ctrl+H, replacement field, preview.
+            if not wait_for_screen_fragments((b"1 replacement(s)",), search_start, timeout=4.0):
+                raise AssertionError("format-filtered Replace preview did not contain exactly one match")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Applied 1 replacement(s) to 1 scene(s)",), search_start, timeout=4.0):
+                raise AssertionError("format-filtered replacement was not applied as one scoped edit")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("format-filtered Find and Replace did not exit cleanly")
+            print("PTY semantic-format Find/Replace passed: only the bold occurrence was replaced.")
             return
 
         if find_replace_zero_matches:

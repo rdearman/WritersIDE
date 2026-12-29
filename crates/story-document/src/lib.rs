@@ -808,6 +808,49 @@ pub struct SemanticDocument {
     pub nodes: Vec<SemanticNode>,
 }
 
+/// Inline semantic formatting that can be used as a constraint when finding
+/// manuscript text. This deliberately describes rendered meaning rather than
+/// Markdown delimiter spelling.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InlineFormatting {
+    Bold,
+    Italic,
+    Underline,
+    Strikethrough,
+}
+
+impl SemanticDocument {
+    /// Keep only text matches whose complete source range is enclosed by the
+    /// requested semantic formatting node. Match offsets remain offsets into
+    /// the original, lossless source so callers can navigate or replace them.
+    pub fn filter_matches_by_format(
+        &self,
+        matches: &[std::ops::Range<usize>],
+        format: InlineFormatting,
+    ) -> Vec<std::ops::Range<usize>> {
+        let kind_matches = |kind: &SemanticKind| {
+            matches!(
+                (format, kind),
+                (InlineFormatting::Bold, SemanticKind::Strong)
+                    | (InlineFormatting::Italic, SemanticKind::Emphasis)
+                    | (InlineFormatting::Underline, SemanticKind::Underline)
+                    | (InlineFormatting::Strikethrough, SemanticKind::Strikethrough)
+            )
+        };
+        matches
+            .iter()
+            .filter(|matched| {
+                self.nodes.iter().any(|node| {
+                    kind_matches(&node.kind)
+                        && node.source.start <= matched.start
+                        && node.source.end >= matched.end
+                })
+            })
+            .cloned()
+            .collect()
+    }
+}
+
 /// Markdown fed to the CommonMark projection parser, with provenance back to
 /// canonical source bytes. Pandoc's `{.underline}` span is lowered to a
 /// temporary strike delimiter because this parser has no attribute-span
@@ -4178,6 +4221,31 @@ output = "exports/old.md"
             assert!(source.is_char_boundary(node.source.start));
             assert!(source.is_char_boundary(node.source.end));
         }
+    }
+
+    #[test]
+    fn semantic_find_filter_matches_only_text_inside_requested_formatting() {
+        let source = "Plain Élodie; **bold Élodie**; *italic Élodie*; [under Élodie]{.underline}; ~~struck Élodie~~.";
+        let all_matches = source
+            .match_indices("Élodie")
+            .map(|(start, value)| start..start + value.len())
+            .collect::<Vec<_>>();
+        let document = SemanticDocument::parse(source);
+
+        let bold = document.filter_matches_by_format(&all_matches, InlineFormatting::Bold);
+        let italic = document.filter_matches_by_format(&all_matches, InlineFormatting::Italic);
+        let underline =
+            document.filter_matches_by_format(&all_matches, InlineFormatting::Underline);
+        let strike =
+            document.filter_matches_by_format(&all_matches, InlineFormatting::Strikethrough);
+
+        assert_eq!(bold.len(), 1);
+        assert_eq!(italic.len(), 1);
+        assert_eq!(underline.len(), 1);
+        assert_eq!(strike.len(), 1);
+        assert!(bold[0].start > all_matches[0].start);
+        assert_ne!(bold, italic);
+        assert_ne!(underline, strike);
     }
 
     #[test]
