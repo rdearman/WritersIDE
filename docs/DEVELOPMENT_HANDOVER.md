@@ -12544,8 +12544,9 @@ and duplication previews. The corrected production PTY passes 1/1 (13.83 s),
 covering actual external Python invocation, movement and duplicate preview,
 visible copy, Undo/Redo, save, clean exit and reopened structural identity.
 Plugin Host passed 36/36, Python SDK 19/19, terminal compilation passed, and
-format/syntax/scoped-diff checks passed. Full T4 and human acceptance remain
-unperformed; B67 remains partial. The early targeted PTY failures were fixed
+format/syntax/scoped-diff checks passed. The app-level duplicate rollback and
+storage grouped structural Undo/Redo tests each pass 1/1. Full T4 and human
+acceptance remain unperformed; B67 remains partial. The early targeted PTY failures were fixed
 before the passing run: the test fixture initially selected against an
 expanded descendant row, the example menu label was truncated, and the preview
 dispatch title omitted the new duplication panel.

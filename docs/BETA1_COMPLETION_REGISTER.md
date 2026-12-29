@@ -2139,6 +2139,7 @@ Verification: Plugin Host 36/36, Python SDK 19/19, production terminal PTY
 `production_pty_previews_and_applies_selected_plugin_outline_movement` 1/1
 (13.83 seconds), covering external Python IPC, selected movement and subtree
 duplication previews, rendered duplicate, Undo/Redo, save, clean exit and
-persisted new identity. Formatting, Python syntax, scoped diff checks and
-terminal compilation passed. Full T4 and human acceptance were not run; B67
-remains partial.
+persisted new identity. App rollback and storage grouped structural
+Undo/Redo tests each pass 1/1. Formatting, Python syntax, scoped diff checks
+and terminal compilation passed. Full T4 and human acceptance were not run;
+B67 remains partial.
