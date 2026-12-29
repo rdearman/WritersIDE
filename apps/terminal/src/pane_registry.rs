@@ -1054,6 +1054,20 @@ pub(super) struct ContinuousEditPane {
     pub(super) sources: Vec<ContinuousEditSource>,
     #[serde(default)]
     pub(super) selection_anchor: Option<ContinuousSelectionAnchor>,
+    /// Find results belong to this ordered multi-document view, rather than
+    /// the globally focused scene. Offsets are local to each stable buffer.
+    #[serde(default)]
+    pub(super) find_matches: Vec<ContinuousFindMatch>,
+    #[serde(default)]
+    pub(super) find_index: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct ContinuousFindMatch {
+    pub(super) source_key: String,
+    pub(super) start: usize,
+    pub(super) end: usize,
+    pub(super) fingerprint: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

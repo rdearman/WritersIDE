@@ -12094,7 +12094,7 @@ impl AppState {
             "cards" => self.workspace == Workspace::Cards,
             "reference-open" => self.workspace == Workspace::Editor,
             "reference-focus" => self.pane_states.panes.len() > 1,
-            "search" => !self.search_locations.is_empty(),
+            "search" => self.has_active_search_results(),
             "compile" => {
                 self.message.starts_with("Compiled ") || self.message.starts_with("Compiled to ")
             }
@@ -19202,6 +19202,12 @@ impl AppState {
         if panel.pattern.is_empty() {
             return Err("enter a search pattern first".into());
         }
+        if self
+            .focused_registered_pane()
+            .is_some_and(|pane| pane.continuous_edit.is_some())
+        {
+            return self.run_continuous_find(&panel);
+        }
         let scenes = self.scenes_for_scope(&panel.scope)?;
         let project = self.app.get_project()?;
         let mut found = Vec::new();
@@ -19260,6 +19266,103 @@ impl AppState {
             found.len()
         );
         Ok(())
+    }
+
+    fn run_continuous_find(&mut self, panel: &FindPanel) -> Result<(), Box<dyn std::error::Error>> {
+        let pane_id = self.pane_states.focused_id();
+        let context = self
+            .pane_states
+            .get(pane_id)
+            .and_then(|pane| pane.continuous_edit.as_ref())
+            .cloned()
+            .ok_or("continuous manuscript view is no longer active")?;
+        let project = self.app.get_project()?;
+        let options = story_core::FindOptions {
+            mode: panel.mode,
+            case_sensitive: panel.case_sensitive,
+            whole_word: panel.whole_word,
+        };
+        let mut matches = Vec::new();
+        self.search_result_rows.clear();
+        self.search_locations.clear();
+        for source in &context.sources {
+            let text = self
+                .editor
+                .get_buffer(&source.key)
+                .ok_or_else(|| format!("continuous source {} is not loaded", source.key))?
+                .lines()
+                .join("\n");
+            let language = source
+                .key
+                .strip_prefix("scene:")
+                .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+                .map(SceneId)
+                .map(|scene| {
+                    self.app
+                        .get_scene(scene)
+                        .map(|record| record.scene.effective_language_code(&project).to_owned())
+                })
+                .transpose()?
+                .unwrap_or_else(|| project.language_code.clone());
+            let found = story_core::find_matches_with_locale(
+                &text,
+                &panel.pattern,
+                options,
+                &language,
+                panel.accent_sensitive,
+            )?;
+            let fingerprint = search_source_fingerprint(&text);
+            for matched in found {
+                self.search_result_rows.push(format_search_result_row(
+                    &source.title,
+                    &text,
+                    matched.start,
+                ));
+                matches.push(pane_registry::ContinuousFindMatch {
+                    source_key: source.key.clone(),
+                    start: matched.start,
+                    end: matched.end,
+                    fingerprint,
+                });
+            }
+        }
+        if matches.is_empty() {
+            if let Some(context) = self
+                .pane_states
+                .get_mut(pane_id)
+                .and_then(|pane| pane.continuous_edit.as_mut())
+            {
+                context.find_matches.clear();
+                context.find_index = 0;
+            }
+            self.message = "No matches in this continuous manuscript view".into();
+            return Ok(());
+        }
+        let count = matches.len();
+        if let Some(context) = self
+            .pane_states
+            .get_mut(pane_id)
+            .and_then(|pane| pane.continuous_edit.as_mut())
+        {
+            context.find_matches = matches;
+            context.find_index = count - 1;
+        }
+        if let Some(panel) = self.find_panel.as_mut() {
+            panel.last_enter_search_signature = Some(find_panel_search_signature(panel));
+        }
+        self.record_tutorial_action("search");
+        self.navigate_search_match(true)?;
+        self.message =
+            format!("{count} match(es) in continuous manuscript · F3/Shift-F3 navigates");
+        Ok(())
+    }
+
+    fn has_active_search_results(&self) -> bool {
+        !self.search_locations.is_empty()
+            || self
+                .focused_registered_pane()
+                .and_then(|pane| pane.continuous_edit.as_ref())
+                .is_some_and(|view| !view.find_matches.is_empty())
     }
     fn run_named_text_search(
         &mut self,
@@ -24763,6 +24866,70 @@ impl AppState {
         self.navigate_to_compile_diagnostic(diagnostics[next].clone())
     }
     fn navigate_search_match(&mut self, forward: bool) -> Result<(), Box<dyn std::error::Error>> {
+        let pane_id = self.pane_states.focused_id();
+        let continuous = self
+            .pane_states
+            .get(pane_id)
+            .and_then(|pane| pane.continuous_edit.as_ref())
+            .cloned();
+        if let Some(view) = continuous.filter(|view| !view.find_matches.is_empty()) {
+            let index = if forward {
+                (view.find_index + 1) % view.find_matches.len()
+            } else {
+                (view.find_index + view.find_matches.len() - 1) % view.find_matches.len()
+            };
+            let matched = view.find_matches[index].clone();
+            let source = self
+                .editor
+                .get_buffer(&matched.source_key)
+                .ok_or("continuous search source is no longer loaded")?;
+            let text = source.lines().join("\n");
+            if search_source_fingerprint(&text) != matched.fingerprint {
+                return Err(
+                    "Continuous search results are stale; run the search again before navigating"
+                        .into(),
+                );
+            }
+            editor_position_from_byte(&text, matched.start)
+                .ok_or("continuous search start no longer aligns with manuscript UTF-8")?;
+            let end = editor_position_from_byte(&text, matched.end)
+                .ok_or("continuous search end no longer aligns with manuscript UTF-8")?;
+            let scene_id = matched
+                .source_key
+                .strip_prefix("scene:")
+                .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+                .map(SceneId);
+            if let Some(pane) = self.pane_states.get_mut(pane_id) {
+                pane.source_key = matched.source_key.clone();
+                pane.scene_id = scene_id;
+                pane.shared_scene = scene_id.is_some();
+                pane.cursor = end;
+                pane.editor_selection = None;
+                if let Some(context) = pane.continuous_edit.as_mut() {
+                    context.selection_anchor = Some(pane_registry::ContinuousSelectionAnchor {
+                        source_key: matched.source_key.clone(),
+                        byte_offset: matched.start,
+                    });
+                    context.find_index = index;
+                }
+            }
+            self.cursor = end;
+            self.editor_selection = None;
+            self.search_result_rows.truncate(view.find_matches.len());
+            self.ensure_editor_cursor_visible_for_buffer(&matched.source_key);
+            let title = view
+                .sources
+                .iter()
+                .find(|source| source.key == matched.source_key)
+                .map(|source| source.title.as_str())
+                .unwrap_or("manuscript document");
+            self.message = format!(
+                "Continuous match {}/{} · {title}",
+                index + 1,
+                view.find_matches.len()
+            );
+            return Ok(());
+        }
         if self.search_locations.is_empty() {
             self.message = "No active find results".into();
             return Ok(());
@@ -27220,6 +27387,8 @@ impl AppState {
                 root,
                 sources,
                 selection_anchor: None,
+                find_matches: Vec::new(),
+                find_index: 0,
             });
             pane.cursor = (0, 0);
             pane.editor_selection = None;
@@ -32667,7 +32836,7 @@ impl AppState {
             "edit.paste-clipboard" if self.clipboard.is_empty() => {
                 return Some("The local clipboard is empty");
             }
-            "search.find-next" | "search.find-previous" if self.search_locations.is_empty() => {
+            "search.find-next" | "search.find-previous" if !self.has_active_search_results() => {
                 return Some("Run a search before navigating matches");
             }
             _ => {}
@@ -75787,7 +75956,7 @@ fn handle_find_panel_key(
         } else {
             let signature = find_panel_search_signature(&panel);
             if panel.last_enter_search_signature.as_deref() == Some(signature.as_str())
-                && !s.search_locations.is_empty()
+                && s.has_active_search_results()
             {
                 s.navigate_search_match(true)?;
                 return Ok(());
@@ -111443,6 +111612,77 @@ reason = "Resolve the selected Character's primary plotline"
     }
 
     #[test]
+    fn continuous_find_navigates_and_replaces_matches_in_each_source_document() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, body_hash) = app.load_content_unit_text(body).unwrap();
+        app.save_content_unit_text(body, Some(&body_hash), "A signal before the scene.")
+            .unwrap();
+        let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let (_, scene_hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&scene_hash), "The signal sounds again.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_outline_container(chapter).unwrap();
+        state.run_named_text_search("signal", "current").unwrap();
+        let pane_id = state.focused_pane_id();
+        let view = state
+            .pane_states
+            .get(pane_id)
+            .unwrap()
+            .continuous_edit
+            .as_ref()
+            .unwrap();
+        assert_eq!(view.find_matches.len(), 2);
+        assert_eq!(
+            state.pane_buffer_identity(pane_id),
+            Some(format!("content-unit:{body}").as_str())
+        );
+        assert_eq!(state.selected_text().as_deref(), Some("signal"));
+
+        handle_find_panel_key(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('n'), KeyModifiers::ALT),
+        )
+        .unwrap();
+        assert_eq!(
+            state.pane_buffer_identity(pane_id),
+            Some(format!("scene:{scene}").as_str())
+        );
+        assert_eq!(state.selected_text().as_deref(), Some("signal"));
+        assert!(state.replace_continuous_selection("warning").unwrap());
+        state.save_all_dirty_buffers().unwrap();
+        assert_eq!(
+            state.app.load_content_unit_text(body).unwrap().0,
+            "A signal before the scene."
+        );
+        assert_eq!(
+            state.app.load_scene_text(scene).unwrap().0,
+            "The warning sounds again."
+        );
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .join("\n"),
+            "The signal sounds again."
+        );
+    }
+
+    #[test]
     fn continuous_cross_document_replacement_undoes_and_redoes_as_one_edit() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -129651,6 +129891,8 @@ reason = "Resolve the selected Character's primary plotline"
         pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
             root: story_core::NodeId(uuid::Uuid::new_v4()),
             selection_anchor: None,
+            find_matches: Vec::new(),
+            find_index: 0,
             sources: vec![
                 pane_registry::ContinuousEditSource {
                     key: first.into(),
@@ -129835,6 +130077,8 @@ reason = "Resolve the selected Character's primary plotline"
             pane.cursor = cursor;
             pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
                 root: story_core::NodeId(uuid::Uuid::new_v4()),
+                find_matches: Vec::new(),
+                find_index: 0,
                 sources: keys
                     .iter()
                     .zip(["First", "Empty", "Last"])
@@ -129874,6 +130118,8 @@ reason = "Resolve the selected Character's primary plotline"
                 title: "Long chapter".into(),
             }],
             selection_anchor: None,
+            find_matches: Vec::new(),
+            find_index: 0,
         });
 
         let detection_started = Instant::now();

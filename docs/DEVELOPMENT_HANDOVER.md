@@ -1,5 +1,29 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B30 continuous Find coverage — 29 December 2026
+
+The active container view can now search each of its ordered live source
+buffers, including prose owned directly by a Chapter or Section as well as
+descendant Scene documents. Match positions remain tied to stable buffer keys
+and per-buffer source fingerprints. Navigation retains the continuous view;
+selected matches feed the existing cross-document replacement and grouped
+Undo path. No concatenated manuscript copy is created or saved.
+
+Verification: `tests::continuous_find_navigates_and_replaces_matches_in_each_source_document`
+passed 1/1, covering direct Chapter prose and Scene prose, Alt+N dispatch,
+source-specific replacement, Save and Undo. Production PTY
+`continuous_find_searches_and_navigates_chapter_and_scene_prose_in_a_real_pty`
+passed 1/1 (4.85 s), opening the Chapter through Navigate → Outline and
+searching both sources with Ctrl+F. The prior continuous Outline workflow PTY
+passed 1/1 (8.89 s). `cargo clippy --offline -p writers-ide-terminal
+--all-targets -- -D warnings` and `cargo fmt --check` pass. This closes only
+the direct-container-prose Find gap; complete B30 search/replacement,
+proofreading, selected-collection editing, recovery, large-manuscript sustained
+use and human acceptance remain open. The first PTY attempt to exercise
+next-match keyboard routing did not advance reliably in the harness; Alt+N is
+verified in the focused state test, and further production input-route
+verification remains required.
+
 ## Alpha UAT 216 and B67 checkpoint — 29 December 2026
 
 Alpha UAT 216 is available at `test-builds/alpha-uat-216-4bbcb19`; the

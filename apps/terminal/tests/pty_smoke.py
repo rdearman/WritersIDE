@@ -377,6 +377,7 @@ def main():
     recent_projects = modes == ["recent-projects"] or backup_switch_failure
     insert_edit_actions = modes == ["insert-edit-actions"]
     outline_enter = modes == ["outline-enter"]
+    continuous_find = modes == ["continuous-find"]
     special_character = modes == ["special-character"]
     named_layouts = modes == ["named-layouts"]
     split_navigation = modes in (
@@ -14056,6 +14057,56 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after restoring the outline")
             print("PTY search-to-outline passed: search retained its match, restored all manuscript items and closed cleanly.")
+            return
+
+        if continuous_find:
+            if not wait_for_screen_fragments(
+                (b"Guided Tour", b"Quick Start"), timeout=10.0
+            ):
+                raise AssertionError("the first-run welcome screen did not become ready")
+            os.write(master, b"\x1b")
+            read_for(0.25)
+            menu_start = open_global_menu_category("Navigate")
+            select_visible_menu_item("Outline")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Chapter 1", b"Opening"), timeout=5.0):
+                raise AssertionError("the seeded chapter did not appear in the Outline")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"A signal before the scene.", b"The signal sounds again."), timeout=5.0
+            ):
+                raise AssertionError("the continuous chapter view did not render its prose sources")
+            search_start = len(output)
+            os.write(master, b"\x06")  # Ctrl+F opens Find in the continuous editor.
+            if not wait_for_screen_fragments((b"Find: ",), search_start, timeout=3.0):
+                raise AssertionError("Find did not open from the continuous editor")
+            type_text_and_wait_for_field("signal", "Find: ", search_start)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"2 match(es) in continuous manuscript", b"A signal before the scene."),
+                search_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "Find omitted the Chapter-owned prose or did not select its first match; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"Find panel closed",), search_start, timeout=3.0):
+                raise AssertionError("Find did not close after selecting the first continuous match")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved",), search_start, timeout=4.0):
+                raise AssertionError("the continuous search workflow did not save cleanly")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after continuous Find")
+            print("Continuous Find passed: the production Find workflow searches Chapter-owned prose and descendant Scene prose in one ordered view.")
             return
 
         if outline_enter:

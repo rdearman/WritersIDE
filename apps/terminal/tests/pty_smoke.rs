@@ -17262,6 +17262,68 @@ fn continuous_outline_edits_ordered_source_buffers_and_explicitly_switches_to_ou
 
 #[cfg(target_os = "linux")]
 #[test]
+fn continuous_find_searches_and_navigates_chapter_and_scene_prose_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Continuous Find PTY");
+    let mut app = WriterApp::create_project(&project, "Continuous Find PTY").unwrap();
+    let chapter = app.create_chapter(None, "Chapter 1", 0).unwrap();
+    let prose = app
+        .create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "Chapter prose",
+            Some(chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let (_, prose_hash) = app.load_content_unit_text(prose).unwrap();
+    app.save_content_unit_text(prose, Some(&prose_hash), "A signal before the scene.")
+        .unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, scene_hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&scene_hash), "The signal sounds again.")
+        .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("continuous-find")
+        .output()
+        .expect("run continuous manuscript Find through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "continuous Find PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_content_unit_text(prose).unwrap().0,
+        "A signal before the scene."
+    );
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "The signal sounds again."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scene_and_reference_removal_dialogues_are_cancellable_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
