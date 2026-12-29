@@ -1965,6 +1965,28 @@ def main():
                     "editing input did not return after plugin timeout; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Interactive Plugin Crash")
+            after_terminal_crash = len(output)
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"exit status: 29",), start=after_terminal_crash, timeout=5.0
+            ):
+                raise AssertionError(
+                    "an interactive plugin crash did not restore WIDE and report its exit; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; recent output: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            after_terminal_crash_edit = len(output)
+            os.write(master, b"W")
+            if not wait_for_normalized_fragments(
+                (b"W",), start=after_terminal_crash_edit, timeout=4.0
+            ):
+                raise AssertionError(
+                    "editing input did not return after interactive terminal plugin failure; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("the author could not save after the plugin failure")
@@ -1978,7 +2000,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("authoring did not exit normally after plugin failure")
-            print("PTY plugin failures passed: crash, malformed output and timeout restored the editor; edits remained saveable.")
+            print("PTY plugin failures passed: protocol and interactive-terminal crashes, malformed output and timeout restored the editor; edits remained saveable.")
             return
         if plugin_insert:
             dismiss_startup_welcome_if_present()

@@ -3079,6 +3079,7 @@ Latest GitHub check: #105 has no newer author UAT report; recent comments are
 verification updates from this development session. #120 remains the controlling
 reduced Beta 1 scope; the reviewed #121 amendments are reflected in the
 completion register.
+
 Continue with independently actionable retained author workflows; do not wait
 for human acceptance or treat package smoke as T4 or acceptance.
 
@@ -12037,3 +12038,22 @@ strips, unknown additive fields. This is a protocol-contract increment, not
 human acceptance, full T4 qualification or completion of B67. Remaining B67
 work and existing standalone plugin trees remain as recorded in the
 completion register.
+
+## B67 interactive terminal crash regression — 29 December 2026
+
+Extended `production_pty_restores_editing_after_external_plugin_failures` with
+a trusted Python plugin command that writes a marker to `/dev/tty` and exits
+with status 29. The production PTY confirms the host reports the abnormal
+exit, WIDE returns input to the originating manuscript editor, the author can
+save and quit, and reopening yields exact text `XYZWThe gate was open.`.
+Verification: `cargo test --locked -p writers-ide-terminal --test pty_smoke
+production_pty_restores_editing_after_external_plugin_failures -- --exact
+--nocapture` passed 1/1 in 25.91 s; `cargo fmt --all -- --check` passed.
+
+Two initial runs exposed test assertion issues only: the expected insertion
+position ignored the editor cursor, and the PTY delta check expected the full
+rendered line although the terminal emitted only the changed character. The
+persisted exact-text assertion remains the content check. This does not verify
+unavailable-runtime or UI cancellation paths, OS sandbox enforcement, human
+acceptance, or full T4. The B67 failure-isolation row in the completion
+register now records the additional path.

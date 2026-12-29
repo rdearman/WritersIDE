@@ -723,12 +723,18 @@ contexts = ["manuscript"]
 id = "timeout"
 label = "Timed Out"
 contexts = ["manuscript"]
+
+[[commands]]
+id = "terminal-crash"
+label = "Interactive Plugin Crash"
+contexts = ["manuscript"]
+terminal_access = true
 "#,
     )
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        "import json, sys, time\nrequest = json.loads(sys.stdin.readline())\nif request['command_id'] == 'crash':\n    raise SystemExit(23)\nif request['command_id'] == 'timeout':\n    time.sleep(30)\nsys.stdout.write('not protocol json\\n')\n",
+        "import json, os, sys, time\nrequest = json.loads(sys.stdin.readline())\nif request['command_id'] == 'crash':\n    raise SystemExit(23)\nif request['command_id'] == 'terminal-crash':\n    with open('/dev/tty', 'w', encoding='utf-8') as terminal:\n        terminal.write('PLUGIN-TERMINAL-ABOUT-TO-CRASH\\n')\n        terminal.flush()\n    raise SystemExit(29)\nif request['command_id'] == 'timeout':\n    time.sleep(30)\nsys.stdout.write('not protocol json\\n')\n",
     )
     .unwrap();
     let mut host = PluginHost::open(
@@ -759,7 +765,7 @@ contexts = ["manuscript"]
     let reopened = story_app::WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
-        "XYZThe gate was open.",
+        "XYZWThe gate was open.",
         "the original manuscript must remain editable and saveable after the plugin exits abnormally"
     );
 }
