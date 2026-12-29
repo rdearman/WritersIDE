@@ -2268,6 +2268,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "edit.insert-time",
         "edit.insert-date-time",
         "edit.insert-footnote",
+        "edit.insert-table",
         "edit.insert-file",
         "edit.insert-picture",
         "edit.insert-special-character",
@@ -3815,6 +3816,7 @@ enum CommandAction {
     InsertTime,
     InsertDateTime,
     InsertFootnote,
+    InsertTable,
     InsertFile,
     InsertPicture,
     OpenSpecialCharacterPicker,
@@ -5623,6 +5625,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 13,
             advanced: false,
             action: CommandAction::InsertFootnote,
+        },
+        CommandSpec {
+            id: "edit.insert-table",
+            label: "Insert Table",
+            description: "Insert an editable two-column Markdown table with a header and one body row",
+            category: "Insert",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["new table", "table"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Editor Insertion",
+            menu_priority: 14,
+            advanced: false,
+            action: CommandAction::InsertTable,
         },
         CommandSpec {
             id: "edit.insert-special-character",
@@ -33290,6 +33307,7 @@ impl AppState {
                 | "edit.insert-time"
                 | "edit.insert-date-time"
                 | "edit.insert-footnote"
+                | "edit.insert-table"
                 | "edit.insert-file"
                 | "edit.insert-picture"
                 | "edit.insert-special-character"
@@ -33323,6 +33341,7 @@ impl AppState {
                 | "edit.insert-time"
                 | "edit.insert-date-time"
                 | "edit.insert-footnote"
+                | "edit.insert-table"
                 | "edit.insert-file"
                 | "edit.insert-picture"
                 | "edit.insert-special-character"
@@ -33344,6 +33363,7 @@ impl AppState {
                 | "edit.insert-time"
                 | "edit.insert-date-time"
                 | "edit.insert-footnote"
+                | "edit.insert-table"
         ) && self.workspace == Workspace::Editor
             && self.focused_scene_id().is_none()
             && self.focused_content_unit_id().is_none()
@@ -39436,6 +39456,7 @@ impl AppState {
             CommandAction::InsertTime => self.insert_current_time(),
             CommandAction::InsertDateTime => self.insert_current_datetime(),
             CommandAction::InsertFootnote => self.insert_footnote_at_cursor()?,
+            CommandAction::InsertTable => self.insert_table_template()?,
             CommandAction::InsertFile => self.start_file_browser(FileBrowserPurpose::InsertFile)?,
             CommandAction::InsertPicture => {
                 self.start_file_browser(FileBrowserPurpose::InsertPicture)?
@@ -49275,6 +49296,85 @@ impl AppState {
             pane.editor_selection = None;
         }
         self.message = "Footnote inserted · type note text here · Undo available".into();
+        Ok(())
+    }
+
+    fn insert_table_template(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(pane) = self
+            .focused_registered_pane()
+            .filter(|pane| pane.workspace == Workspace::Editor)
+        else {
+            self.message = "Tables can be inserted from a focused manuscript editor".into();
+            return Ok(());
+        };
+        if self.editor_selection.is_some()
+            || pane
+                .continuous_edit
+                .as_ref()
+                .is_some_and(|context| context.selection_anchor.is_some())
+        {
+            self.message = "Clear the current text selection before inserting a table".into();
+            return Ok(());
+        }
+        if self.narrowed_passage.is_some() {
+            self.message = "Finish the narrowed passage before inserting a table".into();
+            return Ok(());
+        }
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("focused manuscript buffer is unavailable")?
+            .to_owned();
+        let buffer = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("focused manuscript buffer is unavailable")?;
+        let original = buffer.lines().join("\n");
+        let insertion_at = editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1);
+        if insertion_at > original.len() || !original.is_char_boundary(insertion_at) {
+            return Err("editor cursor is not at a UTF-8 boundary".into());
+        }
+        let prefix = &original[..insertion_at];
+        let suffix = &original[insertion_at..];
+        let before_separator = if prefix.is_empty() || prefix.ends_with("\n\n") {
+            ""
+        } else if prefix.ends_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        };
+        let after_separator = if suffix.is_empty() || suffix.starts_with("\n\n") {
+            ""
+        } else if suffix.starts_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        };
+        let table = "| Heading 1 | Heading 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |";
+        let table_start = insertion_at + before_separator.len();
+        let updated = format!("{prefix}{before_separator}{table}{after_separator}{suffix}");
+        self.push_undo_for_buffer(&buffer_id);
+        let lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("focused manuscript buffer is unavailable")?;
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
+        self.remap_pane_views_after_shared_text_change(&buffer_id, &original, &updated);
+        let selection_start = table_start + 2;
+        let selection_end = selection_start + "Heading 1".len();
+        let anchor = editor_position_from_byte(&updated, selection_start)
+            .ok_or("table heading is not at a UTF-8 boundary")?;
+        let cursor = editor_position_from_byte(&updated, selection_end)
+            .ok_or("table heading end is not at a UTF-8 boundary")?;
+        self.editor_selection = Some(anchor);
+        self.cursor = cursor;
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.editor_selection = Some(anchor);
+            pane.cursor = cursor;
+        }
+        self.message =
+            "Two-column table inserted · edit the selected header; standard Undo available".into();
         Ok(())
     }
 
@@ -114743,6 +114843,72 @@ reason = "Resolve the selected Character's primary plotline"
             story_document::SemanticKind::FootnoteDefinition { label }
                 if label == "wide-note-1"
         )));
+    }
+
+    #[test]
+    fn table_command_inserts_semantic_table_and_supports_undo_and_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "A Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "A fact.").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, "A fact.".chars().count());
+
+        state
+            .dispatch_registered_command_id("edit.insert-table")
+            .unwrap();
+        let buffer_id = format!("scene:{scene}");
+        let expected = "A fact.\n\n| Heading 1 | Heading 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |";
+        let inserted = state
+            .editor
+            .get_buffer(&buffer_id)
+            .unwrap()
+            .lines()
+            .join("\n");
+        assert_eq!(inserted, expected);
+        assert!(state.editor_selection.is_some(), "first header is selected");
+        let semantic = story_document::SemanticDocument::parse(inserted.clone());
+        assert!(
+            semantic
+                .nodes
+                .iter()
+                .any(|node| { matches!(node.kind, story_document::SemanticKind::Table) })
+        );
+        assert_eq!(
+            semantic
+                .nodes
+                .iter()
+                .filter(|node| matches!(node.kind, story_document::SemanticKind::TableCell))
+                .count(),
+            4
+        );
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "A fact."
+        );
+        state.redo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            expected
+        );
+        state.save_buffer(false).unwrap();
+        let reopened = WriterApp::open_project(&project_path).unwrap();
+        assert_eq!(reopened.load_scene_text(scene).unwrap().0, expected);
     }
 
     #[test]
