@@ -1,5 +1,15 @@
 # Beta 1 completion register
 
+## Current packaging-gate status — 29 December 2026
+
+The initial package attempt for `7326eca1` stopped at the critical gate after
+10 passing workflows. The character authoring workflow had waited for cast
+names but checked persisted dossier text before its profile projection was
+visible. After changing only that readiness wait to include the exact values
+already asserted, the targeted production PTY passed 1/1 (57.08 s). This
+classifies the first failure as test synchronization, not as proven data loss.
+The complete critical gate remains to be rerun before publishing a package.
+
 ## B27 Harper grammar provider checkpoint — 29 December 2026
 
 Harper `harper-core 3.2.0` was already the sole embedded English grammar

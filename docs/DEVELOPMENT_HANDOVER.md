@@ -1,5 +1,19 @@
 # Version 1.0 development handover — 29 December 2026
 
+## UAT 217 packaging gate follow-up — 29 December 2026
+
+The first packaging attempt fetched exact pushed revision `7326eca1` and stopped
+safely after 10 critical production PTYs passed and
+`production_pty_character_authoring_workflow_is_discoverable_and_persistent`
+failed. The assertion checked for a persisted dossier value immediately after
+waiting only for cast names. The targeted workflow passed on rerun (1/1,
+57.08 s); the harness now waits for the exact dossier values before performing
+the unchanged persistence assertions. This is classified as a PTY render
+synchronization defect, not an established application data-loss failure. The
+full critical packaging gate must pass before a package from this or a later
+revision can be published. No package counter or retention cleanup was
+advanced by the failed attempt.
+
 ## B27 Harper provider checkpoint — 29 December 2026
 
 `harper-core 3.2.0` was already WIDE's embedded/default English grammar engine.

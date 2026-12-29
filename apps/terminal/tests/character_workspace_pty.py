@@ -275,7 +275,10 @@ try:
 
     # Reopen the same project and verify persisted dossiers and both directions.
     launch()
-    wait("Ilyra Sen", "Orin Hale", timeout=18)
+    # Reopening can render the cast list before the selected dossier pane has
+    # finished projecting its persisted fields. Wait for the same exact source
+    # values asserted below so a fast first list frame cannot look like loss.
+    wait("Ilyra Sen", "Orin Hale", "Find the lost atlas", "Gender: Female", timeout=18)
     if not any("Find the lost atlas" in row for row in screen()):
         raise AssertionError(f"profile text did not persist: {screen()!r}")
     if not any("Gender: Female" in row for row in screen()):
