@@ -1769,8 +1769,9 @@ def main():
             os.write(master, b"\r")
             if not wait_for_workspace_title("Editor", timeout=4.0):
                 raise AssertionError("plugin AI consent test scene did not open")
+            os.write(master, b"\x01")  # Ctrl+A grants only this selected passage.
             open_global_menu_category("Plugins")
-            select_visible_menu_item("Request Local Summary")
+            select_visible_menu_item("Local AI Selection Summary")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Plugin AI Request", b"not sent until you confirm", b"Synthetic provider source."),

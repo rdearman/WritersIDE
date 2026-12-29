@@ -12618,7 +12618,11 @@ documented_local_ai_selection_example_uses_only_the_shared_broker` passed 1/1;
 the complete serial `story-plugin-host` suite passed 38/38; `cargo fmt --all --
 --check`, scoped `git diff --check`, and Python AST parsing passed. The host
 test executes the manifest-backed Python plugin with synthetic context and
-checks the single broker proposal contains precisely the selected source. No
-live model call, exact-example production PTY consent/result journey, full T4,
-or human acceptance is claimed. B67 remains partial. Author-owned plugin and
-Ranperen files were not staged or changed by this increment.
+checks the single broker proposal contains precisely the selected source. The
+production PTY `production_pty_plugin_ai_requires_consent_and_can_be_cancelled`
+also passes 1/1 (7.01 s): WIDE installs this synthetic example, selects
+manuscript text, shows its exact-source preview, cancels before provider contact
+and reopens unchanged manuscript text. No live model call, provider
+success/failure, full T4 or human acceptance is claimed. B67 remains partial.
+Author-owned plugin and Ranperen files were not staged or changed by this
+increment.

@@ -33,9 +33,12 @@ model endpoint or credentials and cannot mutate project data. The
 `documented_local_ai_selection_example_uses_only_the_shared_broker` host
 contract test executes its manifest and entry point, and verifies that exact
 selected source is passed to one broker proposal. Host crate suite: 38/38;
-Python syntax parse and formatting checks pass. This does not verify live
-provider success/failure, the interactive PTY consent flow for this exact
-example, human acceptance, or full T4. B67 remains partial.
+Python syntax parse and formatting checks pass. Production PTY
+`production_pty_plugin_ai_requires_consent_and_can_be_cancelled` passes 1/1
+(7.01 s), installing this example, selecting synthetic manuscript text,
+confirming WIDE's exact-source preview, cancelling before provider contact,
+and saving/reopening unchanged manuscript text. Live provider success/failure,
+human acceptance and full T4 remain outstanding. B67 remains partial.
 
 **B67 selected Outline movement extension — in progress:** the external API
 now has a separately granted `outline.move/selected_outline_item` capability

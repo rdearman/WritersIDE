@@ -177,49 +177,44 @@ fn production_pty_plugin_ai_requires_consent_and_can_be_cancelled() {
         .unwrap();
     drop(app);
     fs::create_dir_all(&home).unwrap();
-    let plugin_root = project.join(".writers-ide/plugins/example-ai-consent");
+    let plugin_root = project.join(".writers-ide/plugins/local-ai-selection-summary");
     fs::create_dir_all(&plugin_root).unwrap();
-    fs::write(
-        plugin_root.join("plugin.toml"),
-        r#"[plugin]
-id = "example.ai-consent"
-name = "Example AI Consent"
-version = "1.0.0"
-api_version = 1
-runtime = "python3"
-entrypoint = "main.py"
-
-[[commands]]
-id = "request-summary"
-label = "Request Local Summary"
-contexts = ["manuscript"]
-requires = ["ai.generate"]
-
-[[permissions]]
-capability = "ai.generate"
-scope = "local_provider"
-reason = "Send the displayed source to WIDE's local provider only after separate author confirmation"
-"#,
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugins/examples/local-ai-selection-summary");
+    for file in ["plugin.toml", "main.py"] {
+        fs::copy(example.join(file), plugin_root.join(file)).unwrap();
+    }
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../plugins/sdk/python/wide_plugin_api.py"),
+        plugin_root.join("wide_plugin_api.py"),
     )
     .unwrap();
-    fs::write(
-        plugin_root.join("main.py"),
-        "import json\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'proposals': [{'type': 'ai_generate', 'model': 'synthetic-model', 'instruction': 'Summarise the passage', 'source_text': 'Synthetic provider source.'}]}))\n",
-    )
-    .unwrap();
-    let permission = PermissionRequest {
-        capability: "ai.generate".into(),
-        scope: "local_provider".into(),
-        reason: "Send the displayed source to WIDE's local provider only after separate author confirmation".into(),
-    };
     let mut host = PluginHost::open(
         vec![project.join(".writers-ide/plugins")],
         home.join("config/writers-ide/plugins.toml"),
         home.join("data/writers-ide/plugin-data"),
     )
     .unwrap();
-    host.review_permissions("example.ai-consent", &BTreeSet::from([permission]), true)
-        .unwrap();
+    host.review_permissions(
+        "wide.example.local-ai-selection-summary",
+        &BTreeSet::from([
+            PermissionRequest {
+                capability: "selection.read".into(),
+                scope: "selection".into(),
+                reason: "Prepare a summary of the passage explicitly selected by the author".into(),
+            },
+            PermissionRequest {
+                capability: "ai.generate".into(),
+                scope: "local_provider".into(),
+                reason:
+                    "Ask WIDE to broker an optional local-model summary after a second confirmation"
+                        .into(),
+            },
+        ]),
+        true,
+    )
+    .unwrap();
     drop(host);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
