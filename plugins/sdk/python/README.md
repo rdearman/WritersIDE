@@ -52,8 +52,9 @@ raises `ProtocolError` if its separately granted context is absent or has an
 unsupported shape. These helpers parse supplied data only; they cannot grant
 access. To propose a mutation, use the helpers `insert_text`, `replace_text`, `create_character`,
 `create_character_batch`, `associate_characters_with_scene`,
-`set_character_relationship_batch` and `create_outline_item`, or return the documented
-JSON proposal shape directly. Character batches contain 1–100 dossiers sharing
+`set_character_relationship_batch`, `create_outline_item` and
+`duplicate_outline_subtree`, or return the documented JSON proposal shape
+directly. Character batches contain 1–100 dossiers sharing
 one captured project revision; WIDE previews and applies the full group
 atomically. Relationship batches contain up to 100 unique directed edges at
 one captured revision; WIDE previews each edge and applies or undoes the group
@@ -67,6 +68,11 @@ hierarchy rules and persists the sequence as one undoable transaction.
 captured in the Outline context one position earlier or later. WIDE previews
 and rechecks the selected identity and project revision before using its
 cross-parent movement service; the result uses the existing Undo/Redo history.
+`duplicate_outline_subtree(...)` proposes copying the exact selected Section
+or Chapter, including its descendants. WIDE requires a separate
+`outline.duplicate/selected_outline_item` grant and presents the operation for
+author confirmation before using its existing recursive copy and grouped
+Undo/Redo services; Scene targets are rejected.
 Scene association batches contain 1–100 unique Character IDs for the captured
 active Scene and are applied or undone together.
 These helpers preserve captured project/buffer revision fields and reject
