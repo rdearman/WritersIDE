@@ -1,5 +1,25 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B67 Python SDK Character update proposal — 29 December 2026
+
+The versioned Python SDK now exposes `update_character(...)` for the existing
+`character.update/current_project` capability. It constructs a stable-ID,
+project-revision-bound partial dossier proposal; it does not apply changes.
+WIDE remains responsible for permission checks, target validation, preview,
+application-service mutation and conflict-checked Undo/Redo. This gives Python
+plugin authors a typed convenience helper matching the host's existing API,
+without changing or importing the author-owned standalone Character plugin.
+
+Verification: `python3 -m unittest discover -s plugins/sdk/python/tests -v`
+passes 13/13, including the exact proposal type, partial fields and shared
+revision, plus empty/non-text-key rejection. The existing host regression
+`cargo test -p story-plugin-host
+character_update_proposal_is_bound_to_granted_project_revision_and_target`
+passes 1/1. Scoped `git diff --check` passes. No terminal PTY was needed for
+this helper-only change; the host's update preview/apply/Undo/Redo PTY evidence
+remains as recorded below. This is automated verification only; human
+acceptance remains pending.
+
 ## B67 non-destructive plugin removal — 29 December 2026
 
 Plugin Manager `U` now removes a plugin from WIDE without deleting its source
