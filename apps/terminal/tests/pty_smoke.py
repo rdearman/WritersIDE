@@ -1950,6 +1950,38 @@ def main():
             if not wait_for_workspace_title("Editor", timeout=4.0):
                 raise AssertionError("plugin failure test scene did not open")
             open_global_menu_category("Plugins")
+            select_visible_menu_item("Delayed Edit")
+            stale_launch = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin command running",), start=stale_launch, timeout=3.0
+            ):
+                raise AssertionError(
+                    "the revision-bound plugin proposal did not start; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            author_edit = len(output)
+            os.write(master, b"I")
+            if not wait_for_normalized_fragments((b"I",), start=author_edit, timeout=1.5):
+                raise AssertionError("the author could not edit while the proposal was running")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Change", b"STALE"), start=stale_launch, timeout=4.0
+            ):
+                raise AssertionError(
+                    "the delayed insertion proposal was not previewed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Plugin proposal expired because its project, buffer",),
+                start=stale_launch,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "WIDE did not reject a proposal for the edited buffer revision; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Plugins")
             select_visible_menu_item("Exec Protocol")
             executable_start = len(output)
             os.write(master, b"\r")

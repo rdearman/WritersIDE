@@ -731,16 +731,27 @@ label = "Cancellable"
 contexts = ["manuscript"]
 
 [[commands]]
+id = "stale"
+label = "Delayed Edit"
+contexts = ["manuscript"]
+requires = ["manuscript.insert"]
+
+[[commands]]
 id = "terminal-crash"
 label = "Interactive Plugin Crash"
 contexts = ["manuscript"]
 terminal_access = true
+
+[[permissions]]
+capability = "manuscript.insert"
+scope = "active_buffer"
+reason = "Propose a revision-bound synthetic insertion for review"
 "#,
     )
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        "import json, os, sys, time\nrequest = json.loads(sys.stdin.readline())\nif request['command_id'] == 'crash':\n    raise SystemExit(23)\nif request['command_id'] == 'terminal-crash':\n    with open('/dev/tty', 'w', encoding='utf-8') as terminal:\n        terminal.write('PLUGIN-TERMINAL-ABOUT-TO-CRASH\\n')\n        terminal.flush()\n    raise SystemExit(29)\nif request['command_id'] in ('timeout', 'cancel'):\n    time.sleep(30)\nsys.stdout.write('not protocol json\\n')\n",
+        "import json, os, sys, time\nrequest = json.loads(sys.stdin.readline())\nif request['command_id'] == 'crash':\n    raise SystemExit(23)\nif request['command_id'] == 'terminal-crash':\n    with open('/dev/tty', 'w', encoding='utf-8') as terminal:\n        terminal.write('PLUGIN-TERMINAL-ABOUT-TO-CRASH\\n')\n        terminal.flush()\n    raise SystemExit(29)\nif request['command_id'] in ('timeout', 'cancel'):\n    time.sleep(30)\nif request['command_id'] == 'stale':\n    time.sleep(0.7)\n    context = request['context']\n    response = {'api_version': 1, 'status': 'ok', 'proposals': [{'type': 'insert_text', 'project_id': context['project_id'], 'expected_project_revision': context['project_revision'], 'buffer_id': context['buffer_id'], 'expected_revision': context['document_revision'], 'byte_offset': 0, 'text': 'STALE'}]}\n    print(json.dumps(response))\n    raise SystemExit(0)\nsys.stdout.write('not protocol json\\n')\n",
     )
     .unwrap();
     let executable_root = project.join(".writers-ide/plugins/example-executable");
@@ -775,8 +786,16 @@ contexts = ["manuscript"]
         home.join("data/writers-ide/plugin-data"),
     )
     .unwrap();
-    host.review_permissions("example.crash", &BTreeSet::<PermissionRequest>::new(), true)
-        .unwrap();
+    host.review_permissions(
+        "example.crash",
+        &BTreeSet::from([PermissionRequest {
+            capability: "manuscript.insert".into(),
+            scope: "active_buffer".into(),
+            reason: "Propose a revision-bound synthetic insertion for review".into(),
+        }]),
+        true,
+    )
+    .unwrap();
     host.review_permissions(
         "example.executable",
         &BTreeSet::<PermissionRequest>::new(),
@@ -803,7 +822,7 @@ contexts = ["manuscript"]
     let reopened = story_app::WriterApp::open_project(&project).unwrap();
     assert_eq!(
         reopened.load_scene_text(scene).unwrap().0,
-        "XYTZCWThe gate was open.",
+        "IXYTZCWThe gate was open.",
         "the original manuscript must remain editable and saveable after the plugin exits abnormally"
     );
 }

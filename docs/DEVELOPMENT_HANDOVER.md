@@ -12070,20 +12070,26 @@ state, so revocation during execution rejects the proposal. Explicit
 
 Verification on the current working tree: the focused host test
 `completed_async_response_is_rejected_after_plugin_permissions_are_revoked`
-passed 1/1, and the complete `story-plugin-host` crate suite passed 29/29;
+passed 1/1, and the complete `story-plugin-host` crate suite passed 30/30;
 production PTYs
 `production_pty_previews_and_applies_undoable_plugin_buffer_insertion` passed
 1/1 (107.96 s),
 `production_pty_runs_external_plugin_and_restores_authoring_terminal` passed
 1/1 (12.72 s), and
 `production_pty_restores_editing_after_external_plugin_failures` passed 1/1
-(35.26 s), covering timeout with concurrent editing, Escape cancellation,
-malformed output, process failure, interactive-terminal crash and a successful
-non-Python executable invoked from the Plugins menu, followed by
+(40.37 s), covering timeout with concurrent editing, Escape cancellation,
+malformed output, process failure, stale-proposal rejection after manuscript
+editing, interactive-terminal crash and a successful non-Python executable
+invoked from the Plugins menu, followed by
 editing/save/reopen. A further production Linux PTY,
 `production_pty_missing_plugin_runtime_returns_to_editor`, passed 1/1
 (7.45 s), reporting an absent executable interpreter, accepting an edit, and
-saving/reopening exact text. `cargo fmt --all -- --check`, `cargo check --locked -p
+saving/reopening exact text. One initial run of the expanded stale-proposal
+journey failed only because the test expected a full diagnostic wider than
+the visible status line; the rendered screen showed WIDE's rejection and the
+author's `IThe gate was open.` edit. The assertion now matches the visible
+diagnostic prefix, and the rerun passed with the exact persisted-content
+check. `cargo fmt --all -- --check`, `cargo check --locked -p
 writers-ide-terminal`, and strict Clippy for `story-plugin-host` and
 `writers-ide-terminal` passed. This is focused evidence only, not T4 or human
 acceptance. Windows/macOS behavior and enforced OS sandbox isolation remain
