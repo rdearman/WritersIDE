@@ -40,6 +40,14 @@ confirming WIDE's exact-source preview, cancelling before provider contact,
 and saving/reopening unchanged manuscript text. Live provider success/failure,
 human acceptance and full T4 remain outstanding. B67 remains partial.
 
+**B67 Windows host compile check — 29 December 2026:** the Linux-only
+`bwrap` executable lookup is now cfg-gated to Linux, removing an unused-code
+warning from Windows targets. `cargo check --locked -p story-plugin-host
+--target x86_64-pc-windows-gnu` passes without warnings; Linux Plugin Host
+strict Clippy and serial suite pass (38/38). This establishes host-crate
+compile coverage only, not Windows process execution, terminal restoration,
+installation behavior, sandboxing or human acceptance.
+
 **B67 selected Outline movement extension — in progress:** the external API
 now has a separately granted `outline.move/selected_outline_item` capability
 and Python SDK constructor for one-step earlier/later movement of the captured

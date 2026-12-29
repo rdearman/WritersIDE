@@ -12637,3 +12637,18 @@ plugin name and the unchanged workflow then passed. This was a harness selector
 correction, not a product defect.
 Author-owned plugin and Ranperen files were not staged or changed by this
 increment.
+
+## B67 Windows compile check — 29 December 2026
+
+The external plugin host now cfg-gates its `bwrap` path search to Linux. A
+cross-target check had exposed an unused-code warning on Windows; the narrow
+cfg correction removes it without changing Linux isolation behavior.
+Verification: `cargo check --locked -p story-plugin-host --target
+x86_64-pc-windows-gnu` passes without warnings; `cargo clippy --locked -p
+story-plugin-host --all-targets -- -D warnings` passes; and the serial Plugin
+Host suite passes 38/38. Windows runtime/process-tree cleanup, terminal
+restoration and sandbox behavior remain unverified. The Linux loopback-provider
+PTY success/failure attempt remains blocked by the execution environment: the
+sandbox refuses socket creation and the elevated test namespace reports fixed
+port 11434 occupied. Those unverified PTY changes were reverted; the previously
+passing consent/cancellation PTY using the local-AI sample remains committed.

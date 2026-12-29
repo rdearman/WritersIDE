@@ -2342,6 +2342,7 @@ fn valid_scope(value: &str) -> bool {
     )
 }
 
+#[cfg(target_os = "linux")]
 fn find_executable(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
