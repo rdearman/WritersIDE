@@ -30417,6 +30417,11 @@ impl AppState {
             lines.push("No compatible plugins discovered".into());
             lines.push("Install a plugin directory under the documented plugin roots".into());
         }
+        lines.extend([
+            "Enter installs/reviews permissions or toggles enablement.".into(),
+            "U removes from WIDE; plugin files, configuration and data stay.".into(),
+            "V revokes grants/trust · C configure · S shortcuts · A AI model · R rescan".into(),
+        ]);
         lines.push(format!(
             "WIDE local AI model · {}",
             host.local_ai_model().unwrap_or("use plugin request")

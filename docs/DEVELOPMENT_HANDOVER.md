@@ -16,9 +16,11 @@ The production PTY covers Plugin Manager display, capability use, revocation,
 and private data remain, invocation is denied after reopening, configuration
 persists, and new permission review reinstalls the plugin. Full `story-plugin-host` suite passes 34/34. Strict Clippy for host and
 terminal, `cargo fmt --all -- --check`, and scoped `git diff --check` pass. A
-production Plugin Manager PTY passes 1/1 (12.86 s). Its first attempt found
-the old test expected a long help string clipped at 80 columns; the status
-prompt was shortened and the final assertion passes. No full T4 or human
+production Plugin Manager PTY passes 1/1 (12.96 s), including visible checks
+for the full manager key guide, remove, retained files/data and clean exit. An
+earlier attempt found the old test expected a long help string clipped at 80
+columns; the status prompt was shortened and full key instructions now appear
+in the manager panel. No full T4 or human
 acceptance is claimed.
 
 ## B67 atomic Character-to-Scene association batches — 29 December 2026

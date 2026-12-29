@@ -1887,6 +1887,13 @@ def main():
                     "Plugin Manager did not show the grant-revocation control; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
+            if not wait_for_screen_fragments(
+                (b"C configure", b"S shortcuts", b"A AI model", b"R rescan"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "Plugin Manager did not show its complete keyboard control guide; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             revoke_start = len(output)
             os.write(master, b"v")
             if not wait_for_screen_fragments(
