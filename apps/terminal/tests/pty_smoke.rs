@@ -17324,6 +17324,61 @@ fn continuous_find_searches_and_navigates_chapter_and_scene_prose_in_a_real_pty(
 
 #[cfg(target_os = "linux")]
 #[test]
+fn selected_scenes_open_as_continuous_view_through_outline_menu_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Selected Scenes PTY");
+    let mut app = WriterApp::create_project(&project, "Selected Scenes PTY").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "First Scene", 0).unwrap();
+    let second = app.create_scene(chapter, "Second Scene", 1).unwrap();
+    for (scene, text) in [
+        (first, "First source paragraph."),
+        (second, "Second source paragraph."),
+    ] {
+        let hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&hash), text).unwrap();
+    }
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("selected-scenes-continuous")
+        .output()
+        .expect("run selected Scenes continuous-edit workflow through the production PTY");
+    assert!(
+        result.status.success(),
+        "selected Scenes continuous PTY workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(first).unwrap().0,
+        "Edited First source paragraph."
+    );
+    assert_eq!(
+        reopened.load_scene_text(second).unwrap().0,
+        "Second source paragraph."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn scene_and_reference_removal_dialogues_are_cancellable_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

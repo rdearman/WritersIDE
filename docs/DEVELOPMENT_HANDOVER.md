@@ -1,5 +1,26 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B30 selected-scene continuous editing — 29 December 2026
+
+Outline multi-selection now offers **Open Selected Scenes as Continuous
+View**. It projects the selected Scene buffers in manuscript order, independent
+of the selection order, while retaining each Scene as the authoritative
+editable and saveable document. The selected-scene view has no structural root
+identity; persisted structural continuous views retain their existing root.
+No prose is copied or flattened.
+
+Verification: `tests::selected_scenes_open_as_ordered_live_continuous_documents`
+passed, including menu availability, source order, source identity, edit and
+save. The production PTY workflow
+`selected_scenes_open_as_continuous_view_through_outline_menu_in_a_real_pty`
+passed through Ctrl+Space multi-selection, the flat Outline menu, visible
+rendering, edit, Save, Quit and reopen with exact content checks. This does not
+establish full B30 completion or human acceptance; cross-document editing
+semantics for all selection shapes, recovery, sustained use and proofreading
+remain to verify.
+`cargo fmt --check` and strict all-target terminal Clippy also pass for this
+increment. No full T4 run was performed.
+
 ## B30 continuous Find coverage — 29 December 2026
 
 The active container view can now search each of its ordered live source

@@ -1050,7 +1050,9 @@ pub(super) struct AnalyticsSelectionSnapshot {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct ContinuousEditPane {
-    pub(super) root: NodeId,
+    /// `Some` for a structural container view; `None` for a selected-scene
+    /// collection that has no single canonical structural parent.
+    pub(super) root: Option<NodeId>,
     pub(super) sources: Vec<ContinuousEditSource>,
     #[serde(default)]
     pub(super) selection_anchor: Option<ContinuousSelectionAnchor>,

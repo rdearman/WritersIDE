@@ -2316,6 +2316,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "document.new-content-unit",
         "document.write-selected-chapter",
         "scene.open",
+        "document.open-selected-continuous",
         "document.rename-heading",
         "scene.move",
         "document.convert-heading",
@@ -6790,6 +6791,14 @@ fn command_registry() -> Vec<CommandSpec> {
             "Choose a manuscript scene to open in the focused editor pane",
             "View",
             "open",
+            false,
+        ),
+        legacy_command(
+            "document.open-selected-continuous",
+            "Open Selected Scenes as Continuous View",
+            "Edit selected Scenes together in manuscript order while keeping each document separate",
+            "Outline",
+            "open-selected-continuous",
             false,
         ),
         legacy_command(
@@ -27332,6 +27341,45 @@ impl AppState {
         root: story_core::NodeId,
     ) -> Result<bool, Box<dyn std::error::Error>> {
         let references = self.app.list_manuscript_documents(Some(root))?;
+        let root_title = self
+            .app
+            .list_structural_nodes()?
+            .into_iter()
+            .find(|node| node.id == root)
+            .map(|node| node.title)
+            .unwrap_or_else(|| "Manuscript".into());
+        self.open_continuous_documents(Some(root), root_title, references)
+    }
+
+    fn open_selected_continuous_scenes(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.workspace != Workspace::Outline || self.selected_scenes.len() < 2 {
+            return Err("select at least two Scenes in Outline first".into());
+        }
+        let selected = &self.selected_scenes;
+        let references = self
+            .app
+            .list_scenes(false)?
+            .into_iter()
+            .filter(|record| selected.contains(&record.scene.id))
+            .map(|record| story_app::ManuscriptDocumentReference {
+                identity: story_app::ManuscriptDocumentIdentity::Scene(record.scene.id),
+                title: record.scene.title,
+            })
+            .collect::<Vec<_>>();
+        if references.len() != self.selected_scenes.len() {
+            return Err("one or more selected Scenes are no longer available".into());
+        }
+        let title = format!("Selected Scenes ({})", references.len());
+        self.open_continuous_documents(None, title, references)?;
+        Ok(())
+    }
+
+    fn open_continuous_documents(
+        &mut self,
+        root: Option<story_core::NodeId>,
+        title: String,
+        references: Vec<story_app::ManuscriptDocumentReference>,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
         if references.is_empty() {
             return Ok(false);
         }
@@ -27375,13 +27423,6 @@ impl AppState {
         self.cursor = (0, 0);
         self.editor_selection = None;
         self.scroll = 0;
-        let root_title = self
-            .app
-            .list_structural_nodes()?
-            .into_iter()
-            .find(|node| node.id == root)
-            .map(|node| node.title)
-            .unwrap_or_else(|| "Manuscript".into());
         if let Some(pane) = self.pane_states.get_mut(self.focused_pane_id()) {
             pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
                 root,
@@ -27393,11 +27434,11 @@ impl AppState {
             pane.cursor = (0, 0);
             pane.editor_selection = None;
             pane.scroll = 0;
-            pane.title = root_title.clone();
+            pane.title = title.clone();
             pane.source_key = first_key;
         }
         self.message = format!(
-            "{root_title} · continuous manuscript view · edits stay in their original documents"
+            "{title} · continuous manuscript view · edits stay in their original documents"
         );
         Ok(true)
     }
@@ -32438,6 +32479,9 @@ impl AppState {
                             spec.label = "Open Item";
                             spec.takes_arguments = false;
                         }
+                        "document.open-selected-continuous" => {
+                            spec.takes_arguments = false;
+                        }
                         "scene.field" => {
                             spec.label = "Edit Metadata…";
                             spec.takes_arguments = false;
@@ -32608,6 +32652,14 @@ impl AppState {
         self.menu_commands()
     }
     fn command_disabled_reason(&self, spec: CommandSpec) -> Option<&'static str> {
+        if spec.id == "document.open-selected-continuous" {
+            if self.workspace != Workspace::Outline {
+                return Some("Open Outline first");
+            }
+            if self.selected_scenes.len() < 2 {
+                return Some("Select at least two Scenes with Ctrl+Space");
+            }
+        }
         if spec.id == "document.merge-selected-scenes" {
             if self.workspace != Workspace::Outline {
                 return Some("Open Outline first");
@@ -33880,6 +33932,9 @@ impl AppState {
         }
         if command_id == "scene.open" && arguments.is_none() {
             return self.open_selected_outline_item();
+        }
+        if command_id == "document.open-selected-continuous" && arguments.is_none() {
+            return self.open_selected_continuous_scenes();
         }
         if command_id == "scene.rename" && arguments.is_none() {
             self.start_scene_rename();
@@ -41034,6 +41089,7 @@ impl AppState {
             return Ok(());
         }
         match cmd {
+            "open-selected-continuous" => return self.open_selected_continuous_scenes(),
             "reading-remove" => return self.begin_reading_removal(false),
             "reading-removed" => return self.toggle_removed_readings(),
             "reading-restore" => return self.begin_reading_removal(true),
@@ -111433,7 +111489,7 @@ reason = "Resolve the selected Character's primary plotline"
             .continuous_edit
             .as_ref()
             .unwrap();
-        assert_eq!(continuous.root, chapter);
+        assert_eq!(continuous.root, Some(chapter));
         assert_eq!(continuous.sources.len(), 2);
         let rendered = continuous_editor_view(
             &mut state.editor,
@@ -111578,7 +111634,7 @@ reason = "Resolve the selected Character's primary plotline"
             .get(restored.focused_pane_id())
             .unwrap();
         let continuous = pane.continuous_edit.as_ref().unwrap();
-        assert_eq!(continuous.root, chapter);
+        assert_eq!(continuous.root, Some(chapter));
         assert_eq!(continuous.sources.len(), 2);
         let rendered = continuous_editor_view(
             &mut restored.editor,
@@ -111680,6 +111736,71 @@ reason = "Resolve the selected Character's primary plotline"
                 .join("\n"),
             "The signal sounds again."
         );
+    }
+
+    #[test]
+    fn selected_scenes_open_as_ordered_live_continuous_documents() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let middle = app.create_scene(chapter, "Middle", 1).unwrap();
+        let last = app.create_scene(chapter, "Last", 2).unwrap();
+        for (scene, text) in [
+            (first, "First text"),
+            (middle, "Middle text"),
+            (last, "Last text"),
+        ] {
+            let hash = app.load_scene_text(scene).unwrap().1;
+            app.save_scene_text(scene, Some(&hash), text).unwrap();
+        }
+
+        let mut state = AppState::new(app, default_bindings());
+        state.workspace = Workspace::Outline;
+        state.selected_scenes = [last, first].into_iter().collect();
+        state.menu = Some(MenuState {
+            top: OUTLINE_MENU_INDEX,
+            selected: 0,
+        });
+        let command = command_by_id("document.open-selected-continuous").unwrap();
+        assert_eq!(state.command_disabled_reason(command), None);
+        assert!(
+            state
+                .menu_commands()
+                .iter()
+                .any(|entry| entry.id == "document.open-selected-continuous")
+        );
+
+        state
+            .dispatch_registered_command_id_with_args(command.id, None)
+            .unwrap();
+        let pane_id = state.focused_pane_id();
+        let pane = state.pane_states.get(pane_id).unwrap();
+        let continuous = pane.continuous_edit.as_ref().unwrap();
+        assert_eq!(continuous.root, None);
+        assert_eq!(
+            continuous
+                .sources
+                .iter()
+                .map(|source| source.key.clone())
+                .collect::<Vec<_>>(),
+            vec![format!("scene:{first}"), format!("scene:{last}")]
+        );
+        assert_eq!(pane.title, "Selected Scenes (2)");
+        assert!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{middle}"))
+                .is_none()
+        );
+
+        state.insert_text_at_cursor("Edited: ").unwrap();
+        state.save_all_dirty_buffers().unwrap();
+        assert_eq!(
+            state.app.load_scene_text(first).unwrap().0,
+            "Edited: First text"
+        );
+        assert_eq!(state.app.load_scene_text(last).unwrap().0, "Last text");
     }
 
     #[test]
@@ -129889,7 +130010,7 @@ reason = "Resolve the selected Character's primary plotline"
         pane.source_key = second.into();
         pane.cursor = (0, 9);
         pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
-            root: story_core::NodeId(uuid::Uuid::new_v4()),
+            root: Some(story_core::NodeId(uuid::Uuid::new_v4())),
             selection_anchor: None,
             find_matches: Vec::new(),
             find_index: 0,
@@ -130076,7 +130197,7 @@ reason = "Resolve the selected Character's primary plotline"
             pane.source_key = keys[cursor_source].into();
             pane.cursor = cursor;
             pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
-                root: story_core::NodeId(uuid::Uuid::new_v4()),
+                root: Some(story_core::NodeId(uuid::Uuid::new_v4())),
                 find_matches: Vec::new(),
                 find_index: 0,
                 sources: keys
@@ -130112,7 +130233,7 @@ reason = "Resolve the selected Character's primary plotline"
         pane.source_key = source.into();
         pane.cursor = (99_999, 0);
         pane.continuous_edit = Some(pane_registry::ContinuousEditPane {
-            root: story_core::NodeId(uuid::Uuid::new_v4()),
+            root: Some(story_core::NodeId(uuid::Uuid::new_v4())),
             sources: vec![pane_registry::ContinuousEditSource {
                 key: source.into(),
                 title: "Long chapter".into(),

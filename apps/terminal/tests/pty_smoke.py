@@ -378,6 +378,7 @@ def main():
     insert_edit_actions = modes == ["insert-edit-actions"]
     outline_enter = modes == ["outline-enter"]
     continuous_find = modes == ["continuous-find"]
+    selected_scenes_continuous = modes == ["selected-scenes-continuous"]
     special_character = modes == ["special-character"]
     named_layouts = modes == ["named-layouts"]
     split_navigation = modes in (
@@ -14107,6 +14108,53 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit after continuous Find")
             print("Continuous Find passed: the production Find workflow searches Chapter-owned prose and descendant Scene prose in one ordered view.")
+            return
+
+        if selected_scenes_continuous:
+            if not wait_for_screen_fragments((b"Guided Tour", b"Quick Start"), timeout=10.0):
+                raise AssertionError("the first-run welcome screen did not become ready")
+            os.write(master, b"\x1b")
+            read_for(0.25)
+            choose_pane_view(1, "Outline")
+            if not wait_for_workspace_title("Outline", timeout=4.0):
+                raise AssertionError("the Outline did not open")
+            if not move_outline_selection_to_title("First Scene"):
+                raise AssertionError("the first selected Scene was not visible")
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"1 selected scene(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not select the first Scene")
+            os.write(master, b"\x1b[B")
+            read_for(0.2)
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected scene(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not add the second Scene")
+            menu_start = open_named_menu("Outline")
+            select_visible_menu_item("Open Selected Scenes as Continuous View")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Selected Scenes (2)", b"First source paragraph.", b"Second source paragraph."),
+                menu_start,
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the selected Scene view did not render both source documents; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"Edited ")
+            read_for(0.3)
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved",), menu_start, timeout=4.0):
+                raise AssertionError("the continuous selected-scene edit did not save")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 6.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit after selected-scene editing")
+            print("Selected Scenes continuous editing passed through Ctrl+Space, the Outline menu, and persisted to the original source document.")
             return
 
         if outline_enter:
