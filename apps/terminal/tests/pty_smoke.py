@@ -266,6 +266,7 @@ def main():
     clipboard_tmux_only = modes == ["clipboard-tmux-only"]
     plugin_run = modes == ["plugin-run"]
     plugin_failure = modes == ["plugin-failure"]
+    plugin_missing_runtime = modes == ["plugin-missing-runtime"]
     plugin_insert = modes == ["plugin-insert"]
     create_nonfiction = modes == ["create-nonfiction"]
     locked_project = modes == ["locked-project"]
@@ -1899,6 +1900,46 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             print("PTY plugin run passed: menu/palette/shortcut dispatch, terminal restoration, grant revocation and clean quit.")
+            return
+        if plugin_missing_runtime:
+            dismiss_startup_welcome_if_present()
+            show_outline_tree_presentation()
+            if not move_outline_selection_until(lambda row: "Opening" in row, "down"):
+                raise AssertionError("missing-runtime plugin test scene was not selectable")
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=4.0):
+                raise AssertionError("missing-runtime plugin test scene did not open")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Unavailable Runtime")
+            launch_start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Plugin command failed safely", b"No such file or directory"),
+                start=launch_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "missing plugin runtime was not reported safely; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            after_failure_edit = len(output)
+            os.write(master, b"M")
+            if not wait_for_normalized_fragments((b"M",), start=after_failure_edit, timeout=3.0):
+                raise AssertionError(
+                    "editor did not accept input after missing plugin runtime; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not request_saved_quit():
+                raise AssertionError("WIDE did not save and quit after the missing runtime")
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("WIDE did not exit cleanly after the missing runtime failure")
+            print("PTY missing plugin runtime passed: actionable failure, editor recovery, save and quit.")
             return
         if plugin_failure:
             dismiss_startup_welcome_if_present()

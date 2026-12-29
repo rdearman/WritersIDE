@@ -12079,8 +12079,11 @@ production PTYs
 `production_pty_restores_editing_after_external_plugin_failures` passed 1/1
 (30.50 s), covering timeout with concurrent editing, Escape cancellation,
 malformed output, process failure and interactive-terminal crash followed by
-editing/save/reopen. `cargo fmt --all -- --check`, `cargo check --locked -p
+editing/save/reopen. A further production Linux PTY,
+`production_pty_missing_plugin_runtime_returns_to_editor`, passed 1/1
+(7.45 s), reporting an absent executable interpreter, accepting an edit, and
+saving/reopening exact text. `cargo fmt --all -- --check`, `cargo check --locked -p
 writers-ide-terminal`, and strict Clippy for `story-plugin-host` and
 `writers-ide-terminal` passed. This is focused evidence only, not T4 or human
-acceptance. Missing-runtime behavior and enforced OS sandbox isolation remain
+acceptance. Windows/macOS behavior and enforced OS sandbox isolation remain
 unverified.

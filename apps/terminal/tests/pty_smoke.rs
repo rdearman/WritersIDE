@@ -777,6 +777,91 @@ terminal_access = true
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_missing_plugin_runtime_returns_to_editor() {
+    let _guard = lock_pty_test();
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use story_plugin_host::{PermissionRequest, PluginHost};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    let project = root.path().join("Missing Plugin Runtime Project");
+    let mut app = story_app::WriterApp::create_project(&project, "Missing Plugin Runtime").unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The gate was open.")
+        .unwrap();
+    drop(app);
+    fs::create_dir_all(&home).unwrap();
+
+    let plugin_root = project.join(".writers-ide/plugins/example-unavailable");
+    fs::create_dir_all(&plugin_root).unwrap();
+    fs::write(
+        plugin_root.join("plugin.toml"),
+        r#"[plugin]
+id = "example.unavailable"
+name = "Unavailable Runtime Example"
+version = "1.0.0"
+api_version = 1
+runtime = "executable"
+entrypoint = "run-plugin"
+
+[[commands]]
+id = "unavailable"
+label = "Unavailable Runtime"
+contexts = ["manuscript"]
+"#,
+    )
+    .unwrap();
+    let entrypoint = plugin_root.join("run-plugin");
+    fs::write(
+        &entrypoint,
+        "#!/wide-test-runtime-that-does-not-exist\nexit 0\n",
+    )
+    .unwrap();
+    fs::set_permissions(&entrypoint, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut host = PluginHost::open(
+        vec![project.join(".writers-ide/plugins")],
+        home.join("config/writers-ide/plugins.toml"),
+        home.join("data/writers-ide/plugin-data"),
+    )
+    .unwrap();
+    host.review_permissions(
+        "example.unavailable",
+        &BTreeSet::<PermissionRequest>::new(),
+        true,
+    )
+    .unwrap();
+    drop(host);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("plugin-missing-runtime")
+        .output()
+        .expect("run missing plugin runtime through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "missing plugin runtime PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = story_app::WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "MThe gate was open.",
+        "editing after a missing plugin runtime must persist normally"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_character_authoring_workflow_is_discoverable_and_persistent() {
     let _guard = lock_pty_test();
     use std::process::Command;
