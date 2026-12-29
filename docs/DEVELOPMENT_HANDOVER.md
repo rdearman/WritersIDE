@@ -12077,8 +12077,9 @@ production PTYs
 `production_pty_runs_external_plugin_and_restores_authoring_terminal` passed
 1/1 (12.72 s), and
 `production_pty_restores_editing_after_external_plugin_failures` passed 1/1
-(30.50 s), covering timeout with concurrent editing, Escape cancellation,
-malformed output, process failure and interactive-terminal crash followed by
+(35.26 s), covering timeout with concurrent editing, Escape cancellation,
+malformed output, process failure, interactive-terminal crash and a successful
+non-Python executable invoked from the Plugins menu, followed by
 editing/save/reopen. A further production Linux PTY,
 `production_pty_missing_plugin_runtime_returns_to_editor`, passed 1/1
 (7.45 s), reporting an absent executable interpreter, accepting an edit, and

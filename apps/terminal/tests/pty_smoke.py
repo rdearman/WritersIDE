@@ -1950,6 +1950,19 @@ def main():
             if not wait_for_workspace_title("Editor", timeout=4.0):
                 raise AssertionError("plugin failure test scene did not open")
             open_global_menu_category("Plugins")
+            select_visible_menu_item("Exec Protocol")
+            executable_start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Executable plugin protocol reached WIDE",),
+                start=executable_start,
+                timeout=4.0,
+            ):
+                raise AssertionError(
+                    "the non-Python executable did not complete through the Plugins menu; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Plugins")
             select_visible_menu_item("Crash Plugin")
             after_crash_launch = len(output)
             os.write(master, b"\r")

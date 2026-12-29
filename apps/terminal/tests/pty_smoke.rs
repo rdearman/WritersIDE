@@ -683,6 +683,7 @@ fn production_pty_restores_editing_after_external_plugin_failures() {
     let _guard = lock_pty_test();
     use std::collections::BTreeSet;
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
     use story_plugin_host::{PermissionRequest, PluginHost};
 
@@ -742,6 +743,32 @@ terminal_access = true
         "import json, os, sys, time\nrequest = json.loads(sys.stdin.readline())\nif request['command_id'] == 'crash':\n    raise SystemExit(23)\nif request['command_id'] == 'terminal-crash':\n    with open('/dev/tty', 'w', encoding='utf-8') as terminal:\n        terminal.write('PLUGIN-TERMINAL-ABOUT-TO-CRASH\\n')\n        terminal.flush()\n    raise SystemExit(29)\nif request['command_id'] in ('timeout', 'cancel'):\n    time.sleep(30)\nsys.stdout.write('not protocol json\\n')\n",
     )
     .unwrap();
+    let executable_root = project.join(".writers-ide/plugins/example-executable");
+    fs::create_dir_all(&executable_root).unwrap();
+    fs::write(
+        executable_root.join("plugin.toml"),
+        r#"[plugin]
+id = "example.executable"
+name = "Exec Plugin"
+version = "1.0.0"
+api_version = 1
+runtime = "executable"
+entrypoint = "run-plugin"
+
+[[commands]]
+id = "protocol"
+label = "Exec Protocol"
+contexts = ["manuscript"]
+"#,
+    )
+    .unwrap();
+    let executable_entrypoint = executable_root.join("run-plugin");
+    fs::write(
+        &executable_entrypoint,
+        "#!/bin/sh\nIFS= read -r request\nprintf '%s\\n' '{\"api_version\":1,\"status\":\"ok\",\"message\":\"Executable plugin protocol reached WIDE\"}'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&executable_entrypoint, fs::Permissions::from_mode(0o755)).unwrap();
     let mut host = PluginHost::open(
         vec![project.join(".writers-ide/plugins")],
         home.join("config/writers-ide/plugins.toml"),
@@ -750,6 +777,12 @@ terminal_access = true
     .unwrap();
     host.review_permissions("example.crash", &BTreeSet::<PermissionRequest>::new(), true)
         .unwrap();
+    host.review_permissions(
+        "example.executable",
+        &BTreeSet::<PermissionRequest>::new(),
+        true,
+    )
+    .unwrap();
     drop(host);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
