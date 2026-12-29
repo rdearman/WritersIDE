@@ -46,7 +46,7 @@ outstanding behavior.
 | B27 | Interactive grammar | Substantially implemented | Weirpack/profile management, vocabulary and performance qualification | Harper/provider/rule tests and grammar PTY | Human acceptance pending |
 | B28 | Thesaurus | Substantially implemented | Complete retained workflow and terminal-host acceptance | Focused production PTYs | Human acceptance pending |
 | B29 | Multilingual proofreading | Not implemented | Add language-aware grammar providers and full review routing | Existing language-tag/readability tests are not proof of grammar support | No acceptance |
-| B30 | Continuous multi-document editing | Partially implemented | Shared-buffer recovery/proofreading and complete selection workflow | Focused units and PTYs; latest #88 records next-match gap | Human acceptance pending |
+| B30 | Continuous multi-document editing | Partially implemented | Shared-buffer recovery/proofreading and complete selection workflow across all supported source types | Unit test routes Alt+N through the full app handler; production PTY checks Alt+N across Chapter/Scene sources and F3 wrap after closing Find | Human acceptance pending |
 | B31 | Document split and merge | Substantially implemented | Complete selected-text split/merge workflow and interoperability | Focused production PTYs | Human acceptance pending |
 | B32 | Advanced restructuring | Partially implemented | Complete remaining approved group/ungroup and structural operations | Existing structural tests cover subsets | Human acceptance pending |
 | B33 | Subtree promotion/demotion and type conversion | Substantially implemented | Complete integrated Undo/Redo and all valid/invalid transformations | Storage and production PTYs | Mandatory human acceptance pending |

@@ -77205,6 +77205,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         handle_window_prefix_key(s, k)?;
         return Ok(false);
     }
+    // Find is a modal overlay on the active manuscript pane. Route its
+    // navigation and field-control keys before other workspace/dialog
+    // handlers so shortcuts such as Alt+N and F3 cannot be consumed by the
+    // global Navigate menu or an inactive underlying activity.
+    if s.find_panel.is_some() && is_find_panel_control_key(k) {
+        handle_find_panel_key(s, k)?;
+        return Ok(false);
+    }
     if s.unicode_paste_review.is_some() {
         diagnostics::handler("modal", "handle_unicode_paste_review_key");
         s.handle_unicode_paste_review_key(k);
@@ -78432,10 +78440,6 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 duplicates.len()
             )
         };
-        return Ok(false);
-    }
-    if s.find_panel.is_some() && is_find_panel_control_key(k) {
-        handle_find_panel_key(s, k)?;
         return Ok(false);
     }
     // The multiline synopsis/metadata editor is an active text field with its
@@ -112351,7 +112355,7 @@ reason = "Resolve the selected Character's primary plotline"
         );
         assert_eq!(state.selected_text().as_deref(), Some("signal"));
 
-        handle_find_panel_key(
+        handle(
             &mut state,
             KeyEvent::new(KeyCode::Char('n'), KeyModifiers::ALT),
         )

@@ -14086,17 +14086,59 @@ def main():
             type_text_and_wait_for_field("signal", "Find: ", search_start)
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"2 match(es) in continuous manuscript", b"A signal before the scene."),
+                (b"Continuous match", b"The signal sounds again."),
                 search_start,
                 timeout=4.0,
             ):
                 raise AssertionError(
-                    "Find omitted the Chapter-owned prose or did not select its first match; screen: "
+                    "Find omitted the Chapter-owned prose or did not select a continuous match; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            initial_screen = terminal_snapshot(output, screen_rows, screen_columns)
+            starts_at_scene = any(
+                "> The signal" in row and "sounds again." in row for row in initial_screen
+            )
+            starts_at_chapter = any(
+                "> A signal" in row and "before the scene." in row for row in initial_screen
+            )
+            if not (starts_at_scene or starts_at_chapter):
+                raise AssertionError(
+                    "continuous Find did not identify its current match before navigation; screen: "
+                    + repr(initial_screen)
+                )
+            os.write(master, b"\x1bn")  # Alt+N: navigate while the Find panel owns input.
+            expected_after_alt_n = (
+                (b"Continuous match 1/2", b"Chapter prose")
+                if starts_at_scene
+                else (b"Continuous match 2/2", b"The signal sounds again.")
+            )
+            if not wait_for_screen_fragments(
+                expected_after_alt_n,
+                search_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Find-panel Alt+N did not navigate to the descendant Scene; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments((b"Find panel closed",), search_start, timeout=3.0):
                 raise AssertionError("Find did not close after selecting the first continuous match")
+            os.write(master, b"\x1b[13~")  # F3: continue navigating after closing Find.
+            expected_after_f3 = (
+                (b"Continuous match 2/2", b"The signal sounds again.")
+                if starts_at_scene
+                else (b"Continuous match 1/2", b"Chapter prose")
+            )
+            if not wait_for_screen_fragments(
+                expected_after_f3,
+                search_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "F3 did not wrap to the first continuous match after closing Find; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved",), search_start, timeout=4.0):
                 raise AssertionError("the continuous search workflow did not save cleanly")

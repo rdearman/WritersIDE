@@ -1,6 +1,24 @@
 # Version 1.0 development handover — 29 December 2026
 
-## Current checkpoint — B23 saved-report management
+## Current checkpoint — B30 production Find navigation
+
+Continuous Find keyboard navigation now has focused app-handler and
+production Linux PTY coverage. The PTY searches Chapter-owned prose and a
+descendant Scene, uses Alt+N while Find is open, then F3 after closing it.
+Live incremental search may leave either hit selected when Enter is pressed,
+so the test starts from the actual visible hit and verifies movement to the
+other source. Production PTY passed 1/1 (5.31 s). The Find panel's control keys
+are routed before underlying workspace handlers. Human acceptance remains
+open; no T4 was run.
+
+The earlier test's fixed first-result assumption caused its apparent failure;
+the author-facing navigation path now passes. Remaining B30 work includes
+cross-document selection/edit workflows, recovery, proofreading and sustained
+use across source types. Next proceed to B39/B54 and other incomplete
+requirements; candidate evaluations are recorded in
+`OPEN_SOURCE_INTEGRATION_REGISTER.md`.
+
+## Previous checkpoint — B23 saved-report management
 
 The Saved Reports UI now edits/renames existing definitions and deletes them
 only after a confirmation key; Escape cancels deletion. The app service keeps
@@ -33,10 +51,8 @@ The single row-per-ID matrix is
 [`V1_COMPLETION_MATRIX.md`](V1_COMPLETION_MATRIX.md). Its B01–B20 titles are
 provisional because the original numbered catalogue is not present as one
 canonical file in this checkout; detailed mappings must be corrected from the
-approved source before release, with no scope reduction. The B23 row now
-records the current saved-report management increment. Next work should
-continue through B30/B39/B54 and other incomplete requirements, checking the
-matrix and owner issues as each workstream starts.
+approved source before release, with no scope reduction. The B23 row records
+saved-report management; B30 navigation is the current checkpoint above.
 
 ## UAT 217 packaging gate follow-up — 29 December 2026
 
@@ -146,10 +162,10 @@ passed 1/1 (8.89 s). `cargo clippy --offline -p writers-ide-terminal
 --all-targets -- -D warnings` and `cargo fmt --check` pass. This closes only
 the direct-container-prose Find gap; complete B30 search/replacement,
 proofreading, selected-collection editing, recovery, large-manuscript sustained
-use and human acceptance remain open. The first PTY attempt to exercise
-next-match keyboard routing did not advance reliably in the harness; Alt+N is
-verified in the focused state test, and further production input-route
-verification remains required.
+use and human acceptance remain open. The earlier PTY assertion assumed the
+initial hit would always be the first match. Live incremental search means
+Enter can advance, so the corrected PTY verifies navigation relative to the
+visible current hit instead.
 
 ## B30 selected structural subtrees — 29 December 2026
 
