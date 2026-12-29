@@ -68585,6 +68585,8 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                     || trimmed.starts_with("Parallel character events")
                     || trimmed.starts_with("Character event lane ·")
                     || (current == "Timeline"
+                        && trimmed.starts_with("Character timeline scene ·"))
+                    || (current == "Timeline"
                         && (trimmed.starts_with("Event ·")
                             || trimmed.starts_with("Interval ·")
                             || trimmed.starts_with("No linked manuscript scene")))
@@ -69986,6 +69988,13 @@ fn analytics_result_scene_id(
             .ok_or("continuity Scene result is missing its stable identity")?;
         return Ok(Some(SceneId(uuid::Uuid::parse_str(id)?)));
     }
+    if let Some(rest) = row.strip_prefix("Character timeline scene ·") {
+        let id = rest
+            .split_once('·')
+            .map(|(id, _)| id.trim())
+            .ok_or("character Timeline Scene result is missing its stable identity")?;
+        return Ok(Some(SceneId(uuid::Uuid::parse_str(id)?)));
+    }
     let title = if let Some(title) = row.strip_prefix("Heatmap ·") {
         title
             .split_once('│')
@@ -70544,7 +70553,7 @@ fn analytics_parallel_character_event_rows(
         return Vec::new();
     }
 
-    let mut event_scenes = BTreeMap::<String, Vec<String>>::new();
+    let mut event_scenes = BTreeMap::<String, Vec<(SceneId, String)>>::new();
     match app.list_scenes(false) {
         Ok(scenes) => {
             for record in scenes {
@@ -70554,7 +70563,7 @@ fn analytics_parallel_character_event_rows(
                             event_scenes
                                 .entry(event.to_string())
                                 .or_default()
-                                .push(record.scene.title.clone());
+                                .push((record.scene.id, record.scene.title.clone()));
                         }
                     }
                     Err(error) => {
@@ -70571,9 +70580,16 @@ fn analytics_parallel_character_event_rows(
         .iter()
         .map(|(id, name)| (id.as_str(), name.as_str()))
         .collect::<BTreeMap<_, _>>();
-    let mut lanes =
-        BTreeMap::<String, (String, Vec<(String, String, String, i64, Vec<String>)>)>::new();
-    let mut unassigned = Vec::<((String, String, String, i64), Vec<String>)>::new();
+    type CharacterEventRow = (
+        story_core::EventId,
+        String,
+        String,
+        String,
+        i64,
+        Vec<(SceneId, String)>,
+    );
+    let mut lanes = BTreeMap::<String, (String, Vec<CharacterEventRow>)>::new();
+    let mut unassigned = Vec::<CharacterEventRow>::new();
     for event in events {
         let interval = match app.story_event_interval(event.id) {
             Ok(interval) => interval,
@@ -70581,15 +70597,18 @@ fn analytics_parallel_character_event_rows(
                 return vec![format!("Parallel character events unavailable: {error}")];
             }
         };
-        let scenes = event_scenes
+        let mut scenes = event_scenes
             .remove(&event.id.to_string())
             .unwrap_or_default();
+        scenes.sort_by_key(|(id, _)| *id);
+        scenes.dedup_by_key(|(id, _)| *id);
         let start_order = interval
             .start
             .lower
             .or(interval.start.nominal)
             .unwrap_or(i64::MAX);
         let event_row = (
+            event.id,
             event.title.clone(),
             event.source_time.clone(),
             format!(
@@ -70616,7 +70635,14 @@ fn analytics_parallel_character_event_rows(
             }
         };
         if participants.is_empty() {
-            unassigned.push((event_row, scenes));
+            unassigned.push((
+                event_row.0,
+                event_row.1,
+                event_row.2,
+                event_row.3,
+                event_row.4,
+                scenes,
+            ));
             continue;
         }
         for participant in participants {
@@ -70630,10 +70656,11 @@ fn analytics_parallel_character_event_rows(
                 .or_insert_with(|| (name.to_owned(), Vec::new()))
                 .1
                 .push((
-                    event_row.0.clone(),
-                    format!("{} · {}", participant.role.as_str(), event_row.1),
-                    event_row.2.clone(),
-                    event_row.3,
+                    event_row.0,
+                    event_row.1.clone(),
+                    format!("{} · {}", participant.role.as_str(), event_row.2),
+                    event_row.3.clone(),
+                    event_row.4,
                     scenes.clone(),
                 ));
         }
@@ -70646,39 +70673,38 @@ fn analytics_parallel_character_event_rows(
         "Event lanes use story-time order; linked manuscript scenes retain manuscript order".into(),
     );
     for (name, lane) in lanes.values_mut() {
-        lane.sort_by(|left, right| left.3.cmp(&right.3).then_with(|| left.0.cmp(&right.0)));
+        lane.sort_by(|left, right| left.4.cmp(&right.4).then_with(|| left.0.cmp(&right.0)));
         rows.push(format!(
             "Character event lane · {name} · {} event associations",
             lane.len()
         ));
-        for (title, role_source, interval, _, scenes) in lane.iter() {
-            rows.push(format!("  Event · {title} · {role_source}"));
+        for (id, title, role_source, interval, _, scenes) in lane.iter() {
+            rows.push(format!("  Event · {id} · {title} · {role_source}"));
             rows.push(format!("    Interval · {interval}"));
             if scenes.is_empty() {
                 rows.push("    No linked manuscript scene".into());
             } else {
-                rows.extend(scenes.iter().map(|scene| format!("    Scene · {scene}")));
+                rows.extend(scenes.iter().map(|(scene_id, scene)| {
+                    format!("    Character timeline scene · {scene_id} · {scene}")
+                }));
             }
         }
     }
     if !unassigned.is_empty() {
-        unassigned.sort_by(|left, right| {
-            left.0
-                .3
-                .cmp(&right.0.3)
-                .then_with(|| left.0.0.cmp(&right.0.0))
-        });
+        unassigned.sort_by(|left, right| left.4.cmp(&right.4).then_with(|| left.0.cmp(&right.0)));
         rows.push(format!(
             "Unassigned character events · {}",
             unassigned.len()
         ));
-        for ((title, source, interval, _), scenes) in unassigned {
-            rows.push(format!("  Event · {title} · {source}"));
+        for (id, title, source, interval, _, scenes) in unassigned {
+            rows.push(format!("  Event · {id} · {title} · {source}"));
             rows.push(format!("    Interval · {interval}"));
             if scenes.is_empty() {
                 rows.push("    No linked manuscript scene".into());
             } else {
-                rows.extend(scenes.iter().map(|scene| format!("    Scene · {scene}")));
+                rows.extend(scenes.iter().map(|(scene_id, scene)| {
+                    format!("    Character timeline scene · {scene_id} · {scene}")
+                }));
             }
         }
     }
@@ -123720,6 +123746,7 @@ reason = "Resolve the selected Character's primary plotline"
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let linked_scene = app.create_scene(chapter, "The council", 0).unwrap();
+        let duplicate_title_scene = app.create_scene(chapter, "The council", 1).unwrap();
         let mara = app.create_character("Mara").unwrap();
         let lee = app.create_character("Lee").unwrap();
         let earlier = StoryEvent {
@@ -123772,6 +123799,8 @@ reason = "Resolve the selected Character's primary plotline"
         )
         .unwrap();
         app.link_event(linked_scene, later.id, "depicts").unwrap();
+        app.link_event(duplicate_title_scene, later.id, "depicts")
+            .unwrap();
         let characters = vec![
             (mara.to_string(), "Mara".to_owned()),
             (lee.to_string(), "Lee".to_owned()),
@@ -123784,11 +123813,21 @@ reason = "Resolve the selected Character's primary plotline"
             .unwrap();
         let signal = rows
             .iter()
-            .position(|row| row == "  Event · The signal · witness · before dawn")
+            .position(|row| {
+                row == &format!(
+                    "  Event · {} · The signal · witness · before dawn",
+                    earlier.id
+                )
+            })
             .unwrap();
         let council = rows
             .iter()
-            .position(|row| row == "  Event · The council · participant · morning")
+            .position(|row| {
+                row == &format!(
+                    "  Event · {} · The council · participant · morning",
+                    later.id
+                )
+            })
             .unwrap();
         assert!(mara_lane < signal && signal < council, "{rows:#?}");
         assert!(
@@ -123802,14 +123841,31 @@ reason = "Resolve the selected Character's primary plotline"
             rows.iter()
                 .any(|row| row == "Unassigned character events · 1")
         );
-        assert!(
-            rows.iter()
-                .any(|row| row == "  Event · The distant fire · time unknown")
-        );
-        assert!(rows.iter().any(|row| row == "    Scene · The council"));
+        assert!(rows.iter().any(|row| row
+            == &format!(
+                "  Event · {} · The distant fire · time unknown",
+                unlinked.id
+            )));
+        let linked_row = format!("    Character timeline scene · {linked_scene} · The council");
+        let duplicate_row =
+            format!("    Character timeline scene · {duplicate_title_scene} · The council");
+        assert!(rows.iter().any(|row| row == &linked_row));
+        assert!(rows.iter().any(|row| row == &duplicate_row));
         assert_eq!(
-            analytics_result_scene_id(&app, "    Scene · The council").unwrap(),
+            analytics_result_scene_id(&app, &linked_row).unwrap(),
             Some(linked_scene)
+        );
+        assert_eq!(
+            analytics_result_scene_id(&app, &duplicate_row).unwrap(),
+            Some(duplicate_title_scene)
+        );
+        let council_event_row = format!(
+            "  Event · {} · The council · participant · morning",
+            later.id
+        );
+        assert_eq!(
+            analytics_result_event_id(&app, &council_event_row).unwrap(),
+            Some(later.id)
         );
         assert_eq!(
             analytics_sections(&rows)
@@ -123826,17 +123882,15 @@ reason = "Resolve the selected Character's primary plotline"
             .into_iter()
             .find(|subsection| subsection.title == "Timeline")
             .expect("character events have a navigable Timeline report");
+        assert!(timeline.rows.iter().any(|row| row
+            == &format!(
+                "  Event · {} · The signal · witness · before dawn",
+                earlier.id
+            )));
         assert!(
-            timeline
-                .rows
-                .iter()
-                .any(|row| row == "  Event · The signal · witness · before dawn")
-        );
-        assert!(
-            timeline
-                .rows
-                .iter()
-                .any(|row| row == "    Scene · The council")
+            timeline.rows.iter().any(|row| row == &linked_row),
+            "parallel event Timeline subsection omitted its stable scene row: {:#?}",
+            timeline.rows
         );
     }
 

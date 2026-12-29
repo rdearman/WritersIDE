@@ -5846,7 +5846,7 @@ fn production_pty_analysis_shows_parallel_character_events_and_drilldown() {
     let mut app = WriterApp::create_project(&project, "Parallel Character Events").unwrap();
     let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
     let linked_scene = app.create_scene(chapter, "The council", 0).unwrap();
-    app.create_scene(chapter, "Another scene", 1).unwrap();
+    let duplicate_title_scene = app.create_scene(chapter, "The council", 1).unwrap();
     app.create_scene(chapter, "A third scene", 2).unwrap();
     let mara = app.create_character("Mara").unwrap();
     let signal = StoryEvent {
@@ -5884,6 +5884,8 @@ fn production_pty_analysis_shows_parallel_character_events_and_drilldown() {
     )
     .unwrap();
     app.link_event(linked_scene, council.id, "depicts").unwrap();
+    app.link_event(duplicate_title_scene, council.id, "depicts")
+        .unwrap();
     drop(app);
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
@@ -5893,6 +5895,9 @@ fn production_pty_analysis_shows_parallel_character_events_and_drilldown() {
         .arg(&project)
         .arg(root.path().join("isolated-home"))
         .arg("analysis-character-events")
+        .arg(linked_scene.to_string())
+        .arg(signal.id.to_string())
+        .arg(council.id.to_string())
         .output()
         .expect("open parallel character events through the production Analysis menu");
     assert!(

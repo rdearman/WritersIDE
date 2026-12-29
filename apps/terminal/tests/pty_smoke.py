@@ -515,7 +515,10 @@ def main():
     analytics_research_coverage = modes == ["analysis-research-coverage"]
     analytics_metadata_completeness = modes == ["analysis-metadata-completeness"]
     analytics_challenge_hall = modes == ["analysis-challenge-hall"]
-    analytics_character_events = modes == ["analysis-character-events"]
+    analytics_character_events = bool(modes and modes[0] == "analysis-character-events")
+    analytics_character_scene_id = modes[1] if analytics_character_events and len(modes) > 1 else ""
+    analytics_character_signal_id = modes[2] if analytics_character_events and len(modes) > 2 else ""
+    analytics_character_event_id = modes[3] if analytics_character_events and len(modes) > 3 else ""
     analytics_continuity = modes == ["analysis-continuity"]
     analytics_scene_purpose = bool(modes and modes[0] == "analysis-scene-purpose")
     analytics_scene_purpose_svg = modes == ["analysis-scene-purpose-svg"]
@@ -4503,10 +4506,10 @@ def main():
                     marker.encode("utf-8")
                     for marker in (
                         "Character event lane · Mara",
-                        "Event · The signal · witness · before dawn",
+                        f"Event · {analytics_character_signal_id} · The signal · witness · before dawn",
                         "No linked manuscript scene",
-                        "Event · The council · participant · morning",
-                        "Scene · The council",
+                        f"Event · {analytics_character_event_id} · The council · participant · morning",
+                        f"Character timeline scene · {analytics_character_scene_id} · The council",
                     )
                 )
                 if not wait_for_screen_fragments(event_markers, menu_start, timeout=3.0):
@@ -4514,7 +4517,9 @@ def main():
                         "parallel character event lane omitted independent or scene-linked events; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
-                focus_analysis_result("Scene · The council")
+                focus_analysis_result(
+                    f"Character timeline scene · {analytics_character_scene_id} · The council"
+                )
                 os.write(master, b"\r")
                 if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
                     (b"Opened The council from its Analysis result",), menu_start, timeout=3.0

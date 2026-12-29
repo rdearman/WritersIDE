@@ -1,5 +1,22 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — stable character-event Timeline navigation (B24/B25)
+
+Parallel character-event Analysis rows used event and scene titles as their
+navigation keys. Duplicate titles could resolve ambiguously or select the
+wrong manuscript scene. The report now includes stable Event and Scene IDs in
+its event and linked-scene result rows, while retaining chronological ordering,
+overlapping lanes, event-only entries and manuscript order. Linked scene rows
+remain in the Character Timeline subsection and use the existing stable Scene
+drill-down route. Regression fixtures include two linked Scenes named “The
+council”. Verification: terminal unit
+`analytics_parallel_character_events_keeps_event_only_rows_and_shared_lanes`
+passed 1/1 and production PTY
+`production_pty_analysis_shows_parallel_character_events_and_drilldown`
+passed 1/1 (8.82 s), selecting one exact Scene identity from the duplicate
+titles. No T4, UAT package or human acceptance is claimed. Next: continue the
+remaining metadata and continuous-edit requirements in the completion matrix.
+
 ## Current increment — categorical Character grouping (B09/B12)
 
 The Characters workspace's existing Group Characters By dialogue previously
