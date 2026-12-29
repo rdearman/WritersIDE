@@ -3429,6 +3429,26 @@ reason = "Insert author-approved generated text"
             .is_ok()
         );
 
+        let mut stale_revision = proposal.clone();
+        if let PluginProposal::DuplicateOutlineSelection {
+            expected_project_revision,
+            ..
+        } = &mut stale_revision
+        {
+            *expected_project_revision = "revision-2".into();
+        }
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(stale_revision),
+            )
+            .is_err()
+        );
+
         let mut wrong_target = proposal.clone();
         if let PluginProposal::MoveOutlineSelection { item_id, .. } = &mut wrong_target {
             *item_id = "chapter:00000000-0000-0000-0000-000000000002".into();
