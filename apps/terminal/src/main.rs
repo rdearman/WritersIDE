@@ -67570,6 +67570,12 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             || row_start.starts_with("Characters without recorded conflict")
         {
             "Conflict Analysis"
+        } else if row_start.starts_with("Continuity")
+            || row_start.starts_with("Event order ·")
+            || row_start.starts_with("Location rule ·")
+            || row_start.starts_with("Character chronology ·")
+        {
+            "Continuity"
         } else if row_start.starts_with("Character")
             || row_start.starts_with("Parallel character events")
             || row_start.starts_with("Character event lane ·")
@@ -67605,11 +67611,6 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             "Plots and subplots"
         } else if row_start.starts_with("Chronology") {
             "Chronology"
-        } else if row_start.starts_with("Continuity")
-            || row_start.starts_with("Event order ·")
-            || row_start.starts_with("Location rule ·")
-        {
-            "Continuity"
         } else if row_start.starts_with("Manuscript heading hierarchy")
             || row_start.starts_with("Heading level ·")
             || row_start.starts_with("Heading ·")
@@ -67776,7 +67777,18 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             }
             "Continuity" if trimmed.starts_with("Location rule ·") => "Location incompatibilities",
             "Continuity" if trimmed.starts_with("Continuity scene ·") => {
-                "Location incompatibilities"
+                let row_index = rows.iter().position(|row| row == trimmed).unwrap_or(0);
+                match rows[..row_index].iter().rev().find(|row| {
+                    row.starts_with("Character chronology ·") || row.starts_with("Location rule ·")
+                }) {
+                    Some(row) if row.starts_with("Character chronology ·") => {
+                        "Character interval overlaps"
+                    }
+                    _ => "Location incompatibilities",
+                }
+            }
+            "Continuity" if trimmed.starts_with("Character chronology ·") => {
+                "Character interval overlaps"
             }
             "Continuity"
                 if trimmed.starts_with("Event order ·")
@@ -74134,13 +74146,24 @@ fn analytics_continuity_rows(state: &AppState) -> Vec<String> {
         Ok(scenes) => scenes,
         Err(error) => return vec![format!("Continuity unavailable · {error}")],
     };
+    let character_names = match state.app.list_characters() {
+        Ok(characters) => characters
+            .into_iter()
+            .map(|character| (character.id.to_string(), character.name))
+            .collect::<BTreeMap<_, _>>(),
+        Err(error) => return vec![format!("Continuity unavailable · {error}")],
+    };
+    let chronology_findings = match state.app.analytics_dataset() {
+        Ok(dataset) => story_analysis::character_chronology_findings(&dataset),
+        Err(error) => return vec![format!("Continuity unavailable · {error}")],
+    };
     let scene_titles = scenes
         .iter()
         .map(|record| (record.scene.id.to_string(), record.scene.title.as_str()))
         .collect::<BTreeMap<_, _>>();
-    if dependencies.is_empty() && location_findings.is_empty() {
+    if dependencies.is_empty() && location_findings.is_empty() && chronology_findings.is_empty() {
         return vec![
-            "Continuity · no recorded event dependencies or location-rule findings".into(),
+            "Continuity · no recorded event dependencies, character overlaps, or location-rule findings".into(),
         ];
     }
 
@@ -74190,6 +74213,32 @@ fn analytics_continuity_rows(state: &AppState) -> Vec<String> {
         rows.push(format!(
             "Location rule · {status} · {}",
             finding.description
+        ));
+        for id in [finding.first_scene_id, finding.second_scene_id] {
+            let title = scene_titles.get(&id).copied().unwrap_or("missing scene");
+            rows.push(format!("  Continuity scene · {id} · {title}"));
+        }
+    }
+    for finding in chronology_findings {
+        use story_analysis::CharacterChronologyStatus as Status;
+        let status = match finding.status {
+            Status::DefiniteOverlap => "FAIL · definite overlap",
+            Status::PossibleOverlap => "POSSIBLE · interval may overlap",
+            Status::Unverified => "UNKNOWN · chronology incomplete",
+        };
+        let characters = finding
+            .shared_character_ids
+            .iter()
+            .map(|id| {
+                character_names
+                    .get(id)
+                    .map(String::as_str)
+                    .unwrap_or("missing character")
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        rows.push(format!(
+            "Character chronology · {status} · {characters} appears in overlapping scene intervals"
         ));
         for id in [finding.first_scene_id, finding.second_scene_id] {
             let title = scene_titles.get(&id).copied().unwrap_or("missing scene");
@@ -122198,6 +122247,11 @@ reason = "Resolve the selected Character's primary plotline"
 
         let mut state = AppState::new(app, default_bindings());
         let rows = analytics_workspace_items(&state, None);
+        let dataset = state.app.analytics_dataset().unwrap();
+        assert!(
+            !story_analysis::character_chronology_findings(&dataset).is_empty(),
+            "overlapping explicitly assigned character intervals should reach Analysis: {dataset:#?}"
+        );
         let dependency = rows
             .iter()
             .find(|row| row.starts_with("Event order · FAIL"))
@@ -122220,11 +122274,38 @@ reason = "Resolve the selected Character's primary plotline"
             analytics_result_scene_id(&state.app, first_scene_row).unwrap(),
             Some(first)
         );
+        let character_overlap = rows
+            .iter()
+            .find(|row| row.starts_with("Character chronology ·"))
+            .expect("shared character intervals are reported");
+        assert!(
+            character_overlap.contains("Mara")
+                && character_overlap.contains("overlapping scene intervals"),
+            "character interval report lost its author-facing facts: {character_overlap:?}"
+        );
+        assert!(character_overlap.contains("overlapping scene intervals"));
+        let character_scene_index = rows
+            .iter()
+            .position(|row| row == character_overlap)
+            .expect("character overlap row exists")
+            + 1;
+        let character_scene_row = &rows[character_scene_index];
+        assert!(character_scene_row.starts_with(&format!("  Continuity scene · {first}")));
+        assert_eq!(
+            analytics_result_scene_id(&state.app, character_scene_row).unwrap(),
+            Some(first)
+        );
         let continuity = analytics_sections(&rows)
             .into_iter()
             .find(|(category, _)| category == "Continuity")
             .expect("continuity findings have their own Analysis category");
         assert!(continuity.1.iter().any(|row| row == dependency));
+        assert!(continuity.1.iter().any(|row| row == character_overlap));
+        assert!(
+            analytics_subsections("Continuity", &continuity.1)
+                .iter()
+                .any(|section| section.title == "Character interval overlaps")
+        );
 
         state.switch(Workspace::Analytics);
         let pane_id = state.focused_pane_id();

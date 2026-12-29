@@ -12929,11 +12929,12 @@ passing consent/cancellation PTY using the local-AI sample remains committed.
 ## B25 explicit continuity Analysis — 29 December 2026
 
 The existing explicit event-precedence and incompatible-location inspection
-services are now available in a flat Analysis → Continuity category. Results
-show their determinate status and evidence, retain stable event/scene IDs, and
-support Enter drill-down to the exact Story Bible event or contributing
-manuscript scene. Timing checks are explicitly suppressed when chronology is
-disabled. No inferred findings or new continuity model were introduced.
+services and character-interval analysis are now available in a flat Analysis
+→ Continuity category. Results show their determinate status and evidence,
+retain stable event/scene IDs, and support Enter drill-down to the exact Story
+Bible event or contributing manuscript scene. Timing checks are explicitly
+suppressed when chronology is disabled. No inferred findings or new continuity
+model were introduced.
 
 Verification: `analytics_continuity_exposes_explicit_results_and_stable_navigation_targets`
 passes 1/1; production PTY

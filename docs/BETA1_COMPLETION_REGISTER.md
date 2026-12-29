@@ -7,12 +7,12 @@ the detailed implementation and verification evidence.
 ## B25 explicit continuity Analysis — 29 December 2026
 
 The existing deterministic `WriterApp` event-precedence and location-rule
-inspection services are now surfaced in a flat Analysis → Continuity report.
-The report distinguishes PASS, FAIL, POSSIBLE and UNKNOWN, states that unknown
-data is not a pass, and suppresses timing checks when project chronology is
-disabled. Stable event IDs open the exact Story Bible event; stable scene IDs
-open the contributing manuscript scene. No inferred or AI-generated findings
-were added.
+inspection services and character-interval analysis are now surfaced in a flat
+Analysis → Continuity report. The report distinguishes PASS, FAIL, POSSIBLE
+and UNKNOWN, states that unknown data is not a pass, and suppresses timing
+checks when project chronology is disabled. Stable event IDs open the exact
+Story Bible event; stable scene IDs open contributing manuscript scenes. No
+inferred or AI-generated findings were added.
 
 Focused verification: terminal unit test
 `analytics_continuity_exposes_explicit_results_and_stable_navigation_targets`
