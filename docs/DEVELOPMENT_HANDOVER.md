@@ -12015,3 +12015,22 @@ reads that exact value through the direct Plugins menu. The combined
 production PTY passed 1/1 (35.45 s), including all previously covered scoped
 reads and text proposal/save workflows. Formatting and strict Clippy remain
 due; human acceptance remains open. The 192 KiB cast cap still fails closed.
+
+# B67 API v1 compatibility contract — 29 December 2026
+
+Documented explicit API v1 compatibility guarantees in
+`docs/plugin-api-v1.md`: optional additive request/context fields are
+forward-compatible; established required fields, grant scopes and proposal
+semantics remain stable; incompatible semantic changes require a new API
+version; manifest compatibility declarations are explicit claims, not host
+guessing; and failures must leave project state unchanged and restore the
+authoring terminal/workspace. Added a Python SDK test that passes additive
+unknown envelope/context fields through v1 parsing while continuing to check
+required fields and API version.
+
+Verification: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s
+plugins/sdk/python/tests -v` passed 8/8; `cargo test --locked -p
+story-plugin-host` passed 27/27. This is a protocol-contract increment, not
+human acceptance, full T4 qualification or completion of B67. Remaining B67
+work and existing standalone plugin trees remain as recorded in the
+completion register.

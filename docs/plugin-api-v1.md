@@ -253,6 +253,33 @@ preview and service boundary. The database is never an IPC surface. A batch
 must be atomic and have one Undo/Redo unit; if a service cannot guarantee
 that, the host must reject the batch rather than partially apply it.
 
+### API v1 compatibility policy
+
+`api_version = 1` identifies the v1 wire contract, not the WIDE application
+release. Within v1, WIDE may add optional request/context fields and new
+capabilities or proposal types. A plugin must ignore fields it does not use;
+the v1 Python SDK intentionally preserves unknown request fields for this
+reason. Existing required field meanings, established capability scopes and
+the validation semantics of existing proposal types remain stable for v1.
+Changes that remove or rename required fields, reinterpret an existing field,
+broaden an existing grant, or change a proposal's meaning require a new API
+version. New APIs must not silently grant access to older plugins.
+
+The manifest's primary `api_version` identifies the plugin's preferred
+contract. `compatible_api_versions` is an explicit promise that the plugin
+also implements each listed contract; it is not a request for WIDE to guess,
+translate or downgrade a request. WIDE selects its host contract only from a
+declared supported version and rejects invocation before launching an
+incompatible executable. The response version must match the negotiated
+request version. A version declaration is therefore a compatibility claim by
+the plugin author and must be covered by that plugin's own contract tests.
+
+One process handles one invocation. The first UTF-8 JSON line on stdout is the
+only protocol response; logs go to stderr. A malformed response, timeout,
+non-zero exit or unsupported version is an invocation failure. It must not
+change project state, grant additional access, or prevent WIDE from restoring
+its terminal and returning input to the authoring workspace.
+
 ### Python client
 
 The first-party standard-library helper is deliberately small and does not
