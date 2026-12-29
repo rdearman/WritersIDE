@@ -1,5 +1,19 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 practical Character plugin example — 29 December 2026
+
+Added a WIDE-owned Python example that uses typed command parameters to
+prepare a Character dossier and returns a `create_character` proposal bound
+to the captured project revision. It declares only
+`character.create/current_project`; WIDE remains responsible for validation,
+preview, application-service transaction and Undo/Redo. The host contract test
+copies the example and SDK helper into an isolated temporary plugin root,
+grants that capability, invokes the executable, and checks the returned
+identity, revision and dossier fields. The focused test passes 1/1. This is
+automated API evidence, not a production PTY author-workflow test, human
+acceptance or B67 completion. Author-owned `plugins/character-generator/`
+remains untouched and unstaged.
+
 ## B60 local-provider responsiveness through B67 — 29 December 2026
 
 After explicit confirmation, the B67 `ai.generate/local_provider` request now

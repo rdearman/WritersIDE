@@ -1,0 +1,30 @@
+[plugin]
+id = "wide.example.character-dossier-proposal"
+name = "WIDE Example · Character Dossier Proposal"
+version = "1.0.0"
+api_version = 1
+runtime = "python3"
+entrypoint = "main.py"
+
+[[commands]]
+id = "prepare-character"
+label = "Prepare Character Dossier"
+contexts = ["characters"]
+requires = ["character.create"]
+
+[[commands.parameters]]
+id = "name"
+label = "Character name"
+kind = "text"
+required = true
+
+[[commands.parameters]]
+id = "goal"
+label = "Initial goal"
+kind = "text"
+required = false
+
+[[permissions]]
+capability = "character.create"
+scope = "current_project"
+reason = "Propose one new Character dossier for WIDE to validate and present"

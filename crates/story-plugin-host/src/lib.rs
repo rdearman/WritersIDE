@@ -2312,6 +2312,96 @@ reason = "Insert author-approved generated text"
     }
 
     #[test]
+    fn documented_character_dossier_example_runs_through_host() {
+        let temp = tempfile::tempdir().unwrap();
+        let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../plugins/examples/character-dossier-proposal");
+        let plugin_root = temp.path().join("plugins/character-dossier-proposal");
+        fs::create_dir_all(&plugin_root).unwrap();
+        for file in ["plugin.toml", "main.py"] {
+            fs::copy(example.join(file), plugin_root.join(file)).unwrap();
+        }
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../plugins/sdk/python/wide_plugin_api.py"),
+            plugin_root.join("wide_plugin_api.py"),
+        )
+        .unwrap();
+        let mut host = PluginHost::open(
+            vec![temp.path().join("plugins")],
+            temp.path().join("config/plugins.toml"),
+            temp.path().join("plugin-data"),
+        )
+        .unwrap();
+        host.review_permissions(
+            "wide.example.character-dossier-proposal",
+            &BTreeSet::from([PermissionRequest {
+                capability: "character.create".into(),
+                scope: "current_project".into(),
+                reason: "Propose one new Character dossier for WIDE to validate and present".into(),
+            }]),
+            true,
+        )
+        .unwrap();
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "character-dossier-example-test".into(),
+            command_id: "prepare-character".into(),
+            parameters: serde_json::json!({
+                "name": "Mara Venn",
+                "goal": "Find the missing survey"
+            }),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("synthetic-project".into()),
+                project_revision: Some("instance:23".into()),
+                ..ScopedContext::default()
+            },
+        };
+        let result = host
+            .invoke(
+                "wide.example.character-dossier-proposal",
+                "prepare-character",
+                "characters",
+                &invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            )
+            .unwrap();
+
+        assert_eq!(
+            result.response.message.as_deref(),
+            Some("Dossier prepared; WIDE will show it before any project change")
+        );
+        let [
+            PluginProposal::CreateCharacter {
+                project_id,
+                expected_project_revision,
+                name,
+                fields,
+            },
+        ] = result.response.proposals.as_slice()
+        else {
+            panic!("the example must return one validated Character proposal")
+        };
+        assert_eq!(project_id, "synthetic-project");
+        assert_eq!(expected_project_revision, "instance:23");
+        assert_eq!(name, "Mara Venn");
+        assert_eq!(
+            fields.get("preferred_name"),
+            Some(&serde_json::json!("Mara"))
+        );
+        assert_eq!(fields.get("role"), Some(&serde_json::json!("supporting")));
+        assert_eq!(
+            fields.get("goals"),
+            Some(&serde_json::json!("Find the missing survey"))
+        );
+    }
+
+    #[test]
     fn discovery_rejects_entrypoint_traversal_and_duplicate_ids() {
         let temp = tempfile::tempdir().unwrap();
         let plugins = temp.path().join("plugins");

@@ -63,3 +63,9 @@ See [`plugins/examples/selection-word-count`](../../examples/selection-word-coun
 for a complete manifest and executable, and the host test
 `documented_python_example_runs_read_and_validated_edit_through_host` for its
 granted selection read and revision-bound replacement proposal.
+
+See [`plugins/examples/character-dossier-proposal`](../../examples/character-dossier-proposal/README.md)
+for a typed-parameter Character workflow, including a WIDE-previewed,
+project-revision-bound `create_character` proposal. The host test
+`documented_character_dossier_example_runs_through_host` installs the sample
+into a temporary plugin root and verifies its real executable response.

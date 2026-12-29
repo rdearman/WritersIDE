@@ -16,7 +16,10 @@ authors can vendor this helper into an independently installed executable.
 The complete `selection.read` and previewable `manuscript.replace` example is in
 `plugins/examples/selection-word-count/`; its integration test executes the
 example through the WIDE host with explicit grants and validates the bound
-replacement proposal.
+replacement proposal. `plugins/examples/character-dossier-proposal/` shows
+typed command parameters and a revision-bound Character creation proposal;
+`documented_character_dossier_example_runs_through_host` copies and invokes
+the executable through the host with a reviewed `character.create` grant.
 Commands without project capabilities run through the bounded IPC host. The
 `manuscript.insert` / `active_buffer` capability is also supported: WIDE sends
 only captured project/buffer identity, revisions and cursor byte offset,
