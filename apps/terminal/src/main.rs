@@ -48840,6 +48840,9 @@ impl AppState {
         label: &str,
         record_undo: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.toggle_continuous_inline_format(opening, closing, label, record_undo)? {
+            return Ok(());
+        }
         let Some((start_position, end_position)) = self.selection_bounds() else {
             if !self.focused_pane_is_editable_manuscript_buffer() {
                 self.message =
@@ -49016,6 +49019,258 @@ impl AppState {
         self.update_narrowed_passage_with_text(&source, &updated);
         self.message = format!("{label} formatting updated");
         Ok(())
+    }
+
+    /// Apply inline formatting to a selection spanning stable source buffers
+    /// in a continuous manuscript view. Each source keeps its own formatting
+    /// delimiters and history snapshot; the composite view is never flattened
+    /// into a new authoritative document.
+    fn toggle_continuous_inline_format(
+        &mut self,
+        opening: &str,
+        closing: &str,
+        label: &str,
+        record_undo: bool,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let pane_id = self.focused_pane_id();
+        let Some(pane) = self.pane_states.get(pane_id) else {
+            return Ok(false);
+        };
+        let Some(context) = pane.continuous_edit.as_ref() else {
+            return Ok(false);
+        };
+        let Some(anchor) = context.selection_anchor.clone() else {
+            return Ok(false);
+        };
+        let Some(active_index) = context
+            .sources
+            .iter()
+            .position(|source| source.key == pane.source_key)
+        else {
+            return Ok(false);
+        };
+        let Some(anchor_index) = context
+            .sources
+            .iter()
+            .position(|source| source.key == anchor.source_key)
+        else {
+            return Ok(false);
+        };
+        let Some(active_buffer) = self.editor.get_buffer(&pane.source_key) else {
+            return Ok(false);
+        };
+        let active_offset =
+            editor_position_byte(active_buffer.lines(), pane.cursor.0, pane.cursor.1);
+        let (first_index, first_offset, last_index, last_offset) =
+            if (anchor_index, anchor.byte_offset) <= (active_index, active_offset) {
+                (
+                    anchor_index,
+                    anchor.byte_offset,
+                    active_index,
+                    active_offset,
+                )
+            } else {
+                (
+                    active_index,
+                    active_offset,
+                    anchor_index,
+                    anchor.byte_offset,
+                )
+            };
+        if (first_index, first_offset) == (last_index, last_offset) {
+            return Ok(false);
+        }
+
+        let mut fragments = Vec::new();
+        for index in first_index..=last_index {
+            let source = &context.sources[index];
+            let Some(buffer) = self.editor.get_buffer(&source.key) else {
+                return Err(format!("continuous source {} is unavailable", source.key).into());
+            };
+            let text = buffer.lines().join("\n");
+            let start = if index == first_index {
+                first_offset
+            } else {
+                0
+            };
+            let end = if index == last_index {
+                last_offset
+            } else {
+                text.len()
+            };
+            if start > end
+                || end > text.len()
+                || !text.is_char_boundary(start)
+                || !text.is_char_boundary(end)
+            {
+                return Err("continuous formatting selection is not a valid source range".into());
+            }
+            let selected = &text[start..end];
+            let leading = selected.len() - selected.trim_start().len();
+            let trimmed_end = selected.trim_end().len();
+            let start = start + leading;
+            let end = start + trimmed_end.saturating_sub(leading);
+            if start >= end {
+                continue;
+            }
+            let selected = &text[start..end];
+            let leading_selected = selected.starts_with(opening) && selected.len() > opening.len();
+            let trailing_selected = selected.ends_with(closing) && selected.len() > closing.len();
+            let leading_adjacent = text[..start].ends_with(opening);
+            let trailing_adjacent = text[end..].starts_with(closing);
+            let fully_wrapped =
+                (leading_selected || leading_adjacent) && (trailing_selected || trailing_adjacent);
+            fragments.push((
+                source.key.clone(),
+                text,
+                start,
+                end,
+                leading_selected,
+                trailing_selected,
+                leading_adjacent,
+                trailing_adjacent,
+                fully_wrapped,
+            ));
+        }
+        if fragments.is_empty() {
+            self.message = format!("Select non-whitespace prose to apply {label} formatting");
+            return Ok(true);
+        }
+
+        let remove_all = fragments.iter().all(|fragment| fragment.8);
+        let mut changed = Vec::new();
+        let mut selected_start = None;
+        let mut selected_end = None;
+        for (
+            key,
+            original,
+            start,
+            end,
+            leading_selected,
+            trailing_selected,
+            leading_adjacent,
+            trailing_adjacent,
+            fully_wrapped,
+        ) in fragments
+        {
+            let mut updated = original.clone();
+            let (content_start, content_end) = if remove_all {
+                let mut content_start = start;
+                let mut content_end = end;
+                if leading_selected {
+                    updated.replace_range(content_start..content_start + opening.len(), "");
+                    content_end -= opening.len();
+                } else if leading_adjacent {
+                    updated.replace_range(content_start - opening.len()..content_start, "");
+                    content_start -= opening.len();
+                    content_end -= opening.len();
+                }
+                if trailing_selected {
+                    updated.replace_range(content_end - closing.len()..content_end, "");
+                    content_end -= closing.len();
+                } else if trailing_adjacent {
+                    updated.replace_range(content_end..content_end + closing.len(), "");
+                }
+                (content_start, content_end)
+            } else if fully_wrapped {
+                (
+                    start + usize::from(leading_selected) * opening.len(),
+                    end - usize::from(trailing_selected) * closing.len(),
+                )
+            } else {
+                let mut content_start = start;
+                let mut content_end = end;
+                if leading_selected {
+                    updated.replace_range(content_start..content_start + opening.len(), "");
+                    content_end -= opening.len();
+                } else if leading_adjacent {
+                    updated.replace_range(content_start - opening.len()..content_start, "");
+                    content_start -= opening.len();
+                    content_end -= opening.len();
+                }
+                if trailing_selected {
+                    updated.replace_range(content_end - closing.len()..content_end, "");
+                    content_end -= closing.len();
+                } else if trailing_adjacent {
+                    updated.replace_range(content_end..content_end + closing.len(), "");
+                }
+                updated.insert_str(content_end, closing);
+                updated.insert_str(content_start, opening);
+                (content_start + opening.len(), content_end + opening.len())
+            };
+            if selected_start.is_none() {
+                selected_start = Some((key.clone(), content_start));
+            }
+            selected_end = Some((key.clone(), content_end));
+            if original != updated {
+                changed.push((key, original, updated));
+            }
+        }
+        if changed.is_empty() {
+            self.message = format!("{label} formatting is already in the requested state");
+            return Ok(true);
+        }
+
+        let history_group = uuid::Uuid::new_v4();
+        let group_size = changed.len();
+        for (key, original, updated) in &changed {
+            let buffer = self
+                .editor
+                .get_buffer_mut(key)
+                .ok_or_else(|| format!("continuous source {key} is no longer loaded"))?;
+            if record_undo {
+                buffer.undo_stack.push(EditorSnapshot {
+                    lines: buffer.lines().to_vec(),
+                    group_id: Some(history_group),
+                    group_size: Some(group_size),
+                });
+                if buffer.undo_stack.len() > 100 {
+                    buffer.undo_stack.remove(0);
+                }
+            }
+            buffer.redo_stack.clear();
+            let mut lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+            if lines.is_empty() {
+                lines.push(String::new());
+            }
+            buffer.replace_lines(lines);
+            buffer.dirty = true;
+            self.remap_pane_views_after_shared_text_change(key, original, updated);
+        }
+        let (start_key, start_byte) =
+            selected_start.ok_or("continuous format lost selection start")?;
+        let (end_key, end_byte) = selected_end.ok_or("continuous format lost selection end")?;
+        let end_lines = self
+            .editor
+            .get_buffer(&end_key)
+            .ok_or("formatted selection end source is unavailable")?
+            .lines()
+            .to_vec();
+        let end_position = editor_position_from_byte(&end_lines.join("\n"), end_byte)
+            .ok_or("formatted selection end is not a valid source position")?;
+        let end_scene = end_key
+            .strip_prefix("scene:")
+            .and_then(|identity| uuid::Uuid::parse_str(identity).ok())
+            .map(SceneId);
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            pane.source_key = end_key;
+            pane.scene_id = end_scene;
+            pane.shared_scene = pane.scene_id.is_some();
+            pane.cursor = end_position;
+            pane.editor_selection = None;
+            if let Some(context) = pane.continuous_edit.as_mut() {
+                context.selection_anchor = Some(pane_registry::ContinuousSelectionAnchor {
+                    source_key: start_key,
+                    byte_offset: start_byte,
+                });
+            }
+        }
+        self.cursor = end_position;
+        self.editor_selection = None;
+        self.ensure_editor_cursor_visible();
+        self.message =
+            format!("{label} formatting updated across {group_size} manuscript documents");
+        Ok(true)
     }
 
     fn inline_format_at_cursor(&self) -> pane_registry::InlineFormatState {
@@ -113812,6 +114067,103 @@ reason = "Resolve the selected Character's primary plotline"
             "Replacement"
         );
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, " scene text");
+    }
+
+    #[test]
+    fn continuous_cross_document_formatting_preserves_sources_and_undoes_as_one_edit() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let body_hash = app.load_content_unit_text(body).unwrap().1;
+        app.save_content_unit_text(body, Some(&body_hash), "Direct chapter prose")
+            .unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let scene_hash = app.load_scene_text(scene).unwrap().1;
+        app.save_scene_text(scene, Some(&scene_hash), "Opening scene text")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_outline_container(chapter).unwrap();
+        let body_key = format!("content-unit:{body}");
+        let scene_key = format!("scene:{scene}");
+        let pane_id = state.focused_pane_id();
+        {
+            let pane = state.pane_states.get_mut(pane_id).unwrap();
+            pane.source_key = scene_key.clone();
+            pane.scene_id = Some(scene);
+            pane.shared_scene = true;
+            pane.cursor = (0, 4);
+            pane.continuous_edit.as_mut().unwrap().selection_anchor =
+                Some(pane_registry::ContinuousSelectionAnchor {
+                    source_key: body_key.clone(),
+                    byte_offset: 0,
+                });
+        }
+        state.cursor = (0, 4);
+
+        state.toggle_inline_format("**", "bold").unwrap();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "**Direct chapter prose**"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            "**Open**ing scene text"
+        );
+        state.undo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "Direct chapter prose"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            "Opening scene text"
+        );
+        state.redo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "**Direct chapter prose**"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            "**Open**ing scene text"
+        );
+
+        state.toggle_inline_format("**", "bold").unwrap();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "Direct chapter prose"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            "Opening scene text"
+        );
+        state.undo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "**Direct chapter prose**"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            "**Open**ing scene text"
+        );
+        state.redo_edit();
+        assert_eq!(
+            state.editor.get_buffer(&body_key).unwrap().join("\n"),
+            "Direct chapter prose"
+        );
+        assert_eq!(
+            state.editor.get_buffer(&scene_key).unwrap().join("\n"),
+            "Opening scene text"
+        );
     }
 
     #[test]

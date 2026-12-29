@@ -1,6 +1,20 @@
 # Version 1.0 development handover — 29 December 2026
 
-## Current increment — B24 plotline timeline lanes (in progress)
+## Current increment — B30 continuous-view formatting (in progress)
+
+Inline formatting commands now recognize selections spanning stable
+Content Unit and Scene buffers. Formatting is applied within each original
+source, with one grouped Undo/Redo history operation; it does not concatenate
+the sources into an editable replacement document. Toggling the same format
+back off removes the per-source delimiters. Verification includes
+`continuous_cross_document_formatting_preserves_sources_and_undoes_as_one_edit`
+and the production Outline PTY, which invokes Format → Bold Selection across
+Chapter-owned prose and a descendant Scene and checks grouped Undo before
+continuing its author journey. Human acceptance remains pending. Next: verify
+the focused suite and lint, then continue to the next actionable completion
+matrix gap.
+
+## B24 plotline timeline lanes — pushed checkpoint
 
 Analysis now includes fictional-time-ordered lanes per plotline. A scene in
 multiple plotlines appears in each associated lane, while scenes without a
@@ -11,8 +25,7 @@ order. Drill-down matches both the scene title and fictional start time so
 duplicate titles at different times remain distinguishable; an exact
 title-and-time collision is still reported as ambiguous. Unit coverage and a
 production PTY menu-to-scene workflow both pass. B24 remains partial, and
-human acceptance is pending. Next: finish scoped lint/diff checks, then
-continue on the next actionable matrix requirement.
+human acceptance is pending. Commit `a696a64e` is pushed to `origin/master`.
 
 ## Current increment — B39 basic lexical diversity measures
 

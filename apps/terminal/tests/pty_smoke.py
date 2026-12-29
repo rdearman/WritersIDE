@@ -14730,6 +14730,24 @@ def main():
                     "cross-source selection did not copy through the internal clipboard; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            format_start = open_global_menu_category("Format")
+            select_visible_menu_item("Bold Selection")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"bold formatting updated across 2 manuscript documents",),
+                format_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Format > Bold Selection did not format the selected source range across both buffers; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1a")  # One Undo restores formatting in both source documents.
+            if not wait_for_screen_fragments(
+                (b"Direct chapter prose remains unchanged.", b"Opening paragraph remains editable."),
+                timeout=3.0,
+            ):
+                raise AssertionError("one Undo did not restore both source buffers after cross-document formatting")
             os.write(master, b"X")  # replace the range across both source buffers
             read_for(0.15)
             os.write(master, b"\x1a")  # one Undo restores both affected buffers
@@ -14779,6 +14797,7 @@ def main():
             # direct-prose source enters the scene's own shared buffer; typing
             # and saving must not flatten or overwrite the chapter prose.
             # Shift+Down already crossed that boundary, so type at its start.
+            os.write(master, b"\x1b[H")  # Re-establish the exact insertion point after grouped Undo.
             read_for(0.15)
             for character in "Edited scene: ":
                 os.write(master, character.encode("utf-8"))
