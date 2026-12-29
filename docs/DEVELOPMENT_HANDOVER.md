@@ -1,5 +1,21 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B30 cross-document selection and clipboard paste
+
+The rendered-Markdown editor's non-Shift cursor path moved the visible caret
+but did not clear its continuous-view selection anchor. As a result, Ctrl+V
+after moving the caret replaced the older cross-document selection instead of
+pasting at the new location. `move_editor_cursors_in_view` now clears that
+pane-local anchor on ordinary cursor motion, matching the plain-source editor
+path. The production Outline PTY copies a selection spanning Chapter-owned
+prose and a Scene, moves to the Scene end, pastes the copied formatted prose,
+checks the visible duplicate, exercises Undo/Redo, saves, quits and reopens to
+verify the original Chapter buffer and destination Scene content. The PTY
+passed 1/1 in 12.42 seconds. This is focused Linux synthetic evidence, not T4
+or human acceptance; B30 remains partial for concurrent views, conflict
+handling, remaining cross-boundary combinations and large-manuscript
+responsiveness.
+
 ## Current increment — B39 MTLD and moving-average lexical diversity
 
 The existing Linguistic Analysis report now adds moving-average type-token

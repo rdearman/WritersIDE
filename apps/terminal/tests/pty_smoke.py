@@ -14922,7 +14922,39 @@ def main():
             read_for(0.15)
             for character in "Edited scene: ":
                 os.write(master, character.encode("utf-8"))
-            os.write(master, b"\x13")  # Ctrl+S saves the focused source document
+            # Paste the previously copied Chapter-to-Scene selection at the
+            # end of the Scene buffer. This checks the real clipboard payload,
+            # undo/redo and persistence without disturbing the selection used
+            # by the formatting and replacement checks above.
+            os.write(master, b"\x1b[1;5F")  # Ctrl+End within this Scene source.
+            read_for(0.15)
+            paste_start = len(output)
+            os.write(master, b"\x16")  # Ctrl+V.
+            if not wait_for_screen_fragments((b"Pasted clipboard text",), paste_start, timeout=3.0):
+                raise AssertionError(
+                    "Ctrl+V did not paste the cross-source selection into the Scene buffer; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            pasted_rows = terminal_snapshot(output, screen_rows, screen_columns)
+            pasted_screen = " ".join(" ".join(pasted_rows).split())
+            if pasted_screen.count("Direct chapter prose") < 2:
+                raise AssertionError(
+                    "the selected Chapter-to-Scene text did not visibly appear a second time at the paste destination: "
+                    + repr(pasted_rows)
+                    + " normalized="
+                    + repr(pasted_screen)
+            )
+            os.write(master, b"\x1a")  # Undo the cross-source clipboard paste.
+            read_for(0.2)
+            os.write(master, b"\x19")  # Redo must restore the same pasted passage.
+            read_for(0.2)
+            redone_screen = " ".join(" ".join(terminal_snapshot(output, screen_rows, screen_columns)).split())
+            if redone_screen.count("Direct chapter prose") < 2:
+                raise AssertionError(
+                    "Redo did not restore the cross-source clipboard paste: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x13")  # Ctrl+S saves the focused source document.
             if not wait_for_screen_fragments(
                 (b"Edited scene: Opening paragraph remains editable.",), timeout=5.0
             ):

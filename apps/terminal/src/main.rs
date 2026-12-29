@@ -52013,6 +52013,19 @@ impl AppState {
     }
 
     fn move_editor_cursors_in_view(&mut self, motion: CursorMotion, selecting: bool) {
+        // Rendered-Markdown cursor movement bypasses `move_editor_cursors`,
+        // whose plain-motion path clears a cross-document selection anchor.
+        // Keep that selection lifecycle consistent here: once the author moves
+        // without Shift, subsequent typing or paste must act at the new caret
+        // instead of replacing the stale cross-document range.
+        if !selecting
+            && let Some(context) = self
+                .pane_states
+                .get_mut(self.pane_states.focused_id())
+                .and_then(|pane| pane.continuous_edit.as_mut())
+        {
+            context.selection_anchor = None;
+        }
         if !self.renders_manuscript_markdown() || !self.extra_cursors.is_empty() {
             self.move_editor_cursors(motion, selecting);
             return;

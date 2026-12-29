@@ -17540,9 +17540,11 @@ fn continuous_outline_edits_ordered_source_buffers_and_explicitly_switches_to_ou
     );
 
     let reopened = WriterApp::open_project(&project).unwrap();
-    assert_eq!(
-        reopened.load_scene_text(scene).unwrap().0,
-        format!("Edited scene: {expected}")
+    let reopened_scene = reopened.load_scene_text(scene).unwrap().0;
+    assert!(reopened_scene.starts_with(&format!("Edited scene: {expected}")));
+    assert!(
+        reopened_scene.contains("Direct **chapter** prose remains unchanged."),
+        "the cross-document clipboard payload did not persist in the destination Scene: {reopened_scene:?}"
     );
     assert_eq!(
         reopened.load_content_unit_text(prose).unwrap().0,
