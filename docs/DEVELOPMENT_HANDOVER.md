@@ -12524,6 +12524,15 @@ and the B60 provider provisional-claim and success/failure terminal journeys.
 The author-owned `plugins/character-generator/` and `ranperen/` trees remain
 outside this change and must not be staged.
 
+## P0 stalled-backup exit retest — 29 December 2026
+
+Against current source `6b912a4a`, the isolated production journey
+`production_pty_can_explicitly_exit_while_backup_worker_is_stalled` passed
+1/1 in 2.57 seconds. The exact command is recorded in
+`docs/BETA1_COMPLETION_REGISTER.md`. This does not qualify the full critical
+gate: Alpha 216's integrated gate remains failed and incomplete, no full T4
+was run, and human acceptance remains open.
+
 ## B67 selected structural subtree duplication — 29 December 2026
 
 Verified source commit: `0ff08869` (pushed to `origin/master`).

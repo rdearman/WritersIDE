@@ -2143,3 +2143,13 @@ persisted new identity. App rollback and storage grouped structural
 Undo/Redo tests each pass 1/1. Formatting, Python syntax, scoped diff checks
 and terminal compilation passed. Full T4 and human acceptance were not run;
 B67 remains partial.
+
+## P0 stalled-backup explicit exit retest — 29 December 2026
+
+On current source `6b912a4a`,
+`cargo test --locked -p writers-ide-terminal --test pty_smoke
+production_pty_can_explicitly_exit_while_backup_worker_is_stalled -- --exact
+--nocapture` passed 1/1 in 2.57 seconds. This is an isolated current-source
+regression pass. It does not erase Alpha 216's failed/incomplete integrated
+39-workflow gate, establish a full T4 pass, or close human acceptance of the
+P0 backup/exit behavior.
