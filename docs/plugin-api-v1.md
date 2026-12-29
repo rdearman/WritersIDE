@@ -189,6 +189,9 @@ only fields in the patch and refuses when one of those fields has subsequently
 changed, preserving unrelated dossier edits. The production PTY verifies the
 selected Character preview, acceptance, Undo/Redo and save/reopen persistence.
 A null `primary_plotline_id` explicitly clears that optional association.
+The Python SDK exposes `update_character(...)` to construct this revision-bound
+proposal shape. It does not perform the update or bypass WIDE's permission,
+preview, validation or Undo/Redo path.
 The separately granted `association.create/active_scene` capability accepts
 `associate_character` or `associate_characters` proposals naming the captured
 project revision, the active Scene and existing Character IDs. The batch form

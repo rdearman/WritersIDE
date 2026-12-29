@@ -13,6 +13,7 @@ from wide_plugin_api import (
     associate_characters_with_scene,
     create_character,
     create_character_batch,
+    update_character,
     create_outline_item,
     insert_text,
     parse_request,
@@ -103,6 +104,25 @@ class PluginApiTests(unittest.TestCase):
             fields={"role": "major"},
         )
         self.assertEqual(character["fields"], {"role": "major"})
+        update = update_character(
+            project_id="project-a",
+            expected_project_revision="project-r3",
+            character_id="00000000-0000-0000-0000-000000000001",
+            fields={"preferred_name": "Mara", "goal": "Find the ledger"},
+        )
+        self.assertEqual(update["type"], "update_character")
+        self.assertEqual(update["fields"], {"preferred_name": "Mara", "goal": "Find the ledger"})
+        self.assertEqual(update["expected_project_revision"], "project-r3")
+        with self.assertRaises(ValueError):
+            update_character(
+                project_id="project-a", expected_project_revision="r3",
+                character_id="character-a", fields={},
+            )
+        with self.assertRaises(ValueError):
+            update_character(
+                project_id="project-a", expected_project_revision="r3",
+                character_id="character-a", fields={1: "invalid"},
+            )
         chapter = create_outline_item(
             project_id="project-a",
             expected_project_revision="project-r3",

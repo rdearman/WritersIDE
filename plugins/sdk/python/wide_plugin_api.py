@@ -127,6 +127,27 @@ def create_character(
     }
 
 
+def update_character(
+    *, project_id: str, expected_project_revision: str, character_id: str,
+    fields: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Build a revision-bound proposal to update one existing Character.
+
+    WIDE resolves the stable Character ID, validates the approved dossier
+    fields, previews the changes and applies them through its application
+    services. This helper does not grant access or bypass author consent.
+    """
+    if not isinstance(fields, Mapping) or not fields or any(not isinstance(key, str) for key in fields):
+        raise ValueError("Character fields must be a non-empty mapping with text keys")
+    return {
+        "type": "update_character",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(expected_project_revision, "expected_project_revision"),
+        "character_id": _required_text(character_id, "character_id", maximum=64),
+        "fields": dict(fields),
+    }
+
+
 def create_character_batch(
     *, project_id: str, expected_project_revision: str,
     characters: Sequence[Mapping[str, Any]]
