@@ -22,7 +22,7 @@ class PluginApiTests(unittest.TestCase):
     def test_parse_versioned_request(self):
         self.assertEqual(parse_request(json.dumps(self.request))["command_id"], "count-selection")
 
-    def test_v1_sdk_ignores_additive_request_fields(self):
+    def test_v1_sdk_accepts_and_preserves_additive_request_fields(self):
         # API v1 may add optional envelope/context fields without requiring
         # every existing plugin to update in lockstep. Required fields and
         # the major version remain validated by parse_request.
@@ -31,6 +31,8 @@ class PluginApiTests(unittest.TestCase):
         parsed = parse_request(json.dumps(self.request))
         self.assertEqual(parsed["command_id"], "count-selection")
         self.assertEqual(parsed["context"]["values"]["selected_text"], "one two")
+        self.assertEqual(parsed["future_optional_field"], {"schema_version": 2})
+        self.assertEqual(parsed["context"]["future_context_field"], ["opaque", "data"])
 
     def test_rejects_unsupported_version_and_non_object_parameters(self):
         self.request["api_version"] = API_VERSION + 1
