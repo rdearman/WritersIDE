@@ -37,8 +37,8 @@ use ratatui::{
 use story_app::WriterApp;
 use story_core::{NodeId, SceneId, SceneStatus};
 use story_plugin_host::{
-    CancellationToken, HOST_API_VERSION, IsolationMode, PermissionRequest, PluginHost,
-    PluginInvocation, PluginProposal, PluginTerminalMode, RunnerConfig, ScopedContext,
+    CancellationToken, HOST_API_VERSION, IsolationMode, PermissionRequest, PluginExecution,
+    PluginHost, PluginInvocation, PluginProposal, PluginTerminalMode, RunnerConfig, ScopedContext,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -1768,6 +1768,33 @@ struct PendingPluginInvocation {
     parameters: serde_json::Value,
     requires: Vec<String>,
     terminal_access: bool,
+}
+
+struct PreparedExternalPluginInvocation {
+    request: PendingPluginInvocation,
+    captured_buffer: Option<CapturedPluginBuffer>,
+    invocation: PluginInvocation,
+    isolation: IsolationMode,
+}
+
+struct PluginWorkerCompletion {
+    prepared: PreparedExternalPluginInvocation,
+    result: Result<PluginExecution, String>,
+}
+
+struct PendingPluginWorker {
+    receiver: mpsc::Receiver<PluginWorkerCompletion>,
+    cancellation: CancellationToken,
+    join: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for PendingPluginWorker {
+    fn drop(&mut self) {
+        self.cancellation.cancel();
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -52276,12 +52303,10 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
     )
 }
 
-fn invoke_external_plugin(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+fn prepare_external_plugin_invocation(
     state: &mut AppState,
-    raw_mode: &mut RawModeGuard,
     request: PendingPluginInvocation,
-) -> Result<story_plugin_host::PluginExecution, Box<dyn std::error::Error>> {
+) -> Result<PreparedExternalPluginInvocation, Box<dyn std::error::Error>> {
     let captured_buffer = capture_plugin_buffer(state, &request)?;
     let host = state.plugin_host.as_ref().ok_or_else(|| {
         state
@@ -52296,7 +52321,7 @@ fn invoke_external_plugin(
         api_version: HOST_API_VERSION,
         invocation_id: uuid::Uuid::new_v4().to_string(),
         command_id: request.command_id.clone(),
-        parameters: request.parameters,
+        parameters: request.parameters.clone(),
         configuration: serde_json::Value::Object(serde_json::Map::new()),
         context: plugin_context_for_capture(captured_buffer.as_ref(), &request.requires),
     };
@@ -52583,6 +52608,21 @@ fn invoke_external_plugin(
         IsolationMode::Required
     };
 
+    Ok(PreparedExternalPluginInvocation {
+        request,
+        captured_buffer,
+        invocation,
+        isolation,
+    })
+}
+
+fn invoke_external_plugin(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    state: &mut AppState,
+    raw_mode: &mut RawModeGuard,
+    request: PendingPluginInvocation,
+) -> Result<PluginExecution, Box<dyn std::error::Error>> {
+    let prepared = prepare_external_plugin_invocation(state, request)?;
     restore(terminal)?;
     raw_mode.suspend()?;
     let invocation_result = state
@@ -52590,13 +52630,13 @@ fn invoke_external_plugin(
         .as_ref()
         .ok_or("Plugin host became unavailable")?
         .invoke(
-            &request.plugin_id,
-            &request.command_id,
-            &request.context_name,
-            &invocation,
+            &prepared.request.plugin_id,
+            &prepared.request.command_id,
+            &prepared.request.context_name,
+            &prepared.invocation,
             RunnerConfig {
-                isolation,
-                terminal_mode: if request.terminal_access {
+                isolation: prepared.isolation.clone(),
+                terminal_mode: if prepared.request.terminal_access {
                     PluginTerminalMode::ControllingTerminal
                 } else {
                     PluginTerminalMode::ProtocolOnly
@@ -52610,6 +52650,31 @@ fn invoke_external_plugin(
     *terminal = terminal_result?;
     resume_result?;
     let execution = invocation_result?;
+    finish_external_plugin(state, prepared, execution)
+}
+
+fn finish_external_plugin(
+    state: &mut AppState,
+    prepared: PreparedExternalPluginInvocation,
+    mut execution: PluginExecution,
+) -> Result<PluginExecution, Box<dyn std::error::Error>> {
+    let PreparedExternalPluginInvocation {
+        request,
+        captured_buffer,
+        invocation,
+        isolation: _,
+    } = prepared;
+    let current_host = state
+        .plugin_host
+        .as_ref()
+        .ok_or("Plugin host became unavailable")?;
+    execution.response = current_host.revalidate_completed_response(
+        &request.plugin_id,
+        &request.command_id,
+        &request.context_name,
+        &invocation,
+        execution.response.clone(),
+    )?;
     if !execution.response.proposals.is_empty() {
         match (captured_buffer, execution.response.proposals.as_slice()) {
             (
@@ -52995,6 +53060,75 @@ fn invoke_external_plugin(
         }
     }
     Ok(execution)
+}
+
+fn launch_external_plugin_worker(
+    host: PluginHost,
+    prepared: PreparedExternalPluginInvocation,
+) -> PendingPluginWorker {
+    let cancellation = CancellationToken::default();
+    let worker_cancellation = cancellation.clone();
+    let (sender, receiver) = mpsc::channel();
+    let join = thread::spawn(move || {
+        let result = host
+            .invoke(
+                &prepared.request.plugin_id,
+                &prepared.request.command_id,
+                &prepared.request.context_name,
+                &prepared.invocation,
+                RunnerConfig {
+                    isolation: prepared.isolation.clone(),
+                    terminal_mode: PluginTerminalMode::ProtocolOnly,
+                    ..RunnerConfig::default()
+                },
+                &worker_cancellation,
+            )
+            .map_err(|error| error.to_string());
+        let _ = sender.send(PluginWorkerCompletion { prepared, result });
+    });
+    PendingPluginWorker {
+        receiver,
+        cancellation,
+        join: Some(join),
+    }
+}
+
+fn plugin_execution_status(execution: &PluginExecution) -> String {
+    let response = &execution.response;
+    let detail = response
+        .message
+        .as_deref()
+        .map(safe_plugin_message)
+        .filter(|message| !message.is_empty());
+    if !response.proposals.is_empty() {
+        if response
+            .proposals
+            .iter()
+            .all(|proposal| matches!(proposal, PluginProposal::AiGenerate { .. }))
+        {
+            "Plugin requested WIDE-brokered local AI generation · review the request and press Enter to send, or Esc to cancel".into()
+        } else {
+            format!(
+                "Plugin returned {} proposed change(s) for WIDE review{}",
+                response.proposals.len(),
+                detail.map_or(String::new(), |message| format!(" · {message}"))
+            )
+        }
+    } else if response.status == story_plugin_host::PluginResponseStatus::Cancelled {
+        detail.unwrap_or_else(|| "Plugin command cancelled".into())
+    } else if response.status == story_plugin_host::PluginResponseStatus::Error {
+        format!(
+            "Plugin command reported an error{}",
+            detail.map_or(String::new(), |message| format!(" · {message}"))
+        )
+    } else {
+        detail.unwrap_or_else(|| {
+            format!(
+                "Plugin command completed in {} ms",
+                execution.elapsed.as_millis()
+            )
+        })
+    }
 }
 
 fn plugin_proposal_panel(preview: &PluginProposalPreview) -> HelpPanel {
@@ -53474,12 +53608,41 @@ fn run(
     let mut backup_job_transition: Option<PendingBackupTransition> = None;
     let mut backup_transition_bypass = false;
     let mut mouse_capture_enabled = false;
+    let mut pending_plugin_worker: Option<PendingPluginWorker> = None;
     loop {
         let initial_message = s.message.clone();
         if s.poll_pending_project_close_check() {
             needs_redraw = true;
         }
         if s.poll_pending_close_start_screen() {
+            needs_redraw = true;
+        }
+        let completed_plugin =
+            pending_plugin_worker
+                .as_ref()
+                .and_then(|worker| match worker.receiver.try_recv() {
+                    Ok(completion) => Some(Ok(completion)),
+                    Err(mpsc::TryRecvError::Disconnected) => Some(Err(())),
+                    Err(mpsc::TryRecvError::Empty) => None,
+                });
+        if let Some(completed_plugin) = completed_plugin {
+            pending_plugin_worker = None;
+            match completed_plugin {
+                Ok(completion) => match completion.result {
+                    Ok(execution) => {
+                        match finish_external_plugin(s, completion.prepared, execution) {
+                            Ok(execution) => s.message = plugin_execution_status(&execution),
+                            Err(error) => {
+                                s.message = format!("Plugin proposal was rejected safely: {error}")
+                            }
+                        }
+                    }
+                    Err(error) => s.message = format!("Plugin command failed safely: {error}"),
+                },
+                Err(()) => {
+                    s.message = "Plugin worker ended unexpectedly; WIDE remains available".into()
+                }
+            }
             needs_redraw = true;
         }
         if let Some(previous) = diagnostic_iteration.as_mut() {
@@ -53880,56 +54043,48 @@ fn run(
                         pending_backup_transition,
                         backup_transition_bypass,
                     );
-                    let should_quit = handle_interactive_key(s, k);
+                    let should_quit = if k.code == KeyCode::Esc
+                        && let Some(worker) = pending_plugin_worker.as_ref()
+                    {
+                        worker.cancellation.cancel();
+                        s.message = "Cancelling plugin command · WIDE remains available".into();
+                        false
+                    } else {
+                        handle_interactive_key(s, k)
+                    };
                     if let Some(request) = s.pending_plugin_run.take() {
-                        let outcome = invoke_external_plugin(t, s, raw_mode, request);
-                        mouse_capture_enabled = false;
-                        s.message = match outcome {
-                            Ok(execution) => {
-                                let response = execution.response;
-                                let detail = response
-                                    .message
-                                    .as_deref()
-                                    .map(safe_plugin_message)
-                                    .filter(|message| !message.is_empty());
-                                if !response.proposals.is_empty() {
-                                    if response.proposals.iter().all(|proposal| {
-                                        matches!(proposal, PluginProposal::AiGenerate { .. })
-                                    }) {
-                                        "Plugin requested WIDE-brokered local AI generation · review the request and press Enter to send, or Esc to cancel".into()
+                        if request.terminal_access {
+                            let outcome = invoke_external_plugin(t, s, raw_mode, request);
+                            mouse_capture_enabled = false;
+                            s.message = match outcome {
+                                Ok(execution) => plugin_execution_status(&execution),
+                                Err(error) => {
+                                    format!("Plugin command failed safely: {error}")
+                                }
+                            };
+                        } else if pending_plugin_worker.is_some() {
+                            s.message =
+                                "A plugin command is already running · wait or press Esc to cancel"
+                                    .into();
+                        } else {
+                            match prepare_external_plugin_invocation(s, request) {
+                                Ok(prepared) => {
+                                    if let Some(host) = s.plugin_host.as_ref().cloned() {
+                                        pending_plugin_worker =
+                                            Some(launch_external_plugin_worker(host, prepared));
+                                        s.message = "Plugin command running · continue authoring · Esc cancels".into();
                                     } else {
-                                        format!(
-                                            "Plugin returned {} proposed change(s), but proposal review and application are not connected yet{}",
-                                            response.proposals.len(),
-                                            detail.map_or(String::new(), |message| format!(
-                                                " · {message}"
-                                            ))
-                                        )
+                                        s.message =
+                                            s.plugin_host_error.clone().unwrap_or_else(|| {
+                                                "Plugin host became unavailable".into()
+                                            });
                                     }
-                                } else if response.status
-                                    == story_plugin_host::PluginResponseStatus::Cancelled
-                                {
-                                    detail.unwrap_or_else(|| "Plugin command cancelled".into())
-                                } else if response.status
-                                    == story_plugin_host::PluginResponseStatus::Error
-                                {
-                                    format!(
-                                        "Plugin command reported an error{}",
-                                        detail.map_or(String::new(), |message| format!(
-                                            " · {message}"
-                                        ))
-                                    )
-                                } else {
-                                    detail.unwrap_or_else(|| {
-                                        format!(
-                                            "Plugin command completed in {} ms",
-                                            execution.elapsed.as_millis()
-                                        )
-                                    })
+                                }
+                                Err(error) => {
+                                    s.message = format!("Plugin command could not start: {error}");
                                 }
                             }
-                            Err(error) => format!("Plugin command failed safely: {error}"),
-                        };
+                        }
                         needs_redraw = true;
                     }
                     trace_test_menu_input("handled", s, k);

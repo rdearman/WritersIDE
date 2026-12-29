@@ -1949,6 +1949,22 @@ def main():
             select_visible_menu_item("Timed Out")
             after_timeout_launch = len(output)
             os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin command running",), start=after_timeout_launch, timeout=3.0
+            ):
+                raise AssertionError(
+                    "WIDE did not report that the protocol plugin is running; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            during_timeout_edit = len(output)
+            os.write(master, b"T")
+            if not wait_for_normalized_fragments(
+                (b"T",), start=during_timeout_edit, timeout=1.5
+            ):
+                raise AssertionError(
+                    "the authoring editor stopped accepting input while a protocol plugin was running; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             if not wait_for_normalized_fragments(
                 (b"plugin invocation timed out",), start=after_timeout_launch, timeout=13.0
             ):
@@ -1963,6 +1979,34 @@ def main():
             ):
                 raise AssertionError(
                     "editing input did not return after plugin timeout; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Cancellable")
+            after_cancel_launch = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin command running",), start=after_cancel_launch, timeout=3.0
+            ):
+                raise AssertionError(
+                    "the cancellable protocol plugin did not start; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_normalized_fragments(
+                (b"cancelled",), start=after_cancel_launch, timeout=3.0
+            ):
+                raise AssertionError(
+                    "Escape did not cancel the active plugin and return control to WIDE; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            after_cancel_edit = len(output)
+            os.write(master, b"C")
+            if not wait_for_normalized_fragments(
+                (b"C",), start=after_cancel_edit, timeout=4.0
+            ):
+                raise AssertionError(
+                    "the manuscript editor did not accept input after plugin cancellation; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             open_global_menu_category("Plugins")
@@ -2028,7 +2072,7 @@ def main():
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Applied plugin insertion",), timeout=4.0
             ):
                 raise AssertionError("the author-approved plugin proposal was not applied")
@@ -2036,7 +2080,7 @@ def main():
             open_global_menu_category("Plugins")
             select_visible_menu_item("Read Selection")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"SELECTION:Quietly The gate was open.",), timeout=5.0
             ):
                 raise AssertionError(
@@ -2054,14 +2098,14 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Applied plugin replacement",), timeout=4.0
             ):
                 raise AssertionError("the author-approved plugin replacement was not applied")
             open_global_menu_category("Plugins")
             select_visible_menu_item("Read Cast")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"CAST:Mara Venn,Orin Hale:BUFFER:none",), timeout=5.0
             ):
                 raise AssertionError(
@@ -2071,7 +2115,7 @@ def main():
             open_global_menu_category("Plugins")
             select_visible_menu_item("Read Character Metadata")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"CASTMETA:Harbour Office",), timeout=5.0
             ):
                 raise AssertionError(
@@ -2081,7 +2125,7 @@ def main():
             open_global_menu_category("Plugins")
             select_visible_menu_item("Read Relationships")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"RELATIONSHIPS:former colleagues",), timeout=5.0
             ):
                 raise AssertionError(
@@ -2091,7 +2135,7 @@ def main():
             open_global_menu_category("Plugins")
             select_visible_menu_item("Read Current Scene")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"SCENE:CUSTOM:Protect the atlas:BUFFER:none",), timeout=5.0
             ):
                 raise AssertionError(
@@ -2101,7 +2145,7 @@ def main():
             open_global_menu_category("Plugins")
             select_visible_menu_item("Read Outline")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"OUTLINE:Chapter,Opening:BUFFER:none",), timeout=5.0
             ):
                 raise AssertionError(
@@ -2122,7 +2166,7 @@ def main():
                     + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
                 )
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Created Nadia Vale through example.insert",), timeout=5.0
             ):
                 raise AssertionError(
@@ -2141,21 +2185,21 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Associated Mara Venn with Scene Opening through example.insert",), timeout=5.0
             ):
                 raise AssertionError("the author-approved Character association was not applied")
             open_global_menu_category("Edit")
             select_visible_menu_item("Undo")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Undid plugin Character association",), timeout=5.0
             ):
                 raise AssertionError("plugin Character association was not undoable")
             open_global_menu_category("Edit")
             select_visible_menu_item("Redo")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Redid plugin Character association",), timeout=5.0
             ):
                 raise AssertionError("plugin Character association was not redoable")
@@ -2171,21 +2215,21 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Updated Mara Venn", b"Orin Hale relationship through example.insert"), timeout=5.0
             ):
                 raise AssertionError("the approved directional relationship was not applied through WIDE")
             open_global_menu_category("Edit")
             select_visible_menu_item("Undo")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Undid plugin Character relationship",), timeout=5.0
             ):
                 raise AssertionError("plugin Character relationship was not undoable")
             open_global_menu_category("Edit")
             select_visible_menu_item("Redo")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Redid plugin Character relationship",), timeout=5.0
             ):
                 raise AssertionError("plugin Character relationship was not redoable")
@@ -2193,7 +2237,12 @@ def main():
             select_visible_menu_item("Characters")
             os.write(master, b"\r")
             if not wait_for_workspace_title("Characters", timeout=4.0):
-                raise AssertionError("Navigate did not open the Characters workspace for a dossier update")
+                raise AssertionError(
+                    "Navigate did not open the Characters workspace for a dossier update; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; recent output: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
             os.write(master, b"\x1b")
             read_for(0.15)
             os.write(master, b"\x1b")
@@ -2222,21 +2271,21 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Updated Mara Venn through example.insert",), timeout=5.0
             ):
                 raise AssertionError("the approved dossier update was not applied through WIDE")
             open_global_menu_category("Edit")
             select_visible_menu_item("Undo")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Undid plugin Character update",), timeout=5.0
             ):
                 raise AssertionError("plugin Character dossier update was not undoable")
             open_global_menu_category("Edit")
             select_visible_menu_item("Redo")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Redid plugin Character update",), timeout=5.0
             ):
                 raise AssertionError("plugin Character dossier update was not redoable")
@@ -2259,21 +2308,21 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Updated Faction through example.insert",), timeout=5.0
             ):
                 raise AssertionError("the approved typed metadata update was not applied")
             open_global_menu_category("Edit")
             select_visible_menu_item("Undo")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Undid plugin metadata update",), timeout=5.0
             ):
                 raise AssertionError("custom metadata update was not undoable")
             open_global_menu_category("Edit")
             select_visible_menu_item("Redo")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Redid plugin metadata update",), timeout=5.0
             ):
                 raise AssertionError("custom metadata update was not redoable")
@@ -2302,14 +2351,14 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Created 2 outline items through example.insert",), timeout=5.0
             ):
                 raise AssertionError("the approved plugin Section was not created through WIDE")
             open_global_menu_category("Edit")
             select_visible_menu_item("Undo")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Structural creation undone atomically",), timeout=5.0
             ):
                 raise AssertionError(
@@ -2319,7 +2368,7 @@ def main():
             open_global_menu_category("Edit")
             select_visible_menu_item("Redo")
             os.write(master, b"\r")
-            if not wait_for_normalized_fragments(
+            if not wait_for_screen_fragments(
                 (b"Structural creation redone atomically",), timeout=5.0
             ):
                 raise AssertionError("plugin outline creation was not redoable")

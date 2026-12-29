@@ -12057,3 +12057,30 @@ persisted exact-text assertion remains the content check. This does not verify
 unavailable-runtime or UI cancellation paths, OS sandbox enforcement, human
 acceptance, or full T4. The B67 failure-isolation row in the completion
 register now records the additional path.
+
+## B67 asynchronous protocol execution and cancellation — 29 December 2026
+
+Protocol-only external plugin commands now execute on a worker thread, leaving
+the production editor event loop responsive. The UI displays a running status,
+accepts manuscript input during a plugin timeout, and Escape cancels the
+invocation. Before a completed plugin response is previewed or applied, WIDE
+revalidates the command and current grants against the host's latest persisted
+state, so revocation during execution rejects the proposal. Explicit
+`terminal_access=true` commands retain the trusted foreground-terminal path.
+
+Verification on the current working tree: the focused host test
+`completed_async_response_is_rejected_after_plugin_permissions_are_revoked`
+passed 1/1, and the complete `story-plugin-host` crate suite passed 29/29;
+production PTYs
+`production_pty_previews_and_applies_undoable_plugin_buffer_insertion` passed
+1/1 (107.96 s),
+`production_pty_runs_external_plugin_and_restores_authoring_terminal` passed
+1/1 (12.72 s), and
+`production_pty_restores_editing_after_external_plugin_failures` passed 1/1
+(30.50 s), covering timeout with concurrent editing, Escape cancellation,
+malformed output, process failure and interactive-terminal crash followed by
+editing/save/reopen. `cargo fmt --all -- --check`, `cargo check --locked -p
+writers-ide-terminal`, and strict Clippy for `story-plugin-host` and
+`writers-ide-terminal` passed. This is focused evidence only, not T4 or human
+acceptance. Missing-runtime behavior and enforced OS sandbox isolation remain
+unverified.

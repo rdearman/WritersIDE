@@ -335,7 +335,7 @@ pub struct DiscoveryError {
 /// Host-owned lifecycle and policy manager. It contains no database handle;
 /// WIDE supplies scoped context and applies returned proposals through its
 /// application-service transaction boundary.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PluginHost {
     roots: Vec<PathBuf>,
     state_path: PathBuf,
@@ -603,6 +603,31 @@ impl PluginHost {
             execution.response,
         )?;
         Ok(execution)
+    }
+
+    /// Revalidate a completed response against the host's current persisted
+    /// plugin state. Applications that run invocations asynchronously must
+    /// call this on the UI thread before presenting or applying a proposal so
+    /// a permission revocation, disable, or manifest rescan that occurred
+    /// during execution takes effect immediately.
+    pub fn revalidate_completed_response(
+        &self,
+        plugin_id: &str,
+        command_id: &str,
+        context_name: &str,
+        invocation: &PluginInvocation,
+        response: PluginResponse,
+    ) -> Result<PluginResponse, PluginError> {
+        let plugin = self.plugin(plugin_id)?;
+        let command = validate_invocation(plugin, &self.state, command_id, context_name)?;
+        validate_response(
+            plugin,
+            &self.state,
+            command,
+            context_name,
+            invocation,
+            response,
+        )
     }
 
     fn plugin(&self, plugin_id: &str) -> Result<&InstalledPlugin, PluginError> {
@@ -2415,6 +2440,73 @@ reason = "Insert author-approved generated text"
         assert!(
             validate_response(&plugin, &state, command, "manuscript", &invocation, stale).is_err()
         );
+    }
+
+    #[test]
+    fn completed_async_response_is_rejected_after_plugin_permissions_are_revoked() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugins_root = temp.path().join("plugins");
+        let plugin_dir = plugins_root.join("example-writer");
+        fs::create_dir_all(&plugin_dir).unwrap();
+        fs::write(
+            plugin_dir.join("main.py"),
+            "import json\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'proposals': [{'type': 'insert_text', 'project_id': 'project-a', 'expected_project_revision': 'r1', 'buffer_id': 'buffer-a', 'expected_revision': 'd1', 'byte_offset': 0, 'text': 'safe'}]}))\n",
+        )
+        .unwrap();
+        fs::write(plugin_dir.join(MANIFEST_NAME), manifest_text("main.py")).unwrap();
+        let mut host = PluginHost::open(
+            vec![plugins_root],
+            temp.path().join("config/plugins.toml"),
+            temp.path().join("plugin-data"),
+        )
+        .unwrap();
+        let plugin = host.plugin("example.writer").unwrap().clone();
+        host.review_permissions(
+            "example.writer",
+            &BTreeSet::from([plugin.manifest.permissions[0].clone()]),
+            true,
+        )
+        .unwrap();
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "revocation-race".into(),
+            command_id: "insert-text".into(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("r1".into()),
+                buffer_id: Some("buffer-a".into()),
+                document_revision: Some("d1".into()),
+                ..ScopedContext::default()
+            },
+        };
+        let execution = host
+            .invoke(
+                "example.writer",
+                "insert-text",
+                "manuscript",
+                &invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            )
+            .unwrap();
+        assert_eq!(execution.response.proposals.len(), 1);
+
+        host.revoke_permissions("example.writer").unwrap();
+        let error = host
+            .revalidate_completed_response(
+                "example.writer",
+                "insert-text",
+                "manuscript",
+                &invocation,
+                execution.response,
+            )
+            .unwrap_err();
+        assert!(matches!(error, PluginError::Permission(_)));
     }
 
     #[test]
