@@ -1722,9 +1722,7 @@ struct PluginOutlineProposalPreview {
     parent_id: String,
     parent: story_storage::OutlineParent,
     position: u32,
-    kind: story_core::NodeKind,
-    titles: Vec<String>,
-    synopses: Vec<Option<String>>,
+    items: Vec<(story_core::NodeKind, String, Option<String>)>,
 }
 
 #[derive(Clone, Debug)]
@@ -31682,22 +31680,20 @@ impl AppState {
                     self.message = "Plugin outline proposal expired because its project, revision or selected parent changed; project unchanged".into();
                     return Ok(());
                 }
-                validate_plugin_outline_child(self, preview.parent, preview.kind)?;
+                for (kind, _, _) in &preview.items {
+                    validate_plugin_outline_child(self, preview.parent, *kind)?;
+                }
                 self.help_panel = None;
-                let created = self
-                    .app
-                    .create_structural_nodes_batch_under_outline_with_synopses(
-                        preview.parent,
-                        preview.kind,
-                        &preview.titles,
-                        &preview.synopses,
-                        preview.position,
-                    )?;
+                let created = self.app.create_mixed_structural_nodes_batch_under_outline(
+                    preview.parent,
+                    &preview.items,
+                    preview.position,
+                )?;
                 if !created.is_empty() {
                     self.message = if created.len() == 1 {
                         format!(
                             "Created {} through {} · Undo available",
-                            preview.titles[0], preview.plugin_name
+                            preview.items[0].1, preview.plugin_name
                         )
                     } else {
                         format!(
@@ -53033,22 +53029,30 @@ fn finish_external_plugin(
                     project_id,
                     expected_project_revision,
                     parent_id,
-                    kind,
                     ..
                 } = &proposals[0]
                 else {
-                    unreachable!("guarded homogeneous outline proposals")
+                    unreachable!("guarded outline proposal batch")
                 };
                 let (parent, selected_parent_id) = plugin_outline_parent(state)?;
                 if selected_parent_id != *parent_id {
                     state.message = "Plugin outline proposal expired because the selected parent changed; project unchanged".into();
                 } else {
-                    let kind = match kind.as_str() {
-                        "section" => story_core::NodeKind::Section,
-                        "chapter" => story_core::NodeKind::Chapter,
-                        _ => return Err("plugin proposed an unsupported outline item kind".into()),
-                    };
-                    validate_plugin_outline_child(state, parent, kind)?;
+                    for proposal in proposals {
+                        let PluginProposal::CreateOutlineItem { kind, .. } = proposal else {
+                            unreachable!("guarded outline proposal batch")
+                        };
+                        let kind = match kind.as_str() {
+                            "section" => story_core::NodeKind::Section,
+                            "chapter" => story_core::NodeKind::Chapter,
+                            _ => {
+                                return Err(
+                                    "plugin proposed an unsupported outline item kind".into()
+                                );
+                            }
+                        };
+                        validate_plugin_outline_child(state, parent, kind)?;
+                    }
                     let preview = PluginOutlineProposalPreview {
                         plugin_name: request.plugin_id.clone(),
                         command_label: request.command_label,
@@ -53057,21 +53061,23 @@ fn finish_external_plugin(
                         parent_id: parent_id.clone(),
                         parent,
                         position: state.app.next_outline_item_position(parent)?,
-                        kind,
-                        titles: proposals
+                        items: proposals
                             .iter()
                             .map(|proposal| match proposal {
-                                PluginProposal::CreateOutlineItem { title, .. } => title.clone(),
-                                _ => unreachable!("guarded homogeneous outline proposals"),
-                            })
-                            .collect(),
-                        synopses: proposals
-                            .iter()
-                            .map(|proposal| match proposal {
-                                PluginProposal::CreateOutlineItem { synopsis, .. } => {
-                                    synopsis.clone()
+                                PluginProposal::CreateOutlineItem {
+                                    kind,
+                                    title,
+                                    synopsis,
+                                    ..
+                                } => {
+                                    let kind = match kind.as_str() {
+                                        "section" => story_core::NodeKind::Section,
+                                        "chapter" => story_core::NodeKind::Chapter,
+                                        _ => unreachable!("host validated outline kind"),
+                                    };
+                                    (kind, title.clone(), synopsis.clone())
                                 }
-                                _ => unreachable!("guarded homogeneous outline proposals"),
+                                _ => unreachable!("guarded outline proposal batch"),
                             })
                             .collect(),
                     };
@@ -53641,20 +53647,20 @@ fn plugin_character_association_panel(preview: &PluginCharacterAssociationPrevie
 }
 
 fn plugin_outline_proposal_panel(preview: &PluginOutlineProposalPreview) -> HelpPanel {
-    let kind = match preview.kind {
-        story_core::NodeKind::Section => "Section",
-        story_core::NodeKind::Chapter => "Chapter",
-        _ => "Outline item",
-    };
     let mut lines = vec![
         format!("{} · {}", preview.plugin_name, preview.command_label),
         String::new(),
-        format!("Create {} {kind} items:", preview.titles.len()),
+        format!("Create {} outline items:", preview.items.len()),
         format!("Parent: {}", preview.parent_id),
         String::new(),
     ];
-    for (index, (title, synopsis)) in preview.titles.iter().zip(&preview.synopses).enumerate() {
-        lines.push(format!("{}. {title}", index + 1));
+    for (index, (kind, title, synopsis)) in preview.items.iter().enumerate() {
+        let kind = match kind {
+            story_core::NodeKind::Section => "Section",
+            story_core::NodeKind::Chapter => "Chapter",
+            _ => "Outline item",
+        };
+        lines.push(format!("{}. [{kind}] {title}", index + 1));
         lines.push(format!(
             "   Synopsis: {}",
             synopsis

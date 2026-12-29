@@ -241,7 +241,8 @@ fn production_pty_previews_and_applies_undoable_plugin_buffer_insertion() {
         notes: "Synthetic directional test record".into(),
     })
     .unwrap();
-    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let chapter = app.create_chapter(Some(section), "Chapter", 0).unwrap();
     let scene = app.create_scene(chapter, "Opening", 0).unwrap();
     let field = CustomFieldDefinition {
         id: FieldId::new(),
@@ -374,7 +375,7 @@ requires = ["character.read", "association.create"]
 
 [[commands]]
 id = "create-section"
-label = "Create Section"
+label = "Create Outline"
 contexts = ["outline"]
 requires = ["outline.create"]
 
@@ -470,7 +471,7 @@ reason = "Replace only the selected text after author review"
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        r#"from wide_plugin_api import associate_characters_with_scene, create_character_batch, set_character_relationship_batch, serve
+        r#"from wide_plugin_api import associate_characters_with_scene, create_character_batch, create_outline_items, set_character_relationship_batch, serve
 
 def handle(request):
     context = request["context"]
@@ -612,27 +613,16 @@ def handle(request):
         return {"message": "Ready to associate the imported cast", "proposals": [proposal]}
     if command_id == "create-section":
         return {
-            "message": "Ready to create plugin Sections",
-            "proposals": [
-                {
-                    "type": "create_outline_item",
-                    "project_id": context["project_id"],
-                    "expected_project_revision": context["project_revision"],
-                    "parent_id": context["values"]["outline_parent_id"],
-                    "kind": "section",
-                    "title": "Plugin Arc",
-                    "synopsis": "Created through the external plugin.",
-                },
-                {
-                    "type": "create_outline_item",
-                    "project_id": context["project_id"],
-                    "expected_project_revision": context["project_revision"],
-                    "parent_id": context["values"]["outline_parent_id"],
-                    "kind": "section",
-                    "title": "Plugin Aftermath",
-                    "synopsis": "A second item in the atomic proposal.",
-                },
-            ],
+            "message": "Ready to create a mixed outline batch",
+            "proposals": create_outline_items(
+                project_id=context["project_id"],
+                expected_project_revision=context["project_revision"],
+                parent_id=context["values"]["outline_parent_id"],
+                items=[
+                    {"kind": "section", "title": "Plugin Arc", "synopsis": "Created through the external plugin."},
+                    {"kind": "chapter", "title": "Plugin Aftermath", "synopsis": "A second item in the atomic proposal."},
+                ],
+            ),
         }
     if command_id == "update-relationship":
         source = next(item for item in context["values"]["characters"] if item["full_name"] == "Mara Venn")
@@ -885,26 +875,26 @@ if __name__ == "__main__":
         Some(story_core::FieldValue::Text("Tower Guard".into())),
         "the plugin's typed metadata proposal survives save/reopen"
     );
-    let plugin_sections = reopened
+    let plugin_items = reopened
         .list_structural_nodes()
         .unwrap()
         .into_iter()
         .filter(|node| matches!(node.title.as_str(), "Plugin Arc" | "Plugin Aftermath"))
         .collect::<Vec<_>>();
-    assert_eq!(plugin_sections.len(), 2, "both approved Sections persist");
-    assert_eq!(plugin_sections[0].title, "Plugin Arc");
-    assert_eq!(plugin_sections[0].kind, "section");
-    assert_eq!(plugin_sections[0].parent_id, Some(chapter));
+    assert_eq!(plugin_items.len(), 2, "both approved outline items persist");
+    assert_eq!(plugin_items[0].title, "Plugin Arc");
+    assert_eq!(plugin_items[0].kind, "section");
+    assert_eq!(plugin_items[0].parent_id, Some(section));
     assert_eq!(
-        plugin_sections[0].synopsis,
+        plugin_items[0].synopsis,
         "Created through the external plugin."
     );
-    assert_eq!(plugin_sections[1].title, "Plugin Aftermath");
-    assert_eq!(plugin_sections[1].kind, "section");
-    assert_eq!(plugin_sections[1].parent_id, Some(chapter));
-    assert!(plugin_sections[0].position < plugin_sections[1].position);
+    assert_eq!(plugin_items[1].title, "Plugin Aftermath");
+    assert_eq!(plugin_items[1].kind, "chapter");
+    assert_eq!(plugin_items[1].parent_id, Some(section));
+    assert!(plugin_items[0].position < plugin_items[1].position);
     assert_eq!(
-        plugin_sections[1].synopsis,
+        plugin_items[1].synopsis,
         "A second item in the atomic proposal."
     );
 }

@@ -14,6 +14,7 @@ from wide_plugin_api import (
     create_character,
     create_character_batch,
     create_outline_batch,
+    create_outline_items,
     update_character,
     create_outline_item,
     insert_text,
@@ -268,6 +269,22 @@ class PluginApiTests(unittest.TestCase):
             create_outline_batch(
                 project_id="project-a", expected_project_revision="r3", parent_id="section-a",
                 kind="chapter", items=[{"title": "Chapter", "kind": "section"}],
+            )
+        mixed = create_outline_items(
+            project_id="project-a",
+            expected_project_revision="project-r3",
+            parent_id="section-a",
+            items=[
+                {"kind": "section", "title": "Nested Part", "synopsis": "A nested arc."},
+                {"kind": "chapter", "title": "Chapter Three"},
+            ],
+        )
+        self.assertEqual([item["kind"] for item in mixed], ["section", "chapter"])
+        self.assertTrue(all(item["parent_id"] == "section-a" for item in mixed))
+        with self.assertRaises(ValueError):
+            create_outline_items(
+                project_id="project-a", expected_project_revision="r3", parent_id="section-a",
+                items=[{"kind": "scene", "title": "Unsupported Scene"}],
             )
 
     def test_character_batch_helper_keeps_one_captured_project_revision(self):

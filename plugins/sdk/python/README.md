@@ -58,6 +58,11 @@ one captured project revision; WIDE previews and applies the full group
 atomically. Relationship batches contain up to 100 unique directed edges at
 one captured revision; WIDE previews each edge and applies or undoes the group
 atomically without creating reciprocal edges implicitly.
+For ordered sibling creation, `create_outline_batch(...)` builds one
+homogeneous Section/Chapter group, while `create_outline_items(...)` accepts an
+explicit `kind` on each item to build one mixed Section/Chapter group beneath
+the captured parent. WIDE checks each kind against the selected parent's
+hierarchy rules and persists the sequence as one undoable transaction.
 Scene association batches contain 1–100 unique Character IDs for the captured
 active Scene and are applied or undone together.
 These helpers preserve captured project/buffer revision fields and reject

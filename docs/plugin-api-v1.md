@@ -207,16 +207,16 @@ it needs stable Character IDs for selection.
 
 The separately granted `outline.create/selected_outline_parent` capability
 accepts one or more `create_outline_item` proposals for Sections or Chapters,
-up to 100 items per response. A batch must use the same captured project
-revision, selected parent and item kind; mixed proposal types and mixed-parent
-or mixed-kind batches are rejected. WIDE validates the approved hierarchy,
-previews every title and synopsis, then rechecks project revision and parent
-identity before using the existing structural batch service. The batch is one
-persistent structural Undo/Redo unit. This writes no plugin-visible database
-surface. The Python SDK's `create_outline_batch(...)` helper constructs a
-homogeneous revision-bound group and rejects item fields outside title and
-synopsis. Other structural mutations and Scene creation remain unsupported by
-this proposal capability.
+up to 100 items per response. All items must share the captured project
+revision and selected parent; each item's kind is validated independently
+against the approved hierarchy. WIDE previews the ordered, typed items, then
+rechecks project revision and parent identity before using the existing
+structural transaction service. A mixed Section/Chapter sibling sequence is
+one persistent structural Undo/Redo unit. This writes no plugin-visible
+database surface. The Python SDK's `create_outline_batch(...)` helper remains
+available for homogeneous groups; `create_outline_items(...)` constructs a
+mixed revision-bound group and rejects unsupported fields. Other structural
+mutations and Scene creation remain unsupported by this proposal capability.
 
 The separately granted `character.relationship.write/current_project`
 capability accepts one or up to 100 `set_character_relationship` proposals

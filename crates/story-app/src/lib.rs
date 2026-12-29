@@ -2739,6 +2739,18 @@ impl WriterApp {
             parent, kind, titles, synopses, position,
         )?)
     }
+    /// Create a mixed sequence of structural siblings in one storage
+    /// transaction and one persistent structural Undo/Redo operation.
+    pub fn create_mixed_structural_nodes_batch_under_outline(
+        &mut self,
+        parent: story_storage::OutlineParent,
+        items: &[(NodeKind, String, Option<String>)],
+        position: u32,
+    ) -> Result<Vec<NodeId>> {
+        Ok(self
+            .store
+            .create_mixed_nodes_batch_under_outline(parent, items, position)?)
+    }
     pub fn create_chapters_with_scenes_batch(
         &mut self,
         parent: Option<NodeId>,

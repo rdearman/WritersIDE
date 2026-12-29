@@ -4052,24 +4052,41 @@ impl ProjectStore {
         synopses: &[Option<String>],
         position: u32,
     ) -> Result<Vec<NodeId>> {
-        if titles.is_empty() {
-            return Err(StorageError::Invalid(
-                "enter at least one outline item title".into(),
-            ));
-        }
         if synopses.len() != titles.len() {
             return Err(StorageError::Invalid(
                 "outline titles and synopses must contain the same number of items".into(),
             ));
         }
-        for title in titles {
+        let items = titles
+            .iter()
+            .zip(synopses)
+            .map(|(title, synopsis)| (kind, title.clone(), synopsis.clone()))
+            .collect::<Vec<_>>();
+        self.create_mixed_nodes_batch_under_outline(parent, &items, position)
+    }
+
+    /// Atomically create a bounded sequence of mixed structural siblings,
+    /// optional synopses and one persistent guarded Undo/Redo history entry.
+    pub fn create_mixed_nodes_batch_under_outline(
+        &mut self,
+        parent: OutlineParent,
+        items: &[(NodeKind, String, Option<String>)],
+        position: u32,
+    ) -> Result<Vec<NodeId>> {
+        if items.is_empty() {
+            return Err(StorageError::Invalid(
+                "enter at least one outline item title".into(),
+            ));
+        }
+        for (_, title, _) in items {
             if title.trim().is_empty() {
                 return Err(StorageError::Invalid(
                     "outline item titles cannot be empty".into(),
                 ));
             }
         }
-        for synopsis in synopses.iter().flatten() {
+        for (_, _, synopsis) in items {
+            let Some(synopsis) = synopsis else { continue };
             if synopsis.len() > 64 * 1024 || synopsis.contains('\0') {
                 return Err(StorageError::Invalid(
                     "outline synopsis exceeds 64 KiB or contains NUL".into(),
@@ -4101,13 +4118,13 @@ impl ProjectStore {
             ));
         }
         let staging = stage_mixed_outline_siblings(&tx, parent_key.as_deref())?;
-        let ids = titles.iter().map(|_| NodeId::new()).collect::<Vec<_>>();
+        let ids = items.iter().map(|_| NodeId::new()).collect::<Vec<_>>();
         let (parent_id, parent_scene_id) = match parent {
             OutlineParent::Book => (None, None),
             OutlineParent::Structural(id) => (Some(id.to_string()), None),
             OutlineParent::Scene(id) => (None, Some(id.to_string())),
         };
-        for (index, ((id, title), synopsis)) in ids.iter().zip(titles).zip(synopses).enumerate() {
+        for (index, (id, (kind, title, synopsis))) in ids.iter().zip(items).enumerate() {
             let temporary_position = staging
                 .checked_add(index as i64 + 1)
                 .ok_or_else(|| StorageError::Invalid("outline position space exhausted".into()))?;
@@ -23422,6 +23439,81 @@ mod tests {
         assert_eq!(nodes[0].synopsis, "A first arc");
         assert_eq!(nodes[1].id, ids[1]);
         assert_eq!(nodes[1].synopsis, "A second arc");
+    }
+
+    #[test]
+    fn mixed_outline_sibling_batch_is_ordered_persisted_and_undoable() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Mixed Outline Proposal");
+        let mut store = ProjectStore::create(&project, "Mixed Outline Proposal").unwrap();
+        let section = store
+            .create_node(None, NodeKind::Section, "Part One", 0)
+            .unwrap();
+        let chapter = store
+            .create_node(Some(section), NodeKind::Chapter, "Existing", 0)
+            .unwrap();
+        let ids = store
+            .create_mixed_nodes_batch_under_outline(
+                OutlineParent::Structural(section),
+                &[
+                    (
+                        NodeKind::Section,
+                        "Nested Part".into(),
+                        Some("Nested arc".into()),
+                    ),
+                    (NodeKind::Chapter, "New Chapter".into(), None),
+                ],
+                1,
+            )
+            .unwrap();
+        let children = store
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .filter(|item| item.parent_id == Some(section))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            children
+                .iter()
+                .map(|item| (item.id, item.kind.as_str(), item.position))
+                .collect::<Vec<_>>(),
+            [
+                (chapter, "chapter", 0),
+                (ids[0], "section", 1),
+                (ids[1], "chapter", 2),
+            ]
+        );
+        let (operation, root) = store
+            .latest_structural_batch_creation(false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(root, ids[0]);
+        store.undo_structural_batch_creation(operation).unwrap();
+        assert_eq!(
+            store
+                .list_structural_nodes()
+                .unwrap()
+                .into_iter()
+                .filter(|item| item.parent_id == Some(section))
+                .map(|item| item.id)
+                .collect::<Vec<_>>(),
+            [chapter]
+        );
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened.redo_structural_batch_creation(operation).unwrap(),
+            root
+        );
+        let children = reopened
+            .list_structural_nodes()
+            .unwrap()
+            .into_iter()
+            .filter(|item| item.parent_id == Some(section))
+            .collect::<Vec<_>>();
+        assert_eq!(children[1].id, ids[0]);
+        assert_eq!(children[2].id, ids[1]);
     }
 
     #[test]

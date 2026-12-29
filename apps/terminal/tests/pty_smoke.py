@@ -2282,7 +2282,7 @@ def main():
             select_visible_menu_item("Read Outline")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"OUTLINE:Chapter,Opening:BUFFER:none",), timeout=5.0
+                (b"OUTLINE:Part One,Opening,Chapter:BUFFER:none",), timeout=5.0
             ):
                 raise AssertionError(
                     "the separately granted current-project outline read did not return stable structural items without a buffer identity; screen: "
@@ -2607,17 +2607,17 @@ def main():
             os.write(master, b"\r")
             if not wait_for_workspace_title("Outline", timeout=4.0):
                 raise AssertionError("Navigate did not return from the Character workspace to the Outline")
-            if not move_outline_selection_until(lambda row: "Chapter" in row, "up"):
-                raise AssertionError("the Chapter parent was not selectable for plugin outline creation")
+            if not move_outline_selection_until(lambda row: "Part One" in row, "up"):
+                raise AssertionError("the Section parent was not selectable for plugin outline creation")
             open_global_menu_category("Plugins")
-            select_visible_menu_item("Create Section")
+            select_visible_menu_item("Create Outline")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (
                     b"Plugin Proposed Outline Item",
-                    b"Plugin Arc",
+                    b"[Section] Plugin Arc",
                     b"Created through the external plugin",
-                    b"Plugin Aftermath",
+                    b"[Chapter] Plugin Aftermath",
                     b"A second item in the atomic proposal",
                 ),
                 timeout=5.0,

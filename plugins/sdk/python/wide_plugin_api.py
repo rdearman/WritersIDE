@@ -473,6 +473,38 @@ def create_outline_batch(
     return proposals
 
 
+def create_outline_items(
+    *, project_id: str, expected_project_revision: str, parent_id: str,
+    items: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Build one atomic mixed Section/Chapter sibling batch for WIDE.
+
+    WIDE validates each parent/child relationship and applies the entire
+    sequence through its structural storage transaction and guarded undo.
+    """
+    if isinstance(items, (str, bytes)) or not isinstance(items, Sequence):
+        raise ValueError("outline items must be a sequence of item mappings")
+    if not 1 <= len(items) <= 100:
+        raise ValueError("an outline batch must contain between 1 and 100 items")
+    proposals: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"outline item {index + 1} must be a mapping")
+        if set(item) - {"kind", "title", "synopsis"}:
+            raise ValueError(f"outline item {index + 1} contains unsupported fields")
+        proposals.append(
+            create_outline_item(
+                project_id=project_id,
+                expected_project_revision=expected_project_revision,
+                parent_id=parent_id,
+                kind=item.get("kind"),
+                title=item.get("title"),
+                synopsis=item.get("synopsis"),
+            )
+        )
+    return proposals
+
+
 def ai_generate(*, model: str, instruction: str, source_text: str) -> dict[str, str]:
     """Build a WIDE-brokered local AI proposal.
 

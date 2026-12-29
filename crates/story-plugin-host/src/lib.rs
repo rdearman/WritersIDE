@@ -1455,7 +1455,6 @@ pub fn validate_response(
                 project_id,
                 expected_project_revision,
                 parent_id,
-                kind,
                 ..
             }) => {
                 if response.proposals.len() > 100
@@ -1466,17 +1465,15 @@ pub fn validate_response(
                                 project_id: proposal_project_id,
                                 expected_project_revision: proposal_revision,
                                 parent_id: proposal_parent_id,
-                                kind: proposal_kind,
                                 ..
                             } if proposal_project_id == project_id
                                 && proposal_revision == expected_project_revision
                                 && proposal_parent_id == parent_id
-                                && proposal_kind == kind
                         )
                     })
                 {
                     return Err(PluginError::Protocol(
-                        "outline batches must contain at most 100 items with the same project revision, parent and kind".into(),
+                        "outline batches must contain at most 100 items with the same project revision and parent".into(),
                     ));
                 }
             }
@@ -3298,7 +3295,7 @@ reason = "Insert author-approved generated text"
     }
 
     #[test]
-    fn outline_batches_require_one_parent_kind_and_project_revision() {
+    fn outline_batches_allow_mixed_sibling_types_but_require_one_parent_and_revision() {
         let temp = tempfile::tempdir().unwrap();
         let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
         let permission = PermissionRequest {
@@ -3391,10 +3388,10 @@ reason = "Insert author-approved generated text"
                 &invocation,
                 response(vec![
                     proposal("Part One", "chapter-a", "section"),
-                    proposal("Wrong kind", "chapter-a", "chapter"),
+                    proposal("Chapter One", "chapter-a", "chapter"),
                 ]),
             )
-            .is_err()
+            .is_ok()
         );
         assert!(
             validate_response(

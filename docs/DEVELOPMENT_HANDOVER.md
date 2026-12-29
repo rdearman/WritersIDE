@@ -1,5 +1,31 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B67 mixed Section/Chapter plugin transactions — 29 December 2026
+
+The existing `outline.create/selected_outline_parent` proposal now accepts a
+single ordered batch containing mixed Sections and Chapters beneath one
+captured parent. The host still requires a shared project revision and parent,
+and validates each child kind against the approved hierarchy. WIDE displays
+the item kinds and synopses, then applies the complete batch through the
+existing storage transaction and persistent structural Undo/Redo history. The
+vendored Python SDK adds `create_outline_items(...)`; the previous homogeneous
+`create_outline_batch(...)` helper remains compatible. No database access or
+new plugin capability was introduced.
+
+Verification on the working source: storage mixed-order/persisted Undo/Redo
+test 1/1; Plugin Host mixed-batch/parent validation 1/1 and full crate 34/34;
+Python SDK suite 16/16; production plugin author journey 1/1 (233.25 s),
+including Plugins-menu selection, mixed-item preview, apply, Edit-menu Undo
+and Redo, save, quit and reopen; strict Clippy for affected crates and terminal
+all-targets, `cargo fmt --all -- --check`, and scoped `git diff --check` pass.
+The first PTY attempt exposed a stale fixture expectation after changing its
+synthetic hierarchy; the corrected same journey passes. No T4 or human
+acceptance is claimed. B67 remains partial: heterogeneous mutation groups,
+other structural operations, demonstrated import proposal types,
+cross-platform/sandbox qualification and the remaining B60 work stay open.
+No author-owned Character Generator or Ranperen files were staged or changed
+by this increment.
+
 ## B67 scoped Python context readers — 29 December 2026
 
 The vendorable API v1 Python SDK now has validated readers for granted
