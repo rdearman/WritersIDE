@@ -3227,6 +3227,64 @@ reason = "Insert author-approved generated text"
         assert_eq!(result.response.message.as_deref(), Some("insert-text"));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn external_executable_plugin_uses_the_same_versioned_protocol() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().unwrap();
+        let plugins_root = temp.path().join("plugins");
+        let plugin_dir = plugins_root.join("executable-example");
+        fs::create_dir_all(&plugin_dir).unwrap();
+        let manifest = manifest_text("main.sh")
+            .replace("runtime = \"python3\"", "runtime = \"executable\"")
+            .replace("requires = [\"manuscript.insert\"]", "requires = []");
+        fs::write(plugin_dir.join(MANIFEST_NAME), manifest).unwrap();
+        let entrypoint = plugin_dir.join("main.sh");
+        fs::write(
+            &entrypoint,
+            "#!/bin/sh\nIFS= read -r request\nprintf '%s\\n' '{\"api_version\":1,\"status\":\"ok\",\"message\":\"Executable protocol reached\"}'\n",
+        )
+        .unwrap();
+        fs::set_permissions(&entrypoint, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut host = PluginHost::open(
+            vec![plugins_root],
+            temp.path().join("config/plugins.toml"),
+            temp.path().join("plugin-data"),
+        )
+        .unwrap();
+        host.review_permissions("example.writer", &BTreeSet::new(), true)
+            .unwrap();
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "executable-protocol".into(),
+            command_id: "insert-text".into(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext::default(),
+        };
+        let execution = host
+            .invoke(
+                "example.writer",
+                "insert-text",
+                "manuscript",
+                &invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            )
+            .unwrap();
+        assert_eq!(execution.response.status, PluginResponseStatus::Ok);
+        assert_eq!(
+            execution.response.message.as_deref(),
+            Some("Executable protocol reached")
+        );
+        assert!(execution.response.proposals.is_empty());
+    }
+
     #[test]
     fn external_python_command_timeout_kills_and_reaps_the_process() {
         let temp = tempfile::tempdir().unwrap();

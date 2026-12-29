@@ -12087,3 +12087,18 @@ writers-ide-terminal`, and strict Clippy for `story-plugin-host` and
 `writers-ide-terminal` passed. This is focused evidence only, not T4 or human
 acceptance. Windows/macOS behavior and enforced OS sandbox isolation remain
 unverified.
+
+## B67 language-neutral executable contract — 29 December 2026
+
+Added a host regression proving a trusted non-Python executable plugin uses
+the same manifest, versioned JSON request/response validation and bounded host
+execution path as Python plugins. The synthetic POSIX executable reads the
+request line and returns a v1 response; no database or project file access is
+given to the process by this contract test. The targeted test
+`external_executable_plugin_uses_the_same_versioned_protocol` passes 1/1.
+The initial `--exact` invocation matched zero tests because it omitted Rust's
+`tests::` qualification; the subsequent filtered invocation ran and passed the
+test. The refreshed full `story-plugin-host` suite passes 30/30, and strict
+Clippy, formatting and scoped diff checks pass. This does not establish
+Windows executable behavior, OS sandbox isolation, import plugin workflow, or
+human acceptance.
