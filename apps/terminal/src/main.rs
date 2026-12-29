@@ -880,6 +880,7 @@ struct AppState {
     plugin_custom_metadata_preview: Option<PluginCustomMetadataPreview>,
     plugin_character_association_preview: Option<PluginCharacterAssociationPreview>,
     plugin_outline_proposal_preview: Option<PluginOutlineProposalPreview>,
+    plugin_outline_move_preview: Option<PluginOutlineMovePreview>,
     plugin_relationship_proposal_preview: Option<PluginRelationshipProposalPreview>,
     plugin_ai_request_preview: Option<PluginAiRequestPreview>,
     pending_plugin_ai_request: Option<PluginAiRequestPreview>,
@@ -1723,6 +1724,17 @@ struct PluginOutlineProposalPreview {
     parent: story_storage::OutlineParent,
     position: u32,
     items: Vec<(story_core::NodeKind, String, Option<String>)>,
+}
+
+#[derive(Clone, Debug)]
+struct PluginOutlineMovePreview {
+    plugin_name: String,
+    command_label: String,
+    project_id: String,
+    project_revision: String,
+    item_id: String,
+    item_title: String,
+    direction: String,
 }
 
 #[derive(Clone, Debug)]
@@ -12344,6 +12356,7 @@ impl AppState {
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -30652,6 +30665,7 @@ impl AppState {
                                 | "metadata.write"
                                 | "association.create"
                                 | "outline.create"
+                                | "outline.move"
                                 | "character.relationship.read"
                                 | "character.relationship.write"
                                 | "scene.read"
@@ -30672,6 +30686,7 @@ impl AppState {
                             "metadata.write" => "active_entity",
                             "association.create" => "active_scene",
                             "outline.create" => "selected_outline_parent",
+                            "outline.move" => "selected_outline_item",
                             "character.relationship.read" => "current_project",
                             "character.relationship.write" => "current_project",
                             "scene.read" => "active_scene",
@@ -31706,6 +31721,112 @@ impl AppState {
             }
             _ => {
                 self.plugin_outline_proposal_preview = Some(preview);
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+    fn handle_plugin_outline_move_preview_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(preview) = self.plugin_outline_move_preview.take() else {
+            return Ok(());
+        };
+        match key.code {
+            KeyCode::Esc => {
+                self.help_panel = None;
+                self.message = "Rejected plugin Outline movement · project unchanged".into();
+            }
+            KeyCode::Enter => {
+                let project_id = self.app.get_project()?.id.to_string();
+                let (cache_instance, cache_revision) = self.app.cache_revision();
+                let current_revision = format!("{cache_instance}:{cache_revision}");
+                let current_item = focused_outline_row(self)
+                    .as_ref()
+                    .map(outline_row_selection_key);
+                if project_id != preview.project_id
+                    || current_revision != preview.project_revision
+                    || current_item.as_deref() != Some(preview.item_id.as_str())
+                {
+                    self.help_panel = None;
+                    self.message = "Plugin Outline movement expired because its project, revision or selection changed · project unchanged".into();
+                    return Ok(());
+                }
+                let (kind, identity) = preview
+                    .item_id
+                    .split_once(':')
+                    .ok_or("plugin Outline selection identity is malformed")?;
+                let identity = uuid::Uuid::parse_str(identity)?;
+                let item = match kind {
+                    "section" | "chapter" => {
+                        story_storage::OutlineItemIdentity::Structural(story_core::NodeId(identity))
+                    }
+                    "scene" => {
+                        story_storage::OutlineItemIdentity::Scene(story_core::SceneId(identity))
+                    }
+                    _ => return Err("plugin Outline selection kind is unsupported".into()),
+                };
+                let moved = self
+                    .app
+                    .move_outline_selection_one_position(&[item], preview.direction == "later")?;
+                self.help_panel = None;
+                self.refresh()?;
+                self.restore_outliner_selection_key(Some(&preview.item_id));
+                if moved == 0 {
+                    self.message = format!(
+                        "{} is already at that Outline boundary · nothing moved",
+                        preview.item_title
+                    );
+                } else {
+                    let destination = match item {
+                        story_storage::OutlineItemIdentity::Structural(id) => {
+                            let node = self
+                                .app
+                                .list_structural_nodes()?
+                                .into_iter()
+                                .find(|node| node.id == id && !node.archived)
+                                .ok_or("moved Outline item is no longer available")?;
+                            node.parent_scene_id.map_or_else(
+                                || {
+                                    node.parent_id.map_or(
+                                        OutlineDestination::Book,
+                                        OutlineDestination::Structural,
+                                    )
+                                },
+                                OutlineDestination::Scene,
+                            )
+                        }
+                        story_storage::OutlineItemIdentity::Scene(id) => {
+                            let placement = self
+                                .app
+                                .list_scene_placement_summaries(false)?
+                                .into_iter()
+                                .find(|placement| placement.scene_id == id)
+                                .ok_or("moved Scene is no longer placed in the Outline")?;
+                            placement.parent_scene_id.map_or_else(
+                                || {
+                                    placement.parent_id.map_or(
+                                        OutlineDestination::Book,
+                                        OutlineDestination::Structural,
+                                    )
+                                },
+                                OutlineDestination::Scene,
+                            )
+                        }
+                    };
+                    self.reveal_outline_destination(destination)?;
+                    self.refresh()?;
+                    self.restore_outliner_selection_key(Some(&preview.item_id));
+                    self.save_session()?;
+                    self.message = format!(
+                        "Moved {} {} through {} · Undo available",
+                        preview.item_title, preview.direction, preview.plugin_name
+                    );
+                }
+            }
+            _ => {
+                self.plugin_outline_move_preview = Some(preview);
                 return Ok(());
             }
         }
@@ -52189,6 +52310,7 @@ fn capture_plugin_buffer(
                 | "metadata.write"
                 | "association.create"
                 | "outline.create"
+                | "outline.move"
                 | "character.relationship.read"
                 | "character.relationship.write"
                 | "scene.read"
@@ -52343,6 +52465,7 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
             "metadata.write" => "propose a typed selected-item custom metadata update through WIDE",
             "association.create" => "associate one existing Character with the active Scene through WIDE's project service",
             "outline.create" => "create one Section or Chapter beneath the captured Outline selection through WIDE's project service",
+            "outline.move" => "move the captured Outline selection one position earlier or later through WIDE's undoable structural service",
             "character.relationship.read" => "current-project directional relationship read",
             "scene.read" => "active-scene metadata read",
             "outline.read" => "current-project outline and planning metadata read",
@@ -52478,6 +52601,35 @@ fn prepare_external_plugin_invocation(
         invocation.context.values.insert(
             "outline_parent_id".into(),
             serde_json::Value::String(parent_id),
+        );
+    }
+    if request
+        .requires
+        .iter()
+        .any(|capability| capability == "outline.move")
+    {
+        let pane = state
+            .focused_registered_pane()
+            .ok_or("focus an Outline pane before running this plugin command")?;
+        if pane.workspace != Workspace::Outline {
+            return Err("focus an Outline pane before running this plugin command".into());
+        }
+        let rows = outline_rows_for_pane(state, pane);
+        let row = rows
+            .get(pane.selected)
+            .ok_or("select an Outline item before running this plugin command")?;
+        if matches!(row, OutlineRow::Book(_) | OutlineRow::ContentUnit(_)) {
+            return Err(
+                "select a Section, Chapter, or Scene before running this plugin command".into(),
+            );
+        }
+        let project = state.app.get_project()?;
+        let (cache_instance, cache_revision) = state.app.cache_revision();
+        invocation.context.project_id = Some(project.id.to_string());
+        invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
+        invocation.context.values.insert(
+            "outline_selected_item_id".into(),
+            serde_json::Value::String(outline_row_selection_key(row)),
         );
     }
     if request
@@ -53085,6 +53237,58 @@ fn finish_external_plugin(
                     state.plugin_outline_proposal_preview = Some(preview);
                 }
             }
+            (
+                _,
+                [
+                    PluginProposal::MoveOutlineSelection {
+                        project_id,
+                        expected_project_revision,
+                        item_id,
+                        direction,
+                    },
+                ],
+            ) if invocation.context.project_id.as_deref() == Some(project_id)
+                && invocation.context.project_revision.as_deref()
+                    == Some(expected_project_revision)
+                && invocation
+                    .context
+                    .values
+                    .get("outline_selected_item_id")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(item_id) =>
+            {
+                let current = focused_outline_row(state)
+                    .as_ref()
+                    .map(outline_row_selection_key);
+                if current.as_deref() != Some(item_id) {
+                    state.message = "Plugin Outline movement no longer matches the selected item · project unchanged".into();
+                } else if let Some(row) = focused_outline_row(state) {
+                    let item_title = match &row {
+                        OutlineRow::Section { title, .. } | OutlineRow::Chapter { title, .. } => {
+                            Some(title.clone())
+                        }
+                        OutlineRow::Scene(scene_id) => {
+                            Some(state.app.get_scene(*scene_id)?.scene.title)
+                        }
+                        _ => None,
+                    };
+                    if let Some(item_title) = item_title {
+                        let preview = PluginOutlineMovePreview {
+                            plugin_name: request.plugin_id.clone(),
+                            command_label: request.command_label,
+                            project_id: project_id.clone(),
+                            project_revision: expected_project_revision.clone(),
+                            item_id: item_id.clone(),
+                            item_title,
+                            direction: direction.clone(),
+                        };
+                        state.help_panel = Some(plugin_outline_move_panel(&preview));
+                        state.plugin_outline_move_preview = Some(preview);
+                    } else {
+                        state.message = "Plugin Outline movement requires a Section, Chapter, or Scene · project unchanged".into();
+                    }
+                }
+            }
             (_, proposals)
                 if !proposals.is_empty()
                     && proposals.iter().all(|proposal| {
@@ -53676,6 +53880,26 @@ fn plugin_outline_proposal_panel(preview: &PluginOutlineProposalPreview) -> Help
     HelpPanel {
         title: "Plugin Proposed Outline Item".into(),
         lines,
+        scroll: 0,
+    }
+}
+
+fn plugin_outline_move_panel(preview: &PluginOutlineMovePreview) -> HelpPanel {
+    HelpPanel {
+        title: "Plugin Proposed Outline Movement".into(),
+        lines: vec![
+            format!("{} · {}", preview.plugin_name, preview.command_label),
+            String::new(),
+            format!(
+                "Move ‘{}’ {} one Outline position?",
+                preview.item_title, preview.direction
+            ),
+            format!("Target: {}", preview.item_id),
+            "WIDE will use its existing cross-parent hierarchy rules.".into(),
+            "A valid move is one structural Undo/Redo operation.".into(),
+            String::new(),
+            "Enter moves · Esc rejects".into(),
+        ],
         scroll: 0,
     }
 }
@@ -77193,6 +77417,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.handle_plugin_outline_proposal_preview_key(k)?;
             return Ok(false);
         }
+        if panel_title == Some("Plugin Proposed Outline Movement") {
+            s.handle_plugin_outline_move_preview_key(k)?;
+            return Ok(false);
+        }
         if matches!(
             panel_title,
             Some(
@@ -98762,6 +98990,7 @@ reason = "Read the selected passage to count its words"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -112453,6 +112682,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -112632,6 +112862,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -112931,6 +113162,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -113114,6 +113346,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -113452,6 +113685,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -113635,6 +113869,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -115994,6 +116229,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -116394,6 +116630,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -121036,6 +121273,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -121229,6 +121467,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,
@@ -121474,6 +121713,7 @@ reason = "Resolve the selected Character's primary plotline"
             plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
+            plugin_outline_move_preview: None,
             plugin_relationship_proposal_preview: None,
             plugin_ai_request_preview: None,
             pending_plugin_ai_request: None,

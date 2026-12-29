@@ -505,6 +505,36 @@ def create_outline_items(
     return proposals
 
 
+def move_outline_item(
+    *, project_id: str, expected_project_revision: str,
+    selected_item_id: str, direction: str
+) -> dict[str, str]:
+    """Build a one-step move for the exact item WIDE captured at invocation.
+
+    WIDE rejects a changed selection or project revision, previews the move,
+    and applies the existing Outline movement service with Undo/Redo.
+    """
+    if direction not in {"earlier", "later"}:
+        raise ValueError("direction must be 'earlier' or 'later'")
+    kind, separator, identity = selected_item_id.partition(":")
+    if not separator or kind not in {"section", "chapter", "scene"}:
+        raise ValueError("selected_item_id must identify a Section, Chapter, or Scene")
+    try:
+        import uuid
+        uuid.UUID(identity)
+    except (ValueError, AttributeError) as exc:
+        raise ValueError("selected_item_id must contain a WIDE UUID") from exc
+    return {
+        "type": "move_outline_selection",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(
+            expected_project_revision, "expected_project_revision"
+        ),
+        "item_id": selected_item_id,
+        "direction": direction,
+    }
+
+
 def ai_generate(*, model: str, instruction: str, source_text: str) -> dict[str, str]:
     """Build a WIDE-brokered local AI proposal.
 

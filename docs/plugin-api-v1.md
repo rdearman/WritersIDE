@@ -218,6 +218,17 @@ available for homogeneous groups; `create_outline_items(...)` constructs a
 mixed revision-bound group and rejects unsupported fields. Other structural
 mutations and Scene creation remain unsupported by this proposal capability.
 
+The separately granted `outline.move/selected_outline_item` capability accepts
+one `move_outline_selection` proposal for the exact selected Section, Chapter
+or Scene and a direction of `earlier` or `later`. WIDE captures the stable item
+identity and project revision, previews the operation, then rechecks both
+selection and revision before calling the existing cross-parent Outline
+movement service. The move is recorded by that service's guarded Undo/Redo
+history, and WIDE reveals the destination branch and restores selection. The
+Python SDK's `move_outline_item(...)` helper builds this revision-bound
+proposal. It does not expose storage or permit a plugin to name an arbitrary
+target item.
+
 The separately granted `character.relationship.write/current_project`
 capability accepts one or up to 100 `set_character_relationship` proposals
 with stable source and target Character IDs. A batch must use one captured
@@ -487,8 +498,9 @@ project-revision checked, service mediated and guarded by conflict-checked
 Undo/Redo. A single Section or Chapter proposal can be scoped to the selected
 Book, Section or Chapter. WIDE validates the hierarchy, previews the item,
 rechecks project revision and parent identity, then creates it through the
-existing structural batch service. The existing persistent structural batch
-history supplies guarded Edit-menu Undo/Redo. Multi-item proposal batches and
-other outline mutations are not yet supported. Remaining B67 lifecycle/security cases and B60 provider
+existing structural batch service. Mixed Section/Chapter proposal batches and
+selected Section/Chapter/Scene movement are supported, with structural Undo/Redo.
+Scene creation and broader heterogeneous outline transactions are not yet
+supported. Remaining B67 lifecycle/security cases and B60 provider
 brokering are mandatory work. Commands which ask for unsupported project data
 or return unsupported proposal types are rejected.

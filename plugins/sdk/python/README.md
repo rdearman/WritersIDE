@@ -63,6 +63,10 @@ homogeneous Section/Chapter group, while `create_outline_items(...)` accepts an
 explicit `kind` on each item to build one mixed Section/Chapter group beneath
 the captured parent. WIDE checks each kind against the selected parent's
 hierarchy rules and persists the sequence as one undoable transaction.
+`move_outline_item(...)` proposes moving the exact Section, Chapter or Scene
+captured in the Outline context one position earlier or later. WIDE previews
+and rechecks the selected identity and project revision before using its
+cross-parent movement service; the result uses the existing Undo/Redo history.
 Scene association batches contain 1–100 unique Character IDs for the captured
 active Scene and are applied or undone together.
 These helpers preserve captured project/buffer revision fields and reject

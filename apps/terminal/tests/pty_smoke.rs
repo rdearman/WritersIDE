@@ -380,6 +380,12 @@ contexts = ["outline"]
 requires = ["outline.create"]
 
 [[commands]]
+id = "move-outline-later"
+label = "Move Outline Later"
+contexts = ["outline"]
+requires = ["outline.move"]
+
+[[commands]]
 id = "update-relationship"
 label = "Update Relationship"
 contexts = ["manuscript"]
@@ -458,6 +464,11 @@ scope = "selected_outline_parent"
 reason = "Propose one structural item beneath the selected Outline parent"
 
 [[permissions]]
+capability = "outline.move"
+scope = "selected_outline_item"
+reason = "Propose moving the selected Outline item one position later"
+
+[[permissions]]
 capability = "character.relationship.write"
 scope = "current_project"
 reason = "Propose one directional Character relationship update through WIDE"
@@ -471,7 +482,7 @@ reason = "Replace only the selected text after author review"
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        r#"from wide_plugin_api import associate_characters_with_scene, create_character_batch, create_outline_items, set_character_relationship_batch, serve
+        r#"from wide_plugin_api import associate_characters_with_scene, create_character_batch, create_outline_items, move_outline_item, set_character_relationship_batch, serve
 
 def handle(request):
     context = request["context"]
@@ -624,6 +635,16 @@ def handle(request):
                 ],
             ),
         }
+    if command_id == "move-outline-later":
+        return {
+            "message": "Ready to move the captured Outline item",
+            "proposals": [move_outline_item(
+                project_id=context["project_id"],
+                expected_project_revision=context["project_revision"],
+                selected_item_id=context["values"]["outline_selected_item_id"],
+                direction="later",
+            )],
+        }
     if command_id == "update-relationship":
         source = next(item for item in context["values"]["characters"] if item["full_name"] == "Mara Venn")
         target = next(item for item in context["values"]["characters"] if item["full_name"] == "Orin Hale")
@@ -767,6 +788,11 @@ if __name__ == "__main__":
         scope: "selected_outline_parent".into(),
         reason: "Propose one structural item beneath the selected Outline parent".into(),
     };
+    let outline_move_permission = PermissionRequest {
+        capability: "outline.move".into(),
+        scope: "selected_outline_item".into(),
+        reason: "Propose moving the selected Outline item one position later".into(),
+    };
     let relationship_write_permission = PermissionRequest {
         capability: "character.relationship.write".into(),
         scope: "current_project".into(),
@@ -788,6 +814,7 @@ if __name__ == "__main__":
             metadata_write_permission,
             association_permission,
             outline_create_permission,
+            outline_move_permission,
             relationship_write_permission,
         ]),
         true,
@@ -882,21 +909,131 @@ if __name__ == "__main__":
         .filter(|node| matches!(node.title.as_str(), "Plugin Arc" | "Plugin Aftermath"))
         .collect::<Vec<_>>();
     assert_eq!(plugin_items.len(), 2, "both approved outline items persist");
-    assert_eq!(plugin_items[0].title, "Plugin Arc");
-    assert_eq!(plugin_items[0].kind, "section");
+    assert_eq!(plugin_items[0].title, "Plugin Aftermath");
+    assert_eq!(plugin_items[0].kind, "chapter");
     assert_eq!(plugin_items[0].parent_id, Some(section));
     assert_eq!(
         plugin_items[0].synopsis,
-        "Created through the external plugin."
+        "A second item in the atomic proposal."
     );
-    assert_eq!(plugin_items[1].title, "Plugin Aftermath");
-    assert_eq!(plugin_items[1].kind, "chapter");
+    assert_eq!(plugin_items[1].title, "Plugin Arc");
+    assert_eq!(plugin_items[1].kind, "section");
     assert_eq!(plugin_items[1].parent_id, Some(section));
     assert!(plugin_items[0].position < plugin_items[1].position);
     assert_eq!(
         plugin_items[1].synopsis,
-        "A second item in the atomic proposal."
+        "Created through the external plugin."
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn production_pty_previews_and_applies_selected_plugin_outline_movement() {
+    let _guard = lock_pty_test();
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::process::Command;
+    use story_plugin_host::{PermissionRequest, PluginHost};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    let project = root.path().join("Plugin Outline Move");
+    let mut app = story_app::WriterApp::create_project(&project, "Plugin Outline Move").unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let first = app.create_chapter(Some(section), "Move One", 0).unwrap();
+    let second = app.create_chapter(Some(section), "Move Two", 1).unwrap();
+    drop(app);
+
+    fs::create_dir_all(&home).unwrap();
+    let plugin_root = project.join(".writers-ide/plugins/example-outline-move");
+    fs::create_dir_all(&plugin_root).unwrap();
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../plugins/sdk/python/wide_plugin_api.py"),
+        plugin_root.join("wide_plugin_api.py"),
+    )
+    .unwrap();
+    fs::write(
+        plugin_root.join("plugin.toml"),
+        r#"[plugin]
+id = "example.outline-move"
+name = "Outline Move Example"
+version = "1.0.0"
+api_version = 1
+runtime = "python3"
+entrypoint = "main.py"
+
+[[commands]]
+id = "move-later"
+label = "Move Outline Later"
+contexts = ["outline"]
+requires = ["outline.move"]
+
+[[permissions]]
+capability = "outline.move"
+scope = "selected_outline_item"
+reason = "Move the selected outline item one position later"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        plugin_root.join("main.py"),
+        r#"from wide_plugin_api import move_outline_item, serve
+
+def handle(request):
+    context = request["context"]
+    return {"proposals": [move_outline_item(
+        project_id=context["project_id"],
+        expected_project_revision=context["project_revision"],
+        selected_item_id=context["values"]["outline_selected_item_id"],
+        direction="later",
+    )]}
+
+if __name__ == "__main__":
+    raise SystemExit(serve(handle))
+"#,
+    )
+    .unwrap();
+
+    let mut host = PluginHost::open(
+        vec![project.join(".writers-ide/plugins")],
+        home.join("config/writers-ide/plugins.toml"),
+        home.join("data/writers-ide/plugin-data"),
+    )
+    .unwrap();
+    host.review_permissions(
+        "example.outline-move",
+        &BTreeSet::from([PermissionRequest {
+            capability: "outline.move".into(),
+            scope: "selected_outline_item".into(),
+            reason: "Move the selected outline item one position later".into(),
+        }]),
+        true,
+    )
+    .unwrap();
+    drop(host);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("plugin-outline-move")
+        .output()
+        .expect("run a selected Outline movement plugin through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "plugin Outline movement PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = story_app::WriterApp::open_project(&project).unwrap();
+    let nodes = reopened.list_structural_nodes().unwrap();
+    let moved_first = nodes.iter().find(|node| node.id == first).unwrap();
+    let second = nodes.iter().find(|node| node.id == second).unwrap();
+    assert!(moved_first.position > second.position);
 }
 
 #[cfg(target_os = "linux")]

@@ -269,6 +269,7 @@ def main():
     plugin_failure = modes == ["plugin-failure"]
     plugin_missing_runtime = modes == ["plugin-missing-runtime"]
     plugin_insert = modes == ["plugin-insert"]
+    plugin_outline_move = modes == ["plugin-outline-move"]
     create_nonfiction = modes == ["create-nonfiction"]
     locked_project = modes == ["locked-project"]
     continue_fiction = modes == ["continue-fiction"]
@@ -2281,8 +2282,11 @@ def main():
             open_global_menu_category("Plugins")
             select_visible_menu_item("Read Outline")
             os.write(master, b"\r")
+            # This API is a flat identity/parent/position record list, not a
+            # rendered depth-first tree; UUID parent ordering is intentionally
+            # not part of the wire contract.
             if not wait_for_screen_fragments(
-                (b"OUTLINE:Part One,Opening,Chapter:BUFFER:none",), timeout=5.0
+                (b"OUTLINE:Part One", b"Chapter", b"Opening", b"BUFFER:none"), timeout=5.0
             ):
                 raise AssertionError(
                     "the separately granted current-project outline read did not return stable structural items without a buffer identity; screen: "
@@ -2648,6 +2652,40 @@ def main():
                 (b"Structural creation redone atomically",), timeout=5.0
             ):
                 raise AssertionError("plugin outline creation was not redoable")
+            if not move_outline_selection_until(
+                lambda row: "Plugin Arc" in row, "down"
+            ):
+                raise AssertionError("the created Section was not selectable for plugin movement")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Move Outline Later")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Outline Movement", b"Plugin Arc", b"later one Outline position"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the selected-item movement proposal was not previewed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Moved Plugin Arc later through example.insert",), timeout=5.0
+            ):
+                raise AssertionError("the approved plugin movement was not applied through WIDE")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Selected outline movement undone atomically",), timeout=5.0
+            ):
+                raise AssertionError("plugin outline movement was not undoable")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Selected outline movement redone atomically",), timeout=5.0
+            ):
+                raise AssertionError("plugin outline movement was not redoable")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("plugin insertion did not save through the normal project save")
@@ -2665,6 +2703,76 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("WIDE did not exit normally after applying the plugin proposal")
             print("PTY plugin workflow passed: manuscript proposal, scoped character/relationship/scene/outline reads, save and exit.")
+            return
+        if plugin_outline_move:
+            dismiss_startup_welcome_if_present()
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline", timeout=4.0):
+                raise AssertionError("the manuscript Outline did not open")
+            if not move_outline_selection_until(lambda row: "Move One" in row, "down"):
+                raise AssertionError(
+                    "the selected Chapter was not visible; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Move Outline Later")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Outline Movement", b"Move One", b"later one Outline position"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the selected-item movement proposal was not previewed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Moved Move One later through example.outline-move",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the approved plugin movement was not applied through WIDE; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; output tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            order = {title: next((index for index, row in enumerate(rows) if title in row), None)
+                     for title in ("Move One", "Move Two")}
+            if any(value is None for value in order.values()) or order["Move One"] < order["Move Two"]:
+                raise AssertionError(f"the visible Outline order did not change: {rows!r}")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Selected outline movement undone atomically",), timeout=5.0
+            ):
+                raise AssertionError("plugin outline movement was not undoable")
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            order = {title: next((index for index, row in enumerate(rows) if title in row), None)
+                     for title in ("Move One", "Move Two")}
+            if any(value is None for value in order.values()) or order["Move One"] > order["Move Two"]:
+                raise AssertionError(f"Undo did not restore the original Outline order: {rows!r}")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Selected outline movement redone atomically",), timeout=5.0
+            ):
+                raise AssertionError("plugin outline movement was not redoable")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
+                raise AssertionError("plugin Outline movement did not save through the normal project save")
+            if not request_saved_quit():
+                raise AssertionError("plugin Outline movement did not permit a normal project exit")
+            quit_deadline = time.monotonic() + 10.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("WIDE did not exit normally after plugin Outline movement")
+            print("PTY plugin Outline movement passed: selection-bound preview, visible reorder, Undo/Redo, save and exit.")
             return
         if clipboard_tmux_only:
             dismiss_startup_welcome_if_present()

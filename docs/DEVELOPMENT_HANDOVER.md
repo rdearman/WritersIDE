@@ -12434,3 +12434,36 @@ writers-ide-terminal`, `cargo fmt --all -- --check`, and scoped diff checks
 passed. This read extension does not close B67; no T4 or human acceptance is
 claimed. Remaining import proposal breadth, other justified data scopes,
 platform/sandbox qualification and B60 review/provider paths remain open.
+
+## B67 selected Outline movement proposals — 29 December 2026
+
+The versioned external-plugin proposal contract now supports a separately
+reviewed `outline.move/selected_outline_item` capability. A command can propose
+moving only the exact selected Section, Chapter or Scene one position earlier
+or later. WIDE captures stable item identity and project revision, previews the
+proposal, rechecks identity/revision, calls the existing cross-parent movement
+service, reveals the destination and retains the existing guarded structural
+Undo/Redo history. The Python SDK exposes `move_outline_item(...)`; neither the
+plugin nor SDK has a database path or direct storage access. This is a bounded
+API extension, not a general arbitrary-target or bulk hierarchy transaction.
+
+Verification on the working revision: `cargo test --locked -p
+story-plugin-host -- --test-threads=1` passed 35/35; the Python SDK suite passed
+17/17; the focused production PTY `production_pty_previews_and_applies_selected_plugin_outline_movement`
+passed 1/1 (8.59 s), including rendered reorder, Undo/Redo, save and normal
+exit; the expanded existing plugin author journey
+`production_pty_previews_and_applies_undoable_plugin_buffer_insertion` passed
+1/1 (257.27 s), including movement and persisted position checks. `cargo fmt
+--all -- --check` and `cargo clippy --locked -p story-plugin-host -p
+writers-ide-terminal --all-targets -- -D warnings` passed. A brittle PTY check
+that assumed UUID-dependent ordering of the flat outline-read records was
+corrected to check identity membership and absence of buffer identity; no
+production ordering behavior changed.
+
+B67 remains partial and has no human acceptance. Remaining work includes other
+justified outline mutation/import proposal types, heterogeneous cross-service
+transactions where requirements warrant them, additional demonstrated scoped
+reads, cross-platform and OS-isolation qualification, lifecycle acceptance,
+and the B60 provider provisional-claim and success/failure terminal journeys.
+The author-owned `plugins/character-generator/` and `ranperen/` trees remain
+outside this change and must not be staged.

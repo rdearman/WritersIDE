@@ -18,6 +18,7 @@ from wide_plugin_api import (
     update_character,
     create_outline_item,
     insert_text,
+    move_outline_item,
     parse_request,
     active_scene,
     project_characters,
@@ -166,6 +167,28 @@ class PluginApiTests(unittest.TestCase):
             ai_generate(model="model", instruction="", source_text="text")
         with self.assertRaises(ValueError):
             ai_generate(model="model", instruction="prompt", source_text="x" * (192 * 1024 + 1))
+
+    def test_outline_move_helper_builds_stable_selection_bound_proposal(self):
+        proposal = move_outline_item(
+            project_id="project-a",
+            expected_project_revision="project-r4",
+            selected_item_id="chapter:00000000-0000-0000-0000-000000000001",
+            direction="later",
+        )
+        self.assertEqual(proposal["type"], "move_outline_selection")
+        self.assertEqual(proposal["direction"], "later")
+        self.assertEqual(proposal["expected_project_revision"], "project-r4")
+        with self.assertRaises(ValueError):
+            move_outline_item(
+                project_id="project-a", expected_project_revision="r4",
+                selected_item_id="book:00000000-0000-0000-0000-000000000001",
+                direction="later",
+            )
+        with self.assertRaises(ValueError):
+            move_outline_item(
+                project_id="project-a", expected_project_revision="r4",
+                selected_item_id="scene:not-a-uuid", direction="up",
+            )
 
     def test_project_mutation_helpers_preserve_revision_bound_v1_shapes(self):
         insertion = insert_text(

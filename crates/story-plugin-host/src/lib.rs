@@ -329,6 +329,12 @@ pub enum PluginProposal {
         title: String,
         synopsis: Option<String>,
     },
+    MoveOutlineSelection {
+        project_id: String,
+        expected_project_revision: String,
+        item_id: String,
+        direction: String,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -1196,6 +1202,11 @@ pub fn validate_response(
                 project_id,
                 expected_project_revision,
                 ..
+            }
+            | PluginProposal::MoveOutlineSelection {
+                project_id,
+                expected_project_revision,
+                ..
             } => (project_id, expected_project_revision),
         };
         if invocation.context.project_id.as_deref() != Some(project_id)
@@ -1419,6 +1430,34 @@ pub fn validate_response(
                 "outline proposal does not target the captured parent".into(),
             ));
         }
+        if let PluginProposal::MoveOutlineSelection {
+            item_id, direction, ..
+        } = proposal
+        {
+            let selected = invocation
+                .context
+                .values
+                .get("outline_selected_item_id")
+                .and_then(serde_json::Value::as_str);
+            if selected != Some(item_id.as_str())
+                || !matches!(direction.as_str(), "earlier" | "later")
+            {
+                return Err(PluginError::Protocol(
+                    "Outline movement must target the captured selection and use earlier or later direction".into(),
+                ));
+            }
+            let (kind, identity) = item_id.split_once(':').ok_or_else(|| {
+                PluginError::Protocol("Outline movement target is malformed".into())
+            })?;
+            if !matches!(kind, "section" | "chapter" | "scene")
+                || uuid::Uuid::parse_str(identity).is_err()
+            {
+                return Err(PluginError::Protocol(
+                    "Outline movement target must be an active Section, Chapter, or Scene identity"
+                        .into(),
+                ));
+            }
+        }
         if let PluginProposal::InsertText {
             buffer_id,
             expected_revision,
@@ -1598,6 +1637,7 @@ impl PluginProposal {
             Self::AssociateCharacter { .. } => "association.create".into(),
             Self::AssociateCharacters { .. } => "association.create".into(),
             Self::CreateOutlineItem { .. } => "outline.create".into(),
+            Self::MoveOutlineSelection { .. } => "outline.move".into(),
             Self::SetCharacterRelationship { .. } => "character.relationship.write".into(),
         }
     }
@@ -2222,6 +2262,7 @@ fn valid_scope(value: &str) -> bool {
             | "active_scene"
             | "active_entity"
             | "selected_outline_parent"
+            | "selected_outline_item"
             | "current_project"
             | "plugin_directory"
             | "plugin_data"
@@ -3295,6 +3336,102 @@ reason = "Insert author-approved generated text"
     }
 
     #[test]
+    fn outline_move_proposal_is_bound_to_selected_item_and_direction() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
+        plugin.manifest.commands[0].contexts = vec!["outline".into()];
+        let permission = PermissionRequest {
+            capability: "outline.move".into(),
+            scope: "selected_outline_item".into(),
+            reason: "Move the selected Outline item one position".into(),
+        };
+        plugin.manifest.permissions.push(permission.clone());
+        plugin.manifest.commands[0].requires = vec!["outline.move".into()];
+        let mut settings = trusted_settings(&plugin);
+        settings.grants.insert(permission);
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state
+            .plugins
+            .insert(plugin.manifest.plugin.id.clone(), settings);
+        let command = &plugin.manifest.commands[0];
+        let item_id = "chapter:00000000-0000-0000-0000-000000000001";
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "outline-move".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("revision-1".into()),
+                values: BTreeMap::from([(
+                    "outline_selected_item_id".into(),
+                    serde_json::json!(item_id),
+                )]),
+                ..ScopedContext::default()
+            },
+        };
+        let proposal = PluginProposal::MoveOutlineSelection {
+            project_id: "project-a".into(),
+            expected_project_revision: "revision-1".into(),
+            item_id: item_id.into(),
+            direction: "later".into(),
+        };
+        let response = |proposal| PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals: vec![proposal],
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(proposal.clone())
+            )
+            .is_ok()
+        );
+
+        let mut wrong_target = proposal.clone();
+        if let PluginProposal::MoveOutlineSelection { item_id, .. } = &mut wrong_target {
+            *item_id = "chapter:00000000-0000-0000-0000-000000000002".into();
+        }
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(wrong_target)
+            )
+            .is_err()
+        );
+
+        let mut invalid_direction = proposal;
+        if let PluginProposal::MoveOutlineSelection { direction, .. } = &mut invalid_direction {
+            *direction = "up-ish".into();
+        }
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(invalid_direction)
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn outline_batches_allow_mixed_sibling_types_but_require_one_parent_and_revision() {
         let temp = tempfile::tempdir().unwrap();
         let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
@@ -4040,6 +4177,7 @@ reason = "Insert author-approved generated text"
         assert!(valid_capability("outline.create"));
         assert!(valid_capability("ai.generate"));
         assert!(valid_scope("selected_outline_parent"));
+        assert!(valid_scope("selected_outline_item"));
         assert!(valid_scope("local_provider"));
         assert!(!valid_capability("database.write"));
         let _ = temp;
