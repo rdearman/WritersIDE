@@ -1,0 +1,24 @@
+[plugin]
+id = "wide.example.outline-subtree-conversion"
+name = "WIDE Example · Outline Subtree Conversion"
+version = "1.0.0"
+api_version = 1
+runtime = "python3"
+entrypoint = "main.py"
+
+[[commands]]
+id = "convert-to-section"
+label = "Convert Subtree to Section"
+contexts = ["outline"]
+requires = ["outline.convert"]
+
+[[commands]]
+id = "convert-to-chapter"
+label = "Convert Subtree to Chapter"
+contexts = ["outline"]
+requires = ["outline.convert"]
+
+[[permissions]]
+capability = "outline.convert"
+scope = "selected_outline_item"
+reason = "Propose converting the selected Section or Chapter subtree through WIDE"

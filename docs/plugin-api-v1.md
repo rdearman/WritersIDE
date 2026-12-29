@@ -253,6 +253,8 @@ complete subtree transactionally with the established structural Undo/Redo
 history. The selected stable identity is retained under its new kind. The
 Python SDK's `convert_outline_subtree(...)` helper constructs this
 revision-bound proposal; plugins cannot access SQLite or project files.
+The runnable `plugins/examples/outline-subtree-conversion/` example declares
+both conversion directions in its manifest and delegates to that SDK helper.
 
 The separately granted `character.relationship.write/current_project`
 capability accepts one or up to 100 `set_character_relationship` proposals
