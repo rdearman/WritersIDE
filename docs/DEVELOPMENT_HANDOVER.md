@@ -1,5 +1,27 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Ranperen mixed scene-cast preservation — 29 December 2026
+
+The shared Ranperen mapper previously skipped every name in a participant
+field as soon as it found any character already present in the General sheet.
+For semicolon/newline-separated lists, it now preserves known identities and
+creates a minimal named dossier for each explicitly listed missing name. It
+does not split ambiguous whitespace-joined text when known names were found.
+The resulting import remains marked incomplete and the warning identifies
+the source row, participant field and missing name. Source inventory and the
+exact workbook-copy safety path are unchanged; no private workbook was read or
+staged in this increment.
+
+Verification: `cargo test --locked -p story-app ranperen_ --
+--test-threads=1` passes 2/2, including a synthetic ODS with Ada and Grace
+already in General and Mary Jackson only in a semicolon-separated scene cast;
+the test verifies all three identities and scene roles after close/reopen,
+source bytes unchanged, explicit incomplete status and actionable warning.
+`cargo test --locked -p writers-ide --test ranperen_import --
+--test-threads=1` passes 1/1 for the CLI import/no-overwrite/source-integrity
+workflow. Strict Clippy for story-app/writers-ide, formatting and scoped diff
+checks pass. Human import-fidelity acceptance and full T4 remain open.
+
 ## B67 mixed Section/Chapter plugin transactions — 29 December 2026
 
 The existing `outline.create/selected_outline_parent` proposal now accepts a

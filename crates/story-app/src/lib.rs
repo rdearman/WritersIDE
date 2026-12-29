@@ -8724,8 +8724,15 @@ impl WriterApp {
         for item in &arc_rows {
             for field in ["Major", "Minor", "Off Camera", "POV"] {
                 if let Some(value) = ranperen_field(item, &[field]) {
-                    let matched = ranperen_character_mentions(value, &character_ids);
-                    if !matched.is_empty() {
+                    let mentions_known =
+                        !ranperen_character_mentions(value, &character_ids).is_empty();
+                    let explicitly_separated = value.contains(['\n', '\r', ';']);
+                    if mentions_known && !explicitly_separated {
+                        // A whitespace-joined string can contain several known
+                        // full names (for example, "Ada Lovelace Grace Hopper")
+                        // and cannot safely be split into an unknown additional
+                        // name. Keep matching known names below during scene
+                        // association, but do not create a combined duplicate.
                         continue;
                     }
                     for name in ranperen_list(value) {
@@ -8734,8 +8741,8 @@ impl WriterApp {
                             let id = self.create_character(&name)?;
                             character_ids.insert(key, id);
                             warnings.push(format!(
-                                "scene source row {} named a character absent from General; a name-only dossier was created",
-                                item.source_row.unwrap_or_default()
+                                "scene source row {} field '{field}' names '{name}', which is absent from General; a name-only dossier was created",
+                                item.source_row.unwrap_or_default(),
                             ));
                         }
                     }
@@ -11668,7 +11675,7 @@ mod tests {
         use std::io::Write;
         let root = tempfile::tempdir().unwrap();
         let source = root.path().join("fixture.ods");
-        let xml = r#"<document-content xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><table:table table:name="Arc"><table:table-row><table:table-cell office:value-type="string"><text:p>Scene Description</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Act</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Chapter</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Major</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>POV</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Purpose</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Crossing the bridge</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Act One</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Chapter One</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada Lovelace Grace Hopper</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada Lovelace</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Introduce the alliance</text:p></table:table-cell></table:table-row></table:table><table:table table:name="General"><table:table-row><table:table-cell office:value-type="string"><text:p>Full Name</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Nickname</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Ada Lovelace</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Grace Hopper</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Grace</text:p></table:table-cell></table:table-row></table:table><table:table table:name="Notes on Format"><table:table-row><table:table-cell office:value-type="string"><text:p>Keep the notes</text:p></table:table-cell></table:table-row></table:table></document-content>"#;
+        let xml = r#"<document-content xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><table:table table:name="Arc"><table:table-row><table:table-cell office:value-type="string"><text:p>Scene Description</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Act</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Chapter</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Major</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>POV</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Purpose</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Crossing the bridge</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Act One</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Chapter One</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada Lovelace; Grace Hopper; Mary Jackson</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada Lovelace</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Introduce the alliance</text:p></table:table-cell></table:table-row></table:table><table:table table:name="General"><table:table-row><table:table-cell office:value-type="string"><text:p>Full Name</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Nickname</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Ada Lovelace</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Ada</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell office:value-type="string"><text:p>Grace Hopper</text:p></table:table-cell><table:table-cell office:value-type="string"><text:p>Grace</text:p></table:table-cell></table:table-row></table:table><table:table table:name="Notes on Format"><table:table-row><table:table-cell office:value-type="string"><text:p>Keep the notes</text:p></table:table-cell></table:table-row></table:table></document-content>"#;
         let xml = xml.replace(
             "<table:table table:name=\"Arc\"><table:table-row>",
             "<table:table table:name=\"Arc\"><table:table-row><table:table-cell office:value-type=\"string\"><text:p>Timeline</text:p></table:table-cell></table:table-row><table:table-row>",
@@ -11695,9 +11702,14 @@ mod tests {
         let project = root.path().join("project");
         let mut app = WriterApp::create_project(&project, "Synthetic planning import").unwrap();
         let result = app.import_ranperen_workbook(&workbook).unwrap();
-        assert_eq!(result.status, "completed");
+        assert_eq!(result.status, "incomplete");
+        assert!(result.warnings.iter().any(|warning| {
+            warning.contains("Mary Jackson")
+                && warning.contains("Major")
+                && warning.contains("name-only dossier was created")
+        }));
         assert_eq!(result.scenes.len(), 1);
-        assert_eq!(result.characters, 2);
+        assert_eq!(result.characters, 3);
         assert_eq!(result.source_rows, 5);
         let source_reference = app
             .list_reading_documents()
@@ -11765,7 +11777,29 @@ mod tests {
         let restored = WriterApp::open_project(&project).unwrap();
         restored.validate_project().unwrap();
         assert_eq!(restored.list_scenes(false).unwrap().len(), 1);
-        assert_eq!(restored.list_characters().unwrap().len(), 2);
+        let imported_characters = restored.list_characters().unwrap();
+        assert_eq!(imported_characters.len(), 3);
+        let mary = imported_characters
+            .iter()
+            .find(|character| character.name == "Mary Jackson")
+            .expect("scene-only character is retained as a name-only dossier");
+        let mut actual = restored
+            .scene_character_participation(result.scenes[0])
+            .unwrap();
+        actual.sort_by_key(|(id, _)| id.to_string());
+        let mut expected = vec![
+            (
+                imported_characters[0].id,
+                story_core::ParticipationRole::Pov,
+            ),
+            (
+                imported_characters[1].id,
+                story_core::ParticipationRole::Major,
+            ),
+            (mary.id, story_core::ParticipationRole::Major),
+        ];
+        expected.sort_by_key(|(id, _)| id.to_string());
+        assert_eq!(actual, expected);
         assert_eq!(
             restored
                 .get_scene_metadata(result.scenes[0])
