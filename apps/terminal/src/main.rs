@@ -2267,6 +2267,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "edit.insert-date",
         "edit.insert-time",
         "edit.insert-date-time",
+        "edit.insert-footnote",
         "edit.insert-file",
         "edit.insert-picture",
         "edit.insert-special-character",
@@ -3813,6 +3814,7 @@ enum CommandAction {
     InsertDate,
     InsertTime,
     InsertDateTime,
+    InsertFootnote,
     InsertFile,
     InsertPicture,
     OpenSpecialCharacterPicker,
@@ -5606,6 +5608,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 12,
             advanced: false,
             action: CommandAction::InsertDateTime,
+        },
+        CommandSpec {
+            id: "edit.insert-footnote",
+            label: "Insert Footnote",
+            description: "Insert a semantic footnote reference and move the cursor to its editable note text",
+            category: "Insert",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["insert note", "edit footnote", "new footnote"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Editor Insertion",
+            menu_priority: 13,
+            advanced: false,
+            action: CommandAction::InsertFootnote,
         },
         CommandSpec {
             id: "edit.insert-special-character",
@@ -9144,6 +9161,52 @@ fn editor_position_from_byte(text: &str, byte: usize) -> Option<(usize, usize)> 
         prefix.matches('\n').count(),
         grapheme_count(prefix.rsplit('\n').next().unwrap_or_default()),
     ))
+}
+
+fn footnote_body_offset_at(source: &str, cursor: usize) -> Option<usize> {
+    if cursor > source.len() || !source.is_char_boundary(cursor) {
+        return None;
+    }
+    let line_start = source[..cursor].rfind('\n').map_or(0, |offset| offset + 1);
+    let line_end = source[cursor..]
+        .find('\n')
+        .map_or(source.len(), |offset| cursor + offset);
+    let line = &source[line_start..line_end];
+    if let Some(label_end) = line.find("]:")
+        && line.starts_with("[^")
+    {
+        let mut body_offset = line_start + label_end + 2;
+        while body_offset < line_end && source.as_bytes()[body_offset] == b' ' {
+            body_offset += 1;
+        }
+        return Some(body_offset);
+    }
+
+    let marker_start = source[..cursor].rfind("[^")?;
+    let marker_end = source[marker_start + 2..]
+        .find(']')?
+        .checked_add(marker_start + 2)?;
+    if marker_end < cursor
+        || source[marker_start..=marker_end].contains('\n')
+        || marker_start < line_start
+    {
+        return None;
+    }
+    let label = &source[marker_start + 2..marker_end];
+    if label.is_empty() || label.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let definition = format!("[^{label}]:");
+    let definition_start = source.find(&definition)?;
+    let body_start = definition_start + definition.len();
+    let body_end = source[body_start..]
+        .find('\n')
+        .map_or(source.len(), |offset| body_start + offset);
+    let mut body_offset = body_start;
+    while body_offset < body_end && source.as_bytes()[body_offset] == b' ' {
+        body_offset += 1;
+    }
+    Some(body_offset)
 }
 
 fn editor_position_from_lines(lines: &[String], mut byte: usize) -> Option<(usize, usize)> {
@@ -33226,6 +33289,7 @@ impl AppState {
                 | "edit.insert-date"
                 | "edit.insert-time"
                 | "edit.insert-date-time"
+                | "edit.insert-footnote"
                 | "edit.insert-file"
                 | "edit.insert-picture"
                 | "edit.insert-special-character"
@@ -33258,6 +33322,7 @@ impl AppState {
                 | "edit.insert-date"
                 | "edit.insert-time"
                 | "edit.insert-date-time"
+                | "edit.insert-footnote"
                 | "edit.insert-file"
                 | "edit.insert-picture"
                 | "edit.insert-special-character"
@@ -33275,7 +33340,10 @@ impl AppState {
         }
         if matches!(
             spec.id,
-            "edit.insert-date" | "edit.insert-time" | "edit.insert-date-time"
+            "edit.insert-date"
+                | "edit.insert-time"
+                | "edit.insert-date-time"
+                | "edit.insert-footnote"
         ) && self.workspace == Workspace::Editor
             && self.focused_scene_id().is_none()
             && self.focused_content_unit_id().is_none()
@@ -39367,6 +39435,7 @@ impl AppState {
             CommandAction::InsertDate => self.insert_current_date(),
             CommandAction::InsertTime => self.insert_current_time(),
             CommandAction::InsertDateTime => self.insert_current_datetime(),
+            CommandAction::InsertFootnote => self.insert_footnote_at_cursor()?,
             CommandAction::InsertFile => self.start_file_browser(FileBrowserPurpose::InsertFile)?,
             CommandAction::InsertPicture => {
                 self.start_file_browser(FileBrowserPurpose::InsertPicture)?
@@ -49096,6 +49165,116 @@ impl AppState {
         {
             self.apply_insertion_format_to_range(format, start, end)?;
         }
+        Ok(())
+    }
+
+    fn insert_footnote_at_cursor(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.workspace != Workspace::Editor
+            || !self
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.workspace == Workspace::Editor)
+        {
+            self.message = "Footnotes can be inserted from a focused manuscript editor".into();
+            return Ok(());
+        }
+        if self.narrowed_passage.is_some() {
+            self.message = "Finish the narrowed passage before inserting a footnote".into();
+            return Ok(());
+        }
+        let buffer_id = self
+            .focused_registered_buffer_identity()
+            .ok_or("focused manuscript buffer is unavailable")?
+            .to_owned();
+        let buffer = self
+            .editor
+            .get_buffer(&buffer_id)
+            .ok_or("focused manuscript buffer is unavailable")?;
+        let original = buffer.lines().join("\n");
+        let cursor = editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1);
+        if !original.is_char_boundary(cursor) {
+            return Err("editor cursor is not at a UTF-8 boundary".into());
+        }
+
+        if let Some(body_offset) = footnote_body_offset_at(&original, cursor)
+            && let Some(position) = editor_position_from_byte(&original, body_offset)
+        {
+            self.cursor = position;
+            self.editor_selection = None;
+            if let Some(pane) = self.focused_registered_pane_mut() {
+                pane.cursor = position;
+                pane.editor_selection = None;
+            }
+            self.message =
+                "Editing the existing footnote · Esc keeps the note and returns to prose".into();
+            return Ok(());
+        }
+
+        let selection = self.editor_selection.map(|anchor| {
+            let anchor = editor_position_byte(
+                self.editor
+                    .get_buffer(&buffer_id)
+                    .expect("focused buffer remains loaded")
+                    .lines(),
+                anchor.0,
+                anchor.1,
+            );
+            anchor.min(cursor)..anchor.max(cursor)
+        });
+        let replacement_range = selection.unwrap_or(cursor..cursor);
+        if replacement_range.end > original.len()
+            || !original.is_char_boundary(replacement_range.start)
+            || !original.is_char_boundary(replacement_range.end)
+        {
+            return Err("selected manuscript range is no longer a UTF-8 boundary".into());
+        }
+        let mut number = 1u64;
+        let label = loop {
+            let candidate = format!("wide-note-{number}");
+            if !original.contains(&format!("[^{candidate}]"))
+                && !original.contains(&format!("[^{candidate}]:"))
+            {
+                break candidate;
+            }
+            number = number
+                .checked_add(1)
+                .ok_or("could not allocate a unique footnote label")?;
+        };
+        let reference = format!("[^{label}]");
+        let mut updated =
+            String::with_capacity(original.len() + reference.len() + label.len() + 16);
+        updated.push_str(&original[..replacement_range.start]);
+        updated.push_str(&reference);
+        updated.push_str(&original[replacement_range.end..]);
+        let separator = if updated.is_empty() || updated.ends_with("\n\n") {
+            ""
+        } else if updated.ends_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        };
+        updated.push_str(separator);
+        updated.push_str(&format!("[^{label}]: "));
+        let body_offset = updated.len();
+
+        self.push_undo_for_buffer(&buffer_id);
+        let before = original;
+        let lines = updated.split('\n').map(str::to_owned).collect::<Vec<_>>();
+        let buffer = self
+            .editor
+            .get_buffer_mut(&buffer_id)
+            .ok_or("focused manuscript buffer is unavailable")?;
+        buffer.replace_lines(lines);
+        buffer.dirty = true;
+        self.remap_pane_views_after_shared_text_change(&buffer_id, &before, &updated);
+        let position = editor_position_from_byte(&updated, body_offset)
+            .ok_or("new footnote body is not at a UTF-8 boundary")?;
+        self.cursor = position;
+        self.editor_selection = None;
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.cursor = position;
+            pane.editor_selection = None;
+        }
+        self.message = "Footnote inserted · type note text here · Undo available".into();
         Ok(())
     }
 
@@ -114485,6 +114664,85 @@ reason = "Resolve the selected Character's primary plotline"
             .collect::<String>();
         assert!(rendered.contains("Front Matter"), "{rendered}");
         assert!(rendered.contains("Preface"), "{rendered}");
+    }
+
+    #[test]
+    fn footnote_command_inserts_edits_saves_and_reopens_semantic_note() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+        let scene = app.create_scene(chapter, "A Scene", 0).unwrap();
+        let (empty, hash) = app.load_scene_text(scene).unwrap();
+        assert!(empty.is_empty());
+        app.save_scene_text(scene, Some(&hash), "A fact.").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor = (0, "A fact.".chars().count());
+
+        state
+            .dispatch_registered_command_id("edit.insert-footnote")
+            .unwrap();
+        let inserted = state
+            .editor
+            .get_buffer(&format!("scene:{scene}"))
+            .unwrap()
+            .lines()
+            .join("\n");
+        assert_eq!(inserted, "A fact.[^wide-note-1]\n\n[^wide-note-1]: ");
+        state
+            .insert_text_at_cursor("The first source note.")
+            .unwrap();
+
+        state.cursor = (0, "A fact.".len() + 3);
+        state
+            .dispatch_registered_command_id("edit.insert-footnote")
+            .unwrap();
+        assert_eq!(state.cursor.0, 2);
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines()[2],
+            "[^wide-note-1]: The first source note."
+        );
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines()[2],
+            "[^wide-note-1]: "
+        );
+        state.redo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines()[2],
+            "[^wide-note-1]: The first source note."
+        );
+        state.save_buffer(false).unwrap();
+        let reopened = WriterApp::open_project(&project_path).unwrap();
+        let persisted = reopened.load_scene_text(scene).unwrap().0;
+        assert_eq!(
+            persisted,
+            "A fact.[^wide-note-1]\n\n[^wide-note-1]: The first source note."
+        );
+        let semantic = story_document::SemanticDocument::parse(persisted);
+        assert!(semantic.nodes.iter().any(|node| matches!(
+            &node.kind,
+            story_document::SemanticKind::FootnoteReference { label }
+                if label == "wide-note-1"
+        )));
+        assert!(semantic.nodes.iter().any(|node| matches!(
+            &node.kind,
+            story_document::SemanticKind::FootnoteDefinition { label }
+                if label == "wide-note-1"
+        )));
     }
 
     #[test]

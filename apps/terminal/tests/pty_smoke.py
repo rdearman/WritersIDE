@@ -436,6 +436,7 @@ def main():
     chapter_sibling_insertion = modes == ["chapter-sibling-insertion"]
     format_menu = modes == ["format-menu"]
     format_clipboard = modes == ["format-clipboard"]
+    footnote_insert = modes == ["footnote-insert"]
     date_time_insertion = modes == ["date-time-insertion"]
     date_time_unavailable = modes == ["date-time-unavailable"]
     find_replace_focus = modes == ["find-replace-focus"]
@@ -17902,6 +17903,33 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("format-only clipboard workflow did not exit cleanly")
             print("PTY formatting clipboard passed: menu commands copy combined style, apply it to another selection, and save.")
+            return
+
+        if footnote_insert:
+            start = len(output)
+            os.write(master, b"\x1b")  # dismiss first-run onboarding
+            if not wait_for_screen_fragments((b"A factual sentence.",), start, timeout=3.0):
+                raise AssertionError("the footnote manuscript did not open")
+            os.write(master, b"\x1b[1;5F")  # Ctrl+End, append after the prose.
+            menu_start = open_global_menu_category("Insert")
+            select_visible_menu_item("Insert Footnote")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Footnote inserted",), menu_start, timeout=3.0):
+                raise AssertionError("Insert > Footnote did not create an editable note")
+            os.write(master, b"The provenance for this statement.")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=3.0):
+                raise AssertionError("the footnote and manuscript were not saved")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after footnote insertion")
+            print("PTY footnote workflow passed: Insert menu adds editable semantic note text and saves it with the manuscript.")
             return
 
         if outline_unfocused_selection:
