@@ -183,6 +183,25 @@ definitions and values. It does not include manuscript prose or a buffer ID.
 WIDE refuses invocation without an active Scene and caps the serialized
 payload at 192 KiB.
 
+`metadata.read/active_entity` is a separate, narrowly scoped read of the
+currently selected Book, Section, Chapter, Scene or Character. It adds
+`context.values.metadata_owner_kind`, `metadata_owner_id`, and
+`custom_metadata`, a list of `[definition, value]` pairs using the existing
+`CustomFieldDefinition` and `FieldValue` JSON representations. This does not
+include prose or metadata for other project items. The serialized payload is
+limited to 192 KiB.
+
+`metadata.write/active_entity` accepts one `set_custom_metadata` proposal with
+the captured owner kind/ID, a WIDE field-definition ID, and either a typed
+`FieldValue` or `null` to clear an optional field. WIDE matches the target to
+the invocation's selected entity, checks project revision and stable IDs,
+validates the value against the existing field definition and owner
+applicability, and presents an author-facing before/after preview. Confirmation
+uses the canonical custom-field service. Undo/Redo is guarded against changes
+to that field and never rewrites unrelated metadata. Required fields cannot be
+cleared. A command that needs to discover typed definitions should request
+`metadata.read` separately; write permission does not imply read permission.
+
 `outline.read/current_project` is a separate permission for the active
 project's structural outline. `context.values.outline` has schema version 1
 and a flat `items` array. Each item has a stable WIDE identity, type, parent

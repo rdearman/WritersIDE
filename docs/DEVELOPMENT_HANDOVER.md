@@ -1,5 +1,21 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 typed custom metadata read and update — 29 December 2026
+
+Added `metadata.read/active_entity` and `metadata.write/active_entity`. The
+read exposes only the selected Book, Section, Chapter, Scene or Character's
+existing typed definitions and values (bounded to 192 KiB). A write proposal
+must match that captured stable owner and field ID, pass the existing typed
+field and applicability validation, and is previewed before applying through
+the canonical custom-field service. Its Undo/Redo checks only the modified
+field and refuses to overwrite a later edit. Verification on this increment: `cargo test --locked -p story-app` 109/109
+(135.77 s); `cargo test --locked -p story-plugin-host` 22/22; production PTY
+`production_pty_previews_and_applies_undoable_plugin_buffer_insertion` 1/1
+(99.88 s), including the metadata read, preview, apply, Undo/Redo, return to
+Outline and save/reopen workflow; `cargo check`, strict Clippy, formatting and
+diff checks pass. This uses existing metadata infrastructure and gives
+plugins no SQLite access. Human acceptance remains open; full T4 was not run.
+
 ## B67 selected Character dossier update proposal — 28 December 2026
 
 The external plugin boundary now accepts a bounded partial update for the
@@ -14,16 +30,14 @@ authorize direct database access. Other structural mutation contracts,
 plugin installation/removal lifecycle, sandbox verification and the B60
 provider broker remain outstanding.
 
-## B67 multi-item outline proposal batches — in progress
+## B67 multi-item outline proposal batches — pushed `b7444334782e4cebe29e50868676bfd3a12961bd`
 
-The plugin host and terminal are being extended so one external plugin response
-can propose a bounded batch of up to 100 Sections or Chapters under the same
-captured parent and project revision. The author reviews every title and
-synopsis, and WIDE applies the set through its existing structural batch
+The plugin host and terminal accept a bounded batch of up to 100 Sections or
+Chapters under the same captured parent and project revision. WIDE previews
+every title and synopsis and applies the set through the structural batch
 service as one persistent Undo/Redo unit. The host rejects mixed proposal
-types, parents, kinds and revisions. A production PTY fixture now proposes two
-Sections and checks preview, Undo/Redo, save/reopen, parentage, order and
-synopses. `cargo test --locked -p story-plugin-host
+types, parents, kinds and revisions. Production PTY verifies preview,
+Undo/Redo, save/reopen, parentage, order and synopses. `cargo test --locked -p story-plugin-host
 outline_batches_require_one_parent_kind_and_project_revision -- --nocapture`
 passes 1/1, including mixed parent/kind/type and 101-item rejection. The
 production PTY `production_pty_previews_and_applies_undoable_plugin_buffer_insertion`

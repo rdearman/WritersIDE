@@ -2184,6 +2184,43 @@ def main():
                 (b"Redid plugin Character update",), timeout=5.0
             ):
                 raise AssertionError("plugin Character dossier update was not redoable")
+            os.write(master, b"\x1b\x1b")
+            read_for(0.15)
+            metadata_start = len(output)
+            os.write(master, b"\x10Update Character Metadata")
+            if not wait_for_screen_fragments(
+                (b"Command Palette", b"Update Character Metadata"), metadata_start, timeout=3.0
+            ):
+                raise AssertionError("the command palette did not expose scoped metadata access")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Metadata Update", b"Faction", b"Harbour Office", b"Tower Guard"),
+                metadata_start,
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the typed metadata proposal was not previewed against the selected Character; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Updated Faction through example.insert",), timeout=5.0
+            ):
+                raise AssertionError("the approved typed metadata update was not applied")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Undid plugin metadata update",), timeout=5.0
+            ):
+                raise AssertionError("custom metadata update was not undoable")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Redid plugin metadata update",), timeout=5.0
+            ):
+                raise AssertionError("custom metadata update was not redoable")
             open_global_menu_category("Navigate")
             select_visible_menu_item("Outline")
             os.write(master, b"\r")

@@ -99,6 +99,15 @@ struct PluginCharacterUpdateUndo {
     applied: bool,
 }
 
+#[derive(Clone)]
+struct PluginCustomMetadataUndo {
+    owner: CustomFieldOwner,
+    field: FieldId,
+    before: Option<FieldValue>,
+    after: Option<FieldValue>,
+    applied: bool,
+}
+
 fn plugin_character_field(character: &Character, field: &str) -> Option<serde_json::Value> {
     let value = match field {
         "preferred_name" => serde_json::Value::String(character.preferred_name.clone()),
@@ -2029,6 +2038,7 @@ pub struct WriterApp {
     last_plugin_character_association: Option<PluginCharacterAssociationUndo>,
     last_plugin_character_relationship: Option<PluginCharacterRelationshipUndo>,
     last_plugin_character_update: Option<PluginCharacterUpdateUndo>,
+    last_plugin_custom_metadata: Option<PluginCustomMetadataUndo>,
 }
 impl WriterApp {
     /// Return externally changed manuscript text for read-only review. This
@@ -2396,6 +2406,7 @@ impl WriterApp {
             last_plugin_character_association: None,
             last_plugin_character_relationship: None,
             last_plugin_character_update: None,
+            last_plugin_custom_metadata: None,
         })
     }
     pub fn get_project(&self) -> Result<Project> {
@@ -2660,6 +2671,7 @@ impl WriterApp {
             last_plugin_character_association: None,
             last_plugin_character_relationship: None,
             last_plugin_character_update: None,
+            last_plugin_custom_metadata: None,
         })
     }
 
@@ -7172,6 +7184,7 @@ impl WriterApp {
         self.last_plugin_character_association = None;
         self.last_plugin_character_relationship = None;
         self.last_plugin_character_update = None;
+        self.last_plugin_custom_metadata = None;
         let custom_metadata = self
             .store
             .custom_field_values_for_owner(CustomFieldOwner::Character(canonical.id))?;
@@ -7269,6 +7282,7 @@ impl WriterApp {
         self.last_plugin_character_creation = None;
         self.last_plugin_character_relationship = None;
         self.last_plugin_character_update = None;
+        self.last_plugin_custom_metadata = None;
         self.last_plugin_character_association = Some(PluginCharacterAssociationUndo {
             scene,
             character,
@@ -7346,6 +7360,7 @@ impl WriterApp {
         self.last_plugin_character_creation = None;
         self.last_plugin_character_association = None;
         self.last_plugin_character_update = None;
+        self.last_plugin_custom_metadata = None;
         self.last_plugin_character_relationship = Some(PluginCharacterRelationshipUndo {
             before,
             after: after.clone(),
@@ -10286,6 +10301,142 @@ impl WriterApp {
         field: FieldId,
     ) -> Result<()> {
         Ok(self.store.clear_custom_field_for_owner(owner, field)?)
+    }
+    /// Validate a selected-owner custom metadata proposal and return its
+    /// canonical definition plus before/after values without writing.
+    pub fn preview_plugin_custom_metadata(
+        &self,
+        owner: CustomFieldOwner,
+        field: FieldId,
+        value: Option<FieldValue>,
+    ) -> Result<(
+        CustomFieldDefinition,
+        Option<FieldValue>,
+        Option<FieldValue>,
+    )> {
+        let values = self.custom_field_values_for_owner(owner)?;
+        let (definition, before) = values
+            .into_iter()
+            .find(|(definition, _)| definition.id == field)
+            .ok_or_else(|| {
+                AppError::Domain(
+                    "custom field is missing or does not apply to the selected item".into(),
+                )
+            })?;
+        match &value {
+            Some(value) => definition
+                .validate(value)
+                .map_err(|error| AppError::Domain(error.to_string()))?,
+            None if definition.required => {
+                return Err(AppError::Domain(
+                    "a required custom metadata field cannot be cleared".into(),
+                ));
+            }
+            None => {}
+        }
+        Ok((definition, before, value))
+    }
+    /// Apply one reviewed typed metadata value using the existing storage
+    /// service. The inverse is conflict-checked against this exact field.
+    pub fn set_custom_metadata_from_plugin(
+        &mut self,
+        owner: CustomFieldOwner,
+        field: FieldId,
+        value: Option<FieldValue>,
+    ) -> Result<()> {
+        let (_, before, after) = self.preview_plugin_custom_metadata(owner, field, value)?;
+        match &after {
+            Some(value) => self.set_custom_field_for_owner(owner, field, value)?,
+            None => self.clear_custom_field_for_owner(owner, field)?,
+        }
+        self.last_plugin_character_creation = None;
+        self.last_plugin_character_association = None;
+        self.last_plugin_character_relationship = None;
+        self.last_plugin_character_update = None;
+        self.last_plugin_custom_metadata = Some(PluginCustomMetadataUndo {
+            owner,
+            field,
+            before,
+            after,
+            applied: true,
+        });
+        Ok(())
+    }
+    pub fn can_undo_plugin_custom_metadata(&self) -> bool {
+        self.last_plugin_custom_metadata
+            .as_ref()
+            .is_some_and(|undo| undo.applied)
+    }
+    pub fn can_redo_plugin_custom_metadata(&self) -> bool {
+        self.last_plugin_custom_metadata
+            .as_ref()
+            .is_some_and(|undo| !undo.applied)
+    }
+    pub fn undo_plugin_custom_metadata(&mut self) -> Result<bool> {
+        let Some(undo) = self.last_plugin_custom_metadata.clone() else {
+            return Ok(false);
+        };
+        if !undo.applied {
+            return Ok(false);
+        }
+        let current = self
+            .custom_field_values_for_owner(undo.owner)?
+            .into_iter()
+            .find(|(definition, _)| definition.id == undo.field)
+            .map(|(_, value)| value)
+            .ok_or_else(|| {
+                StorageError::Conflict(
+                    "custom metadata definition or owner changed after plugin update".into(),
+                )
+            })?;
+        if current != undo.after {
+            return Err(StorageError::Conflict(
+                "custom metadata changed after plugin update; Undo was refused to preserve that edit".into(),
+            )
+            .into());
+        }
+        match &undo.before {
+            Some(value) => self.set_custom_field_for_owner(undo.owner, undo.field, value)?,
+            None => self.clear_custom_field_for_owner(undo.owner, undo.field)?,
+        }
+        if let Some(current) = self.last_plugin_custom_metadata.as_mut() {
+            current.applied = false;
+        }
+        Ok(true)
+    }
+    pub fn redo_plugin_custom_metadata(&mut self) -> Result<bool> {
+        let Some(undo) = self.last_plugin_custom_metadata.clone() else {
+            return Ok(false);
+        };
+        if undo.applied {
+            return Ok(false);
+        }
+        let current = self
+            .custom_field_values_for_owner(undo.owner)?
+            .into_iter()
+            .find(|(definition, _)| definition.id == undo.field)
+            .map(|(_, value)| value)
+            .ok_or_else(|| {
+                StorageError::Conflict(
+                    "custom metadata definition or owner changed while plugin update was undone"
+                        .into(),
+                )
+            })?;
+        if current != undo.before {
+            return Err(StorageError::Conflict(
+                "custom metadata changed after plugin Undo; Redo was refused to preserve that edit"
+                    .into(),
+            )
+            .into());
+        }
+        match &undo.after {
+            Some(value) => self.set_custom_field_for_owner(undo.owner, undo.field, value)?,
+            None => self.clear_custom_field_for_owner(undo.owner, undo.field)?,
+        }
+        if let Some(current) = self.last_plugin_custom_metadata.as_mut() {
+            current.applied = true;
+        }
+        Ok(true)
     }
     pub fn list_scene_custom_field_sort_values(
         &self,
@@ -18275,5 +18426,72 @@ unexpected_prose = "must not be silently discarded"
             .unwrap();
         assert!(app.undo_plugin_character_update().is_err());
         assert_eq!(app.get_character(id).unwrap().goals, "Changed by author");
+    }
+
+    #[test]
+    fn external_plugin_custom_metadata_update_is_typed_and_conflict_checked() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let character = app.create_character("Mara Venn").unwrap();
+        let definition = CustomFieldDefinition {
+            id: FieldId::new(),
+            name: "Faction".into(),
+            field_type: FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        };
+        app.define_custom_field_for_owners(&definition, &[CustomFieldOwnerKind::Character])
+            .unwrap();
+        let owner = CustomFieldOwner::Character(character);
+        app.set_custom_field_for_owner(
+            owner,
+            definition.id,
+            &FieldValue::Text("Harbour Office".into()),
+        )
+        .unwrap();
+
+        let (resolved, before, after) = app
+            .preview_plugin_custom_metadata(
+                owner,
+                definition.id,
+                Some(FieldValue::Text("Tower Guard".into())),
+            )
+            .unwrap();
+        assert_eq!(resolved, definition);
+        assert_eq!(before, Some(FieldValue::Text("Harbour Office".into())));
+        assert_eq!(after, Some(FieldValue::Text("Tower Guard".into())));
+        app.set_custom_metadata_from_plugin(owner, definition.id, after)
+            .unwrap();
+        assert_eq!(
+            app.custom_field_values_for_owner(owner).unwrap()[0].1,
+            Some(FieldValue::Text("Tower Guard".into()))
+        );
+        assert!(app.undo_plugin_custom_metadata().unwrap());
+        assert_eq!(
+            app.custom_field_values_for_owner(owner).unwrap()[0].1,
+            Some(FieldValue::Text("Harbour Office".into()))
+        );
+        assert!(app.redo_plugin_custom_metadata().unwrap());
+        assert_eq!(
+            app.custom_field_values_for_owner(owner).unwrap()[0].1,
+            Some(FieldValue::Text("Tower Guard".into()))
+        );
+        app.set_custom_field_for_owner(
+            owner,
+            definition.id,
+            &FieldValue::Text("Later author edit".into()),
+        )
+        .unwrap();
+        assert!(app.undo_plugin_custom_metadata().is_err());
+        assert_eq!(
+            app.custom_field_values_for_owner(owner).unwrap()[0].1,
+            Some(FieldValue::Text("Later author edit".into()))
+        );
+        assert!(
+            app.preview_plugin_custom_metadata(owner, definition.id, Some(FieldValue::Integer(4)),)
+                .is_err()
+        );
     }
 }

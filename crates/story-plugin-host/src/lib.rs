@@ -266,6 +266,14 @@ pub enum PluginProposal {
         character_id: String,
         fields: BTreeMap<String, serde_json::Value>,
     },
+    SetCustomMetadata {
+        project_id: String,
+        expected_project_revision: String,
+        owner_kind: String,
+        owner_id: String,
+        field_id: String,
+        value: Option<serde_json::Value>,
+    },
     AssociateCharacter {
         project_id: String,
         expected_project_revision: String,
@@ -1001,6 +1009,11 @@ pub fn validate_response(
                 expected_project_revision,
                 ..
             }
+            | PluginProposal::SetCustomMetadata {
+                project_id,
+                expected_project_revision,
+                ..
+            }
             | PluginProposal::AssociateCharacter {
                 project_id,
                 expected_project_revision,
@@ -1042,6 +1055,52 @@ pub fn validate_response(
             return Err(PluginError::Protocol(
                 "Character update proposal does not target the captured Character".into(),
             ));
+        }
+        if let PluginProposal::SetCustomMetadata {
+            owner_kind,
+            owner_id,
+            field_id,
+            value,
+            ..
+        } = proposal
+        {
+            if !matches!(
+                owner_kind.as_str(),
+                "book" | "section" | "chapter" | "scene" | "character"
+            ) {
+                return Err(PluginError::Protocol(
+                    "metadata owner kind is not supported".into(),
+                ));
+            }
+            for (label, identity) in [("owner", owner_id), ("field", field_id)] {
+                uuid::Uuid::parse_str(identity).map_err(|_| {
+                    PluginError::Protocol(format!("metadata {label} identity must be a WIDE UUID"))
+                })?;
+            }
+            if invocation
+                .context
+                .values
+                .get("metadata_owner_kind")
+                .and_then(serde_json::Value::as_str)
+                != Some(owner_kind)
+                || invocation
+                    .context
+                    .values
+                    .get("metadata_owner_id")
+                    .and_then(serde_json::Value::as_str)
+                    != Some(owner_id)
+            {
+                return Err(PluginError::Protocol(
+                    "custom metadata proposal does not target the captured selected entity".into(),
+                ));
+            }
+            if value.as_ref().is_some_and(|value| {
+                serde_json::to_vec(value).map_or(true, |encoded| encoded.len() > 16 * 1024)
+            }) {
+                return Err(PluginError::Protocol(
+                    "custom metadata value exceeds 16 KiB".into(),
+                ));
+            }
         }
         if let PluginProposal::CreateCharacter { name, fields, .. } = proposal {
             validate_character_proposal(name, fields)?;
@@ -1247,6 +1306,7 @@ impl PluginProposal {
             Self::ReplaceText { .. } => "manuscript.replace".into(),
             Self::CreateCharacter { .. } => "character.create".into(),
             Self::UpdateCharacter { .. } => "character.update".into(),
+            Self::SetCustomMetadata { .. } => "metadata.write".into(),
             Self::AssociateCharacter { .. } => "association.create".into(),
             Self::CreateOutlineItem { .. } => "outline.create".into(),
             Self::SetCharacterRelationship { .. } => "character.relationship.write".into(),
@@ -2350,6 +2410,104 @@ reason = "Insert author-approved generated text"
                 "characters",
                 &invocation,
                 stale_revision
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn custom_metadata_proposal_is_bound_to_selected_owner_and_bounded_value() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
+        let permission = PermissionRequest {
+            capability: "metadata.write".into(),
+            scope: "active_entity".into(),
+            reason: "Update typed metadata for the selected item through WIDE".into(),
+        };
+        plugin.manifest.permissions.push(permission.clone());
+        plugin.manifest.commands[0].requires = vec!["metadata.write".into()];
+        let mut settings = trusted_settings(&plugin);
+        settings.grants.insert(permission);
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state
+            .plugins
+            .insert(plugin.manifest.plugin.id.clone(), settings);
+        let command = &plugin.manifest.commands[0];
+        let owner = "00000000-0000-0000-0000-000000000001";
+        let field = "00000000-0000-0000-0000-000000000002";
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "metadata-write-invoke".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("project-r1".into()),
+                values: BTreeMap::from([
+                    ("metadata_owner_kind".into(), serde_json::json!("character")),
+                    ("metadata_owner_id".into(), serde_json::json!(owner)),
+                ]),
+                ..ScopedContext::default()
+            },
+        };
+        let proposal = PluginProposal::SetCustomMetadata {
+            project_id: "project-a".into(),
+            expected_project_revision: "project-r1".into(),
+            owner_kind: "character".into(),
+            owner_id: owner.into(),
+            field_id: field.into(),
+            value: Some(serde_json::json!({"Text": "Harbour Office"})),
+        };
+        let make_response = |proposal| PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals: vec![proposal],
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                make_response(proposal.clone())
+            )
+            .is_ok()
+        );
+
+        let mut wrong_owner = proposal.clone();
+        if let PluginProposal::SetCustomMetadata { owner_id, .. } = &mut wrong_owner {
+            *owner_id = "00000000-0000-0000-0000-000000000003".into();
+        }
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                make_response(wrong_owner)
+            )
+            .is_err()
+        );
+
+        let mut oversized = proposal;
+        if let PluginProposal::SetCustomMetadata { value, .. } = &mut oversized {
+            *value = Some(serde_json::json!({"Text": "x".repeat(17 * 1024)}));
+        }
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                make_response(oversized)
             )
             .is_err()
         );

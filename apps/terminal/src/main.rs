@@ -877,6 +877,7 @@ struct AppState {
     plugin_proposal_preview: Option<PluginProposalPreview>,
     plugin_character_proposal_preview: Option<PluginCharacterProposalPreview>,
     plugin_character_update_preview: Option<PluginCharacterUpdatePreview>,
+    plugin_custom_metadata_preview: Option<PluginCustomMetadataPreview>,
     plugin_character_association_preview: Option<PluginCharacterAssociationPreview>,
     plugin_outline_proposal_preview: Option<PluginOutlineProposalPreview>,
     plugin_relationship_proposal_preview: Option<PluginRelationshipProposalPreview>,
@@ -1651,6 +1652,52 @@ struct PluginCharacterUpdatePreview {
     before: story_core::Character,
     after: story_core::Character,
     fields: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Clone, Debug)]
+struct PluginCustomMetadataPreview {
+    plugin_name: String,
+    command_label: String,
+    project_id: String,
+    project_revision: String,
+    owner: story_core::CustomFieldOwner,
+    definition: story_core::CustomFieldDefinition,
+    before: Option<story_core::FieldValue>,
+    after: Option<story_core::FieldValue>,
+}
+
+fn parse_plugin_custom_metadata_owner(
+    kind: &str,
+    identity: &str,
+) -> Result<story_core::CustomFieldOwner, Box<dyn std::error::Error>> {
+    let identity = uuid::Uuid::parse_str(identity)?;
+    Ok(match kind {
+        "book" => story_core::CustomFieldOwner::Book(story_core::ProjectId(identity)),
+        "section" => story_core::CustomFieldOwner::Section(story_core::NodeId(identity)),
+        "chapter" => story_core::CustomFieldOwner::Chapter(story_core::NodeId(identity)),
+        "scene" => story_core::CustomFieldOwner::Scene(story_core::SceneId(identity)),
+        "character" => story_core::CustomFieldOwner::Character(story_core::CharacterId(identity)),
+        _ => return Err("unsupported custom metadata owner kind".into()),
+    })
+}
+
+fn selected_plugin_metadata_owner(state: &AppState) -> Option<story_core::CustomFieldOwner> {
+    let pane = state.focused_registered_pane()?;
+    match pane.workspace {
+        Workspace::Characters => character_workspace_selected_id(state, pane, pane.selected)
+            .map(story_core::CustomFieldOwner::Character),
+        Workspace::Outline => match outline_rows_for_pane(state, pane).get(pane.selected)? {
+            OutlineRow::Book(id) => Some(story_core::CustomFieldOwner::Book(*id)),
+            OutlineRow::Section { id, .. } => Some(story_core::CustomFieldOwner::Section(*id)),
+            OutlineRow::Chapter { id, .. } => Some(story_core::CustomFieldOwner::Chapter(*id)),
+            OutlineRow::Scene(id) => Some(story_core::CustomFieldOwner::Scene(*id)),
+            OutlineRow::ContentUnit(_) => None,
+        },
+        Workspace::Editor => state
+            .scene_id_for_pane(pane.pane_id)
+            .map(story_core::CustomFieldOwner::Scene),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -12249,6 +12296,7 @@ impl AppState {
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -30498,6 +30546,8 @@ impl AppState {
                                 | "character.read"
                                 | "character.create"
                                 | "character.update"
+                                | "metadata.read"
+                                | "metadata.write"
                                 | "association.create"
                                 | "outline.create"
                                 | "character.relationship.read"
@@ -30514,6 +30564,8 @@ impl AppState {
                             "character.read" => "current_project",
                             "character.create" => "current_project",
                             "character.update" => "current_project",
+                            "metadata.read" => "active_entity",
+                            "metadata.write" => "active_entity",
                             "association.create" => "active_scene",
                             "outline.create" => "selected_outline_parent",
                             "character.relationship.read" => "current_project",
@@ -31346,6 +31398,58 @@ impl AppState {
         }
         Ok(())
     }
+    fn handle_plugin_custom_metadata_preview_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(preview) = self.plugin_custom_metadata_preview.take() else {
+            return Ok(());
+        };
+        match key.code {
+            KeyCode::Esc => {
+                self.help_panel = None;
+                self.message = "Rejected plugin metadata update · project unchanged".into();
+            }
+            KeyCode::Enter => {
+                let project_id = self.app.get_project()?.id.to_string();
+                let (cache_instance, cache_revision) = self.app.cache_revision();
+                let current = self.app.preview_plugin_custom_metadata(
+                    preview.owner,
+                    preview.definition.id,
+                    preview.after.clone(),
+                );
+                if project_id != preview.project_id
+                    || format!("{cache_instance}:{cache_revision}") != preview.project_revision
+                    || selected_plugin_metadata_owner(self) != Some(preview.owner)
+                    || match &current {
+                        Err(_) => true,
+                        Ok((definition, before, _)) => {
+                            definition != &preview.definition || before != &preview.before
+                        }
+                    }
+                {
+                    self.help_panel = None;
+                    self.message = "Plugin metadata update expired because the project, selection, definition or value changed; project unchanged".into();
+                    return Ok(());
+                }
+                self.help_panel = None;
+                self.app.set_custom_metadata_from_plugin(
+                    preview.owner,
+                    preview.definition.id,
+                    preview.after,
+                )?;
+                self.message = format!(
+                    "Updated {} through {} · Undo available",
+                    preview.definition.name, preview.plugin_name
+                );
+            }
+            _ => {
+                self.plugin_custom_metadata_preview = Some(preview);
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
     fn handle_plugin_character_association_preview_key(
         &mut self,
         key: KeyEvent,
@@ -32084,7 +32188,8 @@ impl AppState {
                     && !self.app.can_undo_plugin_character_creation()
                     && !self.app.can_undo_plugin_character_association()
                     && !self.app.can_undo_plugin_character_relationship()
-                    && !self.app.can_undo_plugin_character_update() =>
+                    && !self.app.can_undo_plugin_character_update()
+                    && !self.app.can_undo_plugin_custom_metadata() =>
             {
                 return Some("There is no edit or structural change to undo");
             }
@@ -32120,7 +32225,8 @@ impl AppState {
                     && !self.app.can_redo_plugin_character_creation()
                     && !self.app.can_redo_plugin_character_association()
                     && !self.app.can_redo_plugin_character_relationship()
-                    && !self.app.can_redo_plugin_character_update() =>
+                    && !self.app.can_redo_plugin_character_update()
+                    && !self.app.can_redo_plugin_custom_metadata() =>
             {
                 return Some("There is no edit or structural change to redo");
             }
@@ -38044,6 +38150,10 @@ impl AppState {
                         || self.app.has_scene_merge_undo());
                 if focused_outline_has_structural_undo {
                     self.undo_edit();
+                } else if self.app.can_undo_plugin_custom_metadata() {
+                    if self.app.undo_plugin_custom_metadata()? {
+                        self.message = "Undid plugin metadata update · Redo available".into();
+                    }
                 } else if self.app.can_undo_plugin_character_update() {
                     if self.app.undo_plugin_character_update()? {
                         self.message = "Undid plugin Character update · Redo available".into();
@@ -38090,6 +38200,10 @@ impl AppState {
                         || self.app.has_scene_merge_redo());
                 if focused_outline_has_structural_redo {
                     self.redo_edit();
+                } else if self.app.can_redo_plugin_custom_metadata() {
+                    if self.app.redo_plugin_custom_metadata()? {
+                        self.message = "Redid plugin metadata update · Undo available".into();
+                    }
                 } else if self.app.can_redo_plugin_character_update() {
                     if self.app.redo_plugin_character_update()? {
                         self.message = "Redid plugin Character update · Undo available".into();
@@ -51841,6 +51955,8 @@ fn capture_plugin_buffer(
                 | "character.read"
                 | "character.create"
                 | "character.update"
+                | "metadata.read"
+                | "metadata.write"
                 | "association.create"
                 | "outline.create"
                 | "character.relationship.read"
@@ -51991,6 +52107,8 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
             "character.read" => "current-project character read",
             "character.create" => "create one Character through WIDE's validated project service",
             "character.update" => "update selected Character dossier fields through WIDE's conflict-checked service",
+            "metadata.read" => "read the selected item's typed custom fields and values",
+            "metadata.write" => "propose a typed selected-item custom metadata update through WIDE",
             "association.create" => "associate one existing Character with the active Scene through WIDE's project service",
             "outline.create" => "create one Section or Chapter beneath the captured Outline selection through WIDE's project service",
             "character.relationship.read" => "current-project directional relationship read",
@@ -52031,11 +52149,12 @@ fn invoke_external_plugin(
         context: plugin_context_for_capture(captured_buffer.as_ref(), &request.requires),
     };
     let mut invocation = invocation;
-    if request
-        .requires
-        .iter()
-        .any(|capability| matches!(capability.as_str(), "character.create" | "character.update"))
-    {
+    if request.requires.iter().any(|capability| {
+        matches!(
+            capability.as_str(),
+            "character.create" | "character.update" | "metadata.read" | "metadata.write"
+        )
+    }) {
         let project = state.app.get_project()?;
         let (cache_instance, cache_revision) = state.app.cache_revision();
         invocation.context.project_id = Some(project.id.to_string());
@@ -52058,6 +52177,47 @@ fn invoke_external_plugin(
             "character_id".into(),
             serde_json::Value::String(character.to_string()),
         );
+    }
+    if request
+        .requires
+        .iter()
+        .any(|capability| matches!(capability.as_str(), "metadata.read" | "metadata.write"))
+    {
+        let owner = selected_plugin_metadata_owner(state).ok_or(
+            "focus a Book, Section, Chapter, Scene or Character before using this metadata plugin",
+        )?;
+        let (owner_kind, owner_id) = match owner {
+            story_core::CustomFieldOwner::Book(id) => ("book", id.to_string()),
+            story_core::CustomFieldOwner::Section(id) => ("section", id.to_string()),
+            story_core::CustomFieldOwner::Chapter(id) => ("chapter", id.to_string()),
+            story_core::CustomFieldOwner::Scene(id) => ("scene", id.to_string()),
+            story_core::CustomFieldOwner::Character(id) => ("character", id.to_string()),
+        };
+        invocation.context.values.insert(
+            "metadata_owner_kind".into(),
+            serde_json::Value::String(owner_kind.into()),
+        );
+        invocation.context.values.insert(
+            "metadata_owner_id".into(),
+            serde_json::Value::String(owner_id),
+        );
+        if request
+            .requires
+            .iter()
+            .any(|capability| capability == "metadata.read")
+        {
+            let fields = state.app.custom_field_values_for_owner(owner)?;
+            let encoded = serde_json::to_vec(&fields)?;
+            if encoded.len() > 192 * 1024 {
+                return Err(
+                    "selected custom metadata exceeds the 192 KiB plugin context limit".into(),
+                );
+            }
+            invocation
+                .context
+                .values
+                .insert("custom_metadata".into(), serde_json::to_value(fields)?);
+        }
     }
     if request
         .requires
@@ -52300,6 +52460,59 @@ fn invoke_external_plugin(
     let execution = invocation_result?;
     if !execution.response.proposals.is_empty() {
         match (captured_buffer, execution.response.proposals.as_slice()) {
+            (
+                _,
+                [
+                    PluginProposal::SetCustomMetadata {
+                        project_id,
+                        expected_project_revision,
+                        owner_kind,
+                        owner_id,
+                        field_id,
+                        value,
+                    },
+                ],
+            ) if invocation.context.project_id.as_deref() == Some(project_id)
+                && invocation.context.project_revision.as_deref()
+                    == Some(expected_project_revision)
+                && invocation
+                    .context
+                    .values
+                    .get("metadata_owner_kind")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(owner_kind)
+                && invocation
+                    .context
+                    .values
+                    .get("metadata_owner_id")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(owner_id) =>
+            {
+                let owner = parse_plugin_custom_metadata_owner(owner_kind, owner_id)?;
+                if selected_plugin_metadata_owner(state) != Some(owner) {
+                    return Err("plugin metadata target is no longer the selected item".into());
+                }
+                let field_id = story_core::FieldId(uuid::Uuid::parse_str(field_id)?);
+                let value = value
+                    .clone()
+                    .map(serde_json::from_value::<story_core::FieldValue>)
+                    .transpose()?;
+                let (definition, before, after) = state
+                    .app
+                    .preview_plugin_custom_metadata(owner, field_id, value)?;
+                let preview = PluginCustomMetadataPreview {
+                    plugin_name: request.plugin_id.clone(),
+                    command_label: request.command_label,
+                    project_id: project_id.clone(),
+                    project_revision: expected_project_revision.clone(),
+                    owner,
+                    definition,
+                    before,
+                    after,
+                };
+                state.help_panel = Some(plugin_custom_metadata_panel(state, &preview));
+                state.plugin_custom_metadata_preview = Some(preview);
+            }
             (
                 _,
                 [
@@ -52754,6 +52967,53 @@ fn plugin_character_update_panel(preview: &PluginCharacterUpdatePreview) -> Help
     HelpPanel {
         title: "Plugin Proposed Character Update".into(),
         lines,
+        scroll: 0,
+    }
+}
+
+fn plugin_custom_metadata_owner_label(
+    app: &WriterApp,
+    owner: story_core::CustomFieldOwner,
+) -> String {
+    match owner {
+        story_core::CustomFieldOwner::Book(_) => app
+            .get_project()
+            .map(|project| format!("Book: {}", project.title))
+            .unwrap_or_else(|_| "Book".into()),
+        story_core::CustomFieldOwner::Section(id) | story_core::CustomFieldOwner::Chapter(id) => {
+            app.list_structural_nodes()
+                .ok()
+                .and_then(|nodes| nodes.into_iter().find(|node| node.id == id))
+                .map(|node| format!("{}: {}", node.kind, node.title))
+                .unwrap_or_else(|| "Structural item".into())
+        }
+        story_core::CustomFieldOwner::Scene(id) => app
+            .get_scene(id)
+            .map(|record| format!("Scene: {}", record.scene.title))
+            .unwrap_or_else(|_| "Scene".into()),
+        story_core::CustomFieldOwner::Character(id) => app
+            .get_character(id)
+            .map(|character| format!("Character: {}", character.full_name))
+            .unwrap_or_else(|_| "Character".into()),
+    }
+}
+
+fn plugin_custom_metadata_panel(
+    state: &AppState,
+    preview: &PluginCustomMetadataPreview,
+) -> HelpPanel {
+    let before = custom_field_display_value(state, &preview.definition, preview.before.clone());
+    let after = custom_field_display_value(state, &preview.definition, preview.after.clone());
+    HelpPanel {
+        title: "Plugin Proposed Metadata Update".into(),
+        lines: vec![
+            format!("{} · {}", preview.plugin_name, preview.command_label),
+            plugin_custom_metadata_owner_label(&state.app, preview.owner),
+            format!("{}: {before} → {after}", preview.definition.name),
+            format!("Type: {:?}", preview.definition.field_type),
+            String::new(),
+            "Enter applies through WIDE · Undo restores this field · Esc rejects".into(),
+        ],
         scroll: 0,
     }
 }
@@ -76167,6 +76427,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.handle_plugin_character_update_preview_key(k)?;
             return Ok(false);
         }
+        if panel_title == Some("Plugin Proposed Metadata Update") {
+            s.handle_plugin_custom_metadata_preview_key(k)?;
+            return Ok(false);
+        }
         if panel_title == Some("Plugin Proposed Character Association") {
             s.handle_plugin_character_association_preview_key(k)?;
             return Ok(false);
@@ -97560,6 +97824,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -111162,6 +111427,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -111338,6 +111604,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -111634,6 +111901,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -111814,6 +112082,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -112149,6 +112418,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -112329,6 +112599,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -114685,6 +114956,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -115082,6 +115354,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -119721,6 +119994,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -119911,6 +120185,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,
@@ -120153,6 +120428,7 @@ reason = "Read the selected passage to count its words"
             plugin_proposal_preview: None,
             plugin_character_proposal_preview: None,
             plugin_character_update_preview: None,
+            plugin_custom_metadata_preview: None,
             plugin_character_association_preview: None,
             plugin_outline_proposal_preview: None,
             plugin_relationship_proposal_preview: None,

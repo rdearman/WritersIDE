@@ -218,6 +218,12 @@ contexts = ["characters"]
 requires = ["character.update"]
 
 [[commands]]
+id = "update-custom-metadata"
+label = "Update Character Metadata"
+contexts = ["characters"]
+requires = ["metadata.read", "metadata.write"]
+
+[[commands]]
 id = "associate-character"
 label = "Associate Character"
 requires = ["character.read", "association.create"]
@@ -279,6 +285,16 @@ reason = "Propose a new Character through WIDE's validated create workflow"
 capability = "character.update"
 scope = "current_project"
 reason = "Update selected Character dossier fields through WIDE"
+
+[[permissions]]
+capability = "metadata.read"
+scope = "active_entity"
+reason = "Read typed custom metadata for the selected Character"
+
+[[permissions]]
+capability = "metadata.write"
+scope = "active_entity"
+reason = "Update typed custom metadata for the selected Character through WIDE"
 
 [[permissions]]
 capability = "association.create"
@@ -371,6 +387,23 @@ def handle(request):
                     "goals": "Find the hidden ledger",
                     "primary_plotline_id": None,
                 },
+            }],
+        }
+    if command_id == "update-custom-metadata":
+        field = next(
+            item[0] for item in context["values"]["custom_metadata"]
+            if item[0]["name"] == "Faction"
+        )
+        return {
+            "message": "Ready to update selected Character metadata",
+            "proposals": [{
+                "type": "set_custom_metadata",
+                "project_id": context["project_id"],
+                "expected_project_revision": context["project_revision"],
+                "owner_kind": context["values"]["metadata_owner_kind"],
+                "owner_id": context["values"]["metadata_owner_id"],
+                "field_id": field["id"],
+                "value": {"Text": "Tower Guard"},
             }],
         }
     if command_id == "associate-character":
@@ -509,6 +542,16 @@ if __name__ == "__main__":
         scope: "current_project".into(),
         reason: "Update selected Character dossier fields through WIDE".into(),
     };
+    let metadata_read_permission = PermissionRequest {
+        capability: "metadata.read".into(),
+        scope: "active_entity".into(),
+        reason: "Read typed custom metadata for the selected Character".into(),
+    };
+    let metadata_write_permission = PermissionRequest {
+        capability: "metadata.write".into(),
+        scope: "active_entity".into(),
+        reason: "Update typed custom metadata for the selected Character through WIDE".into(),
+    };
     let association_permission = PermissionRequest {
         capability: "association.create".into(),
         scope: "active_scene".into(),
@@ -536,6 +579,8 @@ if __name__ == "__main__":
             outline_permission,
             create_character_permission,
             update_character_permission,
+            metadata_read_permission,
+            metadata_write_permission,
             association_permission,
             outline_create_permission,
             relationship_write_permission,
@@ -590,6 +635,16 @@ if __name__ == "__main__":
         reopened.get_character(mara).unwrap().goals,
         "Find the hidden ledger",
         "the approved plugin dossier update survives undo/redo and project reopening"
+    );
+    assert_eq!(
+        reopened
+            .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(mara))
+            .unwrap()
+            .into_iter()
+            .find(|(definition, _)| definition.name == "Faction")
+            .and_then(|(_, value)| value),
+        Some(story_core::FieldValue::Text("Tower Guard".into())),
+        "the plugin's typed metadata proposal survives save/reopen"
     );
     let plugin_sections = reopened
         .list_structural_nodes()
