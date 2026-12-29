@@ -2506,11 +2506,19 @@ reason = "Insert author-approved generated text"
         .unwrap();
         host.review_permissions(
             "wide.example.character-dossier-proposal",
-            &BTreeSet::from([PermissionRequest {
-                capability: "character.create".into(),
-                scope: "current_project".into(),
-                reason: "Propose one new Character dossier for WIDE to validate and present".into(),
-            }]),
+            &BTreeSet::from([
+                PermissionRequest {
+                    capability: "character.create".into(),
+                    scope: "current_project".into(),
+                    reason: "Propose one new Character dossier for WIDE to validate and present"
+                        .into(),
+                },
+                PermissionRequest {
+                    capability: "plotline.read".into(),
+                    scope: "current_project".into(),
+                    reason: "Resolve an existing WIDE primary plotline by its display name".into(),
+                },
+            ]),
             true,
         )
         .unwrap();
@@ -2520,12 +2528,20 @@ reason = "Insert author-approved generated text"
             command_id: "prepare-character".into(),
             parameters: serde_json::json!({
                 "name": "Mara Venn",
-                "goal": "Find the missing survey"
+                "goal": "Find the missing survey",
+                "primary_plotline": "The Crown"
             }),
             configuration: empty_object(),
             context: ScopedContext {
                 project_id: Some("synthetic-project".into()),
                 project_revision: Some("instance:23".into()),
+                values: BTreeMap::from([(
+                    "plotlines".into(),
+                    serde_json::json!({
+                        "schema_version": 1,
+                    "plotlines": [{"id": "00000000-0000-0000-0000-000000000042", "name": "The Crown", "scene_count": 3}]
+                    }),
+                )]),
                 ..ScopedContext::default()
             },
         };
@@ -2569,6 +2585,10 @@ reason = "Insert author-approved generated text"
         assert_eq!(
             fields.get("goals"),
             Some(&serde_json::json!("Find the missing survey"))
+        );
+        assert_eq!(
+            fields.get("primary_plotline_id"),
+            Some(&serde_json::json!("00000000-0000-0000-0000-000000000042"))
         );
     }
 

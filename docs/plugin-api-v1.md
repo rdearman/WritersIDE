@@ -277,6 +277,31 @@ excludes manuscript prose, buffer identities, custom metadata and archived
 items, and is capped at 192 KiB. The invocation also captures project ID and
 revision. This capability is read-only and does not authorize proposals.
 
+`plotline.read/current_project` is a separate, opt-in read of the project's
+plotline catalogue for integrations that need to resolve stable plotline IDs
+(for example, a Character dossier tool presenting an existing primary
+plotline). `context.values.plotlines` contains `{schema_version: 1,
+plotlines: [...]}`; each item contains only the stable plotline `id`, display
+`name` and current `scene_count`. It does not include manuscript prose,
+character dossiers, plot descriptions or editor/buffer identity. The
+serialized payload is capped at 192 KiB. Plugins must request this grant
+separately from `character.read`, and a plotline read does not authorize any
+write. The Python helper `project_plotlines(request)` validates and returns
+these rows; it does not grant or widen access.
+
+```toml
+[[commands]]
+id = "choose-primary-plotline"
+label = "Choose Primary Plotline"
+contexts = ["characters"]
+requires = ["character.read", "plotline.read"]
+
+[[permissions]]
+capability = "plotline.read"
+scope = "current_project"
+reason = "Resolve existing WIDE plotline IDs for Character dossiers"
+```
+
 Set `terminal_access = true` only for a command that must use the controlling
 terminal (for example, a Python curses application). WIDE temporarily restores
 the terminal and gives that plugin process group foreground ownership, then

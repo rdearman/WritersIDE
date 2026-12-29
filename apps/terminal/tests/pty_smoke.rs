@@ -14,7 +14,8 @@ fn production_pty_runs_external_plugin_and_restores_authoring_terminal() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("isolated-home");
     let project = root.path().join("Plugin PTY Project");
-    let app = story_app::WriterApp::create_project(&project, "Plugin PTY Project").unwrap();
+    let mut app = story_app::WriterApp::create_project(&project, "Plugin PTY Project").unwrap();
+    let plotline_id = app.create_plotline("Synthetic Crown Plot").unwrap();
     drop(app);
     fs::create_dir_all(&home).unwrap();
     let plugin_root = project.join(".writers-ide/plugins/example-pty");
@@ -33,12 +34,18 @@ entrypoint = "main.py"
 id = "write-marker"
 label = "Write a marker"
 terminal_access = true
+requires = ["plotline.read"]
+
+[[permissions]]
+capability = "plotline.read"
+scope = "current_project"
+reason = "Resolve a Character's existing primary plotline"
 "#,
     )
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        "import json, os, pathlib, sys\nrequest = json.loads(sys.stdin.readline())\npathlib.Path(os.environ['WIDE_PLUGIN_DATA_DIR'], 'ran.txt').write_text(request['command_id'], encoding='utf-8')\nwith open('/dev/tty', 'w', encoding='utf-8') as terminal:\n    terminal.write('PLUGIN-INTERACTIVE-TTY\\n')\n    terminal.flush()\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'PLUGIN-PTY-COMPLETED', 'proposals': []}))\n",
+        "import json, os, pathlib, sys\nrequest = json.loads(sys.stdin.readline())\ndata = pathlib.Path(os.environ['WIDE_PLUGIN_DATA_DIR'])\n(data / 'ran.txt').write_text(request['command_id'], encoding='utf-8')\n(data / 'plotlines.json').write_text(json.dumps(request['context']['values']['plotlines']), encoding='utf-8')\nwith open('/dev/tty', 'w', encoding='utf-8') as terminal:\n    terminal.write('PLUGIN-INTERACTIVE-TTY\\n')\n    terminal.flush()\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'PLUGIN-PTY-COMPLETED', 'proposals': []}))\n",
     )
     .unwrap();
     let plugin_config = home.join("config/writers-ide/plugins.toml");
@@ -49,8 +56,18 @@ terminal_access = true
         plugin_data.clone(),
     )
     .unwrap();
-    host.review_permissions("example.pty", &BTreeSet::<PermissionRequest>::new(), true)
-        .unwrap();
+    host.review_permissions(
+        "example.pty",
+        &[PermissionRequest {
+            capability: "plotline.read".into(),
+            scope: "current_project".into(),
+            reason: "Resolve a Character's existing primary plotline".into(),
+        }]
+        .into_iter()
+        .collect::<BTreeSet<_>>(),
+        true,
+    )
+    .unwrap();
     host.set_command_shortcut("example.pty", "write-marker", Some("Alt+G".into()))
         .unwrap();
     drop(host);
@@ -75,6 +92,20 @@ terminal_access = true
         "write-marker",
         "the trusted plugin executed through the documented IPC boundary"
     );
+    let plotline_context: serde_json::Value =
+        serde_json::from_slice(&fs::read(plugin_data.join("example.pty/plotlines.json")).unwrap())
+            .unwrap();
+    assert_eq!(plotline_context["schema_version"], 1);
+    assert_eq!(plotline_context["plotlines"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        plotline_context["plotlines"][0]["id"],
+        plotline_id.to_string()
+    );
+    assert_eq!(
+        plotline_context["plotlines"][0]["name"],
+        "Synthetic Crown Plot"
+    );
+    assert_eq!(plotline_context["plotlines"][0]["scene_count"], 0);
     let host = PluginHost::open(
         vec![project.join(".writers-ide/plugins")],
         plugin_config,

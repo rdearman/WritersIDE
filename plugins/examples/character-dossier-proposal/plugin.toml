@@ -10,7 +10,7 @@ entrypoint = "main.py"
 id = "prepare-character"
 label = "Prepare Character Dossier"
 contexts = ["characters"]
-requires = ["character.create"]
+requires = ["character.create", "plotline.read"]
 
 [[commands.parameters]]
 id = "name"
@@ -24,7 +24,18 @@ label = "Initial goal"
 kind = "text"
 required = false
 
+[[commands.parameters]]
+id = "primary_plotline"
+label = "Primary plotline (optional exact name)"
+kind = "text"
+required = false
+
 [[permissions]]
 capability = "character.create"
 scope = "current_project"
 reason = "Propose one new Character dossier for WIDE to validate and present"
+
+[[permissions]]
+capability = "plotline.read"
+scope = "current_project"
+reason = "Resolve an existing WIDE primary plotline by its display name"

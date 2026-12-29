@@ -18,6 +18,7 @@ from wide_plugin_api import (
     create_outline_item,
     insert_text,
     parse_request,
+    project_plotlines,
     replace_text,
     response,
     serve,
@@ -64,6 +65,27 @@ class PluginApiTests(unittest.TestCase):
         self.assertEqual(response(message="ok")["api_version"], API_VERSION)
         with self.assertRaises(ValueError):
             response(status="error", proposals=[{"type": "anything"}])
+
+    def test_project_plotlines_requires_versioned_scoped_context(self):
+        self.request["context"]["values"]["plotlines"] = {
+            "schema_version": 1,
+            "plotlines": [
+                {"id": "plot-1", "name": "The Crown", "scene_count": 4},
+            ],
+        }
+        self.assertEqual(
+            project_plotlines(self.request),
+            [{"id": "plot-1", "name": "The Crown", "scene_count": 4}],
+        )
+        del self.request["context"]["values"]["plotlines"]
+        with self.assertRaises(ProtocolError):
+            project_plotlines(self.request)
+        self.request["context"]["values"]["plotlines"] = {
+            "schema_version": 2,
+            "plotlines": [],
+        }
+        with self.assertRaises(ProtocolError):
+            project_plotlines(self.request)
 
     def test_ai_generate_builds_bounded_local_provider_proposal(self):
         proposal = ai_generate(

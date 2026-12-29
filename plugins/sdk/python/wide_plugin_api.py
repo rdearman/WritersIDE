@@ -66,6 +66,40 @@ def response(
     return result
 
 
+def project_plotlines(request: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Return the explicitly granted, bounded current-project plotline list.
+
+    Each row contains WIDE's stable plotline ID, display name and the number
+    of associated Scenes. The helper does not request access; the manifest
+    must declare ``plotline.read/current_project`` and WIDE must grant it.
+    """
+    context = request.get("context")
+    values = context.get("values") if isinstance(context, Mapping) else None
+    payload = values.get("plotlines") if isinstance(values, Mapping) else None
+    if not isinstance(payload, Mapping) or payload.get("schema_version") != 1:
+        raise ProtocolError("request has no supported plotline context")
+    rows = payload.get("plotlines")
+    if not isinstance(rows, list):
+        raise ProtocolError("plotline context has no plotline list")
+    result: list[dict[str, Any]] = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, Mapping):
+            raise ProtocolError(f"plotline row {index + 1} must be an object")
+        identity = row.get("id")
+        name = row.get("name")
+        scene_count = row.get("scene_count")
+        if (
+            not isinstance(identity, str)
+            or not identity
+            or not isinstance(name, str)
+            or type(scene_count) is not int
+            or scene_count < 0
+        ):
+            raise ProtocolError(f"plotline row {index + 1} has invalid fields")
+        result.append({"id": identity, "name": name, "scene_count": scene_count})
+    return result
+
+
 def _required_text(value: Any, field: str, *, maximum: int = 4096) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{field} must be non-empty text")

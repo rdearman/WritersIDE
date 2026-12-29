@@ -12334,3 +12334,30 @@ rescan, review grants, explicitly enable; disable before moving a directory
 outside the roots. WIDE does not delete plugin code or plugin-owned data. This
 uses the current B67 discovery/manager behavior and does not implement the
 separate V2.0 Add/Remove management dialogue described in #123.
+
+## B67 scoped plotline read and Character example — 29 December 2026
+
+Added the separately permission-reviewed `plotline.read/current_project`
+capability. It supplies external Character and narrative tools a schema-v1
+catalogue of stable plotline IDs, names and associated Scene counts through
+the existing `WriterApp::list_plotlines` service. It is bounded to 192 KiB and
+does not include prose, dossier content, editor/buffer identity or write
+authority. The Python SDK's `project_plotlines(request)` validates the
+versioned context before returning rows. The repository's Character dossier
+example uses the read to map an optional plotline name to WIDE's stable ID,
+then returns the already-supported revision-bound Character proposal. Its
+Plugin Host contract test exercises this read-plus-mutation use case. The
+author-owned Character Generator tree was not edited or staged.
+
+Verification: Plugin Host example contract
+`documented_character_dossier_example_runs_through_host` passed 1/1; terminal unit
+`plugin_plotline_read_is_grant_scoped_and_contains_no_manuscript_buffer`
+passed 1/1; SDK tests passed 14/14; production PTY
+`production_pty_runs_external_plugin_and_restores_authoring_terminal` passed
+1/1 (12.97 s), verifying the external Python process received the granted
+synthetic plotline record, then WIDE restored its terminal and the plugin was
+removed without deleting its files/data. `cargo check --locked -p
+writers-ide-terminal`, `cargo fmt --all -- --check`, and scoped diff checks
+passed. This read extension does not close B67; no T4 or human acceptance is
+claimed. Remaining import proposal breadth, other justified data scopes,
+platform/sandbox qualification and B60 review/provider paths remain open.

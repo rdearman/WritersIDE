@@ -30658,6 +30658,7 @@ impl AppState {
                                 | "character.relationship.write"
                                 | "scene.read"
                                 | "outline.read"
+                                | "plotline.read"
                                 | "ai.generate"
                         )
                     });
@@ -30677,6 +30678,7 @@ impl AppState {
                             "character.relationship.write" => "current_project",
                             "scene.read" => "active_scene",
                             "outline.read" => "current_project",
+                            "plotline.read" => "current_project",
                             "ai.generate" => "local_provider",
                             _ => return false,
                         };
@@ -52195,6 +52197,7 @@ fn capture_plugin_buffer(
                 | "character.relationship.write"
                 | "scene.read"
                 | "outline.read"
+                | "plotline.read"
                 | "ai.generate"
         )
     }) {
@@ -52347,6 +52350,7 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
             "character.relationship.read" => "current-project directional relationship read",
             "scene.read" => "active-scene metadata read",
             "outline.read" => "current-project outline and planning metadata read",
+            "plotline.read" => "current-project plotline names, stable IDs and scene counts",
             "ai.generate" => "send an author-approved prompt to WIDE's local Ollama provider",
             _ => capability.as_str(),
         })
@@ -52656,6 +52660,39 @@ fn prepare_external_plugin_invocation(
         invocation.context.project_id = Some(project.id.to_string());
         invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
         invocation.context.values.insert("outline".into(), outline);
+    }
+    if request
+        .requires
+        .iter()
+        .any(|capability| capability == "plotline.read")
+    {
+        let project = state.app.get_project()?;
+        let (cache_instance, cache_revision) = state.app.cache_revision();
+        let plotlines = state
+            .app
+            .list_plotlines()?
+            .into_iter()
+            .map(|plotline| {
+                serde_json::json!({
+                    "id": plotline.id.to_string(),
+                    "name": plotline.name,
+                    "scene_count": plotline.scene_count,
+                })
+            })
+            .collect::<Vec<_>>();
+        let context = serde_json::json!({
+            "schema_version": 1,
+            "plotlines": plotlines,
+        });
+        if serde_json::to_vec(&context)?.len() > 192 * 1024 {
+            return Err("the authorised plotline context exceeds the 192 KiB plugin limit".into());
+        }
+        invocation.context.project_id = Some(project.id.to_string());
+        invocation.context.project_revision = Some(format!("{cache_instance}:{cache_revision}"));
+        invocation
+            .context
+            .values
+            .insert("plotlines".into(), context);
     }
     let isolation = if trusted_unsandboxed {
         IsolationMode::TrustedUnsandboxed
@@ -89164,6 +89201,14 @@ mod tests {
             plugin_permission_review_message(&outline_choice)
                 .contains("current-project outline and planning metadata read")
         );
+        let plotline_choice = PluginCommandChoice {
+            requires: vec!["plotline.read".into()],
+            ..outline_choice
+        };
+        assert!(
+            plugin_permission_review_message(&plotline_choice)
+                .contains("current-project plotline names, stable IDs and scene counts")
+        );
     }
 
     #[test]
@@ -109524,6 +109569,93 @@ reason = "Read the selected passage to count its words"
         assert_eq!(state.editor_selection, Some((0, 8)));
         assert_eq!(state.cursor, (0, 13));
         assert!(state.editor.get_buffer(&scene_buffer).unwrap().dirty);
+    }
+
+    #[test]
+    fn plugin_plotline_read_is_grant_scoped_and_contains_no_manuscript_buffer() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let plotline = app.create_plotline("The Crown").unwrap();
+        let plugin_root = project.join(".writers-ide/plugins/example-plotlines");
+        fs::create_dir_all(&plugin_root).unwrap();
+        fs::write(
+            plugin_root.join("plugin.toml"),
+            r#"[plugin]
+id = "example.plotlines"
+name = "Example Plotlines"
+version = "1.0.0"
+api_version = 1
+runtime = "executable"
+entrypoint = "unused"
+
+[[commands]]
+id = "list-plotlines"
+label = "List Plotlines"
+contexts = ["project"]
+requires = ["plotline.read"]
+
+[[permissions]]
+capability = "plotline.read"
+scope = "current_project"
+reason = "Resolve the selected Character's primary plotline"
+"#,
+        )
+        .unwrap();
+        fs::write(plugin_root.join("unused"), b"synthetic test executable").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.plugin_host = Some(
+            PluginHost::open(
+                vec![plugin_root.parent().unwrap().to_path_buf()],
+                root.path().join("plugin-state.toml"),
+                root.path().join("plugin-data"),
+            )
+            .unwrap(),
+        );
+        let grant = PermissionRequest {
+            capability: "plotline.read".into(),
+            scope: "current_project".into(),
+            reason: "Resolve the selected Character's primary plotline".into(),
+        };
+        state
+            .plugin_host
+            .as_mut()
+            .unwrap()
+            .review_permissions("example.plotlines", &[grant].into_iter().collect(), false)
+            .unwrap();
+        let request = PendingPluginInvocation {
+            plugin_id: "example.plotlines".into(),
+            command_id: "list-plotlines".into(),
+            context_name: "project".into(),
+            command_label: "List Plotlines".into(),
+            parameters: serde_json::Value::Object(serde_json::Map::new()),
+            requires: vec!["plotline.read".into()],
+            terminal_access: false,
+        };
+
+        let prepared = prepare_external_plugin_invocation(&mut state, request).unwrap();
+        let context = &prepared.invocation.context;
+        let expected_project_id = state.app.get_project().unwrap().id.to_string();
+        assert_eq!(
+            context.project_id.as_deref(),
+            Some(expected_project_id.as_str())
+        );
+        assert!(context.project_revision.is_some());
+        assert!(context.buffer_id.is_none());
+        assert!(context.document_revision.is_none());
+        assert!(!context.values.contains_key("selected_text"));
+        assert_eq!(
+            context.values["plotlines"]["plotlines"][0]["id"],
+            plotline.to_string()
+        );
+        assert_eq!(
+            context.values["plotlines"]["plotlines"][0]["name"],
+            "The Crown"
+        );
+        assert_eq!(
+            context.values["plotlines"]["plotlines"][0]["scene_count"],
+            0
+        );
     }
 
     #[test]
