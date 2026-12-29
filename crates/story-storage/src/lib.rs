@@ -18114,6 +18114,24 @@ impl ProjectStore {
         &self,
         field: FieldId,
     ) -> Result<Vec<(CharacterId, String)>> {
+        self.character_values_for_field(field, false)
+    }
+
+    /// Read populated scalar text/choice values for Characters in one query.
+    /// These fields are eligible for virtual cast grouping; multi-valued and
+    /// long-text metadata deliberately remain outside this index.
+    pub fn character_categorical_values_for_field(
+        &self,
+        field: FieldId,
+    ) -> Result<Vec<(CharacterId, String)>> {
+        self.character_values_for_field(field, true)
+    }
+
+    fn character_values_for_field(
+        &self,
+        field: FieldId,
+        allow_text: bool,
+    ) -> Result<Vec<(CharacterId, String)>> {
         let definition = self
             .custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)?
             .into_iter()
@@ -18121,9 +18139,16 @@ impl ProjectStore {
             .ok_or_else(|| {
                 StorageError::Invalid("custom field does not apply to Characters".into())
             })?;
-        if definition.field_type != FieldType::Enum {
+        if definition.field_type != FieldType::Enum
+            && !(allow_text && definition.field_type == FieldType::Text)
+        {
             return Err(StorageError::Invalid(
-                "character grouping requires an Enum custom field".into(),
+                if allow_text {
+                    "character grouping requires a scalar Text or Enum custom field"
+                } else {
+                    "character grouping requires an Enum custom field"
+                }
+                .into(),
             ));
         }
         let mut statement = self.conn.prepare(
@@ -18157,9 +18182,9 @@ impl ProjectStore {
                         (text, integer, decimal, boolean, entity_ref, entity_refs),
                     )?;
                     match value {
-                        FieldValue::Enum(value) => Ok((id, value)),
+                        FieldValue::Enum(value) | FieldValue::Text(value) => Ok((id, value)),
                         _ => Err(StorageError::Invalid(
-                            "stored character grouping value is not an Enum".into(),
+                            "stored character grouping value is not scalar text".into(),
                         )),
                     }
                 },

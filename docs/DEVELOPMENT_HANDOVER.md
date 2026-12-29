@@ -1,5 +1,21 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — categorical Character grouping (B09/B12)
+
+The Characters workspace's existing Group Characters By dialogue previously
+offered Enum metadata only. It now accepts the existing typed scalar Text and
+Enum fields, reads values in one storage query, keeps missing values in an
+Unassigned group and preserves the virtual grouping model (no duplicated
+Character entities). Long text and multi-valued fields remain excluded; unset
+or whitespace-only values appear under Unassigned.
+Automated evidence: `character_cast_supports_role_custom_category_and_alias_search_groups`
+passed 1/1; production PTY
+`character_custom_category_grouping_is_discoverable_and_collapsible_through_pty`
+passed 1/1 (20.94 s), exercising Text groups, blank/unset Unassigned values, existing Enum groups,
+collapse/expand and persistence. Formatting passed. This is not T4 or human
+acceptance. Next actionable work remains in the B09/B12 matrix; no package was
+created for this bounded increment.
+
 ## Current increment — B24 duplicate-label Timeline drill-down
 
 Plotline Timeline entries now show a short stable Scene ID and resolve

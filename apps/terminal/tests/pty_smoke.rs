@@ -1431,7 +1431,7 @@ fn character_custom_category_grouping_is_discoverable_and_collapsible_through_pt
     let mut app = WriterApp::create_project(&project, "Character Category Groups").unwrap();
     let mara = app.create_character("Mara Vale").unwrap();
     let eli = app.create_character("Eli Orin").unwrap();
-    let _noa = app.create_character("Noa Pell").unwrap();
+    let noa = app.create_character("Noa Pell").unwrap();
     let house = CustomFieldDefinition {
         id: FieldId::new(),
         name: "House".into(),
@@ -1453,6 +1453,35 @@ fn character_custom_category_grouping_is_discoverable_and_collapsible_through_pt
         story_core::CustomFieldOwner::Character(eli),
         house.id,
         &FieldValue::Enum("Orin".into()),
+    )
+    .unwrap();
+    let company = CustomFieldDefinition {
+        id: FieldId::new(),
+        name: "Company".into(),
+        field_type: FieldType::Text,
+        required: false,
+        default_value: None,
+        enum_values: Vec::new(),
+        reference_kind: None,
+    };
+    app.define_custom_field_for_owners(&company, &[story_core::CustomFieldOwnerKind::Character])
+        .unwrap();
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Character(mara),
+        company.id,
+        &FieldValue::Text("Vale Shipping".into()),
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Character(eli),
+        company.id,
+        &FieldValue::Text("Harbor Office".into()),
+    )
+    .unwrap();
+    app.set_custom_field_for_owner(
+        story_core::CustomFieldOwner::Character(noa),
+        company.id,
+        &FieldValue::Text("  ".into()),
     )
     .unwrap();
     drop(app);
@@ -1483,6 +1512,12 @@ fn character_custom_category_grouping_is_discoverable_and_collapsible_through_pt
             definition.id == house.id && value == Some(FieldValue::Enum(expected.into()))
         }));
     }
+    let noa_values = reopened
+        .custom_field_values_for_owner(story_core::CustomFieldOwner::Character(noa))
+        .unwrap();
+    assert!(noa_values.into_iter().any(|(definition, value)| {
+        definition.id == company.id && value == Some(FieldValue::Text("  ".into()))
+    }));
 }
 
 #[cfg(target_os = "linux")]

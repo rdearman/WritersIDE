@@ -10654,6 +10654,12 @@ impl WriterApp {
     ) -> Result<Vec<(CharacterId, String)>> {
         Ok(self.store.character_enum_values_for_field(field)?)
     }
+    pub fn character_categorical_values_for_field(
+        &self,
+        field: FieldId,
+    ) -> Result<Vec<(CharacterId, String)>> {
+        Ok(self.store.character_categorical_values_for_field(field)?)
+    }
     pub fn set_custom_field_for_owner(
         &mut self,
         owner: CustomFieldOwner,

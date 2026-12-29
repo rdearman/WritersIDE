@@ -44436,10 +44436,15 @@ impl AppState {
                 .app
                 .custom_field_definitions_for_owner(story_core::CustomFieldOwnerKind::Character)?
                 .into_iter()
-                .filter(|definition| definition.field_type == story_core::FieldType::Enum)
+                .filter(|definition| {
+                    matches!(
+                        definition.field_type,
+                        story_core::FieldType::Text | story_core::FieldType::Enum
+                    )
+                })
                 .collect::<Vec<_>>();
             if definitions.is_empty() {
-                self.message = "No categorical Character fields yet · add an Enum custom field in the Character profile first".into();
+                self.message = "No categorical Character fields yet · add a Text or choice field in the Character profile first".into();
             } else {
                 self.help_panel = Some(HelpPanel {
                     title: "Group Characters By".into(),
@@ -77161,7 +77166,7 @@ fn character_workspace_rows_for_pane(s: &AppState, pane: &PaneState) -> Vec<Char
         .and_then(|id| id.parse::<uuid::Uuid>().ok())
         .map(story_core::FieldId);
     let custom_values = custom_field
-        .and_then(|field| s.app.character_enum_values_for_field(field).ok())
+        .and_then(|field| s.app.character_categorical_values_for_field(field).ok())
         .unwrap_or_default()
         .into_iter()
         .collect::<BTreeMap<_, _>>();
@@ -77177,6 +77182,7 @@ fn character_workspace_rows_for_pane(s: &AppState, pane: &PaneState) -> Vec<Char
         let key = if custom_field.is_some() {
             custom_values
                 .get(&summary.id)
+                .filter(|value| !value.trim().is_empty())
                 .cloned()
                 .unwrap_or_else(|| "Unassigned".into())
         } else if grouping == "plotline" {
@@ -80616,7 +80622,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                             story_core::CustomFieldOwnerKind::Character,
                         )?
                         .into_iter()
-                        .filter(|definition| definition.field_type == story_core::FieldType::Enum)
+                        .filter(|definition| {
+                            matches!(
+                                definition.field_type,
+                                story_core::FieldType::Text | story_core::FieldType::Enum
+                            )
+                        })
                         .nth(selected)
                         .map(|definition| definition.id);
                     if let Some(field) = selected {
@@ -108381,6 +108392,32 @@ reason = "Read the selected passage to count its words"
             &story_core::FieldValue::Enum("Orin".into()),
         )
         .unwrap();
+        let company = story_core::CustomFieldDefinition {
+            id: story_core::FieldId::new(),
+            name: "Company".into(),
+            field_type: story_core::FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        };
+        app.define_custom_field_for_owners(
+            &company,
+            &[story_core::CustomFieldOwnerKind::Character],
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Character(mara),
+            company.id,
+            &story_core::FieldValue::Text("Vale Shipping".into()),
+        )
+        .unwrap();
+        app.set_custom_field_for_owner(
+            story_core::CustomFieldOwner::Character(eli),
+            company.id,
+            &story_core::FieldValue::Text("Harbor Office".into()),
+        )
+        .unwrap();
 
         let mut state = AppState::new(app, default_bindings());
         state
@@ -108445,11 +108482,53 @@ reason = "Read the selected passage to count its words"
             state.help_panel.as_ref().unwrap().title,
             "Group Characters By"
         );
-        assert_eq!(
-            state.help_panel.as_ref().unwrap().lines,
-            vec!["Gender", "House"]
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .lines
+                .contains(&"Company".into())
+        );
+        assert!(
+            state
+                .help_panel
+                .as_ref()
+                .unwrap()
+                .lines
+                .contains(&"House".into())
         );
         handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(
+            state.focused_registered_pane().unwrap().character_group_by,
+            format!("field:{}", company.id)
+        );
+        let rows =
+            character_workspace_rows_for_pane(&state, state.focused_registered_pane().unwrap());
+        assert!(
+            rows.iter()
+                .any(|row| row.text.starts_with("▾ Vale Shipping (1)"))
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.text.starts_with("▾ Harbor Office (1)"))
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.text.starts_with("▾ Unassigned (1)"))
+        );
+
+        state
+            .execute_legacy_palette_command("character-group-custom")
+            .unwrap();
+        for _ in 0..3 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
