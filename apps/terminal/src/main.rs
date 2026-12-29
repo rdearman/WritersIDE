@@ -74711,12 +74711,18 @@ fn character_workspace_detail_for_pane(
         .map(|fields| {
             fields
                 .iter()
-                .map(|(definition, value)| {
-                    format!(
-                        "{}={}",
-                        definition.name,
-                        custom_field_display_value(s, definition, value.clone())
-                    )
+                .filter_map(|(definition, value)| {
+                    // Gender already has its own dossier row. Keeping unset
+                    // shared fields in this one-line summary made project
+                    // metadata unreadable in narrow, multi-pane layouts.
+                    if definition.name.eq_ignore_ascii_case("gender") {
+                        return None;
+                    }
+                    let display = custom_field_display_value(s, definition, value.clone());
+                    if matches!(display.as_str(), "(not set)" | "(empty)") {
+                        return None;
+                    }
+                    Some(format!("{}={display}", definition.name))
                 })
                 .collect::<Vec<_>>()
                 .join(" · ")
@@ -105117,7 +105123,6 @@ reason = "Read the selected passage to count its words"
             detail.contains("company=House Orin"),
             "custom dossier values should be visible in the editable field row: {detail}"
         );
-        assert!(detail.contains("Gender=(not set)"), "{detail}");
         assert!(detail.contains("Gender: —"), "{detail}");
         assert!(detail.contains("company=House Orin"), "{detail}");
         let focused_detail = character_workspace_detail_for_pane(

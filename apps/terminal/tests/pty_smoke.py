@@ -7524,6 +7524,11 @@ def main():
             read_for(0.3)
             if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
                 os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"Pane 1", b"Editor"), timeout=4.0):
+                raise AssertionError(
+                    "reopened project did not reach its initial interactive pane; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             for pane_number, title in ((1, "Editor"), (2, "Characters"), (3, "Scene Metadata")):
                 os.write(master, b"\x1c" + str(pane_number).encode())
                 if not wait_for_focused_pane(pane_number, (title,), timeout=4.0):
@@ -7807,8 +7812,12 @@ def main():
                     "the character profile did not open its custom metadata fields; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            # Gender uses the first shared definition; choose the project-defined company field.
-            os.write(master, b"\x1b[B")
+            # Character custom fields are ordered by name. The shared dossier
+            # definitions (Age through Pronunciation) precede the project
+            # field, so walk to the final company row rather than assuming it
+            # is the second item in the picker.
+            os.write(master, b"\x1b[B" * 11)
+            read_for(0.15)
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 (b"Choose Custom Metadata Value", b"House Vale", b"House Orin"), timeout=3.0
