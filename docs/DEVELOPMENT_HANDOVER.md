@@ -12535,8 +12535,8 @@ was run, and human acceptance remains open.
 
 ## Current B67 increment: selected Outline subtree conversion — 29 December 2026
 
-Latest pushed revision: `7dbe97cc` (B67 coverage-register update); production
-implementation: `d0c615fa` (`Expose subtree conversion through plugin API`).
+Latest pushed revision: `0a7ad78b` (B67 permission-summary usability check);
+production implementation: `d0c615fa` (`Expose subtree conversion through plugin API`).
 This increment extends the versioned external plugin host with a
 separate `outline.convert/selected_outline_item` capability. It accepts only
 the exact captured Section/Chapter selection and a different Section/Chapter
@@ -12554,7 +12554,8 @@ rendered conversion, Undo/Redo, save, exit and persisted converted kind and
 identity. A pre-existing stale-revision assertion in the Outline movement host
 test was found to mutate the duplication variant instead of the movement
 proposal; the assertion remains and now targets the actual proposal. Terminal
-test compilation passed as part of the PTY run. Full T4,
+permission-summary regression also passes 1/1. Terminal test compilation passed
+as part of the PTY run. Full T4,
 human acceptance and cross-platform sandbox qualification remain outstanding.
 The worktree contains unrelated author-owned changes under
 `plugins/character-generator/`, `ranperen/`, and Python bytecode paths; do not
