@@ -30667,6 +30667,7 @@ impl AppState {
                                 | "outline.create"
                                 | "outline.move"
                                 | "outline.duplicate"
+                                | "outline.convert"
                                 | "character.relationship.read"
                                 | "character.relationship.write"
                                 | "scene.read"
@@ -30689,6 +30690,7 @@ impl AppState {
                             "outline.create" => "selected_outline_parent",
                             "outline.move" => "selected_outline_item",
                             "outline.duplicate" => "selected_outline_item",
+                            "outline.convert" => "selected_outline_item",
                             "character.relationship.read" => "current_project",
                             "character.relationship.write" => "current_project",
                             "scene.read" => "active_scene",
@@ -31738,7 +31740,9 @@ impl AppState {
         match key.code {
             KeyCode::Esc => {
                 self.help_panel = None;
-                self.message = if preview.direction == "duplicate" {
+                self.message = if preview.direction.starts_with("convert-to-") {
+                    "Rejected plugin Outline conversion · project unchanged".into()
+                } else if preview.direction == "duplicate" {
                     "Rejected plugin Outline duplication · project unchanged".into()
                 } else {
                     "Rejected plugin Outline movement · project unchanged".into()
@@ -31756,7 +31760,9 @@ impl AppState {
                     || current_item.as_deref() != Some(preview.item_id.as_str())
                 {
                     self.help_panel = None;
-                    self.message = if preview.direction == "duplicate" {
+                    self.message = if preview.direction.starts_with("convert-to-") {
+                        "Plugin Outline conversion expired because its project, revision or selection changed · project unchanged".into()
+                    } else if preview.direction == "duplicate" {
                         "Plugin Outline duplication expired because its project, revision or selection changed · project unchanged".into()
                     } else {
                         "Plugin Outline movement expired because its project, revision or selection changed · project unchanged".into()
@@ -31793,6 +31799,34 @@ impl AppState {
                     self.save_session()?;
                     self.message = format!(
                         "Duplicated {} and its subtree through {} · Undo available",
+                        preview.item_title, preview.plugin_name
+                    );
+                    return Ok(());
+                }
+                if let Some(target_kind) = preview.direction.strip_prefix("convert-to-") {
+                    if !matches!(kind, "section" | "chapter") {
+                        self.help_panel = None;
+                        self.message = "Plugin subtree conversion requires a Section or Chapter · project unchanged".into();
+                        return Ok(());
+                    }
+                    let target = match target_kind {
+                        "section" => story_core::NodeKind::Section,
+                        "chapter" => story_core::NodeKind::Chapter,
+                        _ => {
+                            self.help_panel = None;
+                            self.message = "Plugin requested an unsupported structural target · project unchanged".into();
+                            return Ok(());
+                        }
+                    };
+                    let node_id = story_core::NodeId(identity);
+                    self.app.convert_structural_node(node_id, target)?;
+                    let selected_target = format!("{target_kind}:{node_id}");
+                    self.help_panel = None;
+                    self.refresh()?;
+                    self.restore_outliner_selection_key(Some(&selected_target));
+                    self.save_session()?;
+                    self.message = format!(
+                        "Converted {} and its subtree to {target_kind} through {} · Undo available",
                         preview.item_title, preview.plugin_name
                     );
                     return Ok(());
@@ -52351,6 +52385,7 @@ fn capture_plugin_buffer(
                 | "outline.create"
                 | "outline.move"
                 | "outline.duplicate"
+                | "outline.convert"
                 | "character.relationship.read"
                 | "character.relationship.write"
                 | "scene.read"
@@ -52528,10 +52563,10 @@ fn prepare_external_plugin_invocation(
     if request
         .requires
         .iter()
-        .any(|capability| capability == "outline.duplicate")
+        .any(|capability| matches!(capability.as_str(), "outline.duplicate" | "outline.convert"))
     {
-        // The recursive duplicate service copies persisted managed files.
-        // Save dirty buffers before capturing the revision the proposal binds.
+        // Structural duplicate and conversion services operate on persisted
+        // project state. Save dirty buffers before capturing their revision.
         state.save_all_dirty_buffers()?;
     }
     let captured_buffer = capture_plugin_buffer(state, &request)?;
@@ -52652,11 +52687,12 @@ fn prepare_external_plugin_invocation(
             serde_json::Value::String(parent_id),
         );
     }
-    if request
-        .requires
-        .iter()
-        .any(|capability| matches!(capability.as_str(), "outline.move" | "outline.duplicate"))
-    {
+    if request.requires.iter().any(|capability| {
+        matches!(
+            capability.as_str(),
+            "outline.move" | "outline.duplicate" | "outline.convert"
+        )
+    }) {
         let pane = state
             .focused_registered_pane()
             .ok_or("focus an Outline pane before running this plugin command")?;
@@ -52672,13 +52708,13 @@ fn prepare_external_plugin_invocation(
                 "select a Section, Chapter, or Scene before running this plugin command".into(),
             );
         }
-        if request
-            .requires
-            .iter()
-            .any(|capability| capability == "outline.duplicate")
-            && !matches!(row, OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
+        if request.requires.iter().any(|capability| {
+            matches!(capability.as_str(), "outline.duplicate" | "outline.convert")
+        }) && !matches!(row, OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
         {
-            return Err("plugin subtree duplication requires a selected Section or Chapter".into());
+            return Err(
+                "plugin structural operation requires a selected Section or Chapter".into(),
+            );
         }
         let project = state.app.get_project()?;
         let (cache_instance, cache_revision) = state.app.cache_revision();
@@ -53395,6 +53431,58 @@ fn finish_external_plugin(
                     state.message = "Plugin Outline duplication requires a selected Section or Chapter · project unchanged".into();
                 }
             }
+            (
+                _,
+                [
+                    PluginProposal::ConvertOutlineSelection {
+                        project_id,
+                        expected_project_revision,
+                        item_id,
+                        target_kind,
+                    },
+                ],
+            ) if invocation.context.project_id.as_deref() == Some(project_id)
+                && invocation.context.project_revision.as_deref()
+                    == Some(expected_project_revision)
+                && invocation
+                    .context
+                    .values
+                    .get("outline_selected_item_id")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(item_id) =>
+            {
+                let current = focused_outline_row(state)
+                    .as_ref()
+                    .map(outline_row_selection_key);
+                let selected = focused_outline_row(state).and_then(|row| match row {
+                    OutlineRow::Section { title, .. } => Some(("section", title)),
+                    OutlineRow::Chapter { title, .. } => Some(("chapter", title)),
+                    _ => None,
+                });
+                if current.as_deref() != Some(item_id) {
+                    state.message = "Plugin Outline conversion no longer matches the selected item · project unchanged".into();
+                } else if let Some((source_kind, item_title)) = selected {
+                    if !matches!(target_kind.as_str(), "section" | "chapter")
+                        || source_kind == target_kind
+                    {
+                        state.message = "Plugin Outline conversion requires a different Section or Chapter target · project unchanged".into();
+                    } else {
+                        let preview = PluginOutlineMovePreview {
+                            plugin_name: request.plugin_id.clone(),
+                            command_label: request.command_label,
+                            project_id: project_id.clone(),
+                            project_revision: expected_project_revision.clone(),
+                            item_id: item_id.clone(),
+                            item_title,
+                            direction: format!("convert-to-{target_kind}"),
+                        };
+                        state.help_panel = Some(plugin_outline_move_panel(&preview));
+                        state.plugin_outline_move_preview = Some(preview);
+                    }
+                } else {
+                    state.message = "Plugin Outline conversion requires a selected Section or Chapter · project unchanged".into();
+                }
+            }
             (_, proposals)
                 if !proposals.is_empty()
                     && proposals.iter().all(|proposal| {
@@ -53992,6 +54080,13 @@ fn plugin_outline_proposal_panel(preview: &PluginOutlineProposalPreview) -> Help
 
 fn plugin_outline_move_panel(preview: &PluginOutlineMovePreview) -> HelpPanel {
     let duplicating = preview.direction == "duplicate";
+    let converting = preview.direction.starts_with("convert-to-");
+    let target_kind = preview.direction.strip_prefix("convert-to-").unwrap_or("");
+    let target_label = match target_kind {
+        "section" => "Section",
+        "chapter" => "Chapter",
+        _ => "structural item",
+    };
     let (title, action, final_line) = if duplicating {
         (
             "Plugin Proposed Outline Duplication",
@@ -54000,6 +54095,15 @@ fn plugin_outline_move_panel(preview: &PluginOutlineMovePreview) -> HelpPanel {
                 preview.item_title
             ),
             "Enter duplicates · Esc rejects",
+        )
+    } else if converting {
+        (
+            "Plugin Proposed Outline Conversion",
+            format!(
+                "Convert ‘{}’ and its complete subtree to a {target_label}?",
+                preview.item_title
+            ),
+            "Enter converts · Esc rejects",
         )
     } else {
         (
@@ -54020,6 +54124,8 @@ fn plugin_outline_move_panel(preview: &PluginOutlineMovePreview) -> HelpPanel {
             format!("Target: {}", preview.item_id),
             if duplicating {
                 "WIDE will use its existing recursive copy service.".into()
+            } else if converting {
+                "WIDE will validate and convert the complete subtree in one transaction.".into()
             } else {
                 "WIDE will use its existing cross-parent hierarchy rules.".into()
             },
@@ -77546,7 +77652,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         if matches!(
             panel_title,
-            Some("Plugin Proposed Outline Movement" | "Plugin Proposed Outline Duplication")
+            Some(
+                "Plugin Proposed Outline Movement"
+                    | "Plugin Proposed Outline Duplication"
+                    | "Plugin Proposed Outline Conversion"
+            )
         ) {
             s.handle_plugin_outline_move_preview_key(k)?;
             return Ok(false);

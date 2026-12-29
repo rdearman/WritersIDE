@@ -340,6 +340,12 @@ pub enum PluginProposal {
         expected_project_revision: String,
         item_id: String,
     },
+    ConvertOutlineSelection {
+        project_id: String,
+        expected_project_revision: String,
+        item_id: String,
+        target_kind: String,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -1217,6 +1223,11 @@ pub fn validate_response(
                 project_id,
                 expected_project_revision,
                 ..
+            }
+            | PluginProposal::ConvertOutlineSelection {
+                project_id,
+                expected_project_revision,
+                ..
             } => (project_id, expected_project_revision),
         };
         if invocation.context.project_id.as_deref() != Some(project_id)
@@ -1488,6 +1499,35 @@ pub fn validate_response(
                 ));
             }
         }
+        if let PluginProposal::ConvertOutlineSelection {
+            item_id,
+            target_kind,
+            ..
+        } = proposal
+        {
+            let selected = invocation
+                .context
+                .values
+                .get("outline_selected_item_id")
+                .and_then(serde_json::Value::as_str);
+            if selected != Some(item_id.as_str()) {
+                return Err(PluginError::Protocol(
+                    "Outline conversion must target the captured selection".into(),
+                ));
+            }
+            let (kind, identity) = item_id.split_once(':').ok_or_else(|| {
+                PluginError::Protocol("Outline conversion target is malformed".into())
+            })?;
+            if !matches!(kind, "section" | "chapter")
+                || !matches!(target_kind.as_str(), "section" | "chapter")
+                || kind == target_kind
+                || uuid::Uuid::parse_str(identity).is_err()
+            {
+                return Err(PluginError::Protocol(
+                    "Outline conversion requires a selected Section or Chapter and a different Section/Chapter target kind".into(),
+                ));
+            }
+        }
         if let PluginProposal::InsertText {
             buffer_id,
             expected_revision,
@@ -1669,6 +1709,7 @@ impl PluginProposal {
             Self::CreateOutlineItem { .. } => "outline.create".into(),
             Self::MoveOutlineSelection { .. } => "outline.move".into(),
             Self::DuplicateOutlineSelection { .. } => "outline.duplicate".into(),
+            Self::ConvertOutlineSelection { .. } => "outline.convert".into(),
             Self::SetCharacterRelationship { .. } => "character.relationship.write".into(),
         }
     }
@@ -3430,7 +3471,7 @@ reason = "Insert author-approved generated text"
         );
 
         let mut stale_revision = proposal.clone();
-        if let PluginProposal::DuplicateOutlineSelection {
+        if let PluginProposal::MoveOutlineSelection {
             expected_project_revision,
             ..
         } = &mut stale_revision
@@ -3572,6 +3613,127 @@ reason = "Insert author-approved generated text"
                 "outline",
                 &invocation,
                 response(scene_target),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn outline_conversion_proposal_requires_a_different_captured_structural_kind() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\n");
+        plugin.manifest.commands[0].contexts = vec!["outline".into()];
+        let permission = PermissionRequest {
+            capability: "outline.convert".into(),
+            scope: "selected_outline_item".into(),
+            reason: "Convert the selected Section or Chapter subtree".into(),
+        };
+        plugin.manifest.permissions.push(permission.clone());
+        plugin.manifest.commands[0].requires = vec!["outline.convert".into()];
+        let mut settings = trusted_settings(&plugin);
+        settings.grants.insert(permission);
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state
+            .plugins
+            .insert(plugin.manifest.plugin.id.clone(), settings);
+        let command = &plugin.manifest.commands[0];
+        let item_id = "section:00000000-0000-0000-0000-000000000001";
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "outline-convert".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("revision-1".into()),
+                values: BTreeMap::from([(
+                    "outline_selected_item_id".into(),
+                    serde_json::json!(item_id),
+                )]),
+                ..ScopedContext::default()
+            },
+        };
+        let response = |proposal| PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals: vec![proposal],
+        };
+        let proposal = PluginProposal::ConvertOutlineSelection {
+            project_id: "project-a".into(),
+            expected_project_revision: "revision-1".into(),
+            item_id: item_id.into(),
+            target_kind: "chapter".into(),
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(proposal.clone())
+            )
+            .is_ok()
+        );
+
+        let mut same_kind = proposal.clone();
+        if let PluginProposal::ConvertOutlineSelection { target_kind, .. } = &mut same_kind {
+            *target_kind = "section".into();
+        }
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(same_kind)
+            )
+            .is_err()
+        );
+
+        let mut scene_target = proposal.clone();
+        if let PluginProposal::ConvertOutlineSelection { item_id, .. } = &mut scene_target {
+            *item_id = "scene:00000000-0000-0000-0000-000000000001".into();
+        }
+        let mut scene_invocation = invocation.clone();
+        scene_invocation.context.values.insert(
+            "outline_selected_item_id".into(),
+            serde_json::json!("scene:00000000-0000-0000-0000-000000000001"),
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &scene_invocation,
+                response(scene_target)
+            )
+            .is_err()
+        );
+
+        let mut stale_revision = proposal;
+        if let PluginProposal::ConvertOutlineSelection {
+            expected_project_revision,
+            ..
+        } = &mut stale_revision
+        {
+            *expected_project_revision = "revision-2".into();
+        }
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "outline",
+                &invocation,
+                response(stale_revision)
             )
             .is_err()
         );

@@ -15,6 +15,7 @@ from wide_plugin_api import (
     create_character_batch,
     create_outline_batch,
     create_outline_items,
+    convert_outline_subtree,
     duplicate_outline_subtree,
     update_character,
     create_outline_item,
@@ -242,6 +243,25 @@ class PluginApiTests(unittest.TestCase):
                 project_id="project-a", expected_project_revision="r9",
                 selected_item_id="scene:00000000-0000-0000-0000-000000000001",
             )
+    def test_outline_conversion_helper_requires_different_structural_kind(self):
+        proposal = convert_outline_subtree(
+            project_id="project-a", expected_project_revision="r9",
+            selected_item_id="chapter:00000000-0000-0000-0000-000000000001",
+            target_kind="section",
+        )
+        self.assertEqual(proposal["type"], "convert_outline_selection")
+        self.assertEqual(proposal["target_kind"], "section")
+        for selected, target in (
+            ("scene:00000000-0000-0000-0000-000000000001", "section"),
+            ("chapter:00000000-0000-0000-0000-000000000001", "chapter"),
+            ("section:00000000-0000-0000-0000-000000000001", "scene"),
+            ("section:not-a-uuid", "chapter"),
+        ):
+            with self.assertRaises(ValueError):
+                convert_outline_subtree(
+                    project_id="project-a", expected_project_revision="r9",
+                    selected_item_id=selected, target_kind=target,
+                )
     def test_project_mutation_helpers_preserve_revision_bound_v1_shapes(self):
         insertion = insert_text(
             project_id="project-a",

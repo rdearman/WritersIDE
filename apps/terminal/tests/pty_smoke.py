@@ -2800,6 +2800,51 @@ def main():
                 (b"Structural creation redone atomically",), timeout=5.0
             ):
                 raise AssertionError("plugin subtree duplication was not redoable")
+            if not move_outline_selection_until(
+                lambda row: "Move One (copy)" in row, "down"
+            ):
+                raise AssertionError("the duplicated Chapter was not selectable for conversion")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Convert to Section")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Outline Conversion", b"Move One (copy)", b"Section"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the plugin subtree conversion was not previewed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; output tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Converted Move One (copy) and its subtree to section",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the approved subtree conversion was not applied; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            if not any("Section: Move One (copy)" in row for row in rows):
+                raise AssertionError(f"the converted Section was not rendered: {rows!r}")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Outline type conversion undone atomically",), timeout=5.0
+            ):
+                raise AssertionError("plugin subtree conversion was not undoable")
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            if not any("Chapter: Move One (copy)" in row for row in rows):
+                raise AssertionError(f"Undo did not restore the copied Chapter: {rows!r}")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Outline type conversion redone atomically",), timeout=5.0
+            ):
+                raise AssertionError("plugin subtree conversion was not redoable")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("plugin Outline movement did not save through the normal project save")
@@ -2813,7 +2858,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("WIDE did not exit normally after plugin Outline movement")
-            print("PTY plugin Outline workflow passed: selected movement and subtree duplication previews, visible results, Undo/Redo, save and exit.")
+            print("PTY plugin Outline workflow passed: selected movement, subtree duplication and type conversion previews, visible results, Undo/Redo, save and exit.")
             return
         if clipboard_tmux_only:
             dismiss_startup_welcome_if_present()

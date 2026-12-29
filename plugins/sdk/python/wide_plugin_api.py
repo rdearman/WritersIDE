@@ -569,6 +569,37 @@ def duplicate_outline_subtree(
     }
 
 
+def convert_outline_subtree(
+    *, project_id: str, expected_project_revision: str,
+    selected_item_id: str, target_kind: str,
+) -> dict[str, str]:
+    """Build a revision-bound Section/Chapter subtree conversion proposal.
+
+    WIDE verifies that this is still the exact captured selection, presents the
+    target type for confirmation, and performs the atomic conversion through
+    its existing application service with guarded structural Undo/Redo.
+    """
+    kind, separator, identity = selected_item_id.partition(":")
+    if not separator or kind not in {"section", "chapter"}:
+        raise ValueError("selected_item_id must identify a Section or Chapter")
+    if target_kind not in {"section", "chapter"} or target_kind == kind:
+        raise ValueError("target_kind must be a different Section or Chapter kind")
+    try:
+        import uuid
+        uuid.UUID(identity)
+    except (ValueError, AttributeError) as exc:
+        raise ValueError("selected_item_id must contain a WIDE UUID") from exc
+    return {
+        "type": "convert_outline_selection",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(
+            expected_project_revision, "expected_project_revision"
+        ),
+        "item_id": selected_item_id,
+        "target_kind": target_kind,
+    }
+
+
 def ai_generate(*, model: str, instruction: str, source_text: str) -> dict[str, str]:
     """Build a WIDE-brokered local AI proposal.
 

@@ -243,6 +243,17 @@ applies to the complete copy. Plugins receive neither SQLite access nor a
 filesystem path. The Python SDK's `duplicate_outline_subtree(...)` helper
 constructs this proposal and rejects non-structural targets.
 
+The separately granted `outline.convert/selected_outline_item` capability
+accepts one `convert_outline_selection` proposal for the captured Section or
+Chapter and a different target kind (Section or Chapter). Scenes, unsupported
+kinds, same-kind conversions, stale revisions and changed selections are
+rejected. WIDE previews the target, then calls the existing
+`WriterApp::convert_structural_node` service, which validates and converts the
+complete subtree transactionally with the established structural Undo/Redo
+history. The selected stable identity is retained under its new kind. The
+Python SDK's `convert_outline_subtree(...)` helper constructs this
+revision-bound proposal; plugins cannot access SQLite or project files.
+
 The separately granted `character.relationship.write/current_project`
 capability accepts one or up to 100 `set_character_relationship` proposals
 with stable source and target Character IDs. A batch must use one captured

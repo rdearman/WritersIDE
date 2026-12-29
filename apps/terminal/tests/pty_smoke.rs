@@ -1007,6 +1007,12 @@ label = "Duplicate Subtree"
 contexts = ["outline"]
 requires = ["outline.duplicate"]
 
+[[commands]]
+id = "convert-to-section"
+label = "Convert to Section"
+contexts = ["outline"]
+requires = ["outline.convert"]
+
 [[permissions]]
 capability = "outline.move"
 scope = "selected_outline_item"
@@ -1016,12 +1022,17 @@ reason = "Move the selected outline item one position later"
 capability = "outline.duplicate"
 scope = "selected_outline_item"
 reason = "Duplicate the selected Section or Chapter subtree"
+
+[[permissions]]
+capability = "outline.convert"
+scope = "selected_outline_item"
+reason = "Convert the selected Section or Chapter subtree"
 "#,
     )
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        r#"from wide_plugin_api import duplicate_outline_subtree, move_outline_item, serve
+        r#"from wide_plugin_api import convert_outline_subtree, duplicate_outline_subtree, move_outline_item, serve
 
 def handle(request):
     context = request["context"]
@@ -1030,6 +1041,13 @@ def handle(request):
             project_id=context["project_id"],
             expected_project_revision=context["project_revision"],
             selected_item_id=context["values"]["outline_selected_item_id"],
+        )]}
+    if request["command_id"] == "convert-to-section":
+        return {"proposals": [convert_outline_subtree(
+            project_id=context["project_id"],
+            expected_project_revision=context["project_revision"],
+            selected_item_id=context["values"]["outline_selected_item_id"],
+            target_kind="section",
         )]}
     return {"proposals": [move_outline_item(
         project_id=context["project_id"],
@@ -1063,6 +1081,11 @@ if __name__ == "__main__":
                 scope: "selected_outline_item".into(),
                 reason: "Duplicate the selected Section or Chapter subtree".into(),
             },
+            PermissionRequest {
+                capability: "outline.convert".into(),
+                scope: "selected_outline_item".into(),
+                reason: "Convert the selected Section or Chapter subtree".into(),
+            },
         ]),
         true,
     )
@@ -1095,6 +1118,7 @@ if __name__ == "__main__":
         .find(|node| node.title == "Move One (copy)")
         .expect("the accepted plugin proposal persisted a copied Chapter");
     assert_ne!(copied_chapter.id, first);
+    assert_eq!(copied_chapter.kind, "section");
 }
 
 #[cfg(target_os = "linux")]
