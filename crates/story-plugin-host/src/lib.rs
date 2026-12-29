@@ -1439,9 +1439,38 @@ pub fn validate_response(
                     ));
                 }
             }
+            Some(PluginProposal::SetCharacterRelationship {
+                project_id,
+                expected_project_revision,
+                ..
+            }) => {
+                let mut pairs = BTreeSet::new();
+                if response.proposals.len() > 100
+                    || !response.proposals.iter().all(|proposal| {
+                        if let PluginProposal::SetCharacterRelationship {
+                            project_id: proposal_project_id,
+                            expected_project_revision: proposal_revision,
+                            source_character_id,
+                            target_character_id,
+                            ..
+                        } = proposal
+                        {
+                            project_id == proposal_project_id
+                                && expected_project_revision == proposal_revision
+                                && pairs.insert((source_character_id, target_character_id))
+                        } else {
+                            false
+                        }
+                    })
+                {
+                    return Err(PluginError::Protocol(
+                        "relationship batches must contain at most 100 unique directed pairs at one captured project revision".into(),
+                    ));
+                }
+            }
             _ => {
                 return Err(PluginError::Protocol(
-                    "multi-item responses must be a homogeneous Character or outline creation batch".into(),
+                    "multi-item responses must be a homogeneous Character, relationship, or outline batch".into(),
                 ));
             }
         }
@@ -3316,6 +3345,127 @@ reason = "Insert author-approved generated text"
                 response(vec![
                     proposal("Mara Venn", "revision-1"),
                     proposal("Ivo Sorn", "revision-2"),
+                ]),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn directed_relationship_batches_share_a_revision_and_reject_duplicate_edges() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
+        let permission = PermissionRequest {
+            capability: "character.relationship.write".into(),
+            scope: "current_project".into(),
+            reason: "Import directed relationships through WIDE's transactional service".into(),
+        };
+        plugin.manifest.permissions.push(permission.clone());
+        plugin.manifest.commands[0].contexts = vec!["characters".into()];
+        plugin.manifest.commands[0].requires = vec!["character.relationship.write".into()];
+        let mut settings = trusted_settings(&plugin);
+        settings.grants.insert(permission);
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state
+            .plugins
+            .insert(plugin.manifest.plugin.id.clone(), settings);
+        let command = &plugin.manifest.commands[0];
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "relationship-batch".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("revision-1".into()),
+                ..ScopedContext::default()
+            },
+        };
+        let proposal =
+            |source: &str, target: &str, revision: &str| PluginProposal::SetCharacterRelationship {
+                project_id: "project-a".into(),
+                expected_project_revision: revision.into(),
+                source_character_id: source.into(),
+                target_character_id: target.into(),
+                public_relationship: "allies".into(),
+                private_attitude: "trusts".into(),
+                hidden_agenda: String::new(),
+                leverage: String::new(),
+                trust: Some(25),
+                notes: String::new(),
+            };
+        let response = |proposals| PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals,
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "characters",
+                &invocation,
+                response(vec![
+                    proposal(
+                        "00000000-0000-0000-0000-000000000001",
+                        "00000000-0000-0000-0000-000000000002",
+                        "revision-1"
+                    ),
+                    proposal(
+                        "00000000-0000-0000-0000-000000000002",
+                        "00000000-0000-0000-0000-000000000001",
+                        "revision-1"
+                    ),
+                ]),
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "characters",
+                &invocation,
+                response(vec![
+                    proposal(
+                        "00000000-0000-0000-0000-000000000001",
+                        "00000000-0000-0000-0000-000000000002",
+                        "revision-1"
+                    ),
+                    proposal(
+                        "00000000-0000-0000-0000-000000000001",
+                        "00000000-0000-0000-0000-000000000002",
+                        "revision-1"
+                    ),
+                ]),
+            )
+            .is_err()
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "characters",
+                &invocation,
+                response(vec![
+                    proposal(
+                        "00000000-0000-0000-0000-000000000001",
+                        "00000000-0000-0000-0000-000000000002",
+                        "revision-1"
+                    ),
+                    proposal(
+                        "00000000-0000-0000-0000-000000000002",
+                        "00000000-0000-0000-0000-000000000001",
+                        "revision-2"
+                    ),
                 ]),
             )
             .is_err()

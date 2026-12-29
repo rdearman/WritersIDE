@@ -12499,6 +12499,138 @@ impl ProjectStore {
         )?;
         Ok(())
     }
+    /// Read one sparse directed relationship edge without allocating a dense
+    /// Character matrix. Missing edges remain absent rather than being
+    /// synthesized as reciprocal or blank records.
+    pub fn character_relationship_record(
+        &self,
+        source: CharacterId,
+        target: CharacterId,
+    ) -> Result<Option<CharacterRelationship>> {
+        self.conn
+            .query_row(
+                "SELECT public_relationship,private_attitude,hidden_agenda,leverage,trust,notes FROM character_relationship WHERE source_character_id=?1 AND target_character_id=?2",
+                params![source.to_string(), target.to_string()],
+                |row| {
+                    Ok(CharacterRelationship {
+                        source_character_id: source,
+                        target_character_id: target,
+                        public_relationship: row.get(0)?,
+                        private_attitude: row.get(1)?,
+                        hidden_agenda: row.get(2)?,
+                        leverage: row.get(3)?,
+                        trust: row.get(4)?,
+                        notes: row.get(5)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(StorageError::from)
+    }
+
+    /// Apply a bounded set of edge replacements in one transaction. Every
+    /// current edge must match its captured `before` value before any update;
+    /// an invalid, stale or conflicting member rolls the whole set back.
+    pub fn apply_character_relationship_changes_if_unchanged(
+        &mut self,
+        changes: &[(Option<CharacterRelationship>, Option<CharacterRelationship>)],
+    ) -> Result<()> {
+        if changes.is_empty() || changes.len() > 100 {
+            return Err(StorageError::Invalid(
+                "a guarded relationship batch must contain between 1 and 100 edges".into(),
+            ));
+        }
+        let mut pairs = BTreeSet::new();
+        for (before, after) in changes {
+            let edge = after.as_ref().or(before.as_ref()).ok_or_else(|| {
+                StorageError::Invalid("a relationship change cannot be empty on both sides".into())
+            })?;
+            let pair = (edge.source_character_id, edge.target_character_id);
+            if pair.0 == pair.1 || !pairs.insert(pair) {
+                return Err(StorageError::Invalid(
+                    "relationship batch contains a self-edge or duplicate directed pair".into(),
+                ));
+            }
+            if before.as_ref().is_some_and(|value| {
+                value.source_character_id != pair.0 || value.target_character_id != pair.1
+            }) || after.as_ref().is_some_and(|value| {
+                value.source_character_id != pair.0 || value.target_character_id != pair.1
+            }) {
+                return Err(StorageError::Invalid(
+                    "relationship change sides must target the same directed pair".into(),
+                ));
+            }
+            if after.as_ref().is_some_and(|value| {
+                value
+                    .trust
+                    .is_some_and(|trust| !(-100..=100).contains(&trust))
+                    || [
+                        &value.public_relationship,
+                        &value.private_attitude,
+                        &value.hidden_agenda,
+                        &value.leverage,
+                        &value.notes,
+                    ]
+                    .iter()
+                    .any(|field| field.len() > 64 * 1024 || field.contains('\0'))
+            }) {
+                return Err(StorageError::Invalid(
+                    "relationship fields exceed limits or trust is outside -100..100".into(),
+                ));
+            }
+        }
+
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        for (before, after) in changes {
+            let edge = after
+                .as_ref()
+                .or(before.as_ref())
+                .expect("validated nonempty edge");
+            let current = tx
+                .query_row(
+                    "SELECT public_relationship,private_attitude,hidden_agenda,leverage,trust,notes FROM character_relationship WHERE source_character_id=?1 AND target_character_id=?2",
+                    params![edge.source_character_id.to_string(), edge.target_character_id.to_string()],
+                    |row| {
+                        Ok(CharacterRelationship {
+                            source_character_id: edge.source_character_id,
+                            target_character_id: edge.target_character_id,
+                            public_relationship: row.get(0)?,
+                            private_attitude: row.get(1)?,
+                            hidden_agenda: row.get(2)?,
+                            leverage: row.get(3)?,
+                            trust: row.get(4)?,
+                            notes: row.get(5)?,
+                        })
+                    },
+                )
+                .optional()?;
+            if &current != before {
+                return Err(StorageError::Conflict(
+                    "a directed Character relationship changed; the complete batch was refused"
+                        .into(),
+                ));
+            }
+        }
+        for (before, after) in changes {
+            let edge = after
+                .as_ref()
+                .or(before.as_ref())
+                .expect("validated nonempty edge");
+            if let Some(after) = after {
+                tx.execute(
+                    "INSERT INTO character_relationship(source_character_id,target_character_id,public_relationship,private_attitude,hidden_agenda,leverage,trust,notes,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(source_character_id,target_character_id) DO UPDATE SET public_relationship=excluded.public_relationship,private_attitude=excluded.private_attitude,hidden_agenda=excluded.hidden_agenda,leverage=excluded.leverage,trust=excluded.trust,notes=excluded.notes,updated_at=excluded.updated_at",
+                    params![after.source_character_id.to_string(), after.target_character_id.to_string(), after.public_relationship, after.private_attitude, after.hidden_agenda, after.leverage, after.trust, after.notes, now()],
+                )?;
+            } else {
+                tx.execute(
+                    "DELETE FROM character_relationship WHERE source_character_id=?1 AND target_character_id=?2",
+                    params![edge.source_character_id.to_string(), edge.target_character_id.to_string()],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
     pub fn delete_character_relationship(
         &mut self,
         source: CharacterId,
@@ -31424,6 +31556,86 @@ mod tests {
         assert_eq!(
             store.get_character(existing_id).unwrap().full_name,
             "Existing Character"
+        );
+    }
+
+    #[test]
+    fn plugin_relationship_batch_rolls_back_late_foreign_key_failure_and_reverses_atomically() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Novel"), "Novel").unwrap();
+        let source = CharacterId::new();
+        let first_target = CharacterId::new();
+        let second_target = CharacterId::new();
+        store.add_character(source, "Source").unwrap();
+        store.add_character(first_target, "First target").unwrap();
+        store.add_character(second_target, "Second target").unwrap();
+        let relationship = |source_character_id, target_character_id, public_relationship: &str| {
+            CharacterRelationship {
+                source_character_id,
+                target_character_id,
+                public_relationship: public_relationship.into(),
+                private_attitude: String::new(),
+                hidden_agenda: String::new(),
+                leverage: String::new(),
+                trust: None,
+                notes: String::new(),
+            }
+        };
+        let first = relationship(source, first_target, "allies");
+        let second = relationship(source, second_target, "rivals");
+
+        let nonexistent = CharacterId::new();
+        let invalid_late_edge = relationship(source, nonexistent, "must roll back");
+        assert!(
+            store
+                .apply_character_relationship_changes_if_unchanged(&[
+                    (None, Some(first.clone())),
+                    (None, Some(invalid_late_edge)),
+                ])
+                .is_err()
+        );
+        assert_eq!(
+            store
+                .character_relationship_record(source, first_target)
+                .unwrap(),
+            None
+        );
+
+        store
+            .apply_character_relationship_changes_if_unchanged(&[
+                (None, Some(first.clone())),
+                (None, Some(second.clone())),
+            ])
+            .unwrap();
+        assert_eq!(
+            store
+                .character_relationship_record(source, first_target)
+                .unwrap(),
+            Some(first.clone())
+        );
+        assert_eq!(
+            store
+                .character_relationship_record(source, second_target)
+                .unwrap(),
+            Some(second.clone())
+        );
+        store
+            .apply_character_relationship_changes_if_unchanged(&[
+                (Some(first.clone()), None),
+                (Some(second.clone()), None),
+            ])
+            .unwrap();
+        assert_eq!(
+            store
+                .character_relationship_record(source, first_target)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            store
+                .character_relationship_record(source, second_target)
+                .unwrap(),
+            None
         );
     }
 

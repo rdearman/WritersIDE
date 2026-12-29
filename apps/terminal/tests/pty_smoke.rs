@@ -339,6 +339,12 @@ contexts = ["manuscript"]
 requires = ["character.read", "character.relationship.write"]
 
 [[commands]]
+id = "import-relationships"
+label = "Import Relationships"
+contexts = ["characters"]
+requires = ["character.read", "character.relationship.write"]
+
+[[commands]]
 id = "replace-selection"
 label = "Replace Selection"
 contexts = ["manuscript"]
@@ -418,7 +424,7 @@ reason = "Replace only the selected text after author review"
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        r#"from wide_plugin_api import create_character_batch, serve
+        r#"from wide_plugin_api import create_character_batch, set_character_relationship_batch, serve
 
 def handle(request):
     context = request["context"]
@@ -587,6 +593,31 @@ def handle(request):
                 "trust": -25,
                 "notes": "Updated through the external plugin.",
             }],
+        }
+    if command_id == "import-relationships":
+        by_name = {item["full_name"]: item["id"] for item in context["values"]["characters"]}
+        return {
+            "message": "Ready to import directed relationships",
+            "proposals": set_character_relationship_batch(
+                project_id=context["project_id"],
+                expected_project_revision=context["project_revision"],
+                relationships=[
+                    {
+                        "source_character_id": by_name["Mara Venn"],
+                        "target_character_id": by_name["Nadia Vale"],
+                        "public_relationship": "protective",
+                        "private_attitude": "Mara guards Nadia",
+                        "trust": 55,
+                    },
+                    {
+                        "source_character_id": by_name["Orin Hale"],
+                        "target_character_id": by_name["Jalen Orr"],
+                        "public_relationship": "owes debt",
+                        "private_attitude": "Orin avoids the debt",
+                        "trust": -20,
+                    },
+                ],
+            ),
         }
     if command_id == "replace-selection":
         proposal = {

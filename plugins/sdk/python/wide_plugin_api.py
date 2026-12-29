@@ -151,6 +151,68 @@ def create_character_batch(
     return proposals
 
 
+def set_character_relationship(
+    *, project_id: str, expected_project_revision: str,
+    source_character_id: str, target_character_id: str,
+    public_relationship: str = "", private_attitude: str = "",
+    hidden_agenda: str = "", leverage: str = "", trust: int | None = None,
+    notes: str = ""
+) -> dict[str, Any]:
+    """Build one directed relationship proposal for WIDE's review."""
+    if source_character_id == target_character_id:
+        raise ValueError("a Character cannot have a relationship with itself")
+    fields = {
+        "public_relationship": public_relationship,
+        "private_attitude": private_attitude,
+        "hidden_agenda": hidden_agenda,
+        "leverage": leverage,
+        "notes": notes,
+    }
+    if any(not isinstance(value, str) or len(value.encode("utf-8")) > 64 * 1024 or "\x00" in value for value in fields.values()):
+        raise ValueError("relationship fields must be text of at most 64 KiB without NUL")
+    if trust is not None and (isinstance(trust, bool) or not isinstance(trust, int) or not -100 <= trust <= 100):
+        raise ValueError("trust must be an integer from -100 to 100")
+    return {
+        "type": "set_character_relationship",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(expected_project_revision, "expected_project_revision"),
+        "source_character_id": _required_text(source_character_id, "source_character_id"),
+        "target_character_id": _required_text(target_character_id, "target_character_id"),
+        **fields,
+        "trust": trust,
+    }
+
+
+def set_character_relationship_batch(
+    *, project_id: str, expected_project_revision: str,
+    relationships: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Build one atomic WIDE proposal group of up to 100 directed edges."""
+    if isinstance(relationships, (str, bytes)) or not isinstance(relationships, Sequence):
+        raise ValueError("relationships must be a sequence of relationship mappings")
+    if not 1 <= len(relationships) <= 100:
+        raise ValueError("a relationship batch must contain between 1 and 100 records")
+    proposals = []
+    for index, relationship in enumerate(relationships):
+        if not isinstance(relationship, Mapping):
+            raise ValueError(f"relationship {index + 1} must be a mapping")
+        proposals.append(
+            set_character_relationship(
+                project_id=project_id,
+                expected_project_revision=expected_project_revision,
+                source_character_id=relationship.get("source_character_id"),
+                target_character_id=relationship.get("target_character_id"),
+                public_relationship=relationship.get("public_relationship", ""),
+                private_attitude=relationship.get("private_attitude", ""),
+                hidden_agenda=relationship.get("hidden_agenda", ""),
+                leverage=relationship.get("leverage", ""),
+                trust=relationship.get("trust"),
+                notes=relationship.get("notes", ""),
+            )
+        )
+    return proposals
+
+
 def create_outline_item(
     *, project_id: str, expected_project_revision: str, parent_id: str,
     kind: str, title: str, synopsis: str | None = None

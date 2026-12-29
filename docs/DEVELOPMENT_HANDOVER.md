@@ -1,5 +1,26 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 atomic directed relationship batches — 29 December 2026
+
+Extended `character.relationship.write/current_project` to accept a
+homogeneous set of up to 100 unique directed edges from one captured project
+revision. WIDE resolves and previews every pair and its fields. The app/storage
+service validates all expected edge values inside one immediate transaction
+before writing any. The group is one guarded Undo/Redo operation; Undo/Redo
+prechecks the entire set and refuses without partial changes if any edge was
+subsequently changed. Reciprocal edges remain independent. The Python SDK now
+provides `set_character_relationship_batch` with field and trust validation.
+The terminal preview dispatcher was updated to recognize its plural review
+title; before that correction, Enter could leave a plural batch unapplied.
+
+Verification: host 33/33; Python SDK 12/12; focused storage rollback,
+application atomic Undo/Redo, existing single-edge compatibility and terminal
+unit tests pass. Production PTY
+`production_pty_previews_and_applies_undoable_plugin_buffer_insertion` passes
+1/1 (206.87 s), covering a real Characters-menu plugin command, complete
+directional preview, apply, one Undo, relationship read, Redo and the cast
+batch workflow. Full T4 and human acceptance remain outstanding. Strict Clippy passed with `cargo clippy --locked -p story-storage -p story-app -p story-plugin-host -p writers-ide-terminal --all-targets -- -D warnings`; `cargo fmt --all -- --check` and scoped diff checks pass. Full T4 and human acceptance remain outstanding.
+
 ## B67 atomic Character batch proposals — 29 December 2026
 
 The Python plugin SDK can now prepare a bounded batch of up to 100 Character

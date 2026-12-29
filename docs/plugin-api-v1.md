@@ -209,13 +209,16 @@ surface. Other structural mutations and Scene creation remain unsupported by
 this proposal capability.
 
 The separately granted `character.relationship.write/current_project`
-capability accepts a single `set_character_relationship` proposal with stable
-source and target Character IDs. It is directional: WIDE changes only the
-specified edge, previews both resolved Character names and all relationship
-fields, validates trust in the inclusive -100..100 range, and applies through
-the existing relationship application service. Undo/Redo captures only that
-edge and refuses to overwrite a later author edit. It does not create or infer
-the reciprocal relationship.
+capability accepts one or up to 100 `set_character_relationship` proposals
+with stable source and target Character IDs. A batch must use one captured
+project revision and unique directed pairs; reciprocal edges are distinct and
+are never inferred. WIDE resolves and previews every source, target and
+relationship field before consent, then applies the complete group in one
+storage transaction through the application service. A late invalid identity
+or conflict rolls back the group. Undo/Redo checks every edge before changing
+any edge, and refuses the entire inverse if an author has subsequently changed
+one of them. The Python SDK's `set_character_relationship_batch` helper builds
+the shared-revision proposal list.
 
 `character.relationship.read/current_project` is a separate opt-in capability
 for sparse directed relationship records. It returns only relationships that

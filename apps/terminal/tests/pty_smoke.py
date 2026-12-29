@@ -2424,6 +2424,59 @@ def main():
                 (b"Selected character", b"Mara Venn", b"Full name"), timeout=3.0
             ):
                 raise AssertionError("keyboard navigation did not focus Mara's profile after cast search")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Import Relationships")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Character Relationships", b"Mara Venn", b"Nadia Vale", b"Orin Hale", b"Jalen Orr", b"protective", b"owes debt"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the complete directed relationship batch was not visible for review; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Updated 2 relationships through example.insert",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the relationship batch was not applied through WIDE; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Undid plugin Character relationship",), timeout=5.0
+            ):
+                raise AssertionError("the complete relationship batch was not undoable as one operation")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Read Relationships")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"RELATIONSHIPS:former allies,former allies",), timeout=5.0
+            ):
+                raise AssertionError(
+                    "relationship batch Undo did not restore the baseline edges; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Redid plugin Character relationship",), timeout=5.0
+            ):
+                raise AssertionError("the complete relationship batch was not redoable")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Read Relationships")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"former allies", b"protective", b"owes debt"), timeout=5.0
+            ):
+                raise AssertionError(
+                    "relationship batch Redo did not restore all new directed edges; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             update_start = len(output)
             os.write(master, b"\x10Update Character")
             if not wait_for_screen_fragments(

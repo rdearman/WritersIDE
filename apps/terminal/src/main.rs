@@ -1734,9 +1734,7 @@ struct PluginRelationshipProposalPreview {
     command_label: String,
     project_id: String,
     project_revision: String,
-    relationship: story_core::CharacterRelationship,
-    source_name: String,
-    target_name: String,
+    relationships: Vec<(story_core::CharacterRelationship, String, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -31701,26 +31699,41 @@ impl AppState {
                 let (cache_instance, cache_revision) = self.app.cache_revision();
                 if project_id != preview.project_id
                     || preview.project_revision != format!("{cache_instance}:{cache_revision}")
-                    || self
-                        .app
-                        .get_character(preview.relationship.source_character_id)
-                        .is_err()
-                    || self
-                        .app
-                        .get_character(preview.relationship.target_character_id)
-                        .is_err()
+                    || preview.relationships.iter().any(|(relationship, _, _)| {
+                        self.app
+                            .get_character(relationship.source_character_id)
+                            .is_err()
+                            || self
+                                .app
+                                .get_character(relationship.target_character_id)
+                                .is_err()
+                    })
                 {
                     self.help_panel = None;
                     self.message = "Plugin Character relationship expired because its project or Characters changed; project unchanged".into();
                     return Ok(());
                 }
                 self.help_panel = None;
-                self.app
-                    .set_character_relationship_from_plugin(&preview.relationship)?;
-                self.message = format!(
-                    "Updated {} → {} relationship through {} · Undo available",
-                    preview.source_name, preview.target_name, preview.plugin_name
-                );
+                self.app.set_character_relationships_from_plugin(
+                    &preview
+                        .relationships
+                        .iter()
+                        .map(|(relationship, _, _)| relationship.clone())
+                        .collect::<Vec<_>>(),
+                )?;
+                self.message = if preview.relationships.len() == 1 {
+                    let (_, source_name, target_name) = &preview.relationships[0];
+                    format!(
+                        "Updated {source_name} → {target_name} relationship through {} · Undo available",
+                        preview.plugin_name
+                    )
+                } else {
+                    format!(
+                        "Updated {} relationships through {} · Undo available",
+                        preview.relationships.len(),
+                        preview.plugin_name
+                    )
+                };
             }
             _ => {
                 self.plugin_relationship_proposal_preview = Some(preview);
@@ -52938,12 +52951,33 @@ fn finish_external_plugin(
                     state.plugin_outline_proposal_preview = Some(preview);
                 }
             }
-            (
-                _,
-                [
-                    PluginProposal::SetCharacterRelationship {
-                        project_id,
-                        expected_project_revision,
+            (_, proposals)
+                if !proposals.is_empty()
+                    && proposals.iter().all(|proposal| {
+                        matches!(proposal, PluginProposal::SetCharacterRelationship { .. })
+                    })
+                    && matches!(
+                        &proposals[0],
+                        PluginProposal::SetCharacterRelationship {
+                            project_id,
+                            expected_project_revision,
+                            ..
+                        } if invocation.context.project_id.as_deref() == Some(project_id)
+                            && invocation.context.project_revision.as_deref()
+                                == Some(expected_project_revision)
+                    ) =>
+            {
+                let PluginProposal::SetCharacterRelationship {
+                    project_id,
+                    expected_project_revision,
+                    ..
+                } = &proposals[0]
+                else {
+                    unreachable!("guarded homogeneous relationship proposals")
+                };
+                let mut relationships = Vec::with_capacity(proposals.len());
+                for proposal in proposals {
+                    let PluginProposal::SetCharacterRelationship {
                         source_character_id,
                         target_character_id,
                         public_relationship,
@@ -52952,35 +52986,38 @@ fn finish_external_plugin(
                         leverage,
                         trust,
                         notes,
-                    },
-                ],
-            ) if invocation.context.project_id.as_deref() == Some(project_id)
-                && invocation.context.project_revision.as_deref()
-                    == Some(expected_project_revision) =>
-            {
-                let source_id =
-                    story_core::CharacterId(uuid::Uuid::parse_str(source_character_id)?);
-                let target_id =
-                    story_core::CharacterId(uuid::Uuid::parse_str(target_character_id)?);
-                let source = state.app.get_character(source_id)?;
-                let target = state.app.get_character(target_id)?;
+                        ..
+                    } = proposal
+                    else {
+                        unreachable!("guarded homogeneous relationship proposals")
+                    };
+                    let source_id =
+                        story_core::CharacterId(uuid::Uuid::parse_str(source_character_id)?);
+                    let target_id =
+                        story_core::CharacterId(uuid::Uuid::parse_str(target_character_id)?);
+                    let source = state.app.get_character(source_id)?;
+                    let target = state.app.get_character(target_id)?;
+                    relationships.push((
+                        story_core::CharacterRelationship {
+                            source_character_id: source_id,
+                            target_character_id: target_id,
+                            public_relationship: public_relationship.clone(),
+                            private_attitude: private_attitude.clone(),
+                            hidden_agenda: hidden_agenda.clone(),
+                            leverage: leverage.clone(),
+                            trust: *trust,
+                            notes: notes.clone(),
+                        },
+                        source.full_name,
+                        target.full_name,
+                    ));
+                }
                 let preview = PluginRelationshipProposalPreview {
                     plugin_name: request.plugin_id.clone(),
                     command_label: request.command_label,
                     project_id: project_id.clone(),
                     project_revision: expected_project_revision.clone(),
-                    relationship: story_core::CharacterRelationship {
-                        source_character_id: source_id,
-                        target_character_id: target_id,
-                        public_relationship: public_relationship.clone(),
-                        private_attitude: private_attitude.clone(),
-                        hidden_agenda: hidden_agenda.clone(),
-                        leverage: leverage.clone(),
-                        trust: *trust,
-                        notes: notes.clone(),
-                    },
-                    source_name: source.full_name,
-                    target_name: target.full_name,
+                    relationships,
                 };
                 state.help_panel = Some(plugin_relationship_proposal_panel(&preview));
                 state.plugin_relationship_proposal_preview = Some(preview);
@@ -53496,31 +53533,43 @@ fn plugin_outline_proposal_panel(preview: &PluginOutlineProposalPreview) -> Help
 }
 
 fn plugin_relationship_proposal_panel(preview: &PluginRelationshipProposalPreview) -> HelpPanel {
-    let relationship = &preview.relationship;
     let mut lines = vec![
         format!("{} · {}", preview.plugin_name, preview.command_label),
         String::new(),
         format!(
-            "Directional relationship: {} → {}",
-            preview.source_name, preview.target_name
+            "{} directed relationship change(s):",
+            preview.relationships.len()
         ),
-        format!("Public: {}", relationship.public_relationship),
-        format!("Private attitude: {}", relationship.private_attitude),
-        format!("Hidden agenda: {}", relationship.hidden_agenda),
-        format!("Leverage: {}", relationship.leverage),
-        format!(
-            "Trust: {}",
-            relationship
-                .trust
-                .map_or("unset".into(), |value| value.to_string())
-        ),
-        format!("Notes: {}", relationship.notes),
-        String::new(),
-        "Only this direction changes · Enter applies through WIDE · Esc rejects".into(),
     ];
-    lines.truncate(12);
+    for (index, (relationship, source_name, target_name)) in
+        preview.relationships.iter().enumerate()
+    {
+        lines.extend([
+            String::new(),
+            format!("{}. {} → {}", index + 1, source_name, target_name),
+            format!("   Public: {}", relationship.public_relationship),
+            format!("   Private attitude: {}", relationship.private_attitude),
+            format!("   Hidden agenda: {}", relationship.hidden_agenda),
+            format!("   Leverage: {}", relationship.leverage),
+            format!(
+                "   Trust: {}",
+                relationship
+                    .trust
+                    .map_or("unset".into(), |value| value.to_string())
+            ),
+            format!("   Notes: {}", relationship.notes),
+        ]);
+    }
+    lines.extend([
+        String::new(),
+        "Each direction is independent · Enter applies one undoable batch · Esc rejects".into(),
+    ]);
     HelpPanel {
-        title: "Plugin Proposed Character Relationship".into(),
+        title: if preview.relationships.len() == 1 {
+            "Plugin Proposed Character Relationship".into()
+        } else {
+            "Plugin Proposed Character Relationships".into()
+        },
         lines,
         scroll: 0,
     }
@@ -76990,7 +77039,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.handle_plugin_outline_proposal_preview_key(k)?;
             return Ok(false);
         }
-        if panel_title == Some("Plugin Proposed Character Relationship") {
+        if matches!(
+            panel_title,
+            Some(
+                "Plugin Proposed Character Relationship"
+                    | "Plugin Proposed Character Relationships"
+            )
+        ) {
             s.handle_plugin_relationship_proposal_preview_key(k)?;
             return Ok(false);
         }

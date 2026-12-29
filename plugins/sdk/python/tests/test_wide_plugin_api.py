@@ -18,6 +18,7 @@ from wide_plugin_api import (
     replace_text,
     response,
     serve,
+    set_character_relationship_batch,
 )
 
 
@@ -137,6 +138,31 @@ class PluginApiTests(unittest.TestCase):
                 characters=[{"name": "Mara"}, "not a Character"],
             )
 
+    def test_relationship_batch_helper_preserves_direction_and_one_revision(self):
+        source = "00000000-0000-0000-0000-000000000001"
+        first_target = "00000000-0000-0000-0000-000000000002"
+        second_target = "00000000-0000-0000-0000-000000000003"
+        proposals = set_character_relationship_batch(
+            project_id="project-a",
+            expected_project_revision="project-r4",
+            relationships=[
+                {"source_character_id": source, "target_character_id": first_target, "trust": 35},
+                {"source_character_id": second_target, "target_character_id": source, "public_relationship": "rivals"},
+            ],
+        )
+        self.assertEqual([item["source_character_id"] for item in proposals], [source, second_target])
+        self.assertTrue(all(item["project_id"] == "project-a" for item in proposals))
+        self.assertTrue(all(item["expected_project_revision"] == "project-r4" for item in proposals))
+        with self.assertRaises(ValueError):
+            set_character_relationship_batch(
+                project_id="project-a", expected_project_revision="r4", relationships=[]
+            )
+        with self.assertRaises(ValueError):
+            set_character_relationship_batch(
+                project_id="project-a",
+                expected_project_revision="r4",
+                relationships=[{"source_character_id": source, "target_character_id": source}],
+            )
     def test_project_mutation_helpers_reject_invalid_targets_and_ranges(self):
         with self.assertRaises(ValueError):
             insert_text(

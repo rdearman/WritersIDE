@@ -47,10 +47,13 @@ The manifest remains the authority for command IDs, contexts, parameters and
 permission requests. A plugin must not infer permission from data being
 present, open a WIDE database, or write project files. To propose a mutation,
 use the helpers `insert_text`, `replace_text`, `create_character`,
-`create_character_batch` and `create_outline_item`, or return the documented
+`create_character_batch`, `set_character_relationship_batch` and
+`create_outline_item`, or return the documented
 JSON proposal shape directly. Character batches contain 1–100 dossiers sharing
 one captured project revision; WIDE previews and applies the full group
-atomically.
+atomically. Relationship batches contain up to 100 unique directed edges at
+one captured revision; WIDE previews each edge and applies or undoes the group
+atomically without creating reciprocal edges implicitly.
 These helpers preserve captured project/buffer revision fields and reject
 basic shape errors; WIDE remains authoritative for permission, target,
 transaction and Undo/Redo validation. Unsupported actions fail closed. A
