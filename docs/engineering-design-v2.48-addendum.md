@@ -126,9 +126,10 @@ request finishes, even after dismissal, preventing repeated requests from
 creating unbounded background workers. Worker completion never mutates the
 project or applies output to a changed buffer.
 
-Focused verification: terminal unit test
-`plugin_ai_provider_runs_off_the_terminal_event_loop` passes 1/1. A production
-PTY test with a delayed mock provider could not bind the fixed localhost Ollama
+Focused verification: terminal worker tests
+`plugin_ai_provider_runs_off_the_terminal_event_loop` and
+`plugin_ai_provider_worker_returns_failures_without_panicking` pass 2/2. A
+production PTY test with a delayed mock provider could not bind the fixed localhost Ollama
 port because it is already occupied in this environment. Provider-success and
 provider-failure PTYs remain outstanding; this focused change does not claim
 full B60 or B67 completion.

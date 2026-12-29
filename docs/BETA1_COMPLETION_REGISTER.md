@@ -37,8 +37,10 @@ and continues accepting manuscript input. The result remains read-only and
 bounded. Escape dismisses the pending result without claiming that an
 in-flight HTTP request was cancelled; WIDE allows only one outstanding local
 AI worker, including after dismissal, until that request finishes. The
-focused terminal regression `plugin_ai_provider_runs_off_the_terminal_event_loop`
-passes 1/1. A production PTY attempt could not start its localhost mock because
+focused terminal worker regressions
+`plugin_ai_provider_runs_off_the_terminal_event_loop` and
+`plugin_ai_provider_worker_returns_failures_without_panicking` pass 2/2. A
+production PTY attempt could not start its localhost mock because
 the fixed Ollama port is already occupied in this environment; no provider
 request was sent by that failed attempt. Provider success/failure PTY coverage
 and integration with provisional-claim review remain open.

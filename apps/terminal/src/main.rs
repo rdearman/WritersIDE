@@ -82132,6 +82132,31 @@ mod tests {
     }
 
     #[test]
+    fn plugin_ai_provider_worker_returns_failures_without_panicking() {
+        let preview = PluginAiRequestPreview {
+            plugin_name: "example.ai".into(),
+            command_label: "Summarise Selection".into(),
+            model: "author-model".into(),
+            instruction: "Summarise the source".into(),
+            source_text: "A short passage.".into(),
+        };
+        let mut worker =
+            launch_plugin_ai_worker_with(preview, |_| Err("synthetic provider unavailable".into()))
+                .expect("provider worker starts");
+        let completion = worker
+            .receiver
+            .recv_timeout(Duration::from_secs(1))
+            .expect("provider error returns through the worker channel");
+        assert_eq!(
+            completion.result.unwrap_err(),
+            "synthetic provider unavailable"
+        );
+        if let Some(join) = worker.join.take() {
+            join.join().expect("provider worker exits cleanly");
+        }
+    }
+
+    #[test]
     fn wide_local_ai_model_preference_overrides_plugin_model_suggestion() {
         assert_eq!(
             resolve_local_ai_model(Some("author-model"), "plugin-model"),

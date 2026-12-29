@@ -8,15 +8,18 @@ The terminal event loop remains available for manuscript editing. Completion
 shows bounded untrusted text read-only; no document mutation is made. Escape
 dismisses the result but does not claim to cancel an HTTP call already in
 progress. The worker remains tracked until completion so repeated requests
-cannot accumulate; dismissed output is discarded. The focused unit regression
-`plugin_ai_provider_runs_off_the_terminal_event_loop` passes 1/1.
+cannot accumulate; dismissed output is discarded. Focused worker tests
+`plugin_ai_provider_runs_off_the_terminal_event_loop` and
+`plugin_ai_provider_worker_returns_failures_without_panicking` pass 2/2.
 
 The focused production PTY mock-provider attempt is blocked in this environment
 because `127.0.0.1:11434` is already in use. The sandbox first denied local
 binding; after a scoped retry outside that sandbox, the port was still occupied.
 No test request was sent to the existing service. Provider success/failure PTY
-coverage and provisional-claim review integration remain open. `cargo fmt`
-passed; rerun terminal targeted check and strict Clippy after this checkpoint.
+coverage and provisional-claim review integration remain open. `cargo fmt
+--all -- --check`, `cargo check --locked -p writers-ide-terminal`, and strict
+terminal Clippy pass. The production PTY limitation does not affect these
+worker tests.
 This does not claim B60/B67 completion or human acceptance. No author-owned
 plugin tree was staged or edited.
 
