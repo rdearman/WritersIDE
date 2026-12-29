@@ -25,6 +25,19 @@ previous UAT remains Alpha 218 from `6f22a9989959ef83137278ceb0e2c68325834f33`
 with its 39/39 critical production workflows passed; this increment is not in
 that immutable package. No full T4 or human acceptance is claimed.
 
+## B15 Ranperen template audit — 29 December 2026
+
+Read-only CLI imports were run for the three supplied workbook templates into
+temporary directories, then removed. `.xlsx` yielded 40 source rows and 21
+Scenes; the two `.ods` files yielded 119/61 and 125/62 rows/Scenes. Each
+destination was validated, and all imports returned the intended `incomplete`
+status because the records contained unresolved participant names and the ODS
+workbooks each declared embedded chart content not represented by the row
+inventory. No source workbook changed, no imported project was retained, and
+the report/diagnostic contents were not copied to the repository. This is
+exploratory template evidence only; it does not establish fidelity for the
+author's real Ranperen projects or close B15.
+
 ## Latest implementation increment — B30 Grammar Check across continuous views
 
 Review → Grammar Check now examines all source documents in the focused
