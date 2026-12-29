@@ -19,7 +19,7 @@ failure. Do not infer that the application-side backup/exit risk is cleared
 from this environment evidence. No repeat full gate is warranted until the
 filesystem wait is understood or a clean environment is available.
 
-Focused evidence on this checkpoint: Python SDK suite 13/13; Plugin Host
+Focused evidence on this checkpoint: Python SDK suite 14/14; Plugin Host
 Character-update target binding 1/1; Plugin Host metadata owner/value bounds
 1/1; Character metadata editor unit test 1/1; the three-pane production PTY
 1/1. Full T4 was not run. Human acceptance remains pending. The latest
@@ -12336,6 +12336,8 @@ uses the current B67 discovery/manager behavior and does not implement the
 separate V2.0 Add/Remove management dialogue described in #123.
 
 ## B67 scoped plotline read and Character example — 29 December 2026
+
+Exact tested source: `448dfb19c376771662c8dc371a6e178716d7d9f8`.
 
 Added the separately permission-reviewed `plotline.read/current_project`
 capability. It supplies external Character and narrative tools a schema-v1
