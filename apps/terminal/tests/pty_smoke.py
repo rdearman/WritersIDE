@@ -14218,7 +14218,15 @@ def main():
             if not wait_for_screen_fragments((b"Report Builder", b"Name:"), menu_start, timeout=3.0):
                 raise AssertionError("Report Builder did not open from the Analysis menu")
             type_text_and_wait_for_field("UAT Plotline Words", "Name:", menu_start)
-            os.write(master, b"\t\t\x1b[C\x13")  # measure: Actual words; save and run
+            for key in (b"\t", b"\t", b"\x1b[C", b"\t", b"\x1b[C", b"\x1b[C"):
+                os.write(master, key)
+                read_for(0.12)
+            if not wait_for_screen_fragments((b"Filter: Plotline \xc2\xb7 Harbor thread",), menu_start, timeout=2.0):
+                raise AssertionError(
+                    "Report Builder did not expose the selected named plotline filter; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x13")  # save and run
             if not wait_for_screen_fragments(
                 (b"Harbor thread", b"4 / 4 Actual words"),
                 menu_start,

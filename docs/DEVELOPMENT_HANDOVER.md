@@ -4,12 +4,14 @@
 
 The Analysis menu now opens a terminal Report Builder for named reports grouped
 by plotline, character, POV or location, measured by scene count, actual words
-or planned words. Definitions are stored as versioned TOML under the project
+or planned words, and optionally filtered by a named entity or unassigned
+association. Definitions are stored as versioned TOML under the project
 metadata directory, with symlink/path checks, atomic writes and deterministic
 listing. Reports recalculate from current scene inputs and drill down using
 stable Scene identities; existing Analysis export actions read the active
-report rows. The report engine also supports AND filters by stable association
-identity or `unassigned`, with explicit denominators and overlap indication.
+report rows. The report engine supports multiple AND filters by stable
+association identity or `unassigned`, with explicit denominators and overlap
+indication.
 
 Verification on this source: report-engine tests 3/3, story-app portable
 save/list/reopen 1/1, and production PTY
@@ -20,10 +22,10 @@ strict Clippy for the three affected crates and `git diff --check` pass. No
 full T4 was run and no human acceptance is claimed.
 
 This is a partial B21–23 increment, not completion of the report builder:
-terminal filter, cross-tabulation and scope controls are absent, and saved
-definitions cannot yet be edited, renamed or deleted. Full analytics breadth,
-independent numerical comparison, export-content verification, T4 and author
-acceptance remain open. The full register is in
+terminal cross-tabulation and scope controls are absent, and saved definitions
+cannot yet be edited, renamed or deleted. Full analytics breadth, independent
+numerical comparison, export-content verification, T4 and author acceptance
+remain open. The full register is in
 `docs/BETA1_COMPLETION_REGISTER.md`.
 
 ## B30 selected-scene continuous editing — 29 December 2026

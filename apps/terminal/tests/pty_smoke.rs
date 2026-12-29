@@ -17542,6 +17542,13 @@ fn report_builder_saves_runs_and_reopens_a_definition_in_a_real_pty() {
         reports[0].measure,
         story_analysis::report_builder::ReportMeasure::ActualWords
     );
+    assert_eq!(
+        reports[0].filters,
+        vec![story_analysis::report_builder::ReportFilter {
+            dimension: story_analysis::report_builder::ReportDimension::Plotline,
+            value: plot.to_string(),
+        }]
+    );
 }
 
 #[cfg(target_os = "linux")]

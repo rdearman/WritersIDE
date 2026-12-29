@@ -498,12 +498,20 @@ enum AnalyticsReportDialog {
         name: String,
         dimension: story_analysis::report_builder::ReportDimension,
         measure: story_analysis::report_builder::ReportMeasure,
+        filters: Vec<ReportFilterChoice>,
+        filter_index: usize,
         focus: usize,
     },
     Saved {
         reports: Vec<story_analysis::report_builder::ReportDefinition>,
         selected: usize,
     },
+}
+
+#[derive(Clone, Debug)]
+struct ReportFilterChoice {
+    label: String,
+    filter: Option<story_analysis::report_builder::ReportFilter>,
 }
 
 #[derive(Clone, Debug)]
@@ -33997,10 +34005,13 @@ impl AppState {
                 name: String::new(),
                 dimension: story_analysis::report_builder::ReportDimension::Plotline,
                 measure: story_analysis::report_builder::ReportMeasure::SceneCount,
+                filters: report_filter_choices(&self.app)?,
+                filter_index: 0,
                 focus: 0,
             });
             self.message =
-                "Report Builder · name, grouping, measure · Ctrl+S saves and runs".into();
+                "Report Builder · name, grouping, measure, optional filter · Ctrl+S saves and runs"
+                    .into();
             return Ok(());
         }
         if command_id == "analysis.saved-reports" && arguments.is_none() {
@@ -47745,6 +47756,8 @@ impl AppState {
             name,
             dimension,
             measure,
+            filters,
+            filter_index,
             ..
         }) = self.analytics_report_dialog.clone()
         else {
@@ -47755,7 +47768,11 @@ impl AppState {
             name: name.trim().to_owned(),
             group_by: dimension,
             measure,
-            filters: Vec::new(),
+            filters: filters
+                .get(filter_index)
+                .and_then(|choice| choice.filter.clone())
+                .into_iter()
+                .collect(),
         };
         let path = self.app.save_analysis_report_definition(&definition)?;
         self.analytics_report_dialog = None;
@@ -61407,6 +61424,55 @@ fn report_measure_label(measure: story_analysis::report_builder::ReportMeasure) 
     }
 }
 
+fn report_filter_choices(
+    app: &WriterApp,
+) -> Result<Vec<ReportFilterChoice>, Box<dyn std::error::Error>> {
+    use story_analysis::report_builder::{ReportDimension as D, ReportFilter};
+    let mut choices = vec![ReportFilterChoice {
+        label: "No filter".into(),
+        filter: None,
+    }];
+    for (dimension, label) in [
+        (D::Plotline, "Plotline"),
+        (D::Character, "Character"),
+        (D::PointOfView, "POV"),
+        (D::Location, "Location"),
+    ] {
+        choices.push(ReportFilterChoice {
+            label: format!("{label} · Unassigned"),
+            filter: Some(ReportFilter {
+                dimension,
+                value: "unassigned".into(),
+            }),
+        });
+        let entities = match dimension {
+            D::Plotline => app
+                .list_plotlines()?
+                .into_iter()
+                .map(|entity| (entity.id.to_string(), entity.name))
+                .collect::<Vec<_>>(),
+            D::Character | D::PointOfView => app
+                .list_characters()?
+                .into_iter()
+                .map(|entity| (entity.id.to_string(), entity.name))
+                .collect::<Vec<_>>(),
+            D::Location => app
+                .list_locations()?
+                .into_iter()
+                .map(|entity| (entity.id.to_string(), entity.name))
+                .collect::<Vec<_>>(),
+        };
+        choices.extend(entities.into_iter().map(|(id, name)| ReportFilterChoice {
+            label: format!("{label} · {name}"),
+            filter: Some(ReportFilter {
+                dimension,
+                value: id,
+            }),
+        }));
+    }
+    Ok(choices)
+}
+
 fn cycle_report_dimension(
     dimension: story_analysis::report_builder::ReportDimension,
     forward: bool,
@@ -61467,8 +61533,13 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
             name,
             dimension,
             measure,
+            filters,
+            filter_index,
             focus,
         } => {
+            let filter_label = filters
+                .get(*filter_index)
+                .map_or("No filter", |choice| choice.label.as_str());
             let rows = [
                 format!("{} Name: {}_", if *focus == 0 { "▸" } else { " " }, name),
                 format!(
@@ -61481,9 +61552,13 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
                     if *focus == 2 { "▸" } else { " " },
                     report_measure_label(*measure)
                 ),
+                format!(
+                    "{} Filter: {filter_label}",
+                    if *focus == 3 { "▸" } else { " " }
+                ),
                 "Groups: Plotline · Character · POV · Location".into(),
                 "Measures: Scene count · Actual words · Planned words".into(),
-                "Tab / ↑↓ fields · ←→ change · Enter next · Ctrl+S save and run · Esc cancel"
+                "Tab / ↑↓ fields · ←→ changes values · Enter next · Ctrl+S save and run · Esc cancel"
                     .into(),
             ];
             f.render_widget(Paragraph::new(rows.join("\n")), inner);
@@ -77079,19 +77154,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 name,
                 dimension,
                 measure,
+                filters,
+                filter_index,
                 focus,
             } => match k.code {
                 KeyCode::Esc => {
                     s.analytics_report_dialog = None;
                     s.message = "Report Builder cancelled · no report saved".into();
                 }
-                KeyCode::Tab | KeyCode::Down => *focus = (*focus + 1) % 3,
-                KeyCode::BackTab | KeyCode::Up => *focus = (*focus + 2) % 3,
+                KeyCode::Tab | KeyCode::Down => *focus = (*focus + 1) % 4,
+                KeyCode::BackTab | KeyCode::Up => *focus = (*focus + 3) % 4,
                 KeyCode::Left | KeyCode::Right if *focus == 1 => {
                     *dimension = cycle_report_dimension(*dimension, k.code == KeyCode::Right);
                 }
                 KeyCode::Left | KeyCode::Right if *focus == 2 => {
                     *measure = cycle_report_measure(*measure, k.code == KeyCode::Right);
+                }
+                KeyCode::Left | KeyCode::Right if *focus == 3 && !filters.is_empty() => {
+                    *filter_index = if k.code == KeyCode::Right {
+                        (*filter_index + 1) % filters.len()
+                    } else {
+                        (*filter_index + filters.len() - 1) % filters.len()
+                    };
                 }
                 KeyCode::Backspace if *focus == 0 => {
                     name.pop();
@@ -77106,7 +77190,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         name.push(character);
                     }
                 }
-                KeyCode::Enter if *focus < 2 => *focus += 1,
+                KeyCode::Enter if *focus < 3 => *focus += 1,
                 KeyCode::Enter => s.finish_analytics_report_builder()?,
                 KeyCode::Char('s') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                     s.finish_analytics_report_builder()?
@@ -121546,6 +121630,8 @@ reason = "Resolve the selected Character's primary plotline"
             name: "Words by plotline".into(),
             dimension: story_analysis::report_builder::ReportDimension::Plotline,
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
+            filters: report_filter_choices(&state.app).unwrap(),
+            filter_index: 0,
             focus: 2,
         });
         state.finish_analytics_report_builder().unwrap();
