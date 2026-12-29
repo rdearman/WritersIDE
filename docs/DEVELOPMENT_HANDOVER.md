@@ -12533,6 +12533,33 @@ Against current source `6b912a4a`, the isolated production journey
 gate: Alpha 216's integrated gate remains failed and incomplete, no full T4
 was run, and human acceptance remains open.
 
+## Current B67 increment: selected Outline subtree conversion — 29 December 2026
+
+Pushed implementation revision: `d0c615fa` (`Expose subtree conversion
+through plugin API`). This increment extends the versioned external plugin host with a
+separate `outline.convert/selected_outline_item` capability. It accepts only
+the exact captured Section/Chapter selection and a different Section/Chapter
+target at the captured project revision. The Python SDK helper is
+`convert_outline_subtree(...)`. WIDE previews the conversion, then delegates
+to the existing application conversion service; no plugin database or direct
+file access was introduced. Dirty managed buffers are saved before capturing
+the revision. The service provides structural validation and guarded
+Undo/Redo.
+
+Verification: Plugin Host 37/37; Python SDK 20/20; focused production
+PTY `production_pty_previews_and_applies_selected_plugin_outline_movement`
+1/1 (20.82 s), covering external Python invocation, selection-bound preview,
+rendered conversion, Undo/Redo, save, exit and persisted converted kind and
+identity. A pre-existing stale-revision assertion in the Outline movement host
+test was found to mutate the duplication variant instead of the movement
+proposal; the assertion remains and now targets the actual proposal. Terminal
+test compilation passed as part of the PTY run. Full T4,
+human acceptance and cross-platform sandbox qualification remain outstanding.
+The worktree contains unrelated author-owned changes under
+`plugins/character-generator/`, `ranperen/`, and Python bytecode paths; do not
+stage or discard them. Only the scoped host, terminal, SDK and WIDE docs are
+part of this B67 increment.
+
 ## B67 selected structural subtree duplication — 29 December 2026
 
 Verified source commit: `0ff08869` (pushed to `origin/master`).
