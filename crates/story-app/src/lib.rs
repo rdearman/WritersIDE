@@ -4906,6 +4906,46 @@ impl WriterApp {
         }
         Ok(result)
     }
+    /// Return the manuscript scene identities used by a managed publication
+    /// profile. This follows the same two inclusion sources as compilation:
+    /// explicit assembly membership when configured, otherwise the canonical
+    /// per-scene publication inclusion flags.
+    pub fn analytics_scene_ids_for_publication_profile(
+        &self,
+        profile_name: &str,
+    ) -> Result<std::collections::BTreeSet<String>> {
+        let recipe = self.get_compile_configuration(profile_name)?;
+        if let Some(assembly_id) = recipe.assembly_id.as_deref() {
+            let assembly = AssemblyId(uuid::Uuid::parse_str(assembly_id).map_err(|error| {
+                AppError::Domain(format!(
+                    "publication profile has an invalid assembly UUID: {error}"
+                ))
+            })?);
+            let assemblies = self.store.list_assemblies()?;
+            if !assemblies.iter().any(|item| item.id == assembly) {
+                return Err(AppError::Domain(format!(
+                    "publication profile '{}' refers to a missing manuscript assembly",
+                    recipe.name
+                )));
+            }
+            Ok(self
+                .store
+                .list_assembly_items(assembly)?
+                .into_iter()
+                .filter(|item| item.included)
+                .filter_map(|item| item.scene_id)
+                .map(|scene| scene.to_string())
+                .collect())
+        } else {
+            let mut selected = std::collections::BTreeSet::new();
+            for row in self.store.list_scenes(false)? {
+                if self.store.scene_is_included(row.scene.id)? {
+                    selected.insert(row.scene.id.to_string());
+                }
+            }
+            Ok(selected)
+        }
+    }
     pub fn processing_input(&self) -> Result<story_pipeline::PipelineInput> {
         self.processing_input_mode(false)
     }
@@ -17987,6 +18027,7 @@ unexpected_prose = "must not be silently discarded"
             group_by: story_analysis::report_builder::ReportDimension::Plotline,
             cross_tab_by: Some(story_analysis::report_builder::ReportDimension::Character),
             scope_node_id: Some(section.to_string()),
+            publication_profile_name: None,
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
             filters: Vec::new(),
         };
@@ -18018,6 +18059,69 @@ unexpected_prose = "must not be silently discarded"
     }
 
     #[test]
+    fn analysis_publication_scope_matches_canonical_and_assembly_inclusion() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Profile Scoped Reports");
+        let mut app = WriterApp::create_project(&project, "Profile Scoped Reports").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let included = app
+            .create_scene(chapter, "Included canonically", 0)
+            .unwrap();
+        let excluded = app
+            .create_scene(chapter, "Excluded canonically", 1)
+            .unwrap();
+        app.set_scene_included(excluded, false).unwrap();
+
+        let canonical = story_document::EditionRecipe {
+            version: 1,
+            name: "Canonical EPUB".into(),
+            format: story_document::CompileFormat::Epub,
+            assembly_id: None,
+            output: "exports/compile/canonical/book.epub".into(),
+            metadata_title: None,
+            metadata_author: None,
+            cover_image: None,
+            design: story_document::BookDesign::TradePaperback,
+            expand_transclusions: false,
+            spellcheck: false,
+            language: None,
+            dictionary: None,
+            spelling_engine: story_document::SpellcheckEngine::default(),
+            diagnostics: story_document::DiagnosticPolicy::default(),
+            presentation: story_document::CompilePresentation::default(),
+        };
+        app.create_compile_configuration("canonical", &canonical)
+            .unwrap();
+        assert_eq!(
+            app.analytics_scene_ids_for_publication_profile("canonical")
+                .unwrap(),
+            [included.to_string()].into_iter().collect()
+        );
+
+        let assembly = app.create_assembly("Selected scenes").unwrap();
+        let first = app.add_assembly_scene(assembly, excluded, 0).unwrap();
+        let second = app.add_assembly_scene(assembly, included, 1).unwrap();
+        app.set_assembly_item_included(first, false).unwrap();
+        let mut alternate = canonical;
+        alternate.name = "Alternate EPUB".into();
+        alternate.assembly_id = Some(assembly.to_string());
+        alternate.output = "exports/compile/alternate/book.epub".into();
+        app.create_compile_configuration("alternate", &alternate)
+            .unwrap();
+        assert_eq!(
+            app.analytics_scene_ids_for_publication_profile("alternate")
+                .unwrap(),
+            [included.to_string()].into_iter().collect()
+        );
+        app.set_assembly_item_included(second, false).unwrap();
+        assert!(
+            app.analytics_scene_ids_for_publication_profile("alternate")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn saved_analysis_report_can_be_edited_renamed_and_deleted_safely() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
@@ -18028,6 +18132,7 @@ unexpected_prose = "must not be silently discarded"
             group_by: story_analysis::report_builder::ReportDimension::Plotline,
             cross_tab_by: None,
             scope_node_id: None,
+            publication_profile_name: None,
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
             filters: Vec::new(),
         };
@@ -18038,6 +18143,7 @@ unexpected_prose = "must not be silently discarded"
             group_by: story_analysis::report_builder::ReportDimension::Character,
             cross_tab_by: None,
             scope_node_id: None,
+            publication_profile_name: None,
             measure: story_analysis::report_builder::ReportMeasure::PlannedWords,
             filters: Vec::new(),
         };
@@ -18069,6 +18175,7 @@ unexpected_prose = "must not be silently discarded"
             group_by: story_analysis::report_builder::ReportDimension::Plotline,
             cross_tab_by: None,
             scope_node_id: None,
+            publication_profile_name: None,
             measure: story_analysis::report_builder::ReportMeasure::SceneCount,
             filters: Vec::new(),
         };

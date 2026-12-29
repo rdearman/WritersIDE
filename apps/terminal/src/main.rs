@@ -502,6 +502,7 @@ enum AnalyticsReportDialog {
         measure: story_analysis::report_builder::ReportMeasure,
         scope_choices: Vec<ReportScopeChoice>,
         scope_node_id: Option<String>,
+        publication_profile_name: Option<String>,
         scope_index: usize,
         filters: Vec<ReportFilterChoice>,
         selected_filters: Vec<story_analysis::report_builder::ReportFilter>,
@@ -526,6 +527,7 @@ struct ReportFilterChoice {
 struct ReportScopeChoice {
     label: String,
     node_id: Option<String>,
+    publication_profile_name: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -34023,6 +34025,7 @@ impl AppState {
                 measure: story_analysis::report_builder::ReportMeasure::SceneCount,
                 scope_choices: report_scope_choices(&self.app)?,
                 scope_node_id: None,
+                publication_profile_name: None,
                 scope_index: 0,
                 filters: report_filter_choices(&self.app)?,
                 selected_filters: Vec::new(),
@@ -47812,6 +47815,7 @@ impl AppState {
             cross_tab_by,
             measure,
             scope_node_id,
+            publication_profile_name,
             selected_filters,
             ..
         }) = self.analytics_report_dialog.clone()
@@ -47824,6 +47828,7 @@ impl AppState {
             group_by: dimension,
             cross_tab_by,
             scope_node_id,
+            publication_profile_name,
             measure,
             filters: selected_filters,
         };
@@ -47862,16 +47867,41 @@ impl AppState {
             !scope_choices
                 .iter()
                 .any(|choice| choice.node_id.as_ref() == Some(scope))
-        }) {
-            self.message = "A saved report scope no longer exists; no changes made".into();
+        }) || definition
+            .publication_profile_name
+            .as_ref()
+            .is_some_and(|profile| {
+                !scope_choices
+                    .iter()
+                    .any(|choice| choice.publication_profile_name.as_ref() == Some(profile))
+            })
+        {
+            self.message =
+                "A saved report scope or publication profile no longer exists; no changes made"
+                    .into();
             return Ok(());
         }
-        let scope_index = definition.scope_node_id.as_ref().map_or(0, |scope| {
-            scope_choices
-                .iter()
-                .position(|choice| choice.node_id.as_ref() == Some(scope))
-                .unwrap_or(0)
-        });
+        let scope_index = definition.scope_node_id.as_ref().map_or_else(
+            || {
+                definition
+                    .publication_profile_name
+                    .as_ref()
+                    .map_or(0, |profile| {
+                        scope_choices
+                            .iter()
+                            .position(|choice| {
+                                choice.publication_profile_name.as_ref() == Some(profile)
+                            })
+                            .unwrap_or(0)
+                    })
+            },
+            |scope| {
+                scope_choices
+                    .iter()
+                    .position(|choice| choice.node_id.as_ref() == Some(scope))
+                    .unwrap_or(0)
+            },
+        );
         let filter_index = definition
             .filters
             .first()
@@ -47889,6 +47919,7 @@ impl AppState {
             measure: definition.measure,
             scope_choices,
             scope_node_id: definition.scope_node_id,
+            publication_profile_name: definition.publication_profile_name,
             scope_index,
             filters,
             selected_filters: definition.filters,
@@ -47914,12 +47945,18 @@ impl AppState {
                 return Err("saved report structural scope no longer exists".into());
             }
         }
-        let mut scenes = self.app.analytics_dataset()?;
-        for scene in &mut scenes {
-            if let Ok(id) = uuid::Uuid::parse_str(&scene.scene_id) {
-                scene.actual_words = self.displayed_scene_words(SceneId(id), scene.actual_words);
-            }
+        if let Some(profile) = &definition.publication_profile_name
+            && !self
+                .app
+                .list_compile_configurations()?
+                .iter()
+                .any(|name| name == profile)
+        {
+            return Err(
+                format!("saved report publication profile '{profile}' no longer exists").into(),
+            );
         }
+        let scenes = self.analysis_data_for_report(&definition)?;
         story_analysis::report_builder::run_report(&definition, &scenes)?;
         self.switch(Workspace::Analytics);
         let pane_id = self.focused_pane_id();
@@ -47946,6 +47983,26 @@ impl AppState {
         self.message = format!("Opened saved report · {}", definition.name);
         Ok(())
     }
+
+    fn analysis_data_for_report(
+        &self,
+        definition: &story_analysis::report_builder::ReportDefinition,
+    ) -> Result<Vec<story_analysis::SceneAnalysisInput>, Box<dyn std::error::Error>> {
+        let mut scenes = self.app.analytics_dataset()?;
+        if let Some(profile) = &definition.publication_profile_name {
+            let included = self
+                .app
+                .analytics_scene_ids_for_publication_profile(profile)?;
+            scenes.retain(|scene| included.contains(&scene.scene_id));
+        }
+        for scene in &mut scenes {
+            if let Ok(id) = uuid::Uuid::parse_str(&scene.scene_id) {
+                scene.actual_words = self.displayed_scene_words(SceneId(id), scene.actual_words);
+            }
+        }
+        Ok(scenes)
+    }
+
     fn finish_active_challenge(
         &mut self,
         requested_outcome: &str,
@@ -61605,6 +61662,7 @@ fn report_scope_choices(
     let mut choices = vec![ReportScopeChoice {
         label: "Entire book".into(),
         node_id: None,
+        publication_profile_name: None,
     }];
     let nodes = app.list_structural_nodes()?;
     let by_id = nodes
@@ -61640,11 +61698,20 @@ fn report_scope_choices(
             ReportScopeChoice {
                 label: labels.join(" › "),
                 node_id: Some(node.id.to_string()),
+                publication_profile_name: None,
             }
         })
         .collect::<Vec<_>>();
     scoped.sort_by_key(|choice| choice.label.to_lowercase());
     choices.extend(scoped);
+    for profile_name in app.list_compile_configurations()? {
+        let recipe = app.get_compile_configuration(&profile_name)?;
+        choices.push(ReportScopeChoice {
+            label: format!("Publication · {}", recipe.name),
+            node_id: None,
+            publication_profile_name: Some(profile_name),
+        });
+    }
     Ok(choices)
 }
 
@@ -61666,16 +61733,21 @@ fn report_scope_labels(
     Ok(reports
         .iter()
         .map(|definition| {
-            definition.scope_node_id.as_ref().map_or_else(
-                || "Entire book".into(),
-                |scope| {
-                    choices
-                        .iter()
-                        .find(|choice| choice.node_id.as_ref() == Some(scope))
-                        .map(|choice| choice.label.clone())
-                        .unwrap_or_else(|| "Missing structural item".into())
-                },
-            )
+            if let Some(scope) = &definition.scope_node_id {
+                choices
+                    .iter()
+                    .find(|choice| choice.node_id.as_ref() == Some(scope))
+                    .map(|choice| choice.label.clone())
+                    .unwrap_or_else(|| "Missing structural item".into())
+            } else if let Some(profile) = &definition.publication_profile_name {
+                choices
+                    .iter()
+                    .find(|choice| choice.publication_profile_name.as_ref() == Some(profile))
+                    .map(|choice| choice.label.clone())
+                    .unwrap_or_else(|| "Missing publication profile".into())
+            } else {
+                "Entire book".into()
+            }
         })
         .collect())
 }
@@ -73861,15 +73933,10 @@ fn custom_analytics_report_rows(
     state: &AppState,
     definition: &story_analysis::report_builder::ReportDefinition,
 ) -> Vec<String> {
-    let mut data = match state.app.analytics_dataset() {
+    let data = match state.analysis_data_for_report(definition) {
         Ok(data) => data,
         Err(error) => return vec![format!("Custom report unavailable: {error}")],
     };
-    for scene in &mut data {
-        if let Ok(id) = uuid::Uuid::parse_str(&scene.scene_id) {
-            scene.actual_words = state.displayed_scene_words(SceneId(id), scene.actual_words);
-        }
-    }
     let reports = match story_analysis::report_builder::run_report(definition, &data) {
         Ok(rows) => rows,
         Err(error) => return vec![format!("Custom report unavailable: {error}")],
@@ -77462,6 +77529,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 measure,
                 scope_choices,
                 scope_node_id,
+                publication_profile_name,
                 scope_index,
                 filters,
                 selected_filters,
@@ -77497,6 +77565,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     *scope_node_id = scope_choices
                         .get(*scope_index)
                         .and_then(|choice| choice.node_id.clone());
+                    *publication_profile_name = scope_choices
+                        .get(*scope_index)
+                        .and_then(|choice| choice.publication_profile_name.clone());
                 }
                 KeyCode::Left | KeyCode::Right if *focus == 5 && !filters.is_empty() => {
                     *filter_index = if k.code == KeyCode::Right {
@@ -122065,6 +122136,7 @@ reason = "Resolve the selected Character's primary plotline"
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
             scope_choices: report_scope_choices(&state.app).unwrap(),
             scope_node_id: None,
+            publication_profile_name: None,
             scope_index: 0,
             filters,
             selected_filters: vec![plot_filter.clone()],

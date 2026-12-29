@@ -42,6 +42,11 @@ pub struct ReportDefinition {
     /// appear automatically when the report is rerun.
     #[serde(default)]
     pub scope_node_id: Option<String>,
+    /// Optional managed publication-profile identity (the configuration file
+    /// stem). When selected, only scenes included by that profile contribute
+    /// to the report. This is mutually exclusive with structural scope.
+    #[serde(default)]
+    pub publication_profile_name: Option<String>,
     pub measure: ReportMeasure,
     #[serde(default)]
     pub filters: Vec<ReportFilter>,
@@ -83,6 +88,18 @@ impl ReportDefinition {
             .is_some_and(|scope| scope.trim().is_empty())
         {
             return Err("report structural scope identity cannot be empty".into());
+        }
+        if self
+            .publication_profile_name
+            .as_ref()
+            .is_some_and(|name| name.trim().is_empty())
+        {
+            return Err("report publication profile identity cannot be empty".into());
+        }
+        if self.scope_node_id.is_some() && self.publication_profile_name.is_some() {
+            return Err(
+                "report can use a structural scope or a publication profile, not both".into(),
+            );
         }
         if self
             .filters
@@ -289,6 +306,7 @@ mod tests {
             group_by: ReportDimension::Plotline,
             cross_tab_by: None,
             scope_node_id: None,
+            publication_profile_name: None,
             measure: ReportMeasure::ActualWords,
             filters: vec![ReportFilter {
                 dimension: ReportDimension::Character,
@@ -337,6 +355,7 @@ mod tests {
             group_by: ReportDimension::Plotline,
             cross_tab_by: None,
             scope_node_id: None,
+            publication_profile_name: None,
             measure: ReportMeasure::ActualWords,
             filters: vec![ReportFilter {
                 dimension: ReportDimension::Character,
@@ -388,6 +407,7 @@ mod tests {
             group_by: ReportDimension::Plotline,
             cross_tab_by: Some(ReportDimension::Character),
             scope_node_id: None,
+            publication_profile_name: None,
             measure: ReportMeasure::ActualWords,
             filters: Vec::new(),
         };
@@ -423,6 +443,7 @@ mod tests {
             group_by: ReportDimension::PointOfView,
             cross_tab_by: None,
             scope_node_id: None,
+            publication_profile_name: None,
             measure: ReportMeasure::SceneCount,
             filters: Vec::new(),
         };
@@ -448,6 +469,7 @@ filters = []
         let definition = ReportDefinition::from_toml(source).unwrap();
         assert_eq!(definition.cross_tab_by, None);
         assert_eq!(definition.scope_node_id, None);
+        assert_eq!(definition.publication_profile_name, None);
     }
 
     #[test]
@@ -470,6 +492,7 @@ filters = []
             group_by: ReportDimension::Plotline,
             cross_tab_by: None,
             scope_node_id: Some("section".into()),
+            publication_profile_name: None,
             measure: ReportMeasure::ActualWords,
             filters: Vec::new(),
         };
@@ -486,5 +509,20 @@ filters = []
         assert_eq!(rows[0].value, 4);
         assert_eq!(rows[0].denominator, 4);
         assert_eq!(rows[0].scene_ids, vec!["scene-one"]);
+    }
+
+    #[test]
+    fn report_scope_rejects_combining_branch_and_publication_profile() {
+        let definition = ReportDefinition {
+            version: 1,
+            name: "Selected edition".into(),
+            group_by: ReportDimension::Plotline,
+            cross_tab_by: None,
+            scope_node_id: Some("section-one".into()),
+            publication_profile_name: Some("ebook".into()),
+            measure: ReportMeasure::SceneCount,
+            filters: Vec::new(),
+        };
+        assert!(definition.validate().unwrap_err().contains("not both"));
     }
 }

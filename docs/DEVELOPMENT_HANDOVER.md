@@ -1,5 +1,30 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B22/B23 selected publication-profile report scope
+
+Report Builder's flat Scope selector now offers each managed publication
+profile alongside Entire Book and structural branches. A saved report records
+the profile configuration identity and, when run or displayed, refreshes its
+scene set from the same inclusion source used by compilation: canonical
+per-Scene inclusion flags or included Scene items in the selected assembly.
+Profile and structural scopes are mutually exclusive. If a saved profile is
+deleted or points to a missing assembly, WIDE reports that instead of silently
+running against all material. Existing report definitions remain readable
+because the new profile field defaults to no selection.
+
+Verification: `story-analysis report_builder::tests` passes 6/6;
+`story-app analysis_publication_scope_matches_canonical_and_assembly_inclusion`
+passes 1/1, including changed assembly inclusion; terminal saved-report unit
+passes 1/1; production Report Builder PTY passes 1/1 (about 22 seconds),
+selecting a publication profile, checking the scoped 4/4 result, exporting and
+reading CSV, confirming saved profile identity and reopening the saved-report
+list. Full T4 and human acceptance have not been run. The open-source register
+was checked before this analytics increment: BookNLP is an optional heavyweight
+analysis adapter, Textstat is not needed for this report-scope work,
+LexicalRichness remains an optional B39 provider candidate, and Typst applies
+to the separate B54 print-output gap; none replaces WIDE's profile inclusion
+rules or report UI.
+
 ## Latest implementation increment — B22 structural report scopes
 
 Report definitions now optionally carry a stable Section/Chapter scope. The

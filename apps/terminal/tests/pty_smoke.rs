@@ -17530,6 +17530,9 @@ fn report_builder_saves_runs_and_reopens_a_definition_in_a_real_pty() {
     .unwrap();
     app.set_scene_characters(second_scene, &[(pov, story_core::ParticipationRole::Pov)])
         .unwrap();
+    app.set_scene_included(second_scene, false).unwrap();
+    app.create_builtin_compile_configuration("uat-profile", "submission")
+        .unwrap();
     drop(app);
     std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
     std::fs::write(

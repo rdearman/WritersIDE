@@ -14261,13 +14261,18 @@ def main():
                 raise AssertionError("Report Builder did not open from the Analysis menu")
             type_text_and_wait_for_field("UAT Plotline Words", "Name:", menu_start)
             for key in (
-                b"\t", b"\t", b"\x1b[C", b"\t", b"\x1b[C", b"\t", b"\x1b[C", b"\x1b[C"
+                b"\t", b"\t", b"\x1b[C", b"\t", b"\x1b[C", b"\t",
+                b"\x1b[C", b"\x1b[C", b"\x1b[C", b"\t", b"\x1b[C", b"\x1b[C"
             ):
                 os.write(master, key)
                 read_for(0.12)
-            if not wait_for_screen_fragments((b"Filter: Plotline \xc2\xb7 Harbor thread",), menu_start, timeout=2.0):
+            if not wait_for_screen_fragments(
+                (b"Scope: Publication \xc2\xb7 uat profile", b"Filter: Plotline \xc2\xb7 Harbor thread"),
+                menu_start,
+                timeout=2.0,
+            ):
                 raise AssertionError(
-                    "Report Builder did not expose the selected named plotline filter; screen: "
+                    "Report Builder did not expose the selected publication profile and plotline filter; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             os.write(master, b"\x1ba")  # Add Plotline · Harbor thread.
@@ -14314,6 +14319,9 @@ def main():
                     "Report Builder did not persist the exact entered project definition; "
                     f"found {[path.name for path in saved_files]!r}"
                 )
+            saved_definition = saved_files[0].read_text(encoding="utf-8")
+            if 'publication_profile_name = "uat-profile"' not in saved_definition:
+                raise AssertionError(f"the report definition did not persist its publication profile: {saved_definition!r}")
             saved_menu_start = open_global_menu_category("Analysis")
             select_visible_menu_item("Saved Reports…")
             os.write(master, b"\r")
