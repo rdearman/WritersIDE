@@ -74398,7 +74398,7 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
             .unwrap_or_default()
             .into_iter()
             .map(|node| {
-                if node.kind == "section" {
+                if matches!(node.kind.as_str(), "section" | "group") {
                     OutlineRow::Section {
                         id: node.id,
                         title: node.title,
@@ -74532,7 +74532,7 @@ fn outline_rows_uncached(s: &AppState, pane: &PaneState) -> Vec<OutlineRow> {
     ) {
         let collapsed = context.collapsed_nodes.contains(&node.id);
         match node.kind.as_str() {
-            "section" => rows.push(OutlineRow::Section {
+            "section" | "group" => rows.push(OutlineRow::Section {
                 id: node.id,
                 title: node.title.clone(),
                 collapsed,
@@ -114439,6 +114439,52 @@ reason = "Resolve the selected Character's primary plotline"
             ["Beta", "Alpha"]
         );
         assert_eq!(reopened.get_scene(scene).unwrap().chapter_id, Some(beta));
+    }
+
+    #[test]
+    fn outline_renders_legacy_group_containers_and_their_descendants() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let group = app
+            .create_structural_node(None, story_core::NodeKind::Group, "Front Matter", 0)
+            .unwrap();
+        let chapter = app
+            .create_structural_node(Some(group), story_core::NodeKind::Chapter, "Preface", 0)
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.switch(Workspace::Outline);
+        let rows = outline_rows(&state);
+        assert!(
+            matches!(
+                rows.as_slice(),
+                [
+                    OutlineRow::Book(_),
+                    OutlineRow::Section { id, title, .. },
+                    OutlineRow::Chapter {
+                        id: child,
+                        title: chapter_title,
+                        ..
+                    },
+                ] if *id == group
+                    && title == "Front Matter"
+                    && *child == chapter
+                    && chapter_title == "Preface"
+            ),
+            "unexpected Outline rows: {rows:?}"
+        );
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 28)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let rendered = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(rendered.contains("Front Matter"), "{rendered}");
+        assert!(rendered.contains("Preface"), "{rendered}");
     }
 
     #[test]
