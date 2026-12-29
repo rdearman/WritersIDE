@@ -12526,6 +12526,8 @@ outside this change and must not be staged.
 
 ## B67 selected structural subtree duplication — 29 December 2026
 
+Verified source commit: `0ff08869` (pushed to `origin/master`).
+
 The working B67 increment adds the separately granted
 `outline.duplicate/selected_outline_item` API v1 capability. It is bound to
 the exact captured Section/Chapter identity and project revision; WIDE
