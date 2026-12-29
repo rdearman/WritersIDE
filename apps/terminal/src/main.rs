@@ -122283,7 +122283,6 @@ reason = "Resolve the selected Character's primary plotline"
                 && character_overlap.contains("overlapping scene intervals"),
             "character interval report lost its author-facing facts: {character_overlap:?}"
         );
-        assert!(character_overlap.contains("overlapping scene intervals"));
         let character_scene_index = rows
             .iter()
             .position(|row| row == character_overlap)
