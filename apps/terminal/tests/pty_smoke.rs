@@ -17506,6 +17506,9 @@ fn report_builder_saves_runs_and_reopens_a_definition_in_a_real_pty() {
         story_core::WordAttributionPolicy::Overlap,
     )
     .unwrap();
+    let pov = app.create_character("Mara").unwrap();
+    app.set_scene_characters(scene, &[(pov, story_core::ParticipationRole::Pov)])
+        .unwrap();
     drop(app);
     std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
     std::fs::write(

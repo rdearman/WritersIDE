@@ -500,6 +500,7 @@ enum AnalyticsReportDialog {
         dimension: story_analysis::report_builder::ReportDimension,
         measure: story_analysis::report_builder::ReportMeasure,
         filters: Vec<ReportFilterChoice>,
+        selected_filters: Vec<story_analysis::report_builder::ReportFilter>,
         filter_index: usize,
         focus: usize,
     },
@@ -34009,6 +34010,7 @@ impl AppState {
                 dimension: story_analysis::report_builder::ReportDimension::Plotline,
                 measure: story_analysis::report_builder::ReportMeasure::SceneCount,
                 filters: report_filter_choices(&self.app)?,
+                selected_filters: Vec::new(),
                 filter_index: 0,
                 focus: 0,
             });
@@ -47792,8 +47794,7 @@ impl AppState {
             previous_name,
             dimension,
             measure,
-            filters,
-            filter_index,
+            selected_filters,
             ..
         }) = self.analytics_report_dialog.clone()
         else {
@@ -47804,11 +47805,7 @@ impl AppState {
             name: name.trim().to_owned(),
             group_by: dimension,
             measure,
-            filters: filters
-                .get(filter_index)
-                .and_then(|choice| choice.filter.clone())
-                .into_iter()
-                .collect(),
+            filters: selected_filters,
         };
         let path = if let Some(previous_name) = previous_name {
             self.app
@@ -47829,11 +47826,17 @@ impl AppState {
         &mut self,
         definition: story_analysis::report_builder::ReportDefinition,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if definition.filters.len() > 1 {
-            self.message = "This report uses multiple filters; the current editor can preserve only one. No changes made".into();
+        let filters = report_filter_choices(&self.app)?;
+        if definition.filters.iter().any(|filter| {
+            !filters
+                .iter()
+                .any(|choice| choice.filter.as_ref() == Some(filter))
+        }) {
+            self.message =
+                "A saved report filter is no longer available in this project; no changes made"
+                    .into();
             return Ok(());
         }
-        let filters = report_filter_choices(&self.app)?;
         let filter_index = definition
             .filters
             .first()
@@ -47843,22 +47846,13 @@ impl AppState {
                     .position(|choice| choice.filter.as_ref() == Some(filter))
             })
             .unwrap_or(0);
-        if !definition.filters.is_empty()
-            && filters
-                .get(filter_index)
-                .is_none_or(|choice| choice.filter.as_ref() != definition.filters.first())
-        {
-            self.message =
-                "A saved report filter is no longer available in this project; no changes made"
-                    .into();
-            return Ok(());
-        }
         self.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
             name: definition.name.clone(),
             previous_name: Some(definition.name),
             dimension: definition.group_by,
             measure: definition.measure,
             filters,
+            selected_filters: definition.filters,
             filter_index,
             focus: 0,
         });
@@ -61589,7 +61583,7 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(72);
     let requested_height = match dialog {
-        AnalyticsReportDialog::Builder { .. } => 11,
+        AnalyticsReportDialog::Builder { .. } => 13,
         AnalyticsReportDialog::Saved { reports, .. } => {
             reports.len().saturating_add(5).min(18) as u16
         }
@@ -61617,6 +61611,7 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
             dimension,
             measure,
             filters,
+            selected_filters,
             filter_index,
             focus,
             ..
@@ -61624,6 +61619,20 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
             let filter_label = filters
                 .get(*filter_index)
                 .map_or("No filter", |choice| choice.label.as_str());
+            let active_filters = if selected_filters.is_empty() {
+                "none (all scenes)".to_owned()
+            } else {
+                selected_filters
+                    .iter()
+                    .filter_map(|filter| {
+                        filters
+                            .iter()
+                            .find(|choice| choice.filter.as_ref() == Some(filter))
+                            .map(|choice| choice.label.as_str())
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" AND ")
+            };
             let rows = [
                 format!("{} Name: {}_", if *focus == 0 { "▸" } else { " " }, name),
                 format!(
@@ -61640,9 +61649,11 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
                     "{} Filter: {filter_label}",
                     if *focus == 3 { "▸" } else { " " }
                 ),
+                format!("Active AND filters: {active_filters}"),
+                "Alt+A add current · Alt+R remove last · No filter clears all".into(),
                 "Groups: Plotline · Character · POV · Location".into(),
                 "Measures: Scene count · Actual words · Planned words".into(),
-                "Tab / ↑↓ fields · ←→ changes values · Enter next · Ctrl+S save and run · Esc cancel"
+                "Tab / ↑↓ fields · ←→ values · Enter next · Ctrl+S save and run · Esc cancel"
                     .into(),
             ];
             f.render_widget(Paragraph::new(rows.join("\n")), inner);
@@ -77255,6 +77266,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 dimension,
                 measure,
                 filters,
+                selected_filters,
                 filter_index,
                 focus,
                 ..
@@ -77277,6 +77289,35 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     } else {
                         (*filter_index + filters.len() - 1) % filters.len()
                     };
+                }
+                KeyCode::Char('a' | 'A') if k.modifiers == KeyModifiers::ALT && *focus == 3 => {
+                    if let Some(filter) = filters
+                        .get(*filter_index)
+                        .and_then(|choice| choice.filter.clone())
+                    {
+                        if selected_filters.contains(&filter) {
+                            s.message = "That report filter is already selected".into();
+                        } else {
+                            selected_filters.push(filter);
+                            s.message = format!(
+                                "Added report filter · {} active AND filter(s)",
+                                selected_filters.len()
+                            );
+                        }
+                    } else {
+                        selected_filters.clear();
+                        s.message = "Report filters cleared".into();
+                    }
+                }
+                KeyCode::Char('r' | 'R') if k.modifiers == KeyModifiers::ALT && *focus == 3 => {
+                    if selected_filters.pop().is_some() {
+                        s.message = format!(
+                            "Removed last report filter · {} active AND filter(s)",
+                            selected_filters.len()
+                        );
+                    } else {
+                        s.message = "No report filters to remove".into();
+                    }
                 }
                 KeyCode::Backspace if *focus == 0 => {
                     name.pop();
@@ -121749,7 +121790,7 @@ reason = "Resolve the selected Character's primary plotline"
     }
 
     #[test]
-    fn saved_custom_report_runs_in_analytics_and_drills_down_by_scene_identity() {
+    fn saved_custom_report_supports_multiple_filters_and_drills_down_by_scene_identity() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Custom Reports");
         let mut app = WriterApp::create_project(&project, "Custom Reports").unwrap();
@@ -121773,16 +121814,50 @@ reason = "Resolve the selected Character's primary plotline"
             story_core::WordAttributionPolicy::Overlap,
         )
         .unwrap();
+        let pov = app.create_character("Mara").unwrap();
+        app.set_scene_characters(first, &[(pov, story_core::ParticipationRole::Pov)])
+            .unwrap();
         let mut state = AppState::new(app, default_bindings());
+        let filters = report_filter_choices(&state.app).unwrap();
+        let plot_filter = filters
+            .iter()
+            .find_map(|choice| {
+                choice.filter.as_ref().filter(|filter| {
+                    filter.dimension == story_analysis::report_builder::ReportDimension::Plotline
+                        && filter.value == plot.to_string()
+                })
+            })
+            .unwrap()
+            .clone();
+        let pov_filter_index = filters
+            .iter()
+            .position(|choice| {
+                choice.filter.as_ref().is_some_and(|filter| {
+                    filter.dimension == story_analysis::report_builder::ReportDimension::PointOfView
+                        && filter.value == pov.to_string()
+                })
+            })
+            .unwrap();
         state.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
             name: "Words by plotline".into(),
             previous_name: None,
             dimension: story_analysis::report_builder::ReportDimension::Plotline,
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
-            filters: report_filter_choices(&state.app).unwrap(),
-            filter_index: 0,
-            focus: 2,
+            filters,
+            selected_filters: vec![plot_filter.clone()],
+            filter_index: pov_filter_index,
+            focus: 3,
         });
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT),
+        )
+        .unwrap();
+        assert!(matches!(
+            state.analytics_report_dialog,
+            Some(AnalyticsReportDialog::Builder { ref selected_filters, .. })
+                if selected_filters.len() == 2
+        ));
         state.finish_analytics_report_builder().unwrap();
         assert_eq!(state.workspace, Workspace::Analytics);
         assert!(state.analytics_report_dialog.is_none());
@@ -121793,7 +121868,8 @@ reason = "Resolve the selected Character's primary plotline"
         );
         assert!(
             rows.iter()
-                .any(|row| row.contains("Report · Harbor thread · 4 / 6 Actual words"))
+                .any(|row| row.contains("Report · Harbor thread · 4 / 4 Actual words")),
+            "unexpected multi-filter report rows: {rows:?}"
         );
         let drill = rows
             .iter()
@@ -121803,6 +121879,15 @@ reason = "Resolve the selected Character's primary plotline"
             analytics_result_scene_id(&state.app, drill).unwrap(),
             Some(first)
         );
+        let saved = state.app.list_analysis_report_definitions().unwrap();
+        assert_eq!(saved[0].filters.len(), 2);
+        assert!(saved[0].filters.contains(&plot_filter));
+        state.edit_saved_analysis_report(saved[0].clone()).unwrap();
+        assert!(matches!(
+            state.analytics_report_dialog.as_ref(),
+            Some(AnalyticsReportDialog::Builder { selected_filters, .. })
+                if selected_filters == &saved[0].filters
+        ));
         state
             .dispatch_registered_command_id_with_args("analysis.saved-reports", None)
             .unwrap();

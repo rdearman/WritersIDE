@@ -18,14 +18,27 @@ use across source types. Next proceed to B39/B54 and other incomplete
 requirements; candidate evaluations are recorded in
 `OPEN_SOURCE_INTEGRATION_REGISTER.md`.
 
+## Current B22–23 report-builder increment
+
+Report Builder now lets authors add multiple independent AND filters, remove
+the last filter or clear all filters. Saved-report editing initializes the
+dialog with every stored filter and preserves them on rename/save. The app
+test verifies two-filter selection, report denominator, Scene drill-down,
+stored definition and edit round-trip. The production PTY creates two filters
+through the Analysis menu, runs the report, renames it through Saved Reports,
+then tests deletion cancel and confirm. Focused results: app test 1/1 and PTY
+1/1 (17.62 s). Cross-tab/scope controls, export-content validation, T4 and
+human acceptance remain open.
+
 ## Previous checkpoint — B23 saved-report management
 
-The Saved Reports UI now edits/renames existing definitions and deletes them
-only after a confirmation key; Escape cancels deletion. The app service keeps
+The Saved Reports UI edits/renames existing definitions and deletes them only
+after a confirmation key; Escape cancels deletion. The app service keeps
 report files inside `.writers-ide/reports`, rejects links/non-files and
 destination collisions, and writes a renamed definition before removing the
-old path. A report with multiple filters is deliberately left unchanged by
-the current one-filter editor with a clear message.
+old path. At this earlier checkpoint, reports with multiple filters were
+protected from edits; the current B22–23 increment above now preserves and
+edits all stored filters.
 
 Targeted verification: 2 story-app report service tests pass; the production
 Report Builder PTY passes create/run/edit/rename/delete-cancel/delete/reopen;

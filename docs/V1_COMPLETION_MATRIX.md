@@ -38,8 +38,8 @@ outstanding behavior.
 | B19 | Backup and recovery requirements in grouped #120 scope | Partially implemented | Complete retention/history, restore and failure matrix | Focused P0 tests; critical gate unpassed | P0 human acceptance pending |
 | B20 | Configurable shortcuts and reproducible packaging in grouped #120 scope | Partially implemented | Complete cross-host routes and successful current critical package gate | Focused keymap tests; UAT 217 publication blocked | Terminal-host and package acceptance pending |
 | B21 | Narrative analytics | Partially implemented | Complete retained reports, independent calculations and drill-down | Multiple focused Analysis PTYs | Human report acceptance pending |
-| B22 | Custom report builder | Substantially implemented | Cross-tab/scope controls and complete multiple-filter UI | Engine/app/PTY tests | Human acceptance pending |
-| B23 | Saved reports and CSV export | Substantially implemented | Saved report edit/rename/delete delivered; export content and multi-filter editor remain | App 2/2 and production report PTY 1/1 on current worktree | Human acceptance pending |
+| B22 | Custom report builder | Substantially implemented | Cross-tab and configurable manuscript-scope controls | Engine/app/production PTY cover multi-filter creation and report drill-down | Human acceptance pending |
+| B23 | Saved reports and CSV export | Substantially implemented | Export-content verification and complete report-output format coverage | App multi-filter save/edit test 1/1 and production report PTY 1/1 on current worktree | Human acceptance pending |
 | B24 | Parallel timelines | Partially implemented | Complete author-facing timeline lanes and linked navigation | Focused chronology/timeline tests | Human acceptance pending |
 | B25 | Continuity checking | Partially implemented | Complete retained rule coverage, evidence and author workflow | Focused tests exist; scope coverage incomplete | Human acceptance pending |
 | B26 | British English spelling | Substantially implemented | Finish workflow/interoperability acceptance and dictionary coverage | Focused production PTYs | Human acceptance pending |

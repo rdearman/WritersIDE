@@ -14268,6 +14268,18 @@ def main():
                     "Report Builder did not expose the selected named plotline filter; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            os.write(master, b"\x1ba")  # Add Plotline · Harbor thread.
+            read_for(0.15)
+            os.write(master, b"\x1b[C\x1b[C")  # Character · Unassigned, then Character · Mara.
+            read_for(0.15)
+            os.write(master, b"\x1ba")  # Add Character · Mara as a second AND filter.
+            if not wait_for_screen_fragments(
+                (b"Active AND filters", b"Character \xc2\xb7 Mara"), menu_start, timeout=2.0
+            ):
+                raise AssertionError(
+                    "Report Builder did not render both active AND filters; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\x13")  # save and run
             if not wait_for_screen_fragments(
                 (b"Harbor thread", b"4 / 4 Actual words"),
