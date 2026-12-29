@@ -52541,6 +52541,8 @@ fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
             "association.create" => "associate one existing Character with the active Scene through WIDE's project service",
             "outline.create" => "create one Section or Chapter beneath the captured Outline selection through WIDE's project service",
             "outline.move" => "move the captured Outline selection one position earlier or later through WIDE's undoable structural service",
+            "outline.duplicate" => "copy the selected Section or Chapter and its complete subtree through WIDE with Undo/Redo",
+            "outline.convert" => "convert the selected Section or Chapter subtree to the other structural type through WIDE with Undo/Redo",
             "character.relationship.read" => "current-project directional relationship read",
             "scene.read" => "active-scene metadata read",
             "outline.read" => "current-project outline and planning metadata read",
@@ -89683,6 +89685,15 @@ mod tests {
             plugin_permission_review_message(&plotline_choice)
                 .contains("current-project plotline names, stable IDs and scene counts")
         );
+        let structural_choice = PluginCommandChoice {
+            requires: vec!["outline.duplicate".into(), "outline.convert".into()],
+            ..plotline_choice
+        };
+        let structural_prompt = plugin_permission_review_message(&structural_choice);
+        assert!(structural_prompt.contains("copy the selected Section or Chapter"));
+        assert!(structural_prompt.contains("convert the selected Section or Chapter subtree"));
+        assert!(!structural_prompt.contains("outline.duplicate"));
+        assert!(!structural_prompt.contains("outline.convert"));
     }
 
     #[test]
