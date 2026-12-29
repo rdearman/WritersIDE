@@ -12535,7 +12535,7 @@ was run, and human acceptance remains open.
 
 ## Current B67 increment: selected Outline subtree conversion — 29 December 2026
 
-Latest pushed revision: `0a7ad78b` (B67 permission-summary usability check);
+Latest pushed revision: `4c39fee0` (standalone B67 conversion example);
 production implementation: `d0c615fa` (`Expose subtree conversion through plugin API`).
 This increment extends the versioned external plugin host with a
 separate `outline.convert/selected_outline_item` capability. It accepts only
@@ -12561,6 +12561,13 @@ The worktree contains unrelated author-owned changes under
 `plugins/character-generator/`, `ranperen/`, and Python bytecode paths; do not
 stage or discard them. Only the scoped host, terminal, SDK and WIDE docs are
 part of this B67 increment.
+
+The new tracked example is `plugins/examples/outline-subtree-conversion/`.
+Its manifest declares one `outline.convert/selected_outline_item` grant and
+both Section/Chapter directions. A synthetic subprocess check parsed the
+manifest, launched the Python command with API v1 context and validated the
+revision-bound proposal. The example contains no manuscript data and does not
+modify the author-owned Character Generator or `ranperen/` tree.
 
 ## B67 selected structural subtree duplication — 29 December 2026
 
