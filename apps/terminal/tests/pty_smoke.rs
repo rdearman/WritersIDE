@@ -17509,6 +17509,27 @@ fn report_builder_saves_runs_and_reopens_a_definition_in_a_real_pty() {
     let pov = app.create_character("Mara").unwrap();
     app.set_scene_characters(scene, &[(pov, story_core::ParticipationRole::Pov)])
         .unwrap();
+    let second_chapter = app.create_chapter(None, "Chapter Two", 1).unwrap();
+    let second_scene = app.create_scene(second_chapter, "Later", 0).unwrap();
+    let second_hash = app.load_scene_text(second_scene).unwrap().1;
+    app.save_scene_text(
+        second_scene,
+        Some(&second_hash),
+        "Five six seven eight nine.",
+    )
+    .unwrap();
+    app.set_scene_plotlines(
+        second_scene,
+        &[story_core::ScenePlotline {
+            plotline_id: plot,
+            role: "primary".into(),
+            share_basis_points: None,
+        }],
+        story_core::WordAttributionPolicy::Overlap,
+    )
+    .unwrap();
+    app.set_scene_characters(second_scene, &[(pov, story_core::ParticipationRole::Pov)])
+        .unwrap();
     drop(app);
     std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
     std::fs::write(

@@ -1,5 +1,38 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Latest implementation increment — B22 structural report scopes
+
+Report definitions now optionally carry a stable Section/Chapter scope. The
+analysis engine includes only Scenes whose live structural path contains that
+identity, so nested descendants and new Scenes under the selected branch are
+included on rerun. The Report Builder exposes Entire Book and all current
+structural containers in a single flat choice, with ancestor paths to
+disambiguate repeated titles. Saved definitions retain scope across reopen;
+deleted scope identities fail with an actionable error. Existing saved
+definitions without a scope remain compatible. Selected-publication-profile
+scope remains outstanding.
+
+Focused evidence: story-analysis report tests 6/6; story-app analytics path and
+portable scope save/reopen tests 1/1 each; terminal multi-filter/report unit
+1/1; production Report Builder PTY 1/1 (21.98s), selecting Chapter One while
+an equally associated Scene in Chapter Two is present, verifying the scoped
+4/4 result, persisted scope, cross-tab CSV contents, and saved-report edit,
+rename and delete workflow. No T4 or human acceptance.
+
+Latest available UAT package is Alpha 217 at
+`test-builds/alpha-uat-217-6109c32`, built from `6109c320f1ef611bdb5bf5c9f7083298934583bf`;
+`test-builds/current-test/run.sh` points there. Its offline release build,
+integrity, launch, sample-open, clean-exit, relocation and SHA-256 checks
+passed. Its 39-workflow critical gate did not pass: the first backup-failure
+workflow passed, then the stalled-backup workflow timed out once before showing
+the safe-exit prompt. On that exact source, the stalled case passed in
+isolation and after the adjacent backup-failure workflow (1/1 each). The
+package diagnostic showed the editor still rendered but did not establish why
+the prompt was absent. Classify it as an unconfirmed load/order-sensitive
+failure candidate, not a fixed application defect or a proven harness defect.
+No full T4 was run; human backup acceptance remains open. Do not overwrite the
+immutable package or its gate log.
+
 ## Current checkpoint — B30 production Find navigation
 
 Continuous Find keyboard navigation now has focused app-handler and

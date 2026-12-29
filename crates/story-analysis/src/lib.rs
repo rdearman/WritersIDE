@@ -1400,6 +1400,9 @@ pub struct SceneAnalysisInput {
     pub scene_id: String,
     pub title: String,
     pub chapter_id: Option<String>,
+    /// Structural ancestors from the Book's immediate children through the
+    /// Scene's direct containing Section/Chapter, in manuscript order.
+    pub structural_path: Vec<String>,
     pub actual_words: u32,
     pub target_words: Option<u64>,
     pub start_time: story_core::StoryTime,
@@ -1686,6 +1689,7 @@ mod inspection_tests {
             scene_id: "s1".into(),
             title: "One".into(),
             chapter_id: None,
+            structural_path: Vec::new(),
             actual_words: 0,
             target_words: None,
             start_time: story_core::StoryTime::unknown(),
@@ -2072,6 +2076,7 @@ mod tests {
             scene_id: id.into(),
             title: id.into(),
             chapter_id: Some("chapter".into()),
+            structural_path: vec!["chapter".into()],
             actual_words: 10,
             target_words,
             start_time: story_core::StoryTime::unknown(),

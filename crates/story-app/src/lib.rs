@@ -4795,6 +4795,16 @@ impl WriterApp {
     }
     pub fn analytics_dataset(&self) -> Result<Vec<story_analysis::SceneAnalysisInput>> {
         let mut result = Vec::new();
+        let all_scenes = self.store.list_scenes(false)?;
+        let scene_parents = all_scenes
+            .iter()
+            .map(|row| (row.scene.id, (row.chapter_id, row.parent_scene_id)))
+            .collect::<std::collections::HashMap<_, _>>();
+        let structural_nodes = self.store.list_structural_nodes()?;
+        let structural_parents = structural_nodes
+            .iter()
+            .map(|node| (node.id, node.parent_id))
+            .collect::<std::collections::HashMap<_, _>>();
         let locations = self
             .store
             .list_locations()?
@@ -4807,7 +4817,31 @@ impl WriterApp {
             .into_iter()
             .map(|item| (item.id.to_string(), item.title))
             .collect::<std::collections::HashMap<_, _>>();
-        for row in self.store.list_scenes(false)? {
+        for row in all_scenes {
+            let mut structural_path = Vec::new();
+            let mut visited_nodes = std::collections::HashSet::new();
+            let mut structural_id = row.chapter_id;
+            let mut parent_scene_id = row.parent_scene_id;
+            while structural_id.is_none()
+                && let Some(parent_scene) = parent_scene_id
+            {
+                if let Some((parent_structure, next_parent_scene)) =
+                    scene_parents.get(&parent_scene)
+                {
+                    structural_id = *parent_structure;
+                    parent_scene_id = *next_parent_scene;
+                } else {
+                    break;
+                }
+            }
+            while let Some(node_id) = structural_id {
+                if !visited_nodes.insert(node_id) {
+                    break;
+                }
+                structural_path.push(node_id.to_string());
+                structural_id = structural_parents.get(&node_id).copied().flatten();
+            }
+            structural_path.reverse();
             let characters = self
                 .store
                 .scene_character_analytics(row.scene.id)?
@@ -4857,6 +4891,7 @@ impl WriterApp {
                 scene_id: row.scene.id.to_string(),
                 title: row.scene.title,
                 chapter_id: row.chapter_id.map(|id| id.to_string()),
+                structural_path,
                 actual_words: row.actual_words,
                 target_words: row.scene.target_words,
                 start_time: row.scene.start_time,
@@ -17891,7 +17926,8 @@ unexpected_prose = "must not be silently discarded"
     fn analytics_reads_relationships_without_mutating_story_data() {
         let d = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(d.path().join("Novel"), "Novel").unwrap();
-        let chapter = app.create_chapter(None, "One", 0).unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "One", 0).unwrap();
         let first = app.create_scene(chapter, "First", 0).unwrap();
         let _second = app.create_scene(chapter, "Second", 1).unwrap();
         let character = app.create_character("Mara").unwrap();
@@ -17932,18 +17968,25 @@ unexpected_prose = "must not be silently discarded"
         assert_eq!(data[0].plotlines[0].name, "A thread");
         assert_eq!(data[0].locations[0].name, "Harbor");
         assert_eq!(data[0].events[0].name, "The signal");
+        assert_eq!(
+            data[0].structural_path,
+            vec![section.to_string(), chapter.to_string()]
+        );
     }
 
     #[test]
     fn portable_analysis_report_definitions_save_list_and_reopen_with_project() {
         let directory = tempfile::tempdir().unwrap();
         let project = directory.path().join("Novel");
-        let app = WriterApp::create_project(&project, "Novel").unwrap();
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        app.create_chapter(Some(section), "Chapter One", 0).unwrap();
         let definition = story_analysis::report_builder::ReportDefinition {
             version: 1,
             name: "Words by Plotline".into(),
             group_by: story_analysis::report_builder::ReportDimension::Plotline,
             cross_tab_by: Some(story_analysis::report_builder::ReportDimension::Character),
+            scope_node_id: Some(section.to_string()),
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
             filters: Vec::new(),
         };
@@ -17984,6 +18027,7 @@ unexpected_prose = "must not be silently discarded"
             name: "Words by Plotline".into(),
             group_by: story_analysis::report_builder::ReportDimension::Plotline,
             cross_tab_by: None,
+            scope_node_id: None,
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
             filters: Vec::new(),
         };
@@ -17993,6 +18037,7 @@ unexpected_prose = "must not be silently discarded"
             name: "Chapter Word Budget".into(),
             group_by: story_analysis::report_builder::ReportDimension::Character,
             cross_tab_by: None,
+            scope_node_id: None,
             measure: story_analysis::report_builder::ReportMeasure::PlannedWords,
             filters: Vec::new(),
         };
@@ -18023,6 +18068,7 @@ unexpected_prose = "must not be silently discarded"
             name: name.into(),
             group_by: story_analysis::report_builder::ReportDimension::Plotline,
             cross_tab_by: None,
+            scope_node_id: None,
             measure: story_analysis::report_builder::ReportMeasure::SceneCount,
             filters: Vec::new(),
         };

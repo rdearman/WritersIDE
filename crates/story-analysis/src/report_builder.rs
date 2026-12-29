@@ -37,6 +37,11 @@ pub struct ReportDefinition {
     /// Optional second axis for a cross-tabulated report.
     #[serde(default)]
     pub cross_tab_by: Option<ReportDimension>,
+    /// Optional stable structural-node identity. A scoped report includes
+    /// scenes whose structural path contains this node, so new descendants
+    /// appear automatically when the report is rerun.
+    #[serde(default)]
+    pub scope_node_id: Option<String>,
     pub measure: ReportMeasure,
     #[serde(default)]
     pub filters: Vec<ReportFilter>,
@@ -73,6 +78,13 @@ impl ReportDefinition {
             );
         }
         if self
+            .scope_node_id
+            .as_ref()
+            .is_some_and(|scope| scope.trim().is_empty())
+        {
+            return Err("report structural scope identity cannot be empty".into());
+        }
+        if self
             .filters
             .iter()
             .any(|filter| filter.value.trim().is_empty())
@@ -105,7 +117,12 @@ pub fn run_report(
     let selected = scenes
         .iter()
         .filter(|scene| {
-            definition
+            definition.scope_node_id.as_ref().is_none_or(|scope| {
+                scene
+                    .structural_path
+                    .iter()
+                    .any(|ancestor| ancestor == scope)
+            }) && definition
                 .filters
                 .iter()
                 .all(|filter| scene_has_value(scene, filter.dimension, &filter.value))
@@ -250,6 +267,7 @@ mod tests {
             scene_id: id.into(),
             title: id.into(),
             chapter_id: None,
+            structural_path: Vec::new(),
             actual_words: words,
             target_words: Some(u64::from(words) + 10),
             start_time: StoryTime::unknown(),
@@ -270,6 +288,7 @@ mod tests {
             name: "Words by plotline".into(),
             group_by: ReportDimension::Plotline,
             cross_tab_by: None,
+            scope_node_id: None,
             measure: ReportMeasure::ActualWords,
             filters: vec![ReportFilter {
                 dimension: ReportDimension::Character,
@@ -317,6 +336,7 @@ mod tests {
             name: "Words by plotline for Ada".into(),
             group_by: ReportDimension::Plotline,
             cross_tab_by: None,
+            scope_node_id: None,
             measure: ReportMeasure::ActualWords,
             filters: vec![ReportFilter {
                 dimension: ReportDimension::Character,
@@ -367,6 +387,7 @@ mod tests {
             name: "Plot by character".into(),
             group_by: ReportDimension::Plotline,
             cross_tab_by: Some(ReportDimension::Character),
+            scope_node_id: None,
             measure: ReportMeasure::ActualWords,
             filters: Vec::new(),
         };
@@ -401,6 +422,7 @@ mod tests {
             name: "POV counts".into(),
             group_by: ReportDimension::PointOfView,
             cross_tab_by: None,
+            scope_node_id: None,
             measure: ReportMeasure::SceneCount,
             filters: Vec::new(),
         };
@@ -425,5 +447,44 @@ filters = []
 "#;
         let definition = ReportDefinition::from_toml(source).unwrap();
         assert_eq!(definition.cross_tab_by, None);
+        assert_eq!(definition.scope_node_id, None);
+    }
+
+    #[test]
+    fn report_scope_includes_descendants_by_stable_structure_identity() {
+        let mut first = scene("scene-one", 4);
+        first.structural_path = vec!["section".into(), "chapter-one".into()];
+        first.plotlines.push(PlotlineOnScene {
+            id: "plot".into(),
+            name: "Main plot".into(),
+        });
+        let mut second = scene("scene-two", 5);
+        second.structural_path = vec!["section".into(), "chapter-two".into()];
+        second.plotlines.push(PlotlineOnScene {
+            id: "plot".into(),
+            name: "Main plot".into(),
+        });
+        let definition = ReportDefinition {
+            version: 1,
+            name: "Section report".into(),
+            group_by: ReportDimension::Plotline,
+            cross_tab_by: None,
+            scope_node_id: Some("section".into()),
+            measure: ReportMeasure::ActualWords,
+            filters: Vec::new(),
+        };
+        let rows = run_report(&definition, &[first.clone(), second.clone()]).unwrap();
+        assert_eq!(rows[0].value, 9);
+        assert_eq!(rows[0].denominator, 9);
+        assert_eq!(rows[0].scene_ids, vec!["scene-one", "scene-two"]);
+
+        let chapter_scope = ReportDefinition {
+            scope_node_id: Some("chapter-one".into()),
+            ..definition
+        };
+        let rows = run_report(&chapter_scope, &[first, second]).unwrap();
+        assert_eq!(rows[0].value, 4);
+        assert_eq!(rows[0].denominator, 4);
+        assert_eq!(rows[0].scene_ids, vec!["scene-one"]);
     }
 }

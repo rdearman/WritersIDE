@@ -1215,6 +1215,7 @@ fn analysis_input(input: &PipelineInput) -> Vec<SceneAnalysisInput> {
             scene_id: scene.id.clone(),
             title: scene.title.clone(),
             chapter_id: None,
+            structural_path: Vec::new(),
             actual_words: story_core::count_words_with_policy(
                 &scene.text,
                 scene.word_count_policy.unwrap_or(input.word_count_policy),

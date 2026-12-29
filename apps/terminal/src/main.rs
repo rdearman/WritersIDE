@@ -500,6 +500,9 @@ enum AnalyticsReportDialog {
         dimension: story_analysis::report_builder::ReportDimension,
         cross_tab_by: Option<story_analysis::report_builder::ReportDimension>,
         measure: story_analysis::report_builder::ReportMeasure,
+        scope_choices: Vec<ReportScopeChoice>,
+        scope_node_id: Option<String>,
+        scope_index: usize,
         filters: Vec<ReportFilterChoice>,
         selected_filters: Vec<story_analysis::report_builder::ReportFilter>,
         filter_index: usize,
@@ -507,6 +510,7 @@ enum AnalyticsReportDialog {
     },
     Saved {
         reports: Vec<story_analysis::report_builder::ReportDefinition>,
+        scope_labels: Vec<String>,
         selected: usize,
         confirm_delete: bool,
     },
@@ -516,6 +520,12 @@ enum AnalyticsReportDialog {
 struct ReportFilterChoice {
     label: String,
     filter: Option<story_analysis::report_builder::ReportFilter>,
+}
+
+#[derive(Clone, Debug)]
+struct ReportScopeChoice {
+    label: String,
+    node_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -34011,6 +34021,9 @@ impl AppState {
                 dimension: story_analysis::report_builder::ReportDimension::Plotline,
                 cross_tab_by: None,
                 measure: story_analysis::report_builder::ReportMeasure::SceneCount,
+                scope_choices: report_scope_choices(&self.app)?,
+                scope_node_id: None,
+                scope_index: 0,
                 filters: report_filter_choices(&self.app)?,
                 selected_filters: Vec::new(),
                 filter_index: 0,
@@ -34027,6 +34040,7 @@ impl AppState {
                 self.message = "No saved reports · use Analysis → Report Builder first".into();
             } else {
                 self.analytics_report_dialog = Some(AnalyticsReportDialog::Saved {
+                    scope_labels: report_scope_labels(&self.app, &reports)?,
                     reports,
                     selected: 0,
                     confirm_delete: false,
@@ -47797,6 +47811,7 @@ impl AppState {
             dimension,
             cross_tab_by,
             measure,
+            scope_node_id,
             selected_filters,
             ..
         }) = self.analytics_report_dialog.clone()
@@ -47808,6 +47823,7 @@ impl AppState {
             name: name.trim().to_owned(),
             group_by: dimension,
             cross_tab_by,
+            scope_node_id,
             measure,
             filters: selected_filters,
         };
@@ -47841,6 +47857,21 @@ impl AppState {
                     .into();
             return Ok(());
         }
+        let scope_choices = report_scope_choices(&self.app)?;
+        if definition.scope_node_id.as_ref().is_some_and(|scope| {
+            !scope_choices
+                .iter()
+                .any(|choice| choice.node_id.as_ref() == Some(scope))
+        }) {
+            self.message = "A saved report scope no longer exists; no changes made".into();
+            return Ok(());
+        }
+        let scope_index = definition.scope_node_id.as_ref().map_or(0, |scope| {
+            scope_choices
+                .iter()
+                .position(|choice| choice.node_id.as_ref() == Some(scope))
+                .unwrap_or(0)
+        });
         let filter_index = definition
             .filters
             .first()
@@ -47856,6 +47887,9 @@ impl AppState {
             dimension: definition.group_by,
             cross_tab_by: definition.cross_tab_by,
             measure: definition.measure,
+            scope_choices,
+            scope_node_id: definition.scope_node_id,
+            scope_index,
             filters,
             selected_filters: definition.filters,
             filter_index,
@@ -47870,6 +47904,16 @@ impl AppState {
         &mut self,
         definition: story_analysis::report_builder::ReportDefinition,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(scope) = &definition.scope_node_id {
+            let exists = self
+                .app
+                .list_structural_nodes()?
+                .iter()
+                .any(|node| node.id.to_string() == *scope);
+            if !exists {
+                return Err("saved report structural scope no longer exists".into());
+            }
+        }
         let mut scenes = self.app.analytics_dataset()?;
         for scene in &mut scenes {
             if let Ok(id) = uuid::Uuid::parse_str(&scene.scene_id) {
@@ -61555,6 +61599,87 @@ fn report_filter_choices(
     Ok(choices)
 }
 
+fn report_scope_choices(
+    app: &WriterApp,
+) -> Result<Vec<ReportScopeChoice>, Box<dyn std::error::Error>> {
+    let mut choices = vec![ReportScopeChoice {
+        label: "Entire book".into(),
+        node_id: None,
+    }];
+    let nodes = app.list_structural_nodes()?;
+    let by_id = nodes
+        .iter()
+        .map(|node| {
+            (
+                node.id.to_string(),
+                (
+                    outline_kind_label(&node.kind),
+                    node.title.clone(),
+                    node.parent_id.map(|id| id.to_string()),
+                ),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut scoped = nodes
+        .into_iter()
+        .map(|node| {
+            let mut labels = Vec::new();
+            let mut current = Some(node.id.to_string());
+            let mut visited = BTreeSet::new();
+            while let Some(id) = current {
+                if !visited.insert(id.clone()) {
+                    break;
+                }
+                let Some((kind, title, parent)) = by_id.get(&id) else {
+                    break;
+                };
+                labels.push(format!("{kind} · {title}"));
+                current = parent.clone();
+            }
+            labels.reverse();
+            ReportScopeChoice {
+                label: labels.join(" › "),
+                node_id: Some(node.id.to_string()),
+            }
+        })
+        .collect::<Vec<_>>();
+    scoped.sort_by_key(|choice| choice.label.to_lowercase());
+    choices.extend(scoped);
+    Ok(choices)
+}
+
+fn outline_kind_label(kind: &str) -> &'static str {
+    match kind {
+        "section" => "Section",
+        "chapter" => "Chapter",
+        "scene" => "Scene",
+        "book" => "Book",
+        _ => "Structure",
+    }
+}
+
+fn report_scope_labels(
+    app: &WriterApp,
+    reports: &[story_analysis::report_builder::ReportDefinition],
+) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let choices = report_scope_choices(app)?;
+    Ok(reports
+        .iter()
+        .map(|definition| {
+            definition.scope_node_id.as_ref().map_or_else(
+                || "Entire book".into(),
+                |scope| {
+                    choices
+                        .iter()
+                        .find(|choice| choice.node_id.as_ref() == Some(scope))
+                        .map(|choice| choice.label.clone())
+                        .unwrap_or_else(|| "Missing structural item".into())
+                },
+            )
+        })
+        .collect())
+}
+
 fn cycle_report_dimension(
     dimension: story_analysis::report_builder::ReportDimension,
     forward: bool,
@@ -61609,7 +61734,7 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(72);
     let requested_height = match dialog {
-        AnalyticsReportDialog::Builder { .. } => 14,
+        AnalyticsReportDialog::Builder { .. } => 16,
         AnalyticsReportDialog::Saved { reports, .. } => {
             reports.len().saturating_add(5).min(18) as u16
         }
@@ -61637,6 +61762,8 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
             dimension,
             cross_tab_by,
             measure,
+            scope_choices,
+            scope_index,
             filters,
             selected_filters,
             filter_index,
@@ -61660,6 +61787,9 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
                     .collect::<Vec<_>>()
                     .join(" AND ")
             };
+            let scope_label = scope_choices
+                .get(*scope_index)
+                .map_or("Entire book", |choice| choice.label.as_str());
             let rows = [
                 format!("{} Name: {}_", if *focus == 0 { "▸" } else { " " }, name),
                 format!(
@@ -61678,8 +61808,12 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
                     report_measure_label(*measure)
                 ),
                 format!(
-                    "{} Filter: {filter_label}",
+                    "{} Scope: {scope_label}",
                     if *focus == 4 { "▸" } else { " " }
+                ),
+                format!(
+                    "{} Filter: {filter_label}",
+                    if *focus == 5 { "▸" } else { " " }
                 ),
                 format!("Active AND filters: {active_filters}"),
                 "Alt+A add current · Alt+R remove last · No filter clears all".into(),
@@ -61692,15 +61826,20 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         }
         AnalyticsReportDialog::Saved {
             reports,
+            scope_labels,
             selected,
             confirm_delete,
         } => {
             let items = reports
                 .iter()
-                .map(|definition| {
+                .enumerate()
+                .map(|(index, definition)| {
                     ListItem::new(format!(
-                        "{} · {} · {}",
+                        "{} · {} · {} · {}",
                         definition.name,
+                        scope_labels
+                            .get(index)
+                            .map_or("Entire book", String::as_str),
                         definition.cross_tab_by.map_or_else(
                             || report_dimension_label(definition.group_by).to_owned(),
                             |cross_tab_by| {
@@ -77321,6 +77460,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 dimension,
                 cross_tab_by,
                 measure,
+                scope_choices,
+                scope_node_id,
+                scope_index,
                 filters,
                 selected_filters,
                 filter_index,
@@ -77331,8 +77473,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.analytics_report_dialog = None;
                     s.message = "Report Builder cancelled · no report saved".into();
                 }
-                KeyCode::Tab | KeyCode::Down => *focus = (*focus + 1) % 5,
-                KeyCode::BackTab | KeyCode::Up => *focus = (*focus + 4) % 5,
+                KeyCode::Tab | KeyCode::Down => *focus = (*focus + 1) % 6,
+                KeyCode::BackTab | KeyCode::Up => *focus = (*focus + 5) % 6,
                 KeyCode::Left | KeyCode::Right if *focus == 1 => {
                     *dimension = cycle_report_dimension(*dimension, k.code == KeyCode::Right);
                     if *cross_tab_by == Some(*dimension) {
@@ -77346,14 +77488,24 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 KeyCode::Left | KeyCode::Right if *focus == 3 => {
                     *measure = cycle_report_measure(*measure, k.code == KeyCode::Right);
                 }
-                KeyCode::Left | KeyCode::Right if *focus == 4 && !filters.is_empty() => {
+                KeyCode::Left | KeyCode::Right if *focus == 4 && !scope_choices.is_empty() => {
+                    *scope_index = if k.code == KeyCode::Right {
+                        (*scope_index + 1) % scope_choices.len()
+                    } else {
+                        (*scope_index + scope_choices.len() - 1) % scope_choices.len()
+                    };
+                    *scope_node_id = scope_choices
+                        .get(*scope_index)
+                        .and_then(|choice| choice.node_id.clone());
+                }
+                KeyCode::Left | KeyCode::Right if *focus == 5 && !filters.is_empty() => {
                     *filter_index = if k.code == KeyCode::Right {
                         (*filter_index + 1) % filters.len()
                     } else {
                         (*filter_index + filters.len() - 1) % filters.len()
                     };
                 }
-                KeyCode::Char('a' | 'A') if k.modifiers == KeyModifiers::ALT && *focus == 4 => {
+                KeyCode::Char('a' | 'A') if k.modifiers == KeyModifiers::ALT && *focus == 5 => {
                     if let Some(filter) = filters
                         .get(*filter_index)
                         .and_then(|choice| choice.filter.clone())
@@ -77372,7 +77524,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.message = "Report filters cleared".into();
                     }
                 }
-                KeyCode::Char('r' | 'R') if k.modifiers == KeyModifiers::ALT && *focus == 4 => {
+                KeyCode::Char('r' | 'R') if k.modifiers == KeyModifiers::ALT && *focus == 5 => {
                     if selected_filters.pop().is_some() {
                         s.message = format!(
                             "Removed last report filter · {} active AND filter(s)",
@@ -77395,7 +77547,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         name.push(character);
                     }
                 }
-                KeyCode::Enter if *focus < 4 => *focus += 1,
+                KeyCode::Enter if *focus < 5 => *focus += 1,
                 KeyCode::Enter => s.finish_analytics_report_builder()?,
                 KeyCode::Char('s') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                     s.finish_analytics_report_builder()?
@@ -77406,6 +77558,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 reports,
                 selected,
                 confirm_delete,
+                ..
             } => {
                 let mut action: Option<(char, story_analysis::report_builder::ReportDefinition)> =
                     None;
@@ -77461,6 +77614,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                     _ => 0,
                                 };
                                 s.analytics_report_dialog = Some(AnalyticsReportDialog::Saved {
+                                    scope_labels: report_scope_labels(&s.app, &reports)?,
                                     reports,
                                     selected,
                                     confirm_delete: false,
@@ -95263,6 +95417,7 @@ reason = "Read the selected passage to count its words"
             scene_id: "scene-1".into(),
             title: "Evidence scene".into(),
             chapter_id: None,
+            structural_path: Vec::new(),
             actual_words: 10,
             target_words: None,
             start_time: story_core::StoryTime::unknown(),
@@ -121508,6 +121663,7 @@ reason = "Resolve the selected Character's primary plotline"
                 scene_id: format!("scene-{index}"),
                 title: format!("Scene {index}"),
                 chapter_id: None,
+                structural_path: Vec::new(),
                 actual_words: 100,
                 target_words: None,
                 start_time: story_core::StoryTime::unknown(),
@@ -121907,10 +122063,13 @@ reason = "Resolve the selected Character's primary plotline"
             dimension: story_analysis::report_builder::ReportDimension::Plotline,
             cross_tab_by: Some(story_analysis::report_builder::ReportDimension::Character),
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
+            scope_choices: report_scope_choices(&state.app).unwrap(),
+            scope_node_id: None,
+            scope_index: 0,
             filters,
             selected_filters: vec![plot_filter.clone()],
             filter_index: pov_filter_index,
-            focus: 4,
+            focus: 5,
         });
         handle(
             &mut state,
@@ -121973,6 +122132,7 @@ reason = "Resolve the selected Character's primary plotline"
                 scene_id: id.into(),
                 title: title.into(),
                 chapter_id: None,
+                structural_path: Vec::new(),
                 actual_words: words,
                 target_words: None,
                 start_time: story_core::StoryTime::unknown(),
@@ -122031,6 +122191,7 @@ reason = "Resolve the selected Character's primary plotline"
                     scene_id: id.into(),
                     title: title.into(),
                     chapter_id: chapter.map(str::to_owned),
+                    structural_path: chapter.into_iter().map(str::to_owned).collect(),
                     actual_words: words,
                     target_words: None,
                     start_time: story_core::StoryTime::unknown(),
@@ -122156,6 +122317,7 @@ reason = "Resolve the selected Character's primary plotline"
                     scene_id: id.into(),
                     title: title.into(),
                     chapter_id: None,
+                    structural_path: Vec::new(),
                     actual_words: words,
                     target_words: None,
                     start_time: story_core::StoryTime::unknown(),
@@ -122232,6 +122394,7 @@ reason = "Resolve the selected Character's primary plotline"
                     scene_id: id.into(),
                     title: title.into(),
                     chapter_id: None,
+                    structural_path: Vec::new(),
                     actual_words: 10,
                     target_words: None,
                     start_time: story_core::StoryTime::unknown(),
@@ -122408,6 +122571,7 @@ reason = "Resolve the selected Character's primary plotline"
             scene_id: "s1".into(),
             title: "First".into(),
             chapter_id: Some("chapter-1".into()),
+            structural_path: vec!["chapter-1".into()],
             actual_words: 50,
             target_words: Some(100),
             start_time: story_core::StoryTime::unknown(),
@@ -122455,6 +122619,7 @@ reason = "Resolve the selected Character's primary plotline"
             scene_id: id.into(),
             title: title.into(),
             chapter_id: None,
+            structural_path: Vec::new(),
             actual_words,
             target_words: None,
             start_time: story_core::StoryTime::unknown(),
