@@ -1,5 +1,21 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — PTY child process safety
+
+A process inspection following the host resource alert found one orphaned
+`writers-ide-terminal` child from the synthetic stalled-backup exit PTY,
+reparented to PID 1 and using a CPU core. Its isolated test project was under
+`/tmp`; it was not an author project. SIGTERM did not stop it, so that exact
+process was terminated with SIGKILL after confirming its command and project
+path. The PTY harness now arms Linux `PR_SET_PDEATHSIG` for its direct WIDE
+test child, so forced termination of the test runner cannot leave that child
+running indefinitely. The ordinary harness cleanup remains in place.
+
+Verification: `production_pty_can_explicitly_exit_while_backup_worker_is_stalled`
+passed 1/1 in 2.70 seconds; Python syntax and scoped diff checks passed. A
+post-test process check found no remaining WIDE test process. This protects
+test process cleanup only; it does not change WIDE's backup or exit behavior.
+
 ## Current increment — B24 Timeline selection and target pane identity
 
 Timeline selection now follows stable Scene/Event identity across chronology

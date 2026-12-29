@@ -4,6 +4,7 @@
 import atexit
 import base64
 import csv
+import ctypes
 from collections import deque
 import fcntl
 import gzip
@@ -821,8 +822,19 @@ def main():
         environment["WIDE_DEBUG_LOG_DIR"] = environment.get(
             "WIDE_PTY_TRACE_DIR", os.path.join(isolated_home, "diagnostics")
         )
+    parent_pid = os.getpid()
     child_pid, master = pty.fork()
     if child_pid == 0:
+        # If an external timeout or forced runner termination kills this
+        # harness, do not leave its synthetic-project WIDE process orphaned
+        # and spinning indefinitely. Normal exits still use cleanup_child()
+        # below; this is the last-resort Linux process-lifecycle guard.
+        if sys.platform.startswith("linux"):
+            libc = ctypes.CDLL(None, use_errno=True)
+            if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0:  # PR_SET_PDEATHSIG
+                os._exit(126)
+            if os.getppid() != parent_pid:
+                os._exit(125)
         application = [binary]
         if debug_enabled:
             application.append("--diagnose-input")
