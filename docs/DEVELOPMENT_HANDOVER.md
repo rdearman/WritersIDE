@@ -1,5 +1,31 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B27 Harper provider checkpoint — 29 December 2026
+
+`harper-core 3.2.0` was already WIDE's embedded/default English grammar engine.
+This increment added a provider boundary, project-persisted individual Harper
+rule on/off overrides, a validated byte-based custom Weirpack analysis API,
+and disabled Harper's `Spelling` category by default to avoid duplicate
+spelling output beside WIDE Spell Check. The deterministic legacy mechanical
+proofreader remains separate. See `docs/B27_HARPER_EVALUATION.md` for the
+upstream/API audit and exact limitations.
+
+Targeted evidence: story-analysis provider boundary, individual rule
+validation, fiction/non-fiction comparison and Weirpack tests pass; terminal
+project-settings persistence passes; production Grammar Check correction / save
+/ reopen PTY passes (1/1). Strict all-target Clippy for `story-analysis` and
+`writers-ide-terminal`, formatting and scoped diff checks pass. The latest
+debug benchmark measured 510 and 5,032-word fiction inputs (7.755 s and 3.638
+s); its 80,000-word case exceeded a 180-second limit. Long-document performance
+is not qualified. No full T4 or human acceptance is claimed.
+
+Outstanding B27 work: managed/persisted Weirpack workflows, rules compatibility
+policy, global/project profile selection, global/project/narrative-entity
+dictionary integration, human-reviewed English false-positive testing, and
+scene/chapter/full-book release-build benchmark. B29 language-provider and B67
+plugin capability integration remain open. Latest code is uncommitted until
+the next coherent commit; user-owned plugin/workbook paths remain untouched.
+
 ## B21–23 reusable Analysis reports — 29 December 2026
 
 The Analysis menu now opens a terminal Report Builder for named reports grouped

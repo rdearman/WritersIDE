@@ -1,5 +1,41 @@
 # Beta 1 completion register
 
+## B27 Harper grammar provider checkpoint — 29 December 2026
+
+Harper `harper-core 3.2.0` was already the sole embedded English grammar
+engine; the prior WIDE checker only offered deterministic spacing and
+repeated-word checks, so there was no equivalent grammar engine to replace.
+The new `GrammarProvider` / `HarperGrammarProvider` contract keeps provider
+identity and capabilities separate from the existing revision-bound finding
+and review workflow. WIDE's existing Harper findings, highlight/navigation,
+explicit correction and Undo/Redo path remain in use. Harper's spelling
+category is off by default to avoid duplicating the distinct Aspell/Hunspell
+Spell Check workflow; the author can opt it back on.
+
+Project grammar settings now also persist per-Harper-rule overrides, exposed
+through the existing Grammar Settings view/command (`grammar-settings rule
+RULE_ID on|off`). `story-analysis::grammar_check_with_weirpacks` accepts bytes
+after caller-side path checks, then validates the archive/manifest, compiles
+rules, runs their embedded tests, rejects rule-name collisions, and maps
+findings into the same WIDE result format. This is an API foundation, not a
+managed end-user Weirpack/profile workflow.
+
+Verification: focused story-analysis provider, individual-rule, synthetic
+British fiction/non-fiction, and Weirpack tests pass; terminal project grammar
+settings persistence test passes; production PTY
+`grammar_review_can_correct_and_reopen_a_scene_through_the_production_pty`
+passes. The ignored synthetic benchmark is available under
+`docs/B27_HARPER_EVALUATION.md`; only preliminary 500/5,000-word fiction
+measurements completed, and the 80,000-word case did not finish in the bounded
+run. No complete performance claim, full T4, or human acceptance is made.
+
+Remaining: performance-qualified scene/chapter/book measurements, global and
+project dictionary/entity vocabulary integration, named global/project
+profiles, author-facing managed Weirpack installation and compatibility policy,
+broader semantic-markup span coverage, and human review of false positives in
+creative prose. B29 still needs non-English providers; B67 has no proofreading
+provider capability yet. See [`B27_HARPER_EVALUATION.md`](B27_HARPER_EVALUATION.md).
+
 ## Version 1.0 scope reinstatement and B67 — 28 December 2026
 
 The author has reinstated the original B01–B66 catalogue as the Version 1.0

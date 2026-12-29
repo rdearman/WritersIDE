@@ -4,9 +4,11 @@ use harper_core::{
     linting::{Lint, LintGroup, Linter, Suggestion},
     parsers::MarkdownOptions,
     spell::FstDictionary,
+    weirpack::Weirpack,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 use story_core::{ParticipationRole, TimeOrdering};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -181,6 +183,10 @@ pub struct GrammarProofreadingConfig {
     /// Harper lint categories enabled for this project. The set is explicit so
     /// new categories in a later engine version do not silently change policy.
     pub categories: BTreeMap<String, GrammarCategorySetting>,
+    /// Optional per-linter overrides. Missing entries retain Harper's curated
+    /// defaults; explicit entries persist the author's on/off choice.
+    #[serde(default)]
+    pub rule_overrides: BTreeMap<String, bool>,
     /// Exact words or phrases that the author wants omitted from grammar review.
     pub excluded_terms: BTreeSet<String>,
     /// Run an offline grammar pass after a scene is successfully saved.
@@ -271,12 +277,16 @@ impl Default for GrammarProofreadingConfig {
                 )
             })
             .collect::<BTreeMap<_, _>>();
-        // Keep potentially dialect-prescriptive checks off until requested.
-        if let Some(regional) = categories.get_mut("Regionalism") {
-            regional.enabled = false;
+        // WIDE's Spell Check workflow owns spelling diagnostics. Keep Harper's
+        // spelling category off here to avoid duplicate reports by default.
+        for category in ["Regionalism", "Spelling"] {
+            if let Some(setting) = categories.get_mut(category) {
+                setting.enabled = false;
+            }
         }
         Self {
             categories,
+            rule_overrides: BTreeMap::new(),
             excluded_terms: BTreeSet::new(),
             background_enabled: false,
             compile_enabled: false,
@@ -308,6 +318,20 @@ fn harper_category_names() -> &'static [&'static str] {
         "WordChoice",
         "WordOrder",
     ]
+}
+
+/// Return the stable rule names exposed by the bundled Harper version.
+/// Names are suitable for project settings and must be treated as versioned
+/// identifiers when the Harper dependency changes.
+pub fn harper_rule_names() -> Vec<String> {
+    static NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
+        let dialect = Dialect::try_from_bcp47("en-GB").expect("built-in Harper dialect is valid");
+        let group = LintGroup::new_curated(FstDictionary::curated(), dialect);
+        let mut names = group.iter_keys().map(str::to_owned).collect::<Vec<_>>();
+        names.sort();
+        names
+    });
+    NAMES.clone()
 }
 
 impl ProofreadingConfig {
@@ -447,6 +471,44 @@ pub struct GrammarCapability {
     pub markup_aware: bool,
 }
 
+/// Common boundary for offline grammar engines. Providers return WIDE's stable
+/// UTF-8 byte-span finding type; source-revision checks and UI application stay
+/// in the existing proofreading workflow.
+pub trait GrammarProvider: Send + Sync {
+    fn capability(&self) -> GrammarCapability;
+
+    fn check(
+        &self,
+        text: &str,
+        language: &str,
+        config: &GrammarProofreadingConfig,
+    ) -> Result<Vec<ProofreadingFinding>, String>;
+}
+
+/// The embedded Harper implementation used by WIDE's Grammar Check workflow.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HarperGrammarProvider;
+
+impl GrammarProvider for HarperGrammarProvider {
+    fn capability(&self) -> GrammarCapability {
+        GrammarCapability {
+            engine: "Harper",
+            supported_language_tags: &["en-GB", "en-US", "en-CA", "en-AU", "en-IN"],
+            offline: true,
+            markup_aware: true,
+        }
+    }
+
+    fn check(
+        &self,
+        text: &str,
+        language: &str,
+        config: &GrammarProofreadingConfig,
+    ) -> Result<Vec<ProofreadingFinding>, String> {
+        harper_grammar_check_with_config(text, language, config, &[])
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LocalizedGrammarFinding {
     pub language: String,
@@ -460,12 +522,7 @@ pub struct GrammarCheckReport {
 }
 
 pub fn grammar_capability() -> GrammarCapability {
-    GrammarCapability {
-        engine: "Harper",
-        supported_language_tags: &["en-GB", "en-US", "en-CA", "en-AU", "en-IN"],
-        offline: true,
-        markup_aware: true,
-    }
+    HarperGrammarProvider.capability()
 }
 
 /// Run Harper's curated offline English grammar and spelling rules over Markdown.
@@ -481,6 +538,28 @@ pub fn grammar_check_with_config(
     language: &str,
     config: &GrammarProofreadingConfig,
 ) -> Result<Vec<ProofreadingFinding>, String> {
+    HarperGrammarProvider.check(text, language, config)
+}
+
+/// Check with optional custom Weirpacks. Each pack is parsed and compiled by
+/// Harper, then its embedded rule tests must pass before its rules are used.
+/// Packs are supplied as bytes so callers can enforce their own project/global
+/// path and symlink policy before loading them.
+pub fn grammar_check_with_weirpacks(
+    text: &str,
+    language: &str,
+    config: &GrammarProofreadingConfig,
+    weirpacks: &[&[u8]],
+) -> Result<Vec<ProofreadingFinding>, String> {
+    harper_grammar_check_with_config(text, language, config, weirpacks)
+}
+
+fn harper_grammar_check_with_config(
+    text: &str,
+    language: &str,
+    config: &GrammarProofreadingConfig,
+    weirpacks: &[&[u8]],
+) -> Result<Vec<ProofreadingFinding>, String> {
     validate_grammar_config(config)?;
     let dialect = Dialect::try_from_bcp47(language).ok_or_else(|| {
         format!(
@@ -489,6 +568,43 @@ pub fn grammar_check_with_config(
     })?;
     let document = Document::new_markdown_curated(text, MarkdownOptions::default());
     let mut group = LintGroup::new_curated(FstDictionary::curated(), dialect);
+    for bytes in weirpacks {
+        let pack = Weirpack::from_bytes(bytes)
+            .map_err(|error| format!("invalid Harper Weirpack: {error}"))?;
+        let failures = pack
+            .run_tests()
+            .map_err(|error| format!("could not validate Harper Weirpack rules: {error}"))?;
+        if !failures.is_empty() {
+            return Err(format!(
+                "Harper Weirpack '{}' has failing embedded rule tests",
+                pack.manifest.version().unwrap_or("unknown version")
+            ));
+        }
+        let custom = pack
+            .to_lint_group()
+            .map_err(|error| format!("could not compile Harper Weirpack rules: {error}"))?;
+        let collisions = custom
+            .iter_keys()
+            .filter(|name| group.contains_key(name))
+            .collect::<Vec<_>>();
+        if !collisions.is_empty() {
+            return Err(format!(
+                "Harper Weirpack rule name conflicts with an existing rule: {}",
+                collisions.join(", ")
+            ));
+        }
+        group.merge_from(custom);
+    }
+    let available_rules = group
+        .iter_keys()
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
+    for (rule, enabled) in &config.rule_overrides {
+        if !available_rules.contains(rule) {
+            return Err(format!("unknown grammar rule: {rule}"));
+        }
+        group.config.set_rule_enabled(rule, *enabled);
+    }
     let mut findings = group
         .lint(&document)
         .into_iter()
@@ -534,6 +650,13 @@ fn validate_grammar_config(config: &GrammarProofreadingConfig) -> Result<(), Str
         .any(|term| term.trim().is_empty())
     {
         return Err("grammar excluded terms cannot be empty".into());
+    }
+    if config
+        .rule_overrides
+        .keys()
+        .any(|rule| rule.trim().is_empty())
+    {
+        return Err("grammar rule names cannot be empty".into());
     }
     Ok(())
 }
@@ -752,9 +875,10 @@ pub fn typography_suggestions(text: &str, language: &str) -> Vec<TypographySugge
 #[cfg(test)]
 mod proofread_tests {
     use super::{
-        GrammarCategorySetting, GrammarProofreadingConfig, ProofreadingConfig, ProofreadingPreset,
-        ProofreadingRule, grammar_capability, grammar_check, grammar_check_with_config,
-        grammar_check_with_passage_languages, proofread, proofread_with_config,
+        GrammarCategorySetting, GrammarProofreadingConfig, GrammarProvider, HarperGrammarProvider,
+        ProofreadingConfig, ProofreadingPreset, ProofreadingRule, grammar_capability,
+        grammar_check, grammar_check_with_config, grammar_check_with_passage_languages,
+        grammar_check_with_weirpacks, harper_rule_names, proofread, proofread_with_config,
         typography_suggestions,
     };
 
@@ -849,6 +973,7 @@ mod proofread_tests {
         assert!(capability.supported_language_tags.contains(&"en-US"));
         assert!(grammar_check("Colour and organise the centre.", "en-GB").is_ok());
         assert!(grammar_check("Bonjour tout le monde.", "fr-FR").is_err());
+        assert!(!GrammarProofreadingConfig::default().categories["Spelling"].enabled);
     }
 
     #[test]
@@ -916,6 +1041,155 @@ mod proofread_tests {
             },
         );
         assert!(grammar_check_with_config(text, "en-GB", &config).is_err());
+    }
+
+    #[test]
+    fn individual_harper_rule_overrides_validate_rule_ids_and_disable_all_lints() {
+        let mut config = GrammarProofreadingConfig::default();
+        for name in harper_rule_names() {
+            config.rule_overrides.insert(name, false);
+        }
+        assert!(
+            grammar_check_with_config("They is ready.", "en-GB", &config)
+                .unwrap()
+                .is_empty()
+        );
+        config
+            .rule_overrides
+            .insert("not-a-harper-rule".into(), false);
+        assert!(
+            grammar_check_with_config("They is ready.", "en-GB", &config)
+                .unwrap_err()
+                .contains("unknown grammar rule")
+        );
+    }
+
+    #[test]
+    fn grammar_provider_boundary_exposes_harper_capability_and_same_findings() {
+        let provider = HarperGrammarProvider;
+        let config = GrammarProofreadingConfig::default();
+        let text = "Élodie said, they is ready.";
+        assert_eq!(provider.capability(), grammar_capability());
+        assert_eq!(
+            provider.check(text, "en-GB", &config).unwrap(),
+            grammar_check_with_config(text, "en-GB", &config).unwrap()
+        );
+        assert_eq!(provider.capability().engine, "Harper");
+        assert!(provider.capability().offline);
+    }
+
+    #[test]
+    fn harper_comparison_covers_synthetic_british_fiction_and_nonfiction() {
+        let config = GrammarProofreadingConfig::default();
+        let samples = [
+            (
+                "fiction",
+                "Élodie crossed the harbour. They is ready, she thought. 'I ain't going nowhere,' Tom said. The dialogue is intentionally colloquial.",
+            ),
+            (
+                "nonfiction",
+                "This guide explains how the coastal garden conserves water. The example sentence 'They is ready' shows subject-verb disagreement. The centre bed uses native plants.",
+            ),
+        ];
+        for (kind, text) in samples {
+            let harper = grammar_check_with_config(text, "en-GB", &config).unwrap();
+            let mechanical = proofread(text);
+            assert!(
+                harper.iter().any(|finding| finding.category == "Agreement"),
+                "Harper should identify the deliberately seeded agreement issue in {kind}: {harper:?}"
+            );
+            assert!(
+                mechanical.is_empty(),
+                "legacy mechanical rules should not be misrepresented as grammar checks: {mechanical:?}"
+            );
+            assert!(
+                harper.iter().all(|finding| finding.category != "Spelling"),
+                "dedicated WIDE Spell Check owns spelling findings: {harper:?}"
+            );
+            if kind == "fiction" {
+                let dialogue = text.find("I ain't going nowhere").unwrap()
+                    ..text.find("I ain't going nowhere").unwrap() + "I ain't going nowhere".len();
+                assert!(
+                    harper.iter().all(|finding| {
+                        finding.byte_range.end <= dialogue.start
+                            || finding.byte_range.start >= dialogue.end
+                    }),
+                    "intentional dialect dialogue should not be flagged: {harper:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validated_weirpack_rules_join_the_same_revision_safe_finding_model() {
+        use harper_core::weirpack::{Weirpack, WeirpackManifest};
+
+        let mut manifest = WeirpackManifest::new();
+        manifest.set_author("WIDE synthetic regression");
+        manifest.set_version("1.0.0");
+        manifest.set_description("Synthetic style rule");
+        manifest.set_license("MIT");
+        let mut pack = Weirpack::new(manifest);
+        pack.add_rule(
+            "PreferUse",
+            "expr main utilize\nlet message \"Prefer use.\"\nlet description \"Prefer the plain verb.\"\nlet kind \"Style\"\nlet becomes \"use\"\ntest \"We utilize tools.\" \"We use tools.\"",
+        );
+        let bytes = pack.to_bytes().unwrap();
+        let mut config = GrammarProofreadingConfig::default();
+        config.categories.get_mut("Style").unwrap().enabled = true;
+        let findings =
+            grammar_check_with_weirpacks("We utilize tools.", "en-GB", &config, &[&bytes]).unwrap();
+        assert!(findings.iter().any(|finding| {
+            finding.category == "Style"
+                && finding.message == "Prefer use."
+                && finding
+                    .suggestions
+                    .iter()
+                    .any(|suggestion| suggestion == "use")
+                && &"We utilize tools."[finding.byte_range.clone()] == "utilize"
+        }));
+        assert!(grammar_check_with_weirpacks("text", "en-GB", &config, &[b"not a zip"]).is_err());
+    }
+
+    #[test]
+    #[ignore = "manual performance comparison; run with --ignored --nocapture"]
+    fn grammar_provider_benchmark_synthetic_fiction_and_nonfiction() {
+        use std::time::Instant;
+
+        let samples = [
+            (
+                "fiction",
+                "Élodie walked through the harbour as the rain softened. They is ready, she thought. In dialogue, Tom muttered, 'I ain't going nowhere.' The scene kept its deliberate fragments. Colour gathered on the wet stone.",
+            ),
+            (
+                "nonfiction",
+                "This field guide explains how coastal gardens conserve water. The example sentence 'They is ready' demonstrates subject-verb disagreement. The centre bed uses native plants. A second paragraph describes soil preparation, drainage, and seasonal maintenance for readers who are new to the method.",
+            ),
+        ];
+        for (kind, sample) in samples {
+            let sample_words = sample.split_whitespace().count();
+            for target_words in [500usize, 5_000, 80_000] {
+                let mut text = String::new();
+                for _ in 0..target_words.div_ceil(sample_words) {
+                    text.push_str(sample);
+                    text.push_str("\n\n");
+                }
+                let started = Instant::now();
+                let grammar = grammar_check(&text, "en-GB").unwrap();
+                let grammar_elapsed = started.elapsed();
+                let started = Instant::now();
+                let mechanical = proofread(&text);
+                let mechanical_elapsed = started.elapsed();
+                eprintln!(
+                    "sample={kind} words={} harper_ms={} harper_findings={} legacy_mechanical_ms={} legacy_findings={}",
+                    text.split_whitespace().count(),
+                    grammar_elapsed.as_millis(),
+                    grammar.len(),
+                    mechanical_elapsed.as_millis(),
+                    mechanical.len()
+                );
+            }
+        }
     }
 
     #[test]

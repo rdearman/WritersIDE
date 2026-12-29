@@ -46204,6 +46204,18 @@ impl AppState {
                         )
                     })
                     .chain(std::iter::once(String::new()))
+                    .chain(std::iter::once(
+                        "Individual Harper rules (default uses Harper's setting):".into(),
+                    ))
+                    .chain(story_analysis::harper_rule_names().into_iter().map(|name| {
+                        let state = config
+                            .grammar
+                            .rule_overrides
+                            .get(&name)
+                            .map_or("default", |enabled| if *enabled { "on" } else { "off" });
+                        format!("Rule {name}: {state}")
+                    }))
+                    .chain(std::iter::once(String::new()))
                     .chain(
                         config
                             .grammar
@@ -46232,6 +46244,9 @@ impl AppState {
                         "Usage: grammar-settings CATEGORY on|off|severity LEVEL".into(),
                     ))
                     .chain(std::iter::once(
+                        "       grammar-settings rule RULE_ID on|off".into(),
+                    ))
+                    .chain(std::iter::once(
                         "       grammar-settings background on|off".into(),
                     ))
                     .chain(std::iter::once(
@@ -46256,7 +46271,23 @@ impl AppState {
             let Some(action) = parts.next() else {
                 return Err("usage: grammar-settings CATEGORY on|off|severity LEVEL | grammar-settings exclude add|remove TERM".into());
             };
-            if category == "background" {
+            if category == "rule" {
+                let rule = action.to_owned();
+                let enabled = match parts.next() {
+                    Some("on") => true,
+                    Some("off") => false,
+                    _ => return Err("use grammar-settings rule RULE_ID on|off".into()),
+                };
+                if !story_analysis::harper_rule_names().contains(&rule) {
+                    return Err(format!("unknown Harper rule: {rule}").into());
+                }
+                config.grammar.rule_overrides.insert(rule.clone(), enabled);
+                self.app.save_proofreading_config(&config)?;
+                self.message = format!(
+                    "Harper rule {rule} {}",
+                    if enabled { "enabled" } else { "disabled" }
+                );
+            } else if category == "background" {
                 config.grammar.background_enabled = match action {
                     "on" => true,
                     "off" => false,
@@ -124628,6 +124659,10 @@ reason = "Resolve the selected Character's primary plotline"
         state
             .execute_legacy_palette_command("grammar-settings Agreement severity warning")
             .unwrap();
+        let rule = story_analysis::harper_rule_names().remove(0);
+        state
+            .execute_legacy_palette_command(&format!("grammar-settings rule {rule} off"))
+            .unwrap();
         state
             .execute_legacy_palette_command("grammar-settings exclude add Acme Corp")
             .unwrap();
@@ -124641,6 +124676,7 @@ reason = "Resolve the selected Character's primary plotline"
         let agreement = &config.grammar.categories["Agreement"];
         assert!(!agreement.enabled);
         assert_eq!(agreement.severity, "warning");
+        assert_eq!(config.grammar.rule_overrides.get(&rule), Some(&false));
         assert!(config.grammar.excluded_terms.contains("Acme Corp"));
         assert!(config.grammar.background_enabled);
         assert!(config.grammar.compile_enabled);
