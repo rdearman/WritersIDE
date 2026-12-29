@@ -5704,6 +5704,69 @@ fn production_pty_analysis_shows_required_metadata_completeness() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_custom_metadata_report_opens_structural_owner_by_identity() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Metadata Report Drilldown");
+    let mut app = WriterApp::create_project(&project, "Metadata Report Drilldown").unwrap();
+    let section = app.create_section("Part One", 0).unwrap();
+    let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Scene One", 0).unwrap();
+    let field = story_core::FieldId::new();
+    app.define_custom_field_for_owners(
+        &story_core::CustomFieldDefinition {
+            id: field,
+            name: "Narrative Function".into(),
+            field_type: story_core::FieldType::Text,
+            required: false,
+            default_value: None,
+            enum_values: Vec::new(),
+            reference_kind: None,
+        },
+        &[
+            story_core::CustomFieldOwnerKind::Section,
+            story_core::CustomFieldOwnerKind::Chapter,
+            story_core::CustomFieldOwnerKind::Scene,
+        ],
+    )
+    .unwrap();
+    for owner in [
+        story_core::CustomFieldOwner::Section(section),
+        story_core::CustomFieldOwner::Chapter(chapter),
+        story_core::CustomFieldOwner::Scene(scene),
+    ] {
+        app.set_custom_field_for_owner(
+            owner,
+            field,
+            &story_core::FieldValue::Text("Turning point".into()),
+        )
+        .unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-custom-metadata-owner")
+        .arg(chapter.to_string())
+        .output()
+        .expect("open structural metadata report in the production terminal");
+    assert!(
+        result.status.success(),
+        "custom metadata owner drill-down failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_analysis_drills_down_from_chronological_plotline_lanes() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -4264,6 +4264,17 @@ def main():
                         "Linguistic Analysis omitted the selected manuscript passage; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
+                focus_analysis_result("Selection source · Return to captured manuscript passage")
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"Returned to the captured manuscript passage", b"The river bends beneath the distant hill."),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "selected-passage Analysis did not restore its exact manuscript source span; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
                 if not request_saved_quit():
                     raise AssertionError("selected-passage Analysis workflow did not quit cleanly")
                 quit_deadline = time.monotonic() + 5.0

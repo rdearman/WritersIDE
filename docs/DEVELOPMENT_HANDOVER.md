@@ -1,5 +1,26 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B39 return from selected-passage analysis
+
+Selected-passage Linguistic Analysis now offers a keyboard-selectable return
+to the manuscript source when the selected text maps exactly to one Scene or
+prose-document buffer. The source identity, UTF-8 byte range and buffer
+revision are captured with the analysis snapshot. Returning checks the current
+revision and exact text before restoring the selection; it refuses stale or
+unmappable ranges rather than applying old coordinates. The PTY exercises the
+Analysis result, return command and visible manuscript passage. The initial
+PTY attempt exposed that the new row was not in the Selected passage report;
+the report grouping and subsection mapping were corrected before the passing
+run.
+
+Verification: unit tests
+`opening_linguistic_analysis_captures_only_selected_manuscript_text` and
+`selected_passage_return_refuses_a_changed_source_revision` passed; production
+PTY `production_pty_analysis_measures_a_selected_manuscript_passage` passed
+1/1 in 20.32 seconds. No T4, package or human acceptance is claimed. B39
+remains partial for other approved measures and independent reference
+comparisons.
+
 ## Current increment — B12 custom metadata report drill-down
 
 The Custom Metadata Analysis report already covered Book, Section, Chapter and

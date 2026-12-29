@@ -1048,6 +1048,15 @@ pub(super) struct AnalyticsSelectionSnapshot {
     pub(super) source_label: String,
     pub(super) language: String,
     pub(super) text: String,
+    pub(super) source_span: Option<AnalyticsSelectionSourceSpan>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct AnalyticsSelectionSourceSpan {
+    pub(super) source_key: String,
+    pub(super) start_byte: usize,
+    pub(super) end_byte: usize,
+    pub(super) buffer_revision: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

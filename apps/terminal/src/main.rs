@@ -58,8 +58,9 @@ mod project_persistence_tests;
 mod session_recovery;
 
 use pane_registry::{
-    AnalyticsSelectionSnapshot, DocumentBuffer, DocumentBuffers, OutlinerColumn, PaneOwnership,
-    PaneState, PaneStates, ProofreadingHighlight, ScenePresentationSort,
+    AnalyticsSelectionSnapshot, AnalyticsSelectionSourceSpan, DocumentBuffer, DocumentBuffers,
+    OutlinerColumn, PaneOwnership, PaneState, PaneStates, ProofreadingHighlight,
+    ScenePresentationSort,
 };
 
 type SceneRow = (SceneId, String, SceneStatus, u32);
@@ -50471,6 +50472,48 @@ impl AppState {
             return None;
         }
         let current_key = self.pane_buffer_identity(pane.pane_id)?.to_owned();
+        let source_span = if let Some(context) = pane.continuous_edit.as_ref() {
+            context.selection_anchor.as_ref().and_then(|anchor| {
+                if anchor.source_key != current_key {
+                    return None;
+                }
+                let buffer = self.editor.get_buffer(&current_key)?;
+                let cursor_byte =
+                    editor_position_byte(buffer.lines(), pane.cursor.0, pane.cursor.1);
+                let (start_byte, end_byte) = if anchor.byte_offset <= cursor_byte {
+                    (anchor.byte_offset, cursor_byte)
+                } else {
+                    (cursor_byte, anchor.byte_offset)
+                };
+                (buffer
+                    .lines()
+                    .join("\n")
+                    .get(start_byte..end_byte)
+                    .is_some_and(|selected| selected.trim() == text))
+                .then(|| AnalyticsSelectionSourceSpan {
+                    source_key: current_key.clone(),
+                    start_byte,
+                    end_byte,
+                    buffer_revision: buffer.revision,
+                })
+            })
+        } else {
+            self.selection_bounds().and_then(|(start, end)| {
+                let buffer = self.editor.get_buffer(&current_key)?;
+                let source = buffer.lines().join("\n");
+                let start_byte = editor_position_byte(buffer.lines(), start.0, start.1);
+                let end_byte = editor_position_byte(buffer.lines(), end.0, end.1);
+                source
+                    .get(start_byte..end_byte)
+                    .filter(|selected| selected.trim() == text)
+                    .map(|_| AnalyticsSelectionSourceSpan {
+                        source_key: current_key.clone(),
+                        start_byte,
+                        end_byte,
+                        buffer_revision: buffer.revision,
+                    })
+            })
+        };
         let source_keys = if let Some(context) = pane.continuous_edit.as_ref() {
             let anchor = context.selection_anchor.as_ref()?;
             let start = context
@@ -50526,7 +50569,61 @@ impl AppState {
             source_label,
             language,
             text,
+            source_span,
         })
+    }
+    fn return_to_analytics_selection_source(&mut self) -> Result<bool, Box<dyn std::error::Error>> {
+        let snapshot = self
+            .focused_registered_pane()
+            .and_then(|pane| pane.analytics_selection_snapshot.clone());
+        let Some(snapshot) = snapshot else {
+            self.message = "The selected-passage snapshot is no longer available".into();
+            return Ok(false);
+        };
+        let Some(span) = snapshot.source_span else {
+            self.message =
+                "This selection spans multiple sources or cannot be mapped safely".into();
+            return Ok(false);
+        };
+        let Some(buffer) = self.editor.get_buffer(&span.source_key) else {
+            self.message = "The selected-passage source buffer is no longer loaded".into();
+            return Ok(false);
+        };
+        if buffer.revision != span.buffer_revision {
+            self.message = "The manuscript changed after this analysis snapshot · source selection not restored".into();
+            return Ok(false);
+        }
+        let source = buffer.lines().join("\n");
+        if !source
+            .get(span.start_byte..span.end_byte)
+            .is_some_and(|selected| selected.trim() == snapshot.text)
+        {
+            self.message = "The captured manuscript span no longer matches its source · selection not restored".into();
+            return Ok(false);
+        }
+        let start = editor_position_from_byte(&source, span.start_byte)
+            .ok_or("captured selection start is not a valid editor position")?;
+        let end = editor_position_from_byte(&source, span.end_byte)
+            .ok_or("captured selection end is not a valid editor position")?;
+        if let Some(raw_id) = span.source_key.strip_prefix("scene:") {
+            self.open_scene(SceneId(uuid::Uuid::parse_str(raw_id)?))?;
+        } else if let Some(raw_id) = span.source_key.strip_prefix("content-unit:") {
+            self.open_content_unit(story_core::ContentUnitId(uuid::Uuid::parse_str(raw_id)?))?;
+        } else {
+            self.message = "The captured source is not a manuscript document".into();
+            return Ok(false);
+        }
+        self.editor_selection = Some(start);
+        self.cursor = end;
+        let pane_id = self.pane_states.focused_id();
+        if let Some(pane) = self.pane_states.get_mut(pane_id) {
+            pane.editor_selection = Some(start);
+            pane.cursor = end;
+            pane.selection_anchor = None;
+        }
+        self.ensure_editor_cursor_visible_for_buffer(&span.source_key);
+        self.message = "Returned to the captured manuscript passage".into();
+        Ok(true)
     }
     fn cut_selected_text(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(text) = self.selected_text() else {
@@ -68425,6 +68522,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             || row_start.starts_with("Selection readability")
             || row_start.starts_with("Selection detail")
             || row_start.starts_with("Selection scope")
+            || row_start.starts_with("Selection source")
             || row_start.starts_with("Document readability")
             || row_start.starts_with("Document detail")
             || row_start.starts_with("Document source")
@@ -68710,7 +68808,8 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             "Linguistic Analysis"
                 if trimmed.starts_with("Selection readability")
                     || trimmed.starts_with("Selection detail")
-                    || trimmed.starts_with("Selection scope") =>
+                    || trimmed.starts_with("Selection scope")
+                    || trimmed.starts_with("Selection source") =>
             {
                 "Selected passage"
             }
@@ -72677,6 +72776,12 @@ fn analytics_selection_readability_rows(snapshot: &AnalyticsSelectionSnapshot) -
         "Selection scope · captured manuscript text from {} when Linguistic Analysis was opened",
         snapshot.source_label
     ));
+    rows.push(if snapshot.source_span.is_some() {
+        "Selection source · Return to captured manuscript passage".into()
+    } else {
+        "Selection source · direct return unavailable for this multi-document or rendered span"
+            .into()
+    });
     rows
 }
 
@@ -84683,51 +84788,57 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.message = "No analysis result is selected".into();
                 return Ok(false);
             };
-            match analytics_result_custom_metadata_owner(&row) {
-                Ok(Some(owner)) => match open_analytics_custom_metadata_owner(s, owner) {
-                    Ok(message) => s.message = message,
+            if row.trim_start() == "Selection source · Return to captured manuscript passage" {
+                if let Err(error) = s.return_to_analytics_selection_source() {
+                    s.message = error.to_string();
+                }
+            } else {
+                match analytics_result_custom_metadata_owner(&row) {
+                    Ok(Some(owner)) => match open_analytics_custom_metadata_owner(s, owner) {
+                        Ok(message) => s.message = message,
+                        Err(error) => s.message = error.to_string(),
+                    },
                     Err(error) => s.message = error.to_string(),
-                },
-                Err(error) => s.message = error.to_string(),
-                Ok(None) => match analytics_result_scene_id(&s.app, &row) {
-                    Ok(Some(scene)) => {
-                        let title = s.app.get_scene(scene)?.scene.title;
-                        s.open_scene(scene)?;
-                        s.message = format!("Opened {title} from its Analysis result");
-                    }
-                    Ok(None) => match analytics_result_content_unit_id(&s.app, &row) {
-                        Ok(Some(unit)) => {
-                            let title = s.app.get_content_unit(unit)?.title;
-                            s.open_content_unit(unit)?;
+                    Ok(None) => match analytics_result_scene_id(&s.app, &row) {
+                        Ok(Some(scene)) => {
+                            let title = s.app.get_scene(scene)?.scene.title;
+                            s.open_scene(scene)?;
                             s.message = format!("Opened {title} from its Analysis result");
                         }
-                        Ok(None) => match analytics_result_event_id(&s.app, &row) {
-                            Ok(Some(event)) => {
-                                let events = s.app.list_events()?;
-                                let Some(event_index) =
-                                    events.iter().position(|item| item.id == event)
-                                else {
-                                    s.message = "Continuity event no longer exists".into();
-                                    return Ok(false);
-                                };
-                                let title = events[event_index].title.clone();
-                                s.selected = s.app.list_characters()?.len()
-                                    + s.app.list_locations()?.len()
-                                    + s.app.list_plotlines()?.len()
-                                    + event_index;
-                                s.switch(Workspace::StoryBible);
-                                s.message =
-                                    format!("Opened event {title} from its continuity result");
+                        Ok(None) => match analytics_result_content_unit_id(&s.app, &row) {
+                            Ok(Some(unit)) => {
+                                let title = s.app.get_content_unit(unit)?.title;
+                                s.open_content_unit(unit)?;
+                                s.message = format!("Opened {title} from its Analysis result");
                             }
-                            Ok(None) => {
-                                s.message = "This summary has no direct manuscript target · select a contributing document row".into();
-                            }
+                            Ok(None) => match analytics_result_event_id(&s.app, &row) {
+                                Ok(Some(event)) => {
+                                    let events = s.app.list_events()?;
+                                    let Some(event_index) =
+                                        events.iter().position(|item| item.id == event)
+                                    else {
+                                        s.message = "Continuity event no longer exists".into();
+                                        return Ok(false);
+                                    };
+                                    let title = events[event_index].title.clone();
+                                    s.selected = s.app.list_characters()?.len()
+                                        + s.app.list_locations()?.len()
+                                        + s.app.list_plotlines()?.len()
+                                        + event_index;
+                                    s.switch(Workspace::StoryBible);
+                                    s.message =
+                                        format!("Opened event {title} from its continuity result");
+                                }
+                                Ok(None) => {
+                                    s.message = "This summary has no direct manuscript target · select a contributing document row".into();
+                                }
+                                Err(error) => s.message = error.to_string(),
+                            },
                             Err(error) => s.message = error.to_string(),
                         },
                         Err(error) => s.message = error.to_string(),
                     },
-                    Err(error) => s.message = error.to_string(),
-                },
+                }
             }
         }
         KeyCode::Left if s.workspace == Workspace::Cards && k.modifiers.is_empty() => {
@@ -109513,6 +109624,7 @@ reason = "Read the selected passage to count its words"
                 source_label: "INACTIVE-PANE-SNAPSHOT".into(),
                 language: "en-GB".into(),
                 text: "A unique passage belongs only to this Analytics pane.".into(),
+                source_span: None,
             });
         }
         let analytics_pane_state = state.pane_states.get(analytics_pane).unwrap();
@@ -122696,6 +122808,7 @@ reason = "Resolve the selected Character's primary plotline"
             source_label: "Scene · Opening".into(),
             language: "en-GB".into(),
             text: "The river bends beneath the hill. Mara walks toward the station.".into(),
+            source_span: None,
         };
         let rows = analytics_selection_readability_rows(&snapshot);
         assert!(
@@ -122710,6 +122823,7 @@ reason = "Resolve the selected Character's primary plotline"
         assert!(rows.iter().any(|row| {
             row.starts_with("Selection scope · captured manuscript text from Scene · Opening")
         }));
+        assert!(rows.contains(&"Selection source · Return to captured manuscript passage".into()));
         let sections = analytics_sections(&rows);
         let linguistic = sections
             .iter()
@@ -122743,6 +122857,20 @@ reason = "Resolve the selected Character's primary plotline"
         assert_eq!(snapshot.source_label, "Scene · Opening");
         assert_eq!(snapshot.language, "en-GB");
         assert_eq!(snapshot.text, "The r");
+        let source_span = snapshot.source_span.as_ref().unwrap();
+        assert_eq!(source_span.source_key, format!("scene:{scene}"));
+        assert_eq!((source_span.start_byte, source_span.end_byte), (0, 5));
+        assert_eq!(
+            source_span.buffer_revision,
+            state
+                .editor
+                .get_buffer(&source_span.source_key)
+                .unwrap()
+                .revision
+        );
+        assert!(state.return_to_analytics_selection_source().unwrap());
+        assert_eq!(state.workspace, Workspace::Editor);
+        assert_eq!(state.selected_text().as_deref(), Some("The r"));
         state.switch(Workspace::Outline);
         assert!(
             state
@@ -122751,6 +122879,36 @@ reason = "Resolve the selected Character's primary plotline"
                 .analytics_selection_snapshot
                 .is_none()
         );
+    }
+
+    #[test]
+    fn selected_passage_return_refuses_a_changed_source_revision() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "The river bends beneath the hill.")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor_selection = Some((0, 0));
+        state.cursor = (0, 5);
+        state.switch(Workspace::Analytics);
+
+        let key = format!("scene:{scene}");
+        state
+            .editor
+            .get_buffer_mut(&key)
+            .unwrap()
+            .replace_lines(vec!["A revised source.".into()]);
+        assert!(!state.return_to_analytics_selection_source().unwrap());
+        assert!(
+            state
+                .message
+                .contains("manuscript changed after this analysis")
+        );
+        assert_eq!(state.workspace, Workspace::Analytics);
     }
 
     #[test]
