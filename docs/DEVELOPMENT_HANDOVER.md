@@ -1,5 +1,32 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Alpha UAT 215 — exact package and qualification status — 29 December 2026
+
+Package `test-builds/alpha-uat-215-c7e4be3` was built from pushed commit
+`c7e4be3358005f6ec91355acbd1fe5a2f5d912ac`. The managed `current-test`
+launcher points to it. The bundle checksum, sample-project integrity,
+production launch/clean-exit journeys, diagnostic PTY, pane regression and
+relocation checks passed. The focused three-pane Characters/Scene Metadata
+journey also passed 1/1 (48.40 s), including saved data and session reopening.
+
+This is an exploratory package, not a regression-qualified release. Its
+39-workflow critical gate failed early (exit 101) in the backup/close tests.
+The child terminal process was in Linux uninterruptible `D` state with
+`wchan=jbd2_log_wait_commit`; separate runs stalled in this same kernel journal
+wait. The gate did not complete and this is not recorded as a full T4 result.
+The package manifest and `CRITICAL-REGRESSION-LOG.txt` retain the exact
+failure. Do not infer that the application-side backup/exit risk is cleared
+from this environment evidence. No repeat full gate is warranted until the
+filesystem wait is understood or a clean environment is available.
+
+Focused evidence on this checkpoint: Python SDK suite 13/13; Plugin Host
+Character-update target binding 1/1; Plugin Host metadata owner/value bounds
+1/1; Character metadata editor unit test 1/1; the three-pane production PTY
+1/1. Full T4 was not run. Human acceptance remains pending. The latest
+character-pane rendering change omits unset shared metadata values and keeps
+the separately displayed Gender row; it does not remove any metadata from the
+editor or project.
+
 ## B67 Python SDK mutation helpers — 29 December 2026
 
 The versioned Python SDK now exposes `update_character(...)`,

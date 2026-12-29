@@ -75,6 +75,17 @@ acceptance or T4 qualification is claimed.
 | 6 | B60 optional AI through B67, reusing `story-ollama` provider configuration and credential brokering; no direct plugin credential access or competing project mutation route. | **Partially implemented.** API v1 `ai.generate/local_provider` is a separately granted typed proposal. WIDE enforces model/instruction/source bounds, previews the local-only destination and source, asks before sending, calls the existing localhost-only `story-ollama` client on a worker thread, and displays a read-only result. The author can persist a WIDE-level default model in Tools → Plugin Manager (`A local AI model`); it overrides a plugin's model suggestion and stores no endpoint or credential. Plugins cannot provide endpoints, obtain credentials or modify the project through this capability. Escape dismisses the result but does not cancel the in-flight HTTP request; only one request can be outstanding. Remaining: reuse of the existing provisional-claim review workflow and production PTY coverage of confirmed generation and provider failure. |
 | 7 | External compatibility and author acceptance: API version policy, SDK examples, standalone plugin contract checks, and representative real author workflows. | **Partial.** API v1 docs, Python SDK, a read-only selection example, a service-bound replacement proposal, and a typed-parameter Character dossier example are validated through `PluginHost::invoke`. The Character example is installed in a temporary plugin root, receives a reviewed `character.create/current_project` grant, and returns a project-revision-bound proposal with its fields checked. The SDK batch helper and host enforce homogeneous cast proposals at one captured project revision; a production PTY previews a synthetic two-Character import, accepts it, checks full-group Undo/Redo and save/reopen persistence. A synthetic executable-runtime test and production terminal menu invocation prove non-Python external programs use the same versioned JSON request/response contract. Human acceptance remains open; author-owned plugin trees must stay untouched. |
 
+**Python SDK checkpoint — 29 December 2026:** `update_character(...)`,
+`set_custom_metadata(...)` and `create_outline_batch(...)` now build typed,
+revision-bound proposals for the corresponding existing host capabilities.
+These helpers do not apply changes or authorize access. SDK contract tests pass
+13/13; focused host target-binding and metadata-owner/value tests pass 1/1
+each. The host remains authoritative for permissions, target and type
+validation, preview, mutation services and Undo/Redo. This extends the API
+surface but does not close the remaining B67 mutation and compatibility work.
+
+**Alpha UAT 215 checkpoint:** exact pushed source `c7e4be3358005f6ec91355acbd1fe5a2f5d912ac`; package manifest and the incomplete critical-gate log are in the immutable bundle. The critical gate stopped early in backup/close PTY cases while terminal processes waited in Linux journal I/O (`D`, `jbd2_log_wait_commit`). This is an environment-dependent observed failure with residual P0 risk, not a passed gate. Package smoke and focused plugin/character tests passed; human acceptance is pending.
+
 **Additional scoped-read checkpoint:** `character.relationship.read/current_project`
 is now a separate grant from `character.read`. It returns only persisted,
 sparse directional relationship records, carries no manuscript buffer identity,
