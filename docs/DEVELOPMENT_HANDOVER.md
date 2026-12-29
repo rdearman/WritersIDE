@@ -12605,6 +12605,8 @@ critical-gate status is recorded above.
 
 ## B60/B67 broker example increment — 29 December 2026
 
+Latest pushed implementation and verification revision: `6f369326`.
+
 Added the runnable synthetic example `plugins/examples/local-ai-selection-summary/`.
 It requests selected text only under `selection.read`, then returns one API v1
 `ai_generate` proposal under a separately granted `ai.generate` permission.
@@ -12624,5 +12626,9 @@ also passes 1/1 (7.01 s): WIDE installs this synthetic example, selects
 manuscript text, shows its exact-source preview, cancels before provider contact
 and reopens unchanged manuscript text. No live model call, provider
 success/failure, full T4 or human acceptance is claimed. B67 remains partial.
+The first PTY attempt selected by the command suffix although WIDE renders the
+combined plugin/command row; the harness was corrected to select the visible
+plugin name and the unchanged workflow then passed. This was a harness selector
+correction, not a product defect.
 Author-owned plugin and Ranperen files were not staged or changed by this
 increment.
