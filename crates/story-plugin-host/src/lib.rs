@@ -1381,39 +1381,69 @@ pub fn validate_response(
         }
     }
     if response.proposals.len() > 1 {
-        const MAX_OUTLINE_BATCH: usize = 100;
-        let Some(PluginProposal::CreateOutlineItem {
-            project_id,
-            expected_project_revision,
-            parent_id,
-            kind,
-            ..
-        }) = response.proposals.first()
-        else {
-            return Err(PluginError::Protocol(
-                "multi-item responses must be one homogeneous outline creation batch".into(),
-            ));
-        };
-        if response.proposals.len() > MAX_OUTLINE_BATCH
-            || !response.proposals.iter().all(|proposal| {
-                matches!(
-                    proposal,
-                    PluginProposal::CreateOutlineItem {
-                        project_id: proposal_project_id,
-                        expected_project_revision: proposal_revision,
-                        parent_id: proposal_parent_id,
-                        kind: proposal_kind,
-                        ..
-                    } if proposal_project_id == project_id
-                        && proposal_revision == expected_project_revision
-                        && proposal_parent_id == parent_id
-                        && proposal_kind == kind
-                )
-            })
-        {
-            return Err(PluginError::Protocol(
-                "outline batches must contain at most 100 items with the same project revision, parent and kind".into(),
-            ));
+        match response.proposals.first() {
+            Some(PluginProposal::CreateOutlineItem {
+                project_id,
+                expected_project_revision,
+                parent_id,
+                kind,
+                ..
+            }) => {
+                if response.proposals.len() > 100
+                    || !response.proposals.iter().all(|proposal| {
+                        matches!(
+                            proposal,
+                            PluginProposal::CreateOutlineItem {
+                                project_id: proposal_project_id,
+                                expected_project_revision: proposal_revision,
+                                parent_id: proposal_parent_id,
+                                kind: proposal_kind,
+                                ..
+                            } if proposal_project_id == project_id
+                                && proposal_revision == expected_project_revision
+                                && proposal_parent_id == parent_id
+                                && proposal_kind == kind
+                        )
+                    })
+                {
+                    return Err(PluginError::Protocol(
+                        "outline batches must contain at most 100 items with the same project revision, parent and kind".into(),
+                    ));
+                }
+            }
+            Some(PluginProposal::CreateCharacter {
+                project_id,
+                expected_project_revision,
+                ..
+            }) => {
+                let mut names = BTreeSet::new();
+                if response.proposals.len() > 100
+                    || !response.proposals.iter().all(|proposal| {
+                        if let PluginProposal::CreateCharacter {
+                            project_id: proposal_project_id,
+                            expected_project_revision: proposal_revision,
+                            name,
+                            ..
+                        } = proposal
+                        {
+                            project_id == proposal_project_id
+                                && expected_project_revision == proposal_revision
+                                && names.insert(name.trim().to_lowercase())
+                        } else {
+                            false
+                        }
+                    })
+                {
+                    return Err(PluginError::Protocol(
+                        "Character batches must contain at most 100 unique names at one captured project revision".into(),
+                    ));
+                }
+            }
+            _ => {
+                return Err(PluginError::Protocol(
+                    "multi-item responses must be a homogeneous Character or outline creation batch".into(),
+                ));
+            }
         }
     }
     Ok(response)
@@ -3197,6 +3227,96 @@ reason = "Insert author-approved generated text"
                         })
                         .collect(),
                 ),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn character_creation_batches_share_one_revision_and_reject_duplicates() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
+        let permission = PermissionRequest {
+            capability: "character.create".into(),
+            scope: "current_project".into(),
+            reason: "Import a generated cast through WIDE's validated transaction".into(),
+        };
+        plugin.manifest.permissions.push(permission.clone());
+        plugin.manifest.commands[0].contexts = vec!["characters".into()];
+        plugin.manifest.commands[0].requires = vec!["character.create".into()];
+        let mut settings = trusted_settings(&plugin);
+        settings.grants.insert(permission);
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state
+            .plugins
+            .insert(plugin.manifest.plugin.id.clone(), settings);
+        let command = &plugin.manifest.commands[0];
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "character-cast-import".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("revision-1".into()),
+                ..ScopedContext::default()
+            },
+        };
+        let proposal = |name: &str, revision: &str| PluginProposal::CreateCharacter {
+            project_id: "project-a".into(),
+            expected_project_revision: revision.into(),
+            name: name.into(),
+            fields: BTreeMap::from([("role".into(), serde_json::json!("supporting"))]),
+        };
+        let response = |proposals| PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals,
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "characters",
+                &invocation,
+                response(vec![
+                    proposal("Mara Venn", "revision-1"),
+                    proposal("Ivo Sorn", "revision-1"),
+                ]),
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "characters",
+                &invocation,
+                response(vec![
+                    proposal("Mara Venn", "revision-1"),
+                    proposal("Mara Venn", "revision-1"),
+                ]),
+            )
+            .is_err()
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "characters",
+                &invocation,
+                response(vec![
+                    proposal("Mara Venn", "revision-1"),
+                    proposal("Ivo Sorn", "revision-2"),
+                ]),
             )
             .is_err()
         );

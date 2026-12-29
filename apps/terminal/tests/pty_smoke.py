@@ -1477,7 +1477,7 @@ def main():
 
     menu_categories = (
         "File", "Edit", "Insert", "Format", "Navigate", "View", "Buffer",
-        "Review", "Analysis", "Publish", "Tools", "Help", "Outline", "Research", "Plugins",
+        "Review", "Analysis", "Publish", "Tools", "Help", "Outline", "Characters", "Research", "Plugins",
     )
 
     def current_menu_category():
@@ -2292,6 +2292,50 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             open_global_menu_category("Plugins")
+            select_visible_menu_item("Import Cast")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Character", b"Create 2 Characters", b"Petra Vale", b"Jalen Orr"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the complete external cast was not previewed before application; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Created 2 Characters through example.insert",), timeout=5.0
+            ):
+                raise AssertionError("the approved Character batch was not created as one operation")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Undid plugin Character creation",), timeout=5.0
+            ):
+                raise AssertionError("the complete plugin cast was not undoable as one operation")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Read Cast")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"CAST:Mara Venn,Nadia Vale,Orin Hale:BUFFER:none",), timeout=5.0
+            ):
+                raise AssertionError("batch Undo left one or more imported Characters behind")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Redid plugin Character creation",), timeout=5.0
+            ):
+                raise AssertionError("the complete plugin cast was not redoable as one operation")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Read Cast")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Nadia Vale", b"Petra Vale", b"Jalen Orr"), timeout=5.0
+            ):
+                raise AssertionError("batch Redo did not restore the complete imported cast")
+            open_global_menu_category("Plugins")
             select_visible_menu_item("Associate Character")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
@@ -2365,8 +2409,21 @@ def main():
             read_for(0.15)
             os.write(master, b"\x1b")
             read_for(0.15)
+            open_global_menu_category("Characters")
+            select_visible_menu_item("Find Characters")
+            os.write(master, b"\r")
+            if not wait_for_normalized_fragments(
+                (b"Find Characters", b"name or alias"), timeout=3.0
+            ):
+                raise AssertionError("the Characters menu did not open the cast search field")
+            os.write(master, b"Mara Venn\r")
             if not wait_for_screen_fragments((b"Mara Venn",), timeout=3.0):
-                raise AssertionError("the selected Character profile did not render before plugin update")
+                raise AssertionError("cast search did not select Mara before plugin update")
+            os.write(master, b"\x1b[B")
+            if not wait_for_screen_fragments(
+                (b"Selected character", b"Mara Venn", b"Full name"), timeout=3.0
+            ):
+                raise AssertionError("keyboard navigation did not focus Mara's profile after cast search")
             update_start = len(output)
             os.write(master, b"\x10Update Character")
             if not wait_for_screen_fragments(

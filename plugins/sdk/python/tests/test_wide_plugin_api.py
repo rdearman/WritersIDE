@@ -11,6 +11,7 @@ from wide_plugin_api import (
     ProtocolError,
     ai_generate,
     create_character,
+    create_character_batch,
     create_outline_item,
     insert_text,
     parse_request,
@@ -110,6 +111,31 @@ class PluginApiTests(unittest.TestCase):
         )
         wire = json.loads(json.dumps(response(proposals=[chapter])))
         self.assertEqual(wire["proposals"][0]["type"], "create_outline_item")
+
+    def test_character_batch_helper_keeps_one_captured_project_revision(self):
+        proposals = create_character_batch(
+            project_id="project-a",
+            expected_project_revision="project-r3",
+            characters=[
+                {"name": "Mara Venn", "fields": {"role": "major"}},
+                {"name": "Ivo Sorn", "fields": {"role": "supporting"}},
+            ],
+        )
+        self.assertEqual([proposal["name"] for proposal in proposals], ["Mara Venn", "Ivo Sorn"])
+        self.assertTrue(all(proposal["project_id"] == "project-a" for proposal in proposals))
+        self.assertTrue(all(proposal["expected_project_revision"] == "project-r3" for proposal in proposals))
+        with self.assertRaises(ValueError):
+            create_character_batch(
+                project_id="project-a",
+                expected_project_revision="project-r3",
+                characters=[],
+            )
+        with self.assertRaises(ValueError):
+            create_character_batch(
+                project_id="project-a",
+                expected_project_revision="project-r3",
+                characters=[{"name": "Mara"}, "not a Character"],
+            )
 
     def test_project_mutation_helpers_reject_invalid_targets_and_ranges(self):
         with self.assertRaises(ValueError):

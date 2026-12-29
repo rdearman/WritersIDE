@@ -70,9 +70,14 @@ struct SceneMergeUndoState {
 
 #[derive(Clone)]
 struct PluginCharacterCreationUndo {
+    characters: Vec<PluginCharacterCreationEntry>,
+    applied: bool,
+}
+
+#[derive(Clone)]
+struct PluginCharacterCreationEntry {
     character: Character,
     custom_metadata: Vec<(CustomFieldDefinition, Option<FieldValue>)>,
-    applied: bool,
 }
 
 #[derive(Clone)]
@@ -7171,29 +7176,57 @@ impl WriterApp {
     /// External integrations must use this service instead of accessing the
     /// project database directly.
     pub fn create_character_record(&mut self, character: &Character) -> Result<CharacterId> {
-        let mut canonical = character.clone();
-        canonical.full_name = canonical.full_name.trim().to_owned();
-        canonical.preferred_name = canonical.preferred_name.trim().to_owned();
-        canonical.aliases = canonical
-            .aliases
-            .iter()
-            .map(|alias| alias.trim().to_owned())
-            .collect();
-        canonical.aliases.sort_by_key(|alias| alias.to_lowercase());
-        self.store.add_character_record(&canonical)?;
+        self.create_character_records_from_plugin(std::slice::from_ref(character))?
+            .into_iter()
+            .next()
+            .ok_or_else(|| {
+                StorageError::Invalid("Character creation returned no identity".into()).into()
+            })
+    }
+
+    /// Create a bounded group of proposed Character dossiers as one storage
+    /// transaction and one guarded Undo/Redo operation.
+    pub fn create_character_records_from_plugin(
+        &mut self,
+        characters: &[Character],
+    ) -> Result<Vec<CharacterId>> {
+        let mut canonical = Vec::with_capacity(characters.len());
+        for character in characters {
+            let mut value = character.clone();
+            value.full_name = value.full_name.trim().to_owned();
+            value.preferred_name = value.preferred_name.trim().to_owned();
+            value.aliases = value
+                .aliases
+                .iter()
+                .map(|alias| alias.trim().to_owned())
+                .collect();
+            value.aliases.sort_by_key(|alias| alias.to_lowercase());
+            canonical.push(value);
+        }
+        self.store.add_character_records(&canonical)?;
         self.last_plugin_character_association = None;
         self.last_plugin_character_relationship = None;
         self.last_plugin_character_update = None;
         self.last_plugin_custom_metadata = None;
-        let custom_metadata = self
-            .store
-            .custom_field_values_for_owner(CustomFieldOwner::Character(canonical.id))?;
+        let mut created = Vec::with_capacity(canonical.len());
+        for character in canonical {
+            let custom_metadata = self
+                .store
+                .custom_field_values_for_owner(CustomFieldOwner::Character(character.id))?;
+            created.push(PluginCharacterCreationEntry {
+                character,
+                custom_metadata,
+            });
+        }
+        let ids = created
+            .iter()
+            .map(|entry| entry.character.id)
+            .collect::<Vec<_>>();
         self.last_plugin_character_creation = Some(PluginCharacterCreationUndo {
-            character: canonical.clone(),
-            custom_metadata,
+            characters: created,
             applied: true,
         });
-        Ok(canonical.id)
+        Ok(ids)
     }
     pub fn can_undo_plugin_character_creation(&self) -> bool {
         self.last_plugin_character_creation
@@ -7212,25 +7245,26 @@ impl WriterApp {
         if !undo.applied {
             return Ok(None);
         }
-        let current_metadata = self
-            .store
-            .custom_field_values_for_owner(CustomFieldOwner::Character(undo.character.id))?;
-        if current_metadata != undo.custom_metadata {
-            return Err(StorageError::Conflict(
-                "Character custom metadata changed after creation; undo was refused to preserve those edits".into(),
-            ).into());
-        }
-        let expected_custom_metadata = undo
-            .custom_metadata
+        let expected = undo
+            .characters
             .iter()
-            .map(|(definition, value)| (definition.id, value.clone()))
-            .collect();
+            .map(|entry| {
+                (
+                    entry.character.clone(),
+                    entry
+                        .custom_metadata
+                        .iter()
+                        .map(|(definition, value)| (definition.id, value.clone()))
+                        .collect(),
+                )
+            })
+            .collect::<Vec<_>>();
         self.store
-            .delete_character_if_unchanged(&undo.character, &expected_custom_metadata)?;
+            .delete_character_records_if_unchanged(&expected)?;
         if let Some(current) = self.last_plugin_character_creation.as_mut() {
             current.applied = false;
         }
-        Ok(Some(undo.character.id))
+        Ok(undo.characters.first().map(|entry| entry.character.id))
     }
     pub fn redo_plugin_character_creation(&mut self) -> Result<Option<CharacterId>> {
         let Some(undo) = self.last_plugin_character_creation.clone() else {
@@ -7243,20 +7277,32 @@ impl WriterApp {
             .store
             .custom_field_definitions_for_owner(CustomFieldOwnerKind::Character)?;
         let expected_definitions = undo
-            .custom_metadata
-            .iter()
-            .map(|(definition, _)| definition.clone())
-            .collect::<Vec<_>>();
+            .characters
+            .first()
+            .map(|entry| {
+                entry
+                    .custom_metadata
+                    .iter()
+                    .map(|(definition, _)| definition.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
         if current_definitions != expected_definitions {
             return Err(StorageError::Conflict(
                 "Character metadata definitions changed while the creation was undone; redo was refused".into(),
             ).into());
         }
-        self.store.add_character_record(&undo.character)?;
+        self.store.add_character_records(
+            &undo
+                .characters
+                .iter()
+                .map(|entry| entry.character.clone())
+                .collect::<Vec<_>>(),
+        )?;
         if let Some(current) = self.last_plugin_character_creation.as_mut() {
             current.applied = true;
         }
-        Ok(Some(undo.character.id))
+        Ok(undo.characters.first().map(|entry| entry.character.id))
     }
     /// Add a Character to one active Scene through the normal project service.
     /// The inverse is guarded by the full participant set so Undo cannot
@@ -17860,6 +17906,65 @@ unexpected_prose = "must not be silently discarded"
         drop(app);
         let app = WriterApp::open_project(dir.path().join("Novel")).unwrap();
         assert_eq!(app.get_character(id).unwrap(), character);
+    }
+
+    #[test]
+    fn plugin_character_batch_is_atomic_and_has_one_guarded_undo_redo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let character = |name: &str| Character {
+            id: CharacterId::new(),
+            full_name: name.into(),
+            preferred_name: name.into(),
+            aliases: Vec::new(),
+            description: String::new(),
+            background: String::new(),
+            goals: String::new(),
+            motivations: String::new(),
+            secrets: String::new(),
+            internal_conflict: String::new(),
+            external_conflict: String::new(),
+            status: "active".into(),
+            role: "supporting".into(),
+            public_mask: String::new(),
+            vulnerability: String::new(),
+            moral_boundary: String::new(),
+            notes: String::new(),
+            primary_plotline_id: None,
+        };
+        let first = character("Mara Venn");
+        let second = character("Ivo Sorn");
+
+        let invalid = Character {
+            id: first.id,
+            full_name: "Duplicate identity".into(),
+            ..character("Duplicate identity")
+        };
+        assert!(
+            app.create_character_records_from_plugin(&[first.clone(), invalid])
+                .is_err()
+        );
+        assert!(app.list_characters().unwrap().is_empty());
+        assert!(!app.can_undo_plugin_character_creation());
+
+        let ids = app
+            .create_character_records_from_plugin(&[first.clone(), second.clone()])
+            .unwrap();
+        assert_eq!(ids, vec![first.id, second.id]);
+        assert_eq!(app.list_characters().unwrap().len(), 2);
+        assert_eq!(
+            app.undo_plugin_character_creation().unwrap(),
+            Some(first.id)
+        );
+        assert!(app.get_character(first.id).is_err());
+        assert!(app.get_character(second.id).is_err());
+        assert!(app.can_redo_plugin_character_creation());
+        assert_eq!(
+            app.redo_plugin_character_creation().unwrap(),
+            Some(first.id)
+        );
+        assert_eq!(app.get_character(first.id).unwrap(), first);
+        assert_eq!(app.get_character(second.id).unwrap(), second);
     }
 
     #[test]

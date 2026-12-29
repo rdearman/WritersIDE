@@ -305,6 +305,11 @@ label = "Create Character"
 requires = ["character.create"]
 
 [[commands]]
+id = "import-cast"
+label = "Import Cast"
+requires = ["character.create"]
+
+[[commands]]
 id = "update-character"
 label = "Update Character"
 contexts = ["characters"]
@@ -372,7 +377,7 @@ reason = "Read structural outline metadata without manuscript prose"
 [[permissions]]
 capability = "character.create"
 scope = "current_project"
-reason = "Propose a new Character through WIDE's validated create workflow"
+reason = "Import a generated cast through WIDE's validated transaction"
 
 [[permissions]]
 capability = "character.update"
@@ -413,7 +418,7 @@ reason = "Replace only the selected text after author review"
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        r#"from wide_plugin_api import serve
+        r#"from wide_plugin_api import create_character_batch, serve
 
 def handle(request):
     context = request["context"]
@@ -468,6 +473,33 @@ def handle(request):
                 },
             }],
         }
+    if command_id == "import-cast":
+        proposals = create_character_batch(
+            project_id=context["project_id"],
+            expected_project_revision=context["project_revision"],
+            characters=[
+                {
+                    "name": "Petra Vale",
+                    "fields": {
+                        "preferred_name": "Petra",
+                        "aliases": ["The Cartographer"],
+                        "description": "Synthetic batch-import character",
+                        "goals": "Map the flooded archive",
+                        "role": "supporting",
+                    },
+                },
+                {
+                    "name": "Jalen Orr",
+                    "fields": {
+                        "preferred_name": "Jalen",
+                        "description": "Synthetic second cast member",
+                        "goals": "Protect the survey",
+                        "role": "major",
+                    },
+                },
+            ],
+        )
+        return {"message": "Ready to import the generated cast", "proposals": proposals}
     if command_id == "update-character":
         return {
             "message": "Ready to update the selected Character dossier",
@@ -628,7 +660,7 @@ if __name__ == "__main__":
     let create_character_permission = PermissionRequest {
         capability: "character.create".into(),
         scope: "current_project".into(),
-        reason: "Propose a new Character through WIDE's validated create workflow".into(),
+        reason: "Import a generated cast through WIDE's validated transaction".into(),
     };
     let update_character_permission = PermissionRequest {
         capability: "character.update".into(),
@@ -711,6 +743,15 @@ if __name__ == "__main__":
             .iter()
             .any(|character| character.name == "Nadia")
     );
+    let cast_names = reopened
+        .list_characters()
+        .unwrap()
+        .into_iter()
+        .map(|character| character.name)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(cast_names.contains("Nadia"));
+    assert!(cast_names.contains("Petra"));
+    assert!(cast_names.contains("Jalen"));
     assert_eq!(
         reopened.scene_character_participation(scene).unwrap(),
         vec![(mara, story_core::ParticipationRole::Mentioned)],

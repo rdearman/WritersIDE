@@ -1642,7 +1642,7 @@ struct PluginCharacterProposalPreview {
     command_label: String,
     project_id: String,
     project_revision: String,
-    character: story_core::Character,
+    characters: Vec<story_core::Character>,
 }
 
 #[derive(Clone, Debug)]
@@ -31469,11 +31469,25 @@ impl AppState {
                     return Ok(());
                 }
                 self.help_panel = None;
-                self.app.create_character_record(&preview.character)?;
-                self.message = format!(
-                    "Created {} through {} · Undo available",
-                    preview.character.full_name, preview.plugin_name
-                );
+                let names = preview
+                    .characters
+                    .iter()
+                    .map(|character| character.full_name.as_str())
+                    .collect::<Vec<_>>();
+                self.app
+                    .create_character_records_from_plugin(&preview.characters)?;
+                self.message = if names.len() == 1 {
+                    format!(
+                        "Created {} through {} · Undo available",
+                        names[0], preview.plugin_name
+                    )
+                } else {
+                    format!(
+                        "Created {} Characters through {} · Undo available",
+                        names.len(),
+                        preview.plugin_name
+                    )
+                };
             }
             _ => {
                 self.plugin_character_proposal_preview = Some(preview);
@@ -52765,31 +52779,54 @@ fn finish_external_plugin(
                 state.help_panel = Some(plugin_character_update_panel(&preview));
                 state.plugin_character_update_preview = Some(preview);
             }
-            (
-                _,
-                [
+            (_, proposals)
+                if !proposals.is_empty()
+                    && proposals.iter().all(|proposal| {
+                        matches!(proposal, PluginProposal::CreateCharacter { .. })
+                    })
+                    && matches!(
+                        &proposals[0],
+                        PluginProposal::CreateCharacter {
+                            project_id,
+                            expected_project_revision,
+                            ..
+                        } if invocation.context.project_id.as_deref() == Some(project_id)
+                            && invocation.context.project_revision.as_deref()
+                                == Some(expected_project_revision)
+                    ) =>
+            {
+                let (project_id, expected_project_revision) = match &proposals[0] {
                     PluginProposal::CreateCharacter {
                         project_id,
                         expected_project_revision,
-                        name,
-                        fields,
-                    },
-                ],
-            ) if invocation.context.project_id.as_deref() == Some(project_id)
-                && invocation.context.project_revision.as_deref()
-                    == Some(expected_project_revision) =>
-            {
-                match plugin_character_from_proposal(name, fields) {
-                    Ok(character) => {
+                        ..
+                    } => (project_id, expected_project_revision),
+                    _ => unreachable!("guarded homogeneous Character proposals"),
+                };
+                let characters = proposals
+                    .iter()
+                    .map(|proposal| {
+                        let PluginProposal::CreateCharacter { name, fields, .. } = proposal else {
+                            unreachable!("guarded homogeneous Character proposals")
+                        };
+                        plugin_character_from_proposal(name, fields)
+                    })
+                    .collect::<Result<Vec<_>, _>>();
+                match characters {
+                    Ok(characters) if !characters.is_empty() => {
                         let preview = PluginCharacterProposalPreview {
                             plugin_name: request.plugin_id.clone(),
                             command_label: request.command_label,
                             project_id: project_id.clone(),
                             project_revision: expected_project_revision.clone(),
-                            character,
+                            characters,
                         };
                         state.help_panel = Some(plugin_character_proposal_panel(&preview));
                         state.plugin_character_proposal_preview = Some(preview);
+                    }
+                    Ok(_) => {
+                        state.message =
+                            "Plugin Character proposal was empty · project unchanged".into();
                     }
                     Err(error) => {
                         state.message = format!("Plugin Character proposal was rejected: {error}");
@@ -53243,31 +53280,46 @@ fn plugin_character_from_proposal(
 }
 
 fn plugin_character_proposal_panel(preview: &PluginCharacterProposalPreview) -> HelpPanel {
-    let character = &preview.character;
     let mut lines = vec![
         format!("{} · {}", preview.plugin_name, preview.command_label),
         String::new(),
-        format!("Create Character: {}", character.full_name),
-        format!("Preferred name: {}", character.preferred_name),
-        format!("Role: {} · Status: {}", character.role, character.status),
+        format!(
+            "Create {} Character{}",
+            preview.characters.len(),
+            if preview.characters.len() == 1 {
+                ""
+            } else {
+                "s"
+            }
+        ),
     ];
-    if !character.aliases.is_empty() {
-        lines.push(format!("Aliases: {}", character.aliases.join(", ")));
-    }
-    for (label, value) in [
-        ("Description", &character.description),
-        ("Background", &character.background),
-        ("Goals", &character.goals),
-        ("Motivations", &character.motivations),
-        ("Notes", &character.notes),
-    ] {
-        if !value.trim().is_empty() {
-            lines.push(format!("{label}: {value}"));
+    for character in &preview.characters {
+        lines.push(String::new());
+        lines.push(format!(
+            "{} · {} · {}",
+            character.full_name, character.role, character.status
+        ));
+        if !character.preferred_name.is_empty() && character.preferred_name != character.full_name {
+            lines.push(format!("Preferred name: {}", character.preferred_name));
+        }
+        if !character.aliases.is_empty() {
+            lines.push(format!("Aliases: {}", character.aliases.join(", ")));
+        }
+        for (label, value) in [
+            ("Description", &character.description),
+            ("Background", &character.background),
+            ("Goals", &character.goals),
+            ("Motivations", &character.motivations),
+            ("Notes", &character.notes),
+        ] {
+            if !value.trim().is_empty() {
+                lines.push(format!("{label}: {value}"));
+            }
         }
     }
     lines.extend([
         String::new(),
-        "Enter creates this Character through WIDE · Esc rejects".into(),
+        "Enter creates these Characters through WIDE · Esc rejects".into(),
     ]);
     HelpPanel {
         title: "Plugin Proposed Character".into(),
@@ -89459,21 +89511,31 @@ reason = "Read the selected passage to count its words"
             command_label: "Create Character".into(),
             project_id: state.app.get_project().unwrap().id.to_string(),
             project_revision: format!("{cache_instance}:{cache_revision}"),
-            character: plugin_character_from_proposal(
-                "Nadia Vale",
-                &std::collections::BTreeMap::from([
-                    (
-                        "preferred_name".into(),
-                        serde_json::Value::String("Nadia".into()),
-                    ),
-                    (
-                        "description".into(),
-                        serde_json::Value::String("Keeper of the archive".into()),
-                    ),
-                    ("aliases".into(), serde_json::json!(["The Keeper"])),
-                ]),
-            )
-            .unwrap(),
+            characters: vec![
+                plugin_character_from_proposal(
+                    "Nadia Vale",
+                    &std::collections::BTreeMap::from([
+                        (
+                            "preferred_name".into(),
+                            serde_json::Value::String("Nadia".into()),
+                        ),
+                        (
+                            "description".into(),
+                            serde_json::Value::String("Keeper of the archive".into()),
+                        ),
+                        ("aliases".into(), serde_json::json!(["The Keeper"])),
+                    ]),
+                )
+                .unwrap(),
+                plugin_character_from_proposal(
+                    "Jalen Orr",
+                    &std::collections::BTreeMap::from([(
+                        "role".into(),
+                        serde_json::Value::String("major".into()),
+                    )]),
+                )
+                .unwrap(),
+            ],
         };
         state.plugin_character_proposal_preview = Some(proposal);
         state.help_panel = Some(plugin_character_proposal_panel(
@@ -89486,14 +89548,32 @@ reason = "Read the selected passage to count its words"
             ))
             .unwrap();
         let characters = state.app.list_characters().unwrap();
-        assert_eq!(characters.len(), 1);
-        let id = characters[0].id;
+        assert_eq!(characters.len(), 2);
+        let id = characters
+            .iter()
+            .find(|character| character.name == "Nadia")
+            .unwrap()
+            .id;
+        let jalen = characters
+            .iter()
+            .find(|character| character.name == "Jalen Orr")
+            .unwrap()
+            .id;
         assert_eq!(state.app.get_character(id).unwrap().full_name, "Nadia Vale");
+        assert_eq!(
+            state.app.get_character(jalen).unwrap().full_name,
+            "Jalen Orr"
+        );
 
         state.dispatch_registered_command_id("edit.undo").unwrap();
         assert!(state.app.get_character(id).is_err());
+        assert!(state.app.get_character(jalen).is_err());
         state.dispatch_registered_command_id("edit.redo").unwrap();
         assert_eq!(state.app.get_character(id).unwrap().full_name, "Nadia Vale");
+        assert_eq!(
+            state.app.get_character(jalen).unwrap().full_name,
+            "Jalen Orr"
+        );
     }
 
     #[test]
@@ -89507,11 +89587,10 @@ reason = "Read the selected passage to count its words"
             command_label: "Create Character".into(),
             project_id: state.app.get_project().unwrap().id.to_string(),
             project_revision: format!("{cache_instance}:{cache_revision}"),
-            character: plugin_character_from_proposal(
-                "Nadia Vale",
-                &std::collections::BTreeMap::new(),
-            )
-            .unwrap(),
+            characters: vec![
+                plugin_character_from_proposal("Nadia Vale", &std::collections::BTreeMap::new())
+                    .unwrap(),
+            ],
         });
         state
             .app

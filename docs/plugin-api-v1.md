@@ -162,6 +162,18 @@ creation baseline and refuses if later author changes would be lost. Creation
 defaults are recognised as part of that baseline. The focused production PTY
 exercises the Python SDK plugin, review, create, save and reopen path.
 
+API v1 also accepts up to 100 `create_character` proposals together when all
+names are distinct and every proposal carries the same captured project ID
+and revision. WIDE renders the complete cast for review, then applies the
+records inside one storage transaction and records one guarded Undo/Redo
+operation. A late storage conflict rolls back the whole batch; Undo checks
+every Character, relationship/association reference and custom metadata
+baseline before deleting any member. The Python SDK's
+`create_character_batch` helper preserves the shared project revision. The
+production PTY uses a synthetic two-Character cast, verifies the complete
+preview, undoes and confirms neither imported Character remains, redoes and
+confirms both return, then saves and reopens the project.
+
 The separately granted `character.update/current_project` capability accepts one
 `update_character` proposal containing a stable captured Character ID and a
 bounded partial patch of allow-listed dossier fields. WIDE rejects updates to a

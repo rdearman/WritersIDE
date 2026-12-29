@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sys
 import traceback
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, TextIO
 
 API_VERSION = 1
@@ -125,6 +125,30 @@ def create_character(
         "name": _required_text(name, "name", maximum=256),
         "fields": dict(fields or {}),
     }
+
+
+def create_character_batch(
+    *, project_id: str, expected_project_revision: str,
+    characters: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Build one atomic WIDE proposal group containing up to 100 Characters."""
+    if isinstance(characters, (str, bytes)) or not isinstance(characters, Sequence):
+        raise ValueError("characters must be a sequence of Character mappings")
+    if not 1 <= len(characters) <= 100:
+        raise ValueError("a Character batch must contain between 1 and 100 records")
+    proposals = []
+    for index, character in enumerate(characters):
+        if not isinstance(character, Mapping):
+            raise ValueError(f"Character {index + 1} must be a mapping")
+        proposals.append(
+            create_character(
+                project_id=project_id,
+                expected_project_revision=expected_project_revision,
+                name=character.get("name"),
+                fields=character.get("fields"),
+            )
+        )
+    return proposals
 
 
 def create_outline_item(

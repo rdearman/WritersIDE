@@ -46,8 +46,11 @@ reason = "Create the author's reviewed Section or Chapter outline items"
 The manifest remains the authority for command IDs, contexts, parameters and
 permission requests. A plugin must not infer permission from data being
 present, open a WIDE database, or write project files. To propose a mutation,
-use the helpers `insert_text`, `replace_text`, `create_character` and
-`create_outline_item`, or return the documented JSON proposal shape directly.
+use the helpers `insert_text`, `replace_text`, `create_character`,
+`create_character_batch` and `create_outline_item`, or return the documented
+JSON proposal shape directly. Character batches contain 1–100 dossiers sharing
+one captured project revision; WIDE previews and applies the full group
+atomically.
 These helpers preserve captured project/buffer revision fields and reject
 basic shape errors; WIDE remains authoritative for permission, target,
 transaction and Undo/Redo validation. Unsupported actions fail closed. A

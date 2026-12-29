@@ -1,5 +1,32 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 atomic Character batch proposals — 29 December 2026
+
+The Python plugin SDK can now prepare a bounded batch of up to 100 Character
+creation proposals against one captured project revision. The host accepts only
+homogeneous, unique-name batches and the WIDE application service validates
+and creates the complete set in one SQLite transaction. Preview and apply are
+one author-visible action; guarded Undo and Redo cover the whole batch, and
+refuse to overwrite later changes. Plugins still have no database path or
+direct SQLite access. This extends the current B67 proposal model for cast
+generation/import use cases; it does not integrate or modify the
+author-owned character-generator plugin.
+
+Focused evidence on the worktree: story-plugin-host 32/32; Python SDK 11/11;
+the app atomicity/Undo-Redo test, storage rollback test, host batch validation
+test and terminal unit test pass. Production PTY
+`production_pty_previews_and_applies_undoable_plugin_buffer_insertion` passes
+1/1 (159.11 s): actual menu invocation, full two-Character preview, one-step
+apply/Undo/Redo, return to the named Character by search, save/reopen, and
+both created dossiers persisted. Two earlier attempts exposed test-only
+issues: a singleton marker tuple and an incorrect assumption about the cast
+baseline; both assertions were corrected without changing application
+expectations. A repository-wide diff check encountered pre-existing and
+author-owned edits under `plugins/character-generator/`; those files are
+excluded from this change and must remain untouched. Scoped formatting and
+whitespace checks pass. Strict Clippy is the remaining local check before
+commit. Full T4 and human acceptance are not claimed.
+
 ## B67 practical Character plugin example — 29 December 2026
 
 Added a WIDE-owned Python example that uses typed command parameters to

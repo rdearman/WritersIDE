@@ -12293,6 +12293,62 @@ impl ProjectStore {
     /// externally proposed character creation; callers never receive SQL or
     /// a database handle.
     pub fn add_character_record(&mut self, character: &Character) -> Result<()> {
+        self.add_character_records(std::slice::from_ref(character))
+    }
+
+    /// Insert a bounded caller-provided group of complete Character records
+    /// atomically. A duplicate ID or invalid member leaves the whole group
+    /// unapplied. Callers must still validate project identity and author
+    /// consent in the application layer.
+    pub fn add_character_records(&mut self, characters: &[Character]) -> Result<()> {
+        if characters.is_empty() || characters.len() > 100 {
+            return Err(StorageError::Invalid(
+                "a Character batch must contain between 1 and 100 records".into(),
+            ));
+        }
+        let mut ids = BTreeSet::new();
+        for character in characters {
+            if !ids.insert(character.id) {
+                return Err(StorageError::Invalid(
+                    "Character batch contains a duplicate identity".into(),
+                ));
+            }
+            Self::validate_character_record(character)?;
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        for character in characters {
+            let mut aliases = character
+                .aliases
+                .iter()
+                .map(|alias| alias.trim().to_owned())
+                .collect::<Vec<_>>();
+            aliases.sort_by_key(|alias| alias.to_lowercase());
+            tx.execute(
+                "INSERT INTO character(id,name,preferred_name,description,background,goals,motivations,secrets,internal_conflict,external_conflict,status,role,public_mask,vulnerability,moral_boundary,notes,primary_plotline_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+                params![
+                    character.id.to_string(), character.full_name.trim(),
+                    character.preferred_name.trim(), character.description,
+                    character.background, character.goals, character.motivations,
+                    character.secrets, character.internal_conflict,
+                    character.external_conflict, character.status, character.role,
+                    character.public_mask, character.vulnerability,
+                    character.moral_boundary, character.notes,
+                    character.primary_plotline_id.map(|id| id.to_string()),
+                ],
+            )?;
+            insert_custom_field_owner_defaults(&tx, &character.id.to_string(), "character")?;
+            for alias in aliases {
+                tx.execute(
+                    "INSERT INTO character_alias(character_id,alias) VALUES(?1,?2)",
+                    params![character.id.to_string(), alias],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn validate_character_record(character: &Character) -> Result<()> {
         if character.full_name.trim().is_empty() {
             return Err(StorageError::Invalid(
                 "character full name cannot be empty".into(),
@@ -12308,7 +12364,7 @@ impl ProjectStore {
                 "character role must be major, supporting, or walk_on".into(),
             ));
         }
-        let mut aliases = character
+        let aliases = character
             .aliases
             .iter()
             .map(|alias| alias.trim().to_owned())
@@ -12327,29 +12383,6 @@ impl ProjectStore {
                 "character aliases must be unique ignoring case".into(),
             ));
         }
-        aliases.sort_by_key(|alias| alias.to_lowercase());
-        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        tx.execute(
-            "INSERT INTO character(id,name,preferred_name,description,background,goals,motivations,secrets,internal_conflict,external_conflict,status,role,public_mask,vulnerability,moral_boundary,notes,primary_plotline_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
-            params![
-                character.id.to_string(), character.full_name.trim(),
-                character.preferred_name.trim(), character.description,
-                character.background, character.goals, character.motivations,
-                character.secrets, character.internal_conflict,
-                character.external_conflict, character.status, character.role,
-                character.public_mask, character.vulnerability,
-                character.moral_boundary, character.notes,
-                character.primary_plotline_id.map(|id| id.to_string()),
-            ],
-        )?;
-        insert_custom_field_owner_defaults(&tx, &character.id.to_string(), "character")?;
-        for alias in aliases {
-            tx.execute(
-                "INSERT INTO character_alias(character_id,alias) VALUES(?1,?2)",
-                params![character.id.to_string(), alias],
-            )?;
-        }
-        tx.commit()?;
         Ok(())
     }
     pub fn get_character(&self, id: CharacterId) -> Result<Character> {
@@ -12502,42 +12535,73 @@ impl ProjectStore {
         expected: &Character,
         expected_custom_metadata: &CharacterCustomMetadataSnapshot,
     ) -> Result<()> {
+        self.delete_character_records_if_unchanged(&[(
+            expected.clone(),
+            expected_custom_metadata.clone(),
+        )])
+    }
+
+    /// Atomically remove an unchanged group of unreferenced Characters. All
+    /// records and custom metadata are checked before any row is deleted.
+    pub fn delete_character_records_if_unchanged(
+        &mut self,
+        expected: &[(Character, CharacterCustomMetadataSnapshot)],
+    ) -> Result<()> {
+        if expected.is_empty() || expected.len() > 100 {
+            return Err(StorageError::Invalid(
+                "a guarded Character deletion must contain between 1 and 100 records".into(),
+            ));
+        }
+        let mut ids = BTreeSet::new();
+        if expected
+            .iter()
+            .any(|(character, _)| !ids.insert(character.id))
+        {
+            return Err(StorageError::Invalid(
+                "guarded Character deletion contains a duplicate identity".into(),
+            ));
+        }
         let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
-        let current = load_character(&tx, expected.id)?;
-        if &current != expected {
-            return Err(StorageError::Conflict(
-                "Character changed after creation; undo was refused to preserve those edits".into(),
-            ));
+        for (character, custom_metadata) in expected {
+            let current = load_character(&tx, character.id)?;
+            if &current != character {
+                return Err(StorageError::Conflict(
+                    "Character changed after creation; undo was refused to preserve those edits"
+                        .into(),
+                ));
+            }
+            let references: i64 = tx.query_row(
+                "SELECT (SELECT COUNT(*) FROM scene_character WHERE character_id=?1) + (SELECT COUNT(*) FROM character_relationship WHERE source_character_id=?1 OR target_character_id=?1) + (SELECT COUNT(*) FROM story_event_character WHERE character_id=?1) + (SELECT COUNT(*) FROM scene_character_absence WHERE character_id=?1)",
+                [character.id.to_string()],
+                |row| row.get(0),
+            )?;
+            if references != 0 {
+                return Err(StorageError::Conflict(
+                    "Character has acquired narrative associations, relationships, or custom metadata; undo was refused"
+                        .into(),
+                ));
+            }
+            if load_character_custom_metadata(&tx, character.id)? != *custom_metadata {
+                return Err(StorageError::Conflict(
+                    "Character custom metadata changed after creation; undo was refused to preserve those edits"
+                        .into(),
+                ));
+            }
         }
-        let references: i64 = tx.query_row(
-            "SELECT (SELECT COUNT(*) FROM scene_character WHERE character_id=?1) + (SELECT COUNT(*) FROM character_relationship WHERE source_character_id=?1 OR target_character_id=?1) + (SELECT COUNT(*) FROM story_event_character WHERE character_id=?1) + (SELECT COUNT(*) FROM scene_character_absence WHERE character_id=?1)",
-            [expected.id.to_string()],
-            |row| row.get(0),
-        )?;
-        if references != 0 {
-            return Err(StorageError::Conflict(
-                "Character has acquired narrative associations, relationships, or custom metadata; undo was refused"
-                    .into(),
-            ));
+        for (character, _) in expected {
+            tx.execute(
+                "DELETE FROM character_alias WHERE character_id=?1",
+                [character.id.to_string()],
+            )?;
+            tx.execute(
+                "DELETE FROM character WHERE id=?1",
+                [character.id.to_string()],
+            )?;
+            tx.execute(
+                "DELETE FROM custom_field_owner_value WHERE owner_kind='character' AND owner_id=?1",
+                [character.id.to_string()],
+            )?;
         }
-        if load_character_custom_metadata(&tx, expected.id)? != *expected_custom_metadata {
-            return Err(StorageError::Conflict(
-                "Character custom metadata changed after creation; undo was refused to preserve those edits"
-                    .into(),
-            ));
-        }
-        tx.execute(
-            "DELETE FROM character_alias WHERE character_id=?1",
-            [expected.id.to_string()],
-        )?;
-        tx.execute(
-            "DELETE FROM character WHERE id=?1",
-            [expected.id.to_string()],
-        )?;
-        tx.execute(
-            "DELETE FROM custom_field_owner_value WHERE owner_kind='character' AND owner_id=?1",
-            [expected.id.to_string()],
-        )?;
         tx.commit()?;
         Ok(())
     }
@@ -31317,6 +31381,50 @@ mod tests {
         store.delete_character(ordinary_delete.id).unwrap();
         assert!(store.get_character(ordinary_delete.id).is_err());
         store.validate().unwrap();
+    }
+
+    #[test]
+    fn plugin_character_batch_rolls_back_if_a_late_insert_conflicts() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = ProjectStore::create(directory.path().join("Novel"), "Novel").unwrap();
+        let existing_id = CharacterId::new();
+        store
+            .add_character(existing_id, "Existing Character")
+            .unwrap();
+        let character = |id: CharacterId, name: &str| Character {
+            id,
+            full_name: name.into(),
+            preferred_name: name.into(),
+            aliases: Vec::new(),
+            description: String::new(),
+            background: String::new(),
+            goals: String::new(),
+            motivations: String::new(),
+            secrets: String::new(),
+            internal_conflict: String::new(),
+            external_conflict: String::new(),
+            status: "active".into(),
+            role: "supporting".into(),
+            public_mask: String::new(),
+            vulnerability: String::new(),
+            moral_boundary: String::new(),
+            notes: String::new(),
+            primary_plotline_id: None,
+        };
+        let first_id = CharacterId::new();
+        let first = character(first_id, "First Proposed Character");
+        let colliding = character(existing_id, "Collision after first insert");
+        assert!(
+            store
+                .add_character_records(&[first.clone(), colliding])
+                .is_err()
+        );
+        assert!(store.get_character(first_id).is_err());
+        assert_eq!(store.list_characters().unwrap().len(), 1);
+        assert_eq!(
+            store.get_character(existing_id).unwrap().full_name,
+            "Existing Character"
+        );
     }
 
     #[test]
