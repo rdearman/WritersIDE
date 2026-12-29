@@ -36,7 +36,11 @@ boundary still requires implementation and automated verification.
 invocation. WIDE previews the source/destination, requires author confirmation,
 uses the existing localhost-only `story-ollama` client, and displays the
 untrusted result read-only. Focused host, terminal-preview and Ollama HTTP
-contract tests pass. This remains partial: model choice is still proposal
+contract tests pass. WIDE also now forwards the author's persisted,
+schema-validated plugin configuration through `invocation.configuration`
+(previously stored but sent empty); the host round-trip test covers it. Host
+crate 24/24, `story-ollama` 4/4, terminal preview 1/1, Python SDK 7/7. This
+remains partial: model choice is still proposal
 supplied, the existing provisional extraction/review flow has not been moved
 behind this broker, and the confirmed-generation/provider-failure PTY journey
 is not yet covered. No human acceptance or T4 qualification is claimed.

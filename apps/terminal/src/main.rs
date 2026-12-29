@@ -52222,12 +52222,18 @@ fn invoke_external_plugin(
     let trusted_unsandboxed = host
         .settings(&request.plugin_id)
         .is_some_and(|settings| settings.trusted_unsandboxed);
+    let configuration = state
+        .plugin_host
+        .as_ref()
+        .and_then(|host| host.settings(&request.plugin_id))
+        .map(|settings| settings.configuration.clone())
+        .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
     let invocation = PluginInvocation {
         api_version: HOST_API_VERSION,
         invocation_id: uuid::Uuid::new_v4().to_string(),
         command_id: request.command_id.clone(),
         parameters: request.parameters,
-        configuration: serde_json::Value::Object(serde_json::Map::new()),
+        configuration,
         context: plugin_context_for_capture(captured_buffer.as_ref(), &request.requires),
     };
     let mut invocation = invocation;

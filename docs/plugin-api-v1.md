@@ -85,7 +85,10 @@ The host owns plugin enablement, reviewed permissions, command shortcut
 settings, configuration and per-plugin writable data. Project access is not implied by
 installation. Requests contain stable identities and captured document
 revisions only when their permission scope permits it. They never contain a
-database path or database handle.
+database path or database handle. WIDE sends the author's persisted,
+schema-validated plugin configuration in `invocation.configuration`; plugin
+authors must not use that general configuration channel for provider
+credentials. B60 provider access uses the separate WIDE broker capability.
 
 The terminal currently implements `selection.read` with the `selection`
 scope. After explicit grant, WIDE sends only the selected manuscript text in

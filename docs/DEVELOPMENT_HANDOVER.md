@@ -1,6 +1,6 @@
 # Beta 1 development handover — 28 December 2026
 
-## B60/B67 local AI broker proposal — 29 December 2026
+## B60/B67 local AI broker and persisted plugin configuration — 29 December 2026
 
 API v1 now has a separate `ai.generate/local_provider` permission and a
 bounded typed `ai_generate` proposal. WIDE validates the model label,
@@ -9,12 +9,14 @@ and requires a second author confirmation before sending anything. It calls
 the existing `story-ollama` localhost-only client at `127.0.0.1:11434` and
 shows the generated result as read-only, untrusted text. Plugins do not choose
 network destinations, receive credentials or gain a project mutation route.
-No generic network grant is involved.
+No generic network grant is involved. A separate B67 correctness fix now
+sends the author's persisted, schema-validated plugin configuration in
+`invocation.configuration`; it had been stored but the terminal sent an empty
+object.
 
-Focused verification: host crate 23/23 before the final one-request-only
-guard, then the updated AI capability/bounds test 1/1; `story-ollama` 4/4
-including its local-only HTTP contract; terminal preview UI test 1/1; Python
-SDK tests 7/7. The Ollama tests required permission to bind an ephemeral
+Focused verification: host crate 24/24, including AI bounds and persisted
+configuration round-trip; `story-ollama` 4/4 including its local-only HTTP
+contract; terminal preview UI test 1/1; Python SDK tests 7/7. The Ollama tests required permission to bind an ephemeral
 loopback port and made no external request. `cargo check`, strict Clippy,
 format and diff checks pass. Full T4 and human acceptance were not run/claimed.
 Remaining B60/B67 integration includes WIDE-persisted

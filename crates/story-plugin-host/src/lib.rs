@@ -2960,6 +2960,37 @@ reason = "Insert author-approved generated text"
     }
 
     #[test]
+    fn external_plugin_receives_the_reviewed_persisted_configuration() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugin = synthetic_plugin(
+            temp.path(),
+            "import json,sys\nrequest=json.load(sys.stdin)\nprint(json.dumps({'api_version':1,'status':'ok','message':request['configuration']['locale'],'proposals':[]}))\n",
+        );
+        let mut settings = trusted_settings(&plugin);
+        settings.configuration = serde_json::json!({"locale":"en-GB"});
+        let execution = run_plugin(
+            &plugin,
+            &settings,
+            &PluginInvocation {
+                api_version: HOST_API_VERSION,
+                invocation_id: "config-roundtrip".into(),
+                command_id: plugin.manifest.commands[0].id.clone(),
+                parameters: empty_object(),
+                configuration: settings.configuration.clone(),
+                context: ScopedContext::default(),
+            },
+            &temp.path().join("plugin-data"),
+            RunnerConfig {
+                isolation: IsolationMode::TrustedUnsandboxed,
+                ..RunnerConfig::default()
+            },
+            &CancellationToken::default(),
+        )
+        .unwrap();
+        assert_eq!(execution.response.message.as_deref(), Some("en-GB"));
+    }
+
+    #[test]
     fn plugin_entrypoint_with_parent_components_is_rejected() {
         let temp = tempfile::tempdir().unwrap();
         let result = validate_relative_path(Path::new("../outside.py"));
