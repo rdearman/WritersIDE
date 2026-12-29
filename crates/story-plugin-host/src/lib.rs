@@ -2745,6 +2745,90 @@ reason = "Insert author-approved generated text"
     }
 
     #[test]
+    fn documented_local_ai_selection_example_uses_only_the_shared_broker() {
+        let temp = tempfile::tempdir().unwrap();
+        let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../plugins/examples/local-ai-selection-summary");
+        let plugin_root = temp.path().join("plugins/local-ai-selection-summary");
+        fs::create_dir_all(&plugin_root).unwrap();
+        for file in ["plugin.toml", "main.py"] {
+            fs::copy(example.join(file), plugin_root.join(file)).unwrap();
+        }
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../plugins/sdk/python/wide_plugin_api.py"),
+            plugin_root.join("wide_plugin_api.py"),
+        )
+        .unwrap();
+        let mut host = PluginHost::open(
+            vec![temp.path().join("plugins")],
+            temp.path().join("config/plugins.toml"),
+            temp.path().join("plugin-data"),
+        )
+        .unwrap();
+        host.review_permissions(
+            "wide.example.local-ai-selection-summary",
+            &BTreeSet::from([
+                PermissionRequest {
+                    capability: "selection.read".into(),
+                    scope: "selection".into(),
+                    reason: "Prepare a summary of the passage explicitly selected by the author"
+                        .into(),
+                },
+                PermissionRequest {
+                    capability: "ai.generate".into(),
+                    scope: "local_provider".into(),
+                    reason: "Ask WIDE to broker an optional local-model summary after a second confirmation".into(),
+                },
+            ]),
+            true,
+        )
+        .unwrap();
+        let source = "A synthetic scene passage for the plugin contract test.";
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "local-ai-example-test".into(),
+            command_id: "summarise-selection".into(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                values: BTreeMap::from([("selected_text".into(), source.into())]),
+                ..ScopedContext::default()
+            },
+        };
+        let result = host
+            .invoke(
+                "wide.example.local-ai-selection-summary",
+                "summarise-selection",
+                "manuscript",
+                &invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            )
+            .unwrap();
+        assert_eq!(result.response.status, PluginResponseStatus::Ok);
+        let [
+            PluginProposal::AiGenerate {
+                model,
+                instruction,
+                source_text,
+            },
+        ] = result.response.proposals.as_slice()
+        else {
+            panic!("the example must request exactly one WIDE-brokered AI operation")
+        };
+        assert_eq!(model, "local-default");
+        assert!(instruction.contains("Summarise this passage"));
+        assert_eq!(source_text, source);
+        assert!(!result.response.proposals.iter().any(|proposal| {
+            serde_json::to_value(proposal).is_ok_and(|value| value.to_string().contains("endpoint"))
+        }));
+    }
+
+    #[test]
     fn discovery_rejects_entrypoint_traversal_and_duplicate_ids() {
         let temp = tempfile::tempdir().unwrap();
         let plugins = temp.path().join("plugins");

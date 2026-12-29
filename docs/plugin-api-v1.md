@@ -510,6 +510,14 @@ return response(proposals=[ai_generate(
 )])
 ```
 
+`plugins/examples/local-ai-selection-summary/` is a runnable API v1 example.
+It requires both `selection.read` and `ai.generate`, takes the selected passage
+from the scoped invocation, and emits one `ai_generate` proposal through the
+Python SDK. It contains no provider client, endpoint, credential or project
+mutation code. `story-plugin-host` executes the example contract in a test and
+checks the exact source and proposal shape; this does not verify a live model
+or replace human acceptance of the consent and result workflow.
+
 ## Current implementation boundary
 
 The `story-plugin-host` crate implements manifest discovery and validation, a

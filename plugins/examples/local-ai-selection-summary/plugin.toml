@@ -1,0 +1,23 @@
+[plugin]
+id = "wide.example.local-ai-selection-summary"
+name = "WIDE Example · Local AI Selection Summary"
+version = "1.0.0"
+api_version = 1
+runtime = "python3"
+entrypoint = "main.py"
+
+[[commands]]
+id = "summarise-selection"
+label = "Summarise Selected Passage (Local AI)"
+contexts = ["manuscript"]
+requires = ["selection.read", "ai.generate"]
+
+[[permissions]]
+capability = "selection.read"
+scope = "selection"
+reason = "Prepare a summary of the passage explicitly selected by the author"
+
+[[permissions]]
+capability = "ai.generate"
+scope = "local_provider"
+reason = "Ask WIDE to broker an optional local-model summary after a second confirmation"

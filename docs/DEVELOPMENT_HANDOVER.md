@@ -12602,3 +12602,23 @@ and human lifecycle acceptance. Do not touch the author-owned
 `plugins/character-generator/` or `ranperen/` trees. No UAT package was built
 for this small increment; Alpha 216 remains the latest package and its
 critical-gate status is recorded above.
+
+## B60/B67 broker example increment — 29 December 2026
+
+Added the runnable synthetic example `plugins/examples/local-ai-selection-summary/`.
+It requests selected text only under `selection.read`, then returns one API v1
+`ai_generate` proposal under a separately granted `ai.generate` permission.
+It has no provider endpoint, credentials, direct network client, or project
+mutation path. The example relies on WIDE to preview the source, ask for
+confirmation, and call the existing local-provider broker. This makes the B60
+shared-host boundary concrete without implementing the advanced #127 assistant.
+
+Verification: `cargo test --locked -p story-plugin-host
+documented_local_ai_selection_example_uses_only_the_shared_broker` passed 1/1;
+the complete serial `story-plugin-host` suite passed 38/38; `cargo fmt --all --
+--check`, scoped `git diff --check`, and Python AST parsing passed. The host
+test executes the manifest-backed Python plugin with synthetic context and
+checks the single broker proposal contains precisely the selected source. No
+live model call, exact-example production PTY consent/result journey, full T4,
+or human acceptance is claimed. B67 remains partial. Author-owned plugin and
+Ranperen files were not staged or changed by this increment.
