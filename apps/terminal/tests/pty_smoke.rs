@@ -78,10 +78,20 @@ terminal_access = true
     let host = PluginHost::open(
         vec![project.join(".writers-ide/plugins")],
         plugin_config,
-        plugin_data,
+        plugin_data.clone(),
     )
     .unwrap();
     assert_eq!(host.local_ai_model(), Some("qwen2.5:14b"));
+    assert!(host.is_uninstalled("example.pty"));
+    let settings = host.settings("example.pty").unwrap();
+    assert!(!settings.enabled);
+    assert!(settings.grants.is_empty());
+    assert!(plugin_root.join("main.py").is_file());
+    assert_eq!(
+        fs::read_to_string(plugin_data.join("example.pty/ran.txt")).unwrap(),
+        "write-marker",
+        "removing a plugin from WIDE preserves its plugin-owned data"
+    );
 }
 
 #[cfg(target_os = "linux")]

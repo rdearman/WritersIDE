@@ -1,11 +1,12 @@
 # WIDE External Plugin API v1
 
 **Status:** API v1 contract and partial terminal integration. Plugins can be
-discovered, permission-reviewed, enabled, disabled or have all grants revoked
-from Tools → Plugin Manager. Press `V` there to atomically clear all reviewed
-capabilities and unsandboxed trust and disable the selected plugin. Revocation
-persists before the UI reports success; it does not delete plugin files,
-configuration or private plugin data. The flat Plugins menu appears only while an enabled plugin has
+discovered, permission-reviewed, enabled, disabled, removed from WIDE, or have
+all grants revoked from Tools → Plugin Manager. `V` atomically clears reviewed
+capabilities and unsandboxed trust and disables the selected plugin. `U` also
+marks it removed, making its commands unavailable until a new permission review
+installs it again. Both operations persist before success is reported. They do
+not delete plugin files, configuration, or private plugin data. The flat Plugins menu appears only while an enabled plugin has
 commands and exposes each context-compatible manifest command as an individual
 row with its effective configured/default shortcut;
 parameter and manifest-schema-backed configuration editors are available.
@@ -84,9 +85,12 @@ To install, copy the complete plugin directory, including its manifest and
 entry point, beneath one of those roots, then open Tools → Plugin Manager and
 rescan. Discovery does not enable or execute new code. Review the manifest,
 grant only the declared capabilities the author intends to permit, and enable
-the plugin explicitly. To remove a plugin, disable it first and move its
-directory out of the discovered roots; WIDE does not delete plugin code or
-plugin data. Per-user settings are stored under
+the plugin explicitly. To remove a plugin from WIDE, select it in Plugin Manager and press `U`.
+This revokes grants and trust and removes its commands while preserving the
+source directory, saved configuration and plugin data. Press Enter on the
+removed plugin to begin a fresh permission review and install it again. Moving
+a directory out of a discovered root also makes it unavailable; WIDE does not
+delete plugin code or plugin data. Per-user settings are stored under
 `$XDG_CONFIG_HOME/writers-ide/plugins.toml` (default
 `$HOME/.config/writers-ide/plugins.toml`); plugin-owned local data is under
 `$XDG_DATA_HOME/writers-ide/plugin-data/<plugin-id>/`. A trusted unsandboxed

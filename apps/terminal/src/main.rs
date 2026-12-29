@@ -30385,14 +30385,22 @@ impl AppState {
         let mut lines = host
             .plugins()
             .map(|plugin| {
+                let plugin_id = &plugin.manifest.plugin.id;
                 let enabled = host
-                    .settings(&plugin.manifest.plugin.id)
+                    .settings(plugin_id)
                     .is_some_and(|settings| settings.enabled);
+                let status = if host.is_uninstalled(plugin_id) {
+                    "Removed from WIDE · files/data preserved"
+                } else if enabled {
+                    "Enabled"
+                } else {
+                    "Disabled"
+                };
                 format!(
                     "{} {} · {} · {} command(s) · {} permission request(s)",
                     plugin.manifest.plugin.name,
                     plugin.manifest.plugin.version,
-                    if enabled { "Enabled" } else { "Disabled" },
+                    status,
                     plugin.manifest.commands.len(),
                     plugin.manifest.permissions.len()
                 )
@@ -30419,7 +30427,8 @@ impl AppState {
             scroll: 0,
         });
         self.plugin_permission_review = None;
-        self.message = "Plugin Manager · ↑/↓ select · Enter enable/disable · V revoke all grants · C configure · S shortcuts · A local AI model · R rescan · Esc close".into();
+        self.message =
+            "Plugin Manager · ↑/↓ · Enter enable/review · U remove · V revoke · Esc close".into();
     }
     fn open_local_ai_model_dialog(&mut self) {
         let current = self
@@ -31922,6 +31931,32 @@ impl AppState {
                             Err(error) => {
                                 self.message =
                                     format!("Plugin grants could not be revoked: {error}")
+                            }
+                        }
+                    }
+                    let result = self.message.clone();
+                    self.open_plugin_manager();
+                    self.message = result;
+                }
+            }
+            KeyCode::Char('u' | 'U') if plugin_count > 0 => {
+                let selected = self.help_panel.as_ref().map_or(0, |panel| panel.scroll);
+                let plugin_id = self
+                    .plugin_host
+                    .as_ref()
+                    .and_then(|host| host.plugins().nth(selected))
+                    .map(|plugin| plugin.manifest.plugin.id.clone());
+                if let Some(plugin_id) = plugin_id {
+                    if let Some(host) = self.plugin_host.as_mut() {
+                        match host.uninstall(&plugin_id) {
+                            Ok(()) => {
+                                self.message = format!(
+                                    "Removed {plugin_id} from WIDE · plugin files, configuration and data preserved"
+                                )
+                            }
+                            Err(error) => {
+                                self.message =
+                                    format!("Plugin could not be removed from WIDE: {error}")
                             }
                         }
                     }
@@ -61240,7 +61275,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                 } else if scene_sort_chooser {
                     " Sort Scene Rows · ↑/↓ select · Enter apply · Esc cancel ".into()
                 } else if plugin_manager {
-                    " Plugin Manager · ↑/↓ select · Enter enable/disable · V revoke · C configure · S shortcuts · A AI model · R rescan · Esc close ".into()
+                    " Plugin Manager · ↑/↓ · Enter enable/review · U remove · V revoke · Esc close ".into()
                 } else if plugin_permission_review {
                     " Review Plugin Permissions · ↑/↓ select · Space toggle · Enter enables · Esc cancel ".into()
                 } else if plugin_parameters {

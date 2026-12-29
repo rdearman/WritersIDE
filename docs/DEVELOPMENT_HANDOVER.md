@@ -1,5 +1,26 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B67 non-destructive plugin removal — 29 December 2026
+
+Plugin Manager `U` now removes a plugin from WIDE without deleting its source
+files, saved configuration or private plugin data. Removal clears capability
+and unsandboxed-trust grants, disables commands, and persists an explicit
+removed state. The plugin remains visible in discovery as removed; Enter
+requires a fresh permission review before it can be used again. This is
+purposefully different from `V` grant revocation, which leaves the plugin
+registered as installed/disabled. The implementation does not delete project,
+UAT or plugin-owned directories.
+
+The production PTY covers Plugin Manager display, capability use, revocation,
+`U` removal and clean exit. Rust host assertions verify the plugin executable
+and private data remain, invocation is denied after reopening, configuration
+persists, and new permission review reinstalls the plugin. Full `story-plugin-host` suite passes 34/34. Strict Clippy for host and
+terminal, `cargo fmt --all -- --check`, and scoped `git diff --check` pass. A
+production Plugin Manager PTY passes 1/1 (12.86 s). Its first attempt found
+the old test expected a long help string clipped at 80 columns; the status
+prompt was shortened and the final assertion passes. No full T4 or human
+acceptance is claimed.
+
 ## B67 atomic Character-to-Scene association batches — 29 December 2026
 
 Added `associate_characters` to the versioned plugin proposal contract and
@@ -21,11 +42,17 @@ initial PTY attempts exposed test-only tuple and outdated persistence
 expectations; assertions were corrected, not relaxed. Strict Clippy (`cargo clippy --locked -p story-storage -p story-app -p story-plugin-host -p writers-ide-terminal --all-targets -- -D warnings`), `cargo fmt --all -- --check`, and scoped `git diff --check` pass. No full T4 or human
 acceptance is claimed.
 
-The authored standalone Character plugin remains untouched. No plugin has
-direct SQLite or manuscript-file access; B60 continues through the same B67
-host. Remaining B67 work includes other justified outline/import mutations,
-safe uninstall/data cleanup, cross-platform and sandbox verification, and
-provider-success/failure plus provisional-claim review workflow coverage.
+The authored standalone Character plugin remains untouched. Read-only review
+of its architecture, README and acceptance matrix confirms that its integration
+is intentionally outside that plugin's current scope. Its documented
+compatibility needs include stable UUID identity, separate canonical/preferred
+names, extensible dossier attributes, directed asymmetric relationships and
+standalone operation. The WIDE API/SDK coverage above addresses the applicable
+host boundary without altering its working tree. No plugin has direct SQLite
+or manuscript-file access; B60 continues through the same B67 host. Remaining
+B67 work includes other justified outline/import mutations, cross-platform and
+sandbox verification, and provider-success/failure plus provisional-claim
+review workflow coverage.
 
 ## B67 atomic directed relationship batches — 29 December 2026
 

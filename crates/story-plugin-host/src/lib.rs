@@ -154,6 +154,11 @@ pub struct PluginState {
     pub version: u32,
     #[serde(default)]
     pub plugins: BTreeMap<String, PluginSettings>,
+    /// Removed integrations remain discoverable for explicit reinstall, but
+    /// have no active grants or commands. Source and plugin-owned data stay
+    /// untouched.
+    #[serde(default)]
+    pub uninstalled_plugins: BTreeSet<String>,
     /// Author-selected default model for the shared local AI broker. This is
     /// WIDE-owned preference state, not a plugin capability or credential.
     #[serde(default)]
@@ -427,6 +432,10 @@ impl PluginHost {
         self.state.plugins.get(plugin_id)
     }
 
+    pub fn is_uninstalled(&self, plugin_id: &str) -> bool {
+        self.state.uninstalled_plugins.contains(plugin_id)
+    }
+
     /// Return the author's WIDE-level model preference for the local AI
     /// broker. A plugin may suggest a model in a request, but this preference
     /// takes precedence when present.
@@ -469,6 +478,7 @@ impl PluginHost {
             ));
         }
         self.update_state(|state| {
+            state.uninstalled_plugins.remove(plugin_id);
             let settings = state.plugins.entry(plugin_id.into()).or_default();
             settings.grants = approved.clone();
             settings.trusted_unsandboxed = trusted_unsandboxed;
@@ -487,6 +497,25 @@ impl PluginHost {
             if let Some(settings) = state.plugins.get_mut(plugin_id) {
                 settings.enabled = false;
             }
+        })
+    }
+
+    /// Remove a discovered plugin from active WIDE integration without
+    /// deleting its source files, configuration or private plugin data. A
+    /// later explicit permission review installs it again.
+    pub fn uninstall(&mut self, plugin_id: &str) -> Result<(), PluginError> {
+        if !self.plugins.contains_key(plugin_id) {
+            return Err(PluginError::Manifest(format!(
+                "unknown plugin '{plugin_id}'"
+            )));
+        }
+        self.update_state(|state| {
+            state.uninstalled_plugins.insert(plugin_id.into());
+            let settings = state.plugins.entry(plugin_id.into()).or_default();
+            settings.enabled = false;
+            settings.grants.clear();
+            settings.trusted_unsandboxed = false;
+            settings.reviewed_manifest_fingerprint.clear();
         })
     }
 
@@ -945,6 +974,14 @@ pub fn validate_invocation<'a>(
     command_id: &str,
     context_name: &str,
 ) -> Result<&'a PluginCommand, PluginError> {
+    if state
+        .uninstalled_plugins
+        .contains(&plugin.manifest.plugin.id)
+    {
+        return Err(PluginError::Permission(
+            "plugin was removed from WIDE; review permissions to install it again".into(),
+        ));
+    }
     let settings = state
         .plugins
         .get(&plugin.manifest.plugin.id)
@@ -2747,6 +2784,7 @@ reason = "Insert author-approved generated text"
         let state = PluginState {
             version: 1,
             local_ai_model: None,
+            uninstalled_plugins: BTreeSet::new(),
             plugins: [(
                 plugin.manifest.plugin.id.clone(),
                 PluginSettings {
@@ -3672,6 +3710,7 @@ reason = "Insert author-approved generated text"
         let state = PluginState {
             version: 1,
             local_ai_model: Some("llama3.2:latest".into()),
+            uninstalled_plugins: BTreeSet::new(),
             plugins: [(
                 "example.writer".into(),
                 PluginSettings {
@@ -4114,7 +4153,7 @@ reason = "Insert author-approved generated text"
             Err(PluginError::Permission(_))
         ));
         drop(reopened);
-        let reopened = PluginHost::open(
+        let mut reopened = PluginHost::open(
             vec![temp.path().join("plugins")],
             temp.path().join("config/plugins.toml"),
             temp.path().join("plugin-data"),
@@ -4124,6 +4163,59 @@ reason = "Insert author-approved generated text"
         assert!(!settings.enabled);
         assert!(settings.grants.is_empty());
         assert!(!settings.trusted_unsandboxed);
+        reopened.uninstall(&plugin_id).unwrap();
+        assert!(reopened.is_uninstalled(&plugin_id));
+        assert_eq!(
+            reopened.settings(&plugin_id).unwrap().configuration["locale"],
+            "en-GB",
+            "non-destructive removal keeps plugin configuration"
+        );
+        assert!(
+            reopened
+                .plugins()
+                .next()
+                .unwrap()
+                .root
+                .join("main.py")
+                .is_file()
+        );
+        assert!(matches!(
+            reopened.invoke(
+                &plugin_id,
+                &command_id,
+                "manuscript",
+                &invocation,
+                RunnerConfig {
+                    isolation: IsolationMode::TrustedUnsandboxed,
+                    ..RunnerConfig::default()
+                },
+                &CancellationToken::default(),
+            ),
+            Err(PluginError::Permission(_))
+        ));
+        reopened
+            .review_permissions(
+                &plugin_id,
+                &plugin.manifest.permissions.iter().cloned().collect(),
+                true,
+            )
+            .unwrap();
+        assert!(!reopened.is_uninstalled(&plugin_id));
+        assert!(
+            reopened
+                .invoke(
+                    &plugin_id,
+                    &command_id,
+                    "manuscript",
+                    &invocation,
+                    RunnerConfig {
+                        isolation: IsolationMode::TrustedUnsandboxed,
+                        ..RunnerConfig::default()
+                    },
+                    &CancellationToken::default(),
+                )
+                .is_ok()
+        );
     }
 
     #[test]

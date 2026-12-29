@@ -1881,7 +1881,7 @@ def main():
             select_visible_menu_item("Plugin Manager")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"V revoke all grants",), timeout=3.0
+                (b"V revoke",), timeout=3.0
             ):
                 raise AssertionError(
                     "Plugin Manager did not show the grant-revocation control; screen: "
@@ -1901,6 +1901,17 @@ def main():
             ):
                 raise AssertionError(
                     "revocation did not disable the plugin; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
+            uninstall_start = len(output)
+            os.write(master, b"u")
+            if not wait_for_screen_fragments(
+                (b"Removed example.pty from WIDE", b"Removed from WIDE", b"files/data preserved"),
+                uninstall_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Plugin Manager did not safely remove the integration while preserving its files; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"\x1b")
@@ -1931,7 +1942,7 @@ def main():
                     "WIDE did not accept keyboard input and exit after plugin return; screen: "
                     + repr(terminal_snapshot(output, 24, 80))
                 )
-            print("PTY plugin run passed: menu/palette/shortcut dispatch, terminal restoration, grant revocation and clean quit.")
+            print("PTY plugin run passed: menu/palette/shortcut dispatch, terminal restoration, grant revocation, non-destructive removal and clean quit.")
             return
         if plugin_missing_runtime:
             dismiss_startup_welcome_if_present()
