@@ -1,5 +1,21 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B39 hypergeometric lexical diversity
+
+Linguistic Analysis now reports HD-D with the conventional 42-token draw.
+WIDE computes the expected number of types in a without-replacement
+hypergeometric sample and divides by the draw size. It uses WIDE's shared
+Unicode/case-insensitive tokens; samples under 42 tokens are labelled
+unavailable rather than silently changing the draw size. Formula and output
+were checked against the published LexicalRichness implementation, without
+adding its Python runtime. Unit coverage checks the all-unique and two-type
+cases and the minimum sample size; the readability PTY now navigates to HD-D
+and checks its short-sample explanation. `cargo test -p
+writers-ide-terminal lexical_diversity -- --nocapture` passed 2/2;
+`production_pty_analysis_compares_document_readability_and_drills_down`
+passed 1/1 in 24.83 seconds; formatting and strict terminal Clippy passed.
+This is focused Linux evidence, not T4 or human acceptance.
+
 ## Current increment — B30 cross-document selection and clipboard paste
 
 The rendered-Markdown editor's non-Shift cursor path moved the visible caret

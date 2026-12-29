@@ -72055,6 +72055,7 @@ struct ReadabilityTextMeasures {
 struct LexicalDiversityMeasures {
     tokens: usize,
     types: usize,
+    hdd_42: Option<f64>,
     mattr_100: Option<f64>,
     mtld: f64,
 }
@@ -72078,9 +72079,39 @@ fn lexical_diversity_measures(text: &str) -> Option<LexicalDiversityMeasures> {
     Some(LexicalDiversityMeasures {
         tokens: words.len(),
         types,
+        hdd_42: hypergeometric_distribution_diversity(&words, 42),
         mattr_100: moving_average_type_token_ratio(&words, 100),
         mtld: mean_textual_lexical_diversity(&words, 0.72),
     })
+}
+
+/// Hypergeometric distribution diversity (HD-D) using an expected 42-token
+/// draw without replacement. Each word type contributes its probability of
+/// appearing at least once, divided by the draw size.
+fn hypergeometric_distribution_diversity(words: &[String], draws: usize) -> Option<f64> {
+    if draws == 0 || words.len() < draws {
+        return None;
+    }
+    let total = words.len();
+    let mut frequencies = std::collections::HashMap::<&str, usize>::new();
+    for word in words {
+        *frequencies.entry(word.as_str()).or_default() += 1;
+    }
+    let expected_types = frequencies
+        .values()
+        .map(|frequency| {
+            let outside_type = total - frequency;
+            let probability_absent = if outside_type < draws {
+                0.0
+            } else {
+                (0..draws).fold(1.0, |probability, offset| {
+                    probability * (outside_type - offset) as f64 / (total - offset) as f64
+                })
+            };
+            1.0 - probability_absent
+        })
+        .sum::<f64>();
+    Some(expected_types / draws as f64)
 }
 
 /// Moving-average type-token ratio with the conventional 100-token window.
@@ -72188,6 +72219,10 @@ fn analytics_lexical_diversity_rows(text: &str) -> Vec<String> {
             "Lexical diversity · Moving-average TTR (MATTR; 100-word window) · {value:.3}"
         ),
         None => "Lexical diversity · Moving-average TTR (MATTR; 100-word window) · unavailable · requires at least 100 word tokens".into(),
+    });
+    rows.push(match measures.hdd_42 {
+        Some(value) => format!("Lexical diversity · Hypergeometric distribution diversity (HD-D; 42-word draw) · {value:.3}"),
+        None => "Lexical diversity · Hypergeometric distribution diversity (HD-D; 42-word draw) · unavailable · requires at least 42 word tokens".into(),
     });
     rows.push(
         "Lexical diversity method · Unicode word boundaries, Unicode lowercase, punctuation excluded; TTR varies with sample length and all measures are descriptive only".into(),
@@ -122444,7 +122479,8 @@ reason = "Resolve the selected Character's primary plotline"
         assert!(rows[4].contains("MTLD; threshold 0.72) · 4.000"));
         assert!(rows[4].contains("short sample (<100 tokens); unstable"));
         assert!(rows[5].contains("MATTR; 100-word window) · unavailable"));
-        assert!(rows[6].contains("TTR varies with sample length"));
+        assert!(rows[6].contains("HD-D; 42-word draw) · unavailable"));
+        assert!(rows[7].contains("TTR varies with sample length"));
 
         assert_eq!(
             analytics_lexical_diversity_rows("word"),
@@ -122455,6 +122491,7 @@ reason = "Resolve the selected Character's primary plotline"
                 "Lexical diversity · Herdan's C · unavailable · requires at least 2 tokens",
                 "Lexical diversity · Measure of Textual Lexical Diversity (MTLD; threshold 0.72) · 1.000 · short sample (<100 tokens); unstable",
                 "Lexical diversity · Moving-average TTR (MATTR; 100-word window) · unavailable · requires at least 100 word tokens",
+                "Lexical diversity · Hypergeometric distribution diversity (HD-D; 42-word draw) · unavailable · requires at least 42 word tokens",
                 "Lexical diversity method · Unicode word boundaries, Unicode lowercase, punctuation excluded; TTR varies with sample length and all measures are descriptive only",
             ]
         );
@@ -122487,6 +122524,22 @@ reason = "Resolve the selected Character's primary plotline"
         assert_eq!(
             moving_average_type_token_ratio(&alternating[..99], 100),
             None
+        );
+
+        let two_types = (0..42)
+            .map(|index| if index % 2 == 0 { "red" } else { "blue" }.to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            hypergeometric_distribution_diversity(&two_types, 42),
+            Some(2.0 / 42.0)
+        );
+        assert_eq!(
+            hypergeometric_distribution_diversity(&unique[..41], 42),
+            None
+        );
+        assert_eq!(
+            hypergeometric_distribution_diversity(&unique[..42], 42),
+            Some(1.0)
         );
     }
 

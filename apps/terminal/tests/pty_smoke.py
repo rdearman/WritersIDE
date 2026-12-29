@@ -4133,6 +4133,7 @@ def main():
                         "Chapter detail · Chapter One · en-GB · Lexical diversity · Type-token ratio (TTR)",
                         "Chapter detail · Chapter One · en-GB · Lexical diversity · Measure of Textual Lexical Diversity (MTLD; threshold 0.72)",
                         "Chapter detail · Chapter One · en-GB · Lexical diversity · Moving-average TTR (MATTR; 100-word window)",
+                        "Chapter detail · Chapter One · en-GB · Lexical diversity · Hypergeometric distribution diversity (HD-D; 42-word draw)",
                         "Chapter readability · Chapter One · en-GB · 2 documents",
                     )
                 )
@@ -4177,6 +4178,15 @@ def main():
                     raise AssertionError(
                         "MATTR did not explain why the short document has no 100-word score: "
                         + repr(mattr_row)
+                    )
+                hdd_row = focus_analysis_result(
+                    "Chapter detail · Chapter One · en-GB · Lexical diversity · Hypergeometric distribution diversity (HD-D; 42-word draw)",
+                    focus=False,
+                )
+                if "requires at least 42 word tokens" not in hdd_row:
+                    raise AssertionError(
+                        "HD-D did not explain why the short document has no 42-word score: "
+                        + repr(hdd_row)
                     )
                 def selected_analysis_result():
                     rows = terminal_snapshot(output, screen_rows, screen_columns)
