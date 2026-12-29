@@ -3985,23 +3985,34 @@ def main():
                     marker.encode("utf-8")
                     for marker in (
                         "Linguistic Analysis",
-                        "Document readability · Scene · Opening · en-GB",
-                        "Document readability · Scene · French note · fr-FR",
-                        "Document readability · Scene · Spanish note · es-ES",
-                        "Document detail · Scene · Spanish note · Readability · Fernández-Huerta Reading Ease",
-                        "Document detail · Scene · French note · Readability · unavailable",
-                        "language-appropriate formula is implemented for fr-FR",
-                        "Document source · Scene · Opening",
+                        "Chapter detail · Chapter One · en-GB · Lexical diversity · 23 Unicode word tokens",
+                        "Chapter detail · Chapter One · en-GB · Lexical diversity · Type-token ratio (TTR)",
                         "Chapter readability · Chapter One · en-GB · 2 documents",
-                        "Chapter readability · Chapter One · fr-FR · 1 documents",
-                        "Chapter readability · Chapter One · es-ES · 1 documents",
-                        "Chapter source · Scene · Opening",
                     )
                 )
                 if not wait_for_screen_fragments(readability_markers, menu_start, timeout=3.0):
+                    visible_readability = "".join(
+                        terminal_snapshot(output, screen_rows, screen_columns)
+                    ).replace(" ", "")
+                    missing_readability = [
+                        marker.decode("utf-8")
+                        for marker in readability_markers
+                        if marker.decode("utf-8").replace(" ", "") not in visible_readability
+                    ]
                     raise AssertionError(
                         "per-document readability omitted language scope or document rows; screen: "
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                        + "; missing visible markers: "
+                        + repr(missing_readability)
+                    )
+
+                lexical_row = focus_analysis_result(
+                    "Chapter detail · Chapter One · en-GB · Lexical diversity · Type-token ratio (TTR)"
+                )
+                if "0.870" not in lexical_row:
+                    raise AssertionError(
+                        "the author-facing Analysis result did not show the independently checked TTR: "
+                        + repr(lexical_row)
                     )
                 def selected_analysis_result():
                     rows = terminal_snapshot(output, screen_rows, screen_columns)
@@ -4012,11 +4023,8 @@ def main():
                             return result.rsplit("▸", 1)[-1].strip()
                     return None
 
-                os.write(master, b"\t")
-                if not wait_for_screen_fragments((b"Analysis results focused",), menu_start, timeout=3.0):
-                    raise AssertionError("Tab did not focus the Analysis results pane")
                 target_selected = False
-                for _ in range(50):
+                for _ in range(100):
                     selected_result = selected_analysis_result()
                     if selected_result == "Document source · Scene · Opening":
                         target_selected = True

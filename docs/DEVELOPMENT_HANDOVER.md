@@ -1,5 +1,30 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B39 basic lexical diversity measures
+
+The existing Linguistic Analysis report now adds case-insensitive Unicode
+word-form counts, type-token ratio (TTR), Guiraud's R and Herdan's C for each
+language-grouped manuscript, document and selected-passage result. The report
+states its Unicode token and lowercase policy and warns that TTR depends on
+sample length; Herdan's C is explicitly unavailable for a one-token sample.
+These are descriptive measurements, not an assessment of prose quality.
+Existing English, Swedish and Spanish readability reporting is retained.
+
+The LexicalRichness MIT package remains an optional B67 candidate for advanced
+measures such as MTLD and moving-average TTR. Basic measures require no Python
+or service dependency, so it is not added as a runtime dependency. The
+author-visible document-readability PTY journey now checks lexical results.
+Focused verification: terminal unit
+`lexical_diversity_is_unicode_case_insensitive_and_labels_short_samples`
+passed 1/1; production PTY
+`production_pty_analysis_compares_document_readability_and_drills_down`
+passed 1/1 in 21.83 seconds, including keyboard selection of the visible TTR
+result and navigation to its source. Python syntax, formatting, scoped diff
+checks and `cargo clippy -p writers-ide-terminal --all-targets -- -D
+warnings` passed. A whole-worktree diff check reports existing changes in
+author-owned plugin and Ranperen files, which were not touched or staged. This
+is not T4 or human acceptance; B39 remains partially implemented.
+
 ## Current increment — B29 optional local LanguageTool provider
 
 The shared grammar-provider route now supports an opt-in LanguageTool adapter

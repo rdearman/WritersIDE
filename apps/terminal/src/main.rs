@@ -67915,6 +67915,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         {
             "Research Coverage"
         } else if row_start.starts_with("Linguistic analysis")
+            || row_start.starts_with("Lexical diversity")
             || row_start.starts_with("Selection readability")
             || row_start.starts_with("Selection detail")
             || row_start.starts_with("Selection scope")
@@ -68187,6 +68188,9 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
             "Writing activity" => "Writing progress",
             "Linguistic Analysis" if trimmed.starts_with("Linguistic method ·") => {
                 "Method and scope"
+            }
+            "Linguistic Analysis" if trimmed.starts_with("Lexical diversity") => {
+                "Lexical diversity"
             }
             "Linguistic Analysis"
                 if trimmed.starts_with("Selection readability")
@@ -71376,6 +71380,60 @@ struct ReadabilityTextMeasures {
     long_words: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LexicalDiversityMeasures {
+    tokens: usize,
+    types: usize,
+}
+
+/// Case-insensitive word-form diversity using the same Unicode word
+/// boundaries as the language-specific readability reports. This deliberately
+/// reports conventional descriptive measures rather than inferring literary
+/// quality or treating a short passage as representative of a whole book.
+fn lexical_diversity_measures(text: &str) -> Option<LexicalDiversityMeasures> {
+    let words = text.unicode_words().collect::<Vec<_>>();
+    if words.is_empty() {
+        return None;
+    }
+    let types = words
+        .iter()
+        .map(|word| word.to_lowercase())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    Some(LexicalDiversityMeasures {
+        tokens: words.len(),
+        types,
+    })
+}
+
+fn analytics_lexical_diversity_rows(text: &str) -> Vec<String> {
+    let Some(measures) = lexical_diversity_measures(text) else {
+        return vec!["Lexical diversity · unavailable · sample contains no word tokens".into()];
+    };
+    let ttr = measures.types as f64 / measures.tokens as f64;
+    let guiraud = measures.types as f64 / (measures.tokens as f64).sqrt();
+    let mut rows = vec![format!(
+        "Lexical diversity · {} Unicode word tokens · {} distinct case-insensitive word forms",
+        measures.tokens, measures.types
+    )];
+    rows.push(format!(
+        "Lexical diversity · Type-token ratio (TTR) · {ttr:.3}"
+    ));
+    rows.push(format!("Lexical diversity · Guiraud's R · {guiraud:.3}"));
+    if measures.tokens >= 2 {
+        let herdan = (measures.types as f64).ln() / (measures.tokens as f64).ln();
+        rows.push(format!("Lexical diversity · Herdan's C · {herdan:.3}"));
+    } else {
+        rows.push(
+            "Lexical diversity · Herdan's C · unavailable · requires at least 2 tokens".into(),
+        );
+    }
+    rows.push(
+        "Lexical diversity method · Unicode word boundaries, Unicode lowercase, punctuation excluded; TTR varies with sample length and is descriptive only".into(),
+    );
+    rows
+}
+
 fn estimated_english_syllables(word: &str) -> usize {
     let lower = word.to_lowercase();
     let characters = lower.chars().collect::<Vec<_>>();
@@ -71584,6 +71642,7 @@ fn analytics_readability_rows(language: &str, text: &str) -> Vec<String> {
     rows.push(format!(
         "Linguistic method · {method}; language comes from each document's effective language; active scenes and structural prose include excluded content; loaded unsaved buffers included"
     ));
+    rows.extend(analytics_lexical_diversity_rows(text));
     if language_name == "unsupported language" {
         rows.push(format!(
             "Readability · unavailable · no approved language-appropriate formula is implemented for {}",
@@ -121391,6 +121450,37 @@ reason = "Resolve the selected Character's primary plotline"
         );
         assert!(rows.iter().any(|row| row.contains("SMOG · unavailable")));
         assert!(rows.iter().any(|row| row.contains("estimated syllables")));
+    }
+
+    #[test]
+    fn lexical_diversity_is_unicode_case_insensitive_and_labels_short_samples() {
+        let rows = analytics_lexical_diversity_rows("Café café CAFÉ; naïve.");
+        assert_eq!(
+            rows[0],
+            "Lexical diversity · 4 Unicode word tokens · 2 distinct case-insensitive word forms"
+        );
+        assert_eq!(
+            rows[1],
+            "Lexical diversity · Type-token ratio (TTR) · 0.500"
+        );
+        assert_eq!(rows[2], "Lexical diversity · Guiraud's R · 1.000");
+        assert_eq!(rows[3], "Lexical diversity · Herdan's C · 0.500");
+        assert!(rows[4].contains("TTR varies with sample length"));
+
+        assert_eq!(
+            analytics_lexical_diversity_rows("word"),
+            [
+                "Lexical diversity · 1 Unicode word tokens · 1 distinct case-insensitive word forms",
+                "Lexical diversity · Type-token ratio (TTR) · 1.000",
+                "Lexical diversity · Guiraud's R · 1.000",
+                "Lexical diversity · Herdan's C · unavailable · requires at least 2 tokens",
+                "Lexical diversity method · Unicode word boundaries, Unicode lowercase, punctuation excluded; TTR varies with sample length and is descriptive only",
+            ]
+        );
+        assert_eq!(
+            analytics_lexical_diversity_rows(" !!! "),
+            ["Lexical diversity · unavailable · sample contains no word tokens"]
+        );
     }
 
     #[test]
