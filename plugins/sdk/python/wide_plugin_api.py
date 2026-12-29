@@ -213,6 +213,27 @@ def set_character_relationship_batch(
     return proposals
 
 
+def associate_characters_with_scene(
+    *, project_id: str, expected_project_revision: str, scene_id: str,
+    character_ids: Sequence[str]
+) -> dict[str, Any]:
+    """Build one WIDE-reviewed association batch for the captured Scene."""
+    if isinstance(character_ids, (str, bytes)) or not isinstance(character_ids, Sequence):
+        raise ValueError("character_ids must be a sequence of Character IDs")
+    if not 1 <= len(character_ids) <= 100:
+        raise ValueError("an association batch must contain between 1 and 100 Character IDs")
+    ids = [_required_text(value, "character_id", maximum=64) for value in character_ids]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Character IDs in an association batch must be unique")
+    return {
+        "type": "associate_characters",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(expected_project_revision, "expected_project_revision"),
+        "scene_id": _required_text(scene_id, "scene_id", maximum=64),
+        "character_ids": ids,
+    }
+
+
 def create_outline_item(
     *, project_id: str, expected_project_revision: str, parent_id: str,
     kind: str, title: str, synopsis: str | None = None

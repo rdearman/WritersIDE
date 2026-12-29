@@ -10,6 +10,7 @@ from wide_plugin_api import (
     API_VERSION,
     ProtocolError,
     ai_generate,
+    associate_characters_with_scene,
     create_character,
     create_character_batch,
     create_outline_item,
@@ -157,12 +158,34 @@ class PluginApiTests(unittest.TestCase):
             set_character_relationship_batch(
                 project_id="project-a", expected_project_revision="r4", relationships=[]
             )
+
         with self.assertRaises(ValueError):
             set_character_relationship_batch(
                 project_id="project-a",
                 expected_project_revision="r4",
                 relationships=[{"source_character_id": source, "target_character_id": source}],
             )
+
+    def test_scene_association_helper_is_revision_bound_and_rejects_duplicates(self):
+        first = "00000000-0000-0000-0000-000000000001"
+        second = "00000000-0000-0000-0000-000000000002"
+        proposal = associate_characters_with_scene(
+            project_id="project-a",
+            expected_project_revision="revision-5",
+            scene_id="scene-a",
+            character_ids=[first, second],
+        )
+        self.assertEqual(proposal["type"], "associate_characters")
+        self.assertEqual(proposal["character_ids"], [first, second])
+        self.assertEqual(proposal["expected_project_revision"], "revision-5")
+        with self.assertRaises(ValueError):
+            associate_characters_with_scene(
+                project_id="project-a",
+                expected_project_revision="revision-5",
+                scene_id="scene-a",
+                character_ids=[first, first],
+            )
+
     def test_project_mutation_helpers_reject_invalid_targets_and_ranges(self):
         with self.assertRaises(ValueError):
             insert_text(

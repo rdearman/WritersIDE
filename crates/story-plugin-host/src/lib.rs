@@ -298,6 +298,12 @@ pub enum PluginProposal {
         scene_id: String,
         character_id: String,
     },
+    AssociateCharacters {
+        project_id: String,
+        expected_project_revision: String,
+        scene_id: String,
+        character_ids: Vec<String>,
+    },
     SetCharacterRelationship {
         project_id: String,
         expected_project_revision: String,
@@ -1139,6 +1145,11 @@ pub fn validate_response(
                 expected_project_revision,
                 ..
             }
+            | PluginProposal::AssociateCharacters {
+                project_id,
+                expected_project_revision,
+                ..
+            }
             | PluginProposal::SetCharacterRelationship {
                 project_id,
                 expected_project_revision,
@@ -1163,6 +1174,27 @@ pub fn validate_response(
             return Err(PluginError::Protocol(
                 "association proposal does not target the captured scene".into(),
             ));
+        }
+        if let PluginProposal::AssociateCharacters {
+            scene_id,
+            character_ids,
+            ..
+        } = proposal
+        {
+            if invocation.context.scene_id.as_deref() != Some(scene_id) {
+                return Err(PluginError::Protocol(
+                    "association batch does not target the captured Scene".into(),
+                ));
+            }
+            let mut ids = BTreeSet::new();
+            if character_ids.is_empty()
+                || character_ids.len() > 100
+                || !character_ids.iter().all(|id| ids.insert(id))
+            {
+                return Err(PluginError::Protocol(
+                    "Character association batches must contain 1–100 unique Character IDs".into(),
+                ));
+            }
         }
         if let PluginProposal::UpdateCharacter { character_id, .. } = proposal
             && invocation
@@ -1439,6 +1471,48 @@ pub fn validate_response(
                     ));
                 }
             }
+            Some(PluginProposal::AssociateCharacters {
+                project_id,
+                expected_project_revision,
+                scene_id,
+                ..
+            }) => {
+                let mut ids = BTreeSet::new();
+                let total_ids = response
+                    .proposals
+                    .iter()
+                    .filter_map(|proposal| match proposal {
+                        PluginProposal::AssociateCharacters { character_ids, .. } => {
+                            Some(character_ids.len())
+                        }
+                        _ => None,
+                    })
+                    .sum::<usize>();
+                if response.proposals.len() > 100
+                    || total_ids > 100
+                    || !response.proposals.iter().all(|proposal| {
+                        if let PluginProposal::AssociateCharacters {
+                            project_id: proposal_project_id,
+                            expected_project_revision: proposal_revision,
+                            scene_id: proposal_scene_id,
+                            character_ids,
+                        } = proposal
+                        {
+                            project_id == proposal_project_id
+                                && expected_project_revision == proposal_revision
+                                && scene_id == proposal_scene_id
+                                && !character_ids.is_empty()
+                                && character_ids.iter().all(|id| ids.insert(id))
+                        } else {
+                            false
+                        }
+                    })
+                {
+                    return Err(PluginError::Protocol(
+                        "association batches must contain at most 100 unique Characters for one Scene and project revision".into(),
+                    ));
+                }
+            }
             Some(PluginProposal::SetCharacterRelationship {
                 project_id,
                 expected_project_revision,
@@ -1470,7 +1544,7 @@ pub fn validate_response(
             }
             _ => {
                 return Err(PluginError::Protocol(
-                    "multi-item responses must be a homogeneous Character, relationship, or outline batch".into(),
+                    "multi-item responses must be a homogeneous Character, association, relationship, or outline batch".into(),
                 ));
             }
         }
@@ -1488,6 +1562,7 @@ impl PluginProposal {
             Self::UpdateCharacter { .. } => "character.update".into(),
             Self::SetCustomMetadata { .. } => "metadata.write".into(),
             Self::AssociateCharacter { .. } => "association.create".into(),
+            Self::AssociateCharacters { .. } => "association.create".into(),
             Self::CreateOutlineItem { .. } => "outline.create".into(),
             Self::SetCharacterRelationship { .. } => "character.relationship.write".into(),
         }
@@ -3467,6 +3542,91 @@ reason = "Insert author-approved generated text"
                         "revision-2"
                     ),
                 ]),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn character_association_batch_is_bound_to_the_active_scene() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
+        let permission = PermissionRequest {
+            capability: "association.create".into(),
+            scope: "current_project".into(),
+            reason: "Associate imported Characters with the active Scene".into(),
+        };
+        plugin.manifest.permissions.push(permission.clone());
+        plugin.manifest.commands[0].contexts = vec!["manuscript".into()];
+        plugin.manifest.commands[0].requires = vec!["association.create".into()];
+        let mut settings = trusted_settings(&plugin);
+        settings.grants.insert(permission);
+        let mut state = PluginState {
+            version: 1,
+            ..PluginState::default()
+        };
+        state
+            .plugins
+            .insert(plugin.manifest.plugin.id.clone(), settings);
+        let command = &plugin.manifest.commands[0];
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "associate-cast".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext {
+                project_id: Some("project-a".into()),
+                project_revision: Some("revision-1".into()),
+                scene_id: Some("scene-a".into()),
+                ..ScopedContext::default()
+            },
+        };
+        let proposal =
+            |scene_id: &str, character_ids: Vec<&str>| PluginProposal::AssociateCharacters {
+                project_id: "project-a".into(),
+                expected_project_revision: "revision-1".into(),
+                scene_id: scene_id.into(),
+                character_ids: character_ids.into_iter().map(str::to_owned).collect(),
+            };
+        let response = |proposals| PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals,
+        };
+        let first = "00000000-0000-0000-0000-000000000001";
+        let second = "00000000-0000-0000-0000-000000000002";
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                response(vec![proposal("scene-a", vec![first, second])]),
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                response(vec![proposal("scene-a", vec![first, first])]),
+            )
+            .is_err()
+        );
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                response(vec![proposal("scene-other", vec![first])]),
             )
             .is_err()
         );

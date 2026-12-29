@@ -83,7 +83,7 @@ struct PluginCharacterCreationEntry {
 #[derive(Clone)]
 struct PluginCharacterAssociationUndo {
     scene: SceneId,
-    character: CharacterId,
+    characters: Vec<CharacterId>,
     before: Vec<(CharacterId, ParticipationRole)>,
     after: Vec<(CharacterId, ParticipationRole)>,
     applied: bool,
@@ -7311,17 +7311,52 @@ impl WriterApp {
         scene: SceneId,
         character: CharacterId,
     ) -> Result<bool> {
+        Ok(self
+            .associate_characters_from_plugin(scene, &[character])?
+            .is_some())
+    }
+
+    /// Add a bounded set of Characters to one Scene using one canonical
+    /// service write and one conflict-checked Undo/Redo operation.
+    pub fn associate_characters_from_plugin(
+        &mut self,
+        scene: SceneId,
+        characters: &[CharacterId],
+    ) -> Result<Option<CharacterId>> {
+        if characters.is_empty() || characters.len() > 100 {
+            return Err(StorageError::Invalid(
+                "a plugin Character association batch must contain between 1 and 100 Characters"
+                    .into(),
+            )
+            .into());
+        }
         self.get_scene(scene)?;
-        self.get_character(character)?;
+        let mut unique = BTreeSet::new();
+        for character in characters {
+            if !unique.insert(*character) {
+                return Err(AppError::Domain(
+                    "Character association batch contains a duplicate Character".into(),
+                ));
+            }
+            self.get_character(*character)?;
+        }
         let mut before = self.scene_character_participation(scene)?;
         before.sort_by_key(|(id, _)| id.to_string());
-        if before.iter().any(|(id, _)| *id == character) {
+        if characters
+            .iter()
+            .any(|character| before.iter().any(|(id, _)| id == character))
+        {
             return Err(AppError::Domain(
-                "Character is already associated with this Scene".into(),
+                "a Character in the association batch is already associated with this Scene".into(),
             ));
         }
         let mut after = before.clone();
-        after.push((character, ParticipationRole::Mentioned));
+        after.extend(
+            characters
+                .iter()
+                .copied()
+                .map(|character| (character, ParticipationRole::Mentioned)),
+        );
         after.sort_by_key(|(id, _)| id.to_string());
         self.set_scene_characters(scene, &after)?;
         self.last_plugin_character_creation = None;
@@ -7330,12 +7365,12 @@ impl WriterApp {
         self.last_plugin_custom_metadata = None;
         self.last_plugin_character_association = Some(PluginCharacterAssociationUndo {
             scene,
-            character,
+            characters: characters.to_vec(),
             before,
             after,
             applied: true,
         });
-        Ok(true)
+        Ok(characters.first().copied())
     }
     pub fn can_undo_plugin_character_association(&self) -> bool {
         self.last_plugin_character_association
@@ -7366,7 +7401,7 @@ impl WriterApp {
         if let Some(current) = self.last_plugin_character_association.as_mut() {
             current.applied = false;
         }
-        Ok(Some(undo.character))
+        Ok(undo.characters.first().copied())
     }
     pub fn redo_plugin_character_association(&mut self) -> Result<Option<CharacterId>> {
         let Some(undo) = self.last_plugin_character_association.clone() else {
@@ -7387,7 +7422,7 @@ impl WriterApp {
         if let Some(current) = self.last_plugin_character_association.as_mut() {
             current.applied = true;
         }
-        Ok(Some(undo.character))
+        Ok(undo.characters.first().copied())
     }
     /// Set one directed Character relationship through WIDE's application
     /// service. Undo and Redo are refused when a later edit changed the edge.
@@ -18410,6 +18445,57 @@ unexpected_prose = "must not be silently discarded"
             .unwrap();
         assert!(app.undo_plugin_character_association().is_err());
         assert_eq!(app.scene_character_participation(scene).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn external_character_association_batch_is_atomic_and_conflict_checked() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let existing = app.create_character("Existing").unwrap();
+        let mara = app.create_character("Mara Venn").unwrap();
+        let nadia = app.create_character("Nadia Vale").unwrap();
+        app.link_character(scene, existing, ParticipationRole::Major)
+            .unwrap();
+
+        assert_eq!(
+            app.associate_characters_from_plugin(scene, &[mara, nadia])
+                .unwrap(),
+            Some(mara)
+        );
+        assert_eq!(app.scene_character_participation(scene).unwrap().len(), 3);
+        assert_eq!(
+            app.scene_character_participation(scene)
+                .unwrap()
+                .iter()
+                .filter(|(id, role)| {
+                    (*id == mara || *id == nadia) && *role == ParticipationRole::Mentioned
+                })
+                .count(),
+            2
+        );
+        assert_eq!(app.undo_plugin_character_association().unwrap(), Some(mara));
+        assert_eq!(
+            app.scene_character_participation(scene).unwrap(),
+            vec![(existing, ParticipationRole::Major)]
+        );
+        assert_eq!(app.redo_plugin_character_association().unwrap(), Some(mara));
+        assert_eq!(app.scene_character_participation(scene).unwrap().len(), 3);
+
+        let before = app.scene_character_participation(scene).unwrap();
+        let ivo = app.create_character("Ivo").unwrap();
+        assert!(
+            app.associate_characters_from_plugin(scene, &[mara, ivo])
+                .is_err()
+        );
+        assert_eq!(app.scene_character_participation(scene).unwrap(), before);
+
+        let other = app.create_character("Other").unwrap();
+        app.link_character(scene, other, ParticipationRole::Minor)
+            .unwrap();
+        assert!(app.undo_plugin_character_association().is_err());
+        assert_eq!(app.scene_character_participation(scene).unwrap().len(), 4);
     }
 
     #[test]

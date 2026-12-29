@@ -2366,6 +2366,36 @@ def main():
             ):
                 raise AssertionError("plugin Character association was not redoable")
             open_global_menu_category("Plugins")
+            select_visible_menu_item("Associate Cast with Scene")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Character Association", b"Associate 2 Character(s)", b"Petra Vale", b"Jalen Orr"),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the full Character-to-Scene association batch was not previewed; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Associated 2 Characters with Scene Opening through example.insert",), timeout=5.0
+            ):
+                raise AssertionError("the Character association batch was not applied as one operation")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Undid plugin Character association",), timeout=5.0
+            ):
+                raise AssertionError("the complete Character association batch was not undoable")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Redid plugin Character association",), timeout=5.0
+            ):
+                raise AssertionError("the complete Character association batch was not redoable")
+            open_global_menu_category("Plugins")
             select_visible_menu_item("Update Relationship")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(

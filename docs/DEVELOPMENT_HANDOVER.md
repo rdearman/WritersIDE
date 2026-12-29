@@ -1,4 +1,31 @@
-# Beta 1 development handover — 28 December 2026
+# Version 1.0 development handover — 29 December 2026
+
+## B67 atomic Character-to-Scene association batches — 29 December 2026
+
+Added `associate_characters` to the versioned plugin proposal contract and
+`associate_characters_with_scene` to the Python SDK. A proposal carries 1–100
+unique stable Character IDs, the captured project revision and the active
+Scene ID. The terminal resolves all names and displays them before consent;
+WIDE rechecks the project and identities, then uses the existing
+scene-participation application service. The batch uses the existing
+`mentioned` role, and its guarded Undo/Redo compares the entire participant
+set so it cannot partially remove or overwrite later author edits. The host
+rejects duplicate IDs and proposals targeting a different Scene.
+
+Verification: `story-plugin-host` 34/34; Python SDK 13/13; focused app tests
+cover batch apply, Undo/Redo and conflict refusal while preserving the
+single-Character API; terminal `cargo check` passes. The real Plugins-menu
+production PTY passes 1/1 (232.48 s), including preview of two names, apply,
+Undo, Redo, Save/Quit/reopen and exact persisted participant identities. Two
+initial PTY attempts exposed test-only tuple and outdated persistence
+expectations; assertions were corrected, not relaxed. Strict Clippy (`cargo clippy --locked -p story-storage -p story-app -p story-plugin-host -p writers-ide-terminal --all-targets -- -D warnings`), `cargo fmt --all -- --check`, and scoped `git diff --check` pass. No full T4 or human
+acceptance is claimed.
+
+The authored standalone Character plugin remains untouched. No plugin has
+direct SQLite or manuscript-file access; B60 continues through the same B67
+host. Remaining B67 work includes other justified outline/import mutations,
+safe uninstall/data cleanup, cross-platform and sandbox verification, and
+provider-success/failure plus provisional-claim review workflow coverage.
 
 ## B67 atomic directed relationship batches — 29 December 2026
 

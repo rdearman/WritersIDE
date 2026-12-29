@@ -186,16 +186,17 @@ changed, preserving unrelated dossier edits. The production PTY verifies the
 selected Character preview, acceptance, Undo/Redo and save/reopen persistence.
 A null `primary_plotline_id` explicitly clears that optional association.
 The separately granted `association.create/active_scene` capability accepts
-one `associate_character` proposal naming the captured project revision, the
-active Scene and an existing Character. WIDE presents the resolved Character
-and Scene names for confirmation, rechecks the project revision and both
-identities, then uses the existing scene-participation application service.
-The association uses the `mentioned` participation role because API v1's
-proposal does not silently choose POV or a stronger role. Edit Undo/Redo
-compares the complete participant set before restoring it; if later author
-changes would be lost, the inverse is refused. A plugin may request
-`character.read/current_project` separately when it needs stable Character IDs
-for selection.
+`associate_character` or `associate_characters` proposals naming the captured
+project revision, the active Scene and existing Character IDs. The batch form
+accepts 1–100 unique IDs. WIDE presents the resolved Character and Scene names
+for confirmation, rechecks the project revision and every identity, then uses
+the existing scene-participation application service. Associations use the
+`mentioned` participation role because API v1 does not silently choose POV or
+a stronger role. Edit Undo/Redo compares the complete participant set before
+restoring it; if later author changes would be lost, the inverse is refused.
+The Python SDK's `associate_characters_with_scene` helper builds a bounded
+batch. A plugin may request `character.read/current_project` separately when
+it needs stable Character IDs for selection.
 
 The separately granted `outline.create/selected_outline_parent` capability
 accepts one or more `create_outline_item` proposals for Sections or Chapters,

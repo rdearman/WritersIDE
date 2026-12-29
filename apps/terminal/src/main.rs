@@ -1709,9 +1709,8 @@ struct PluginCharacterAssociationPreview {
     project_id: String,
     project_revision: String,
     scene_id: story_core::SceneId,
-    character_id: story_core::CharacterId,
     scene_title: String,
-    character_name: String,
+    characters: Vec<(story_core::CharacterId, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -31603,19 +31602,37 @@ impl AppState {
                 if project_id != preview.project_id
                     || current_revision != preview.project_revision
                     || self.app.get_scene(preview.scene_id).is_err()
-                    || self.app.get_character(preview.character_id).is_err()
+                    || preview
+                        .characters
+                        .iter()
+                        .any(|(character_id, _)| self.app.get_character(*character_id).is_err())
                 {
                     self.help_panel = None;
                     self.message = "Plugin association expired because its project, Scene or Character changed; project unchanged".into();
                     return Ok(());
                 }
                 self.help_panel = None;
-                self.app
-                    .associate_character_from_plugin(preview.scene_id, preview.character_id)?;
-                self.message = format!(
-                    "Associated {} with Scene {} through {} · Undo available",
-                    preview.character_name, preview.scene_title, preview.plugin_name
-                );
+                self.app.associate_characters_from_plugin(
+                    preview.scene_id,
+                    &preview
+                        .characters
+                        .iter()
+                        .map(|(id, _)| *id)
+                        .collect::<Vec<_>>(),
+                )?;
+                self.message = if preview.characters.len() == 1 {
+                    format!(
+                        "Associated {} with Scene {} through {} · Undo available",
+                        preview.characters[0].1, preview.scene_title, preview.plugin_name
+                    )
+                } else {
+                    format!(
+                        "Associated {} Characters with Scene {} through {} · Undo available",
+                        preview.characters.len(),
+                        preview.scene_title,
+                        preview.plugin_name
+                    )
+                };
             }
             _ => {
                 self.plugin_character_association_preview = Some(preview);
@@ -52871,9 +52888,43 @@ fn finish_external_plugin(
                     project_id: project_id.clone(),
                     project_revision: expected_project_revision.clone(),
                     scene_id,
-                    character_id,
                     scene_title: scene.scene.title,
-                    character_name: character.full_name,
+                    characters: vec![(character_id, character.full_name)],
+                };
+                state.help_panel = Some(plugin_character_association_panel(&preview));
+                state.plugin_character_association_preview = Some(preview);
+            }
+            (
+                _,
+                [
+                    PluginProposal::AssociateCharacters {
+                        project_id,
+                        expected_project_revision,
+                        scene_id,
+                        character_ids,
+                    },
+                ],
+            ) if invocation.context.project_id.as_deref() == Some(project_id)
+                && invocation.context.project_revision.as_deref()
+                    == Some(expected_project_revision)
+                && invocation.context.scene_id.as_deref() == Some(scene_id) =>
+            {
+                let scene_id = story_core::SceneId(uuid::Uuid::parse_str(scene_id)?);
+                let scene = state.app.get_scene(scene_id)?;
+                let mut characters = Vec::with_capacity(character_ids.len());
+                for id in character_ids {
+                    let character_id = story_core::CharacterId(uuid::Uuid::parse_str(id)?);
+                    let character = state.app.get_character(character_id)?;
+                    characters.push((character_id, character.full_name));
+                }
+                let preview = PluginCharacterAssociationPreview {
+                    plugin_name: request.plugin_id.clone(),
+                    command_label: request.command_label,
+                    project_id: project_id.clone(),
+                    project_revision: expected_project_revision.clone(),
+                    scene_id,
+                    scene_title: scene.scene.title,
+                    characters,
                 };
                 state.help_panel = Some(plugin_character_association_panel(&preview));
                 state.plugin_character_association_preview = Some(preview);
@@ -53484,16 +53535,30 @@ fn plugin_character_field_display(character: &story_core::Character, field: &str
 }
 
 fn plugin_character_association_panel(preview: &PluginCharacterAssociationPreview) -> HelpPanel {
+    let mut lines = vec![
+        format!("{} · {}", preview.plugin_name, preview.command_label),
+        String::new(),
+        format!(
+            "Associate {} Character(s) with Scene:",
+            preview.characters.len()
+        ),
+        preview.scene_title.clone(),
+        String::new(),
+    ];
+    lines.extend(
+        preview
+            .characters
+            .iter()
+            .enumerate()
+            .map(|(index, (_, name))| format!("{}. {name}", index + 1)),
+    );
+    lines.extend([
+        String::new(),
+        "Enter applies through WIDE's project service as one undoable change · Esc rejects".into(),
+    ]);
     HelpPanel {
         title: "Plugin Proposed Character Association".into(),
-        lines: vec![
-            format!("{} · {}", preview.plugin_name, preview.command_label),
-            String::new(),
-            format!("Associate {}", preview.character_name),
-            format!("with Scene: {}", preview.scene_title),
-            String::new(),
-            "Enter applies through WIDE's project service · Undo available · Esc rejects".into(),
-        ],
+        lines,
         scroll: 0,
     }
 }

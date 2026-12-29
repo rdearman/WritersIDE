@@ -327,6 +327,12 @@ label = "Associate Character"
 requires = ["character.read", "association.create"]
 
 [[commands]]
+id = "associate-cast"
+label = "Associate Cast with Scene"
+contexts = ["manuscript"]
+requires = ["character.read", "association.create"]
+
+[[commands]]
 id = "create-section"
 label = "Create Section"
 contexts = ["outline"]
@@ -424,7 +430,7 @@ reason = "Replace only the selected text after author review"
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        r#"from wide_plugin_api import create_character_batch, set_character_relationship_batch, serve
+        r#"from wide_plugin_api import associate_characters_with_scene, create_character_batch, set_character_relationship_batch, serve
 
 def handle(request):
     context = request["context"]
@@ -551,6 +557,19 @@ def handle(request):
                 "character_id": character["id"],
             }],
         }
+    if command_id == "associate-cast":
+        names = {"Petra Vale", "Jalen Orr"}
+        character_ids = [
+            item["id"] for item in context["values"]["characters"]
+            if item["full_name"] in names
+        ]
+        proposal = associate_characters_with_scene(
+            project_id=context["project_id"],
+            expected_project_revision=context["project_revision"],
+            scene_id=context["scene_id"],
+            character_ids=character_ids,
+        )
+        return {"message": "Ready to associate the imported cast", "proposals": [proposal]}
     if command_id == "create-section":
         return {
             "message": "Ready to create plugin Sections",
@@ -783,10 +802,25 @@ if __name__ == "__main__":
     assert!(cast_names.contains("Nadia"));
     assert!(cast_names.contains("Petra"));
     assert!(cast_names.contains("Jalen"));
+    let associations = reopened.scene_character_participation(scene).unwrap();
+    assert_eq!(associations.len(), 3);
+    assert!(
+        associations
+            .iter()
+            .all(|(_, role)| *role == story_core::ParticipationRole::Mentioned)
+    );
+    let associated_names = associations
+        .iter()
+        .map(|(id, _)| reopened.get_character(*id).unwrap().full_name)
+        .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(
-        reopened.scene_character_participation(scene).unwrap(),
-        vec![(mara, story_core::ParticipationRole::Mentioned)],
-        "the accepted and redone plugin association persists on the captured Scene"
+        associated_names,
+        std::collections::BTreeSet::from([
+            "Jalen Orr".to_string(),
+            "Mara Venn".to_string(),
+            "Petra Vale".to_string(),
+        ]),
+        "the accepted and redone plugin association batch persists on the captured Scene"
     );
     let relationship = reopened
         .character_relationships(mara)
