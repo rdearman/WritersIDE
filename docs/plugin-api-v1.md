@@ -304,7 +304,10 @@ The zero-dependency Python SDK also provides `project_characters(request)`,
 `project_relationships(request)`, `active_scene(request)`,
 `project_outline(request)` and `selected_custom_metadata(request)` for the
 individually granted context projections described above. Each validates the
-outer shape and stable identities it relies on, and fails with
+outer shape and stable identities it relies on. The outline helper additionally
+checks structural kind, title, optional synopsis, optional planned-word target,
+position and Scene actual-word count types before exposing records to plugin
+code; malformed planning data fails with
 `ProtocolError` when that context was not supplied or has an unsupported
 shape. These helpers never request or widen a grant. The Character dossier
 example uses the Character reader to prevent proposing an already-existing

@@ -29,6 +29,19 @@ provisional-claim/provider success-failure paths and human acceptance remain
 open. Author-owned `plugins/character-generator/` and `ranperen/` changes were
 not staged or modified.
 
+## B67 SDK outline-read contract — 29 December 2026
+
+The vendored Python SDK's `project_outline(request)` now validates structural
+item kind, title, optional synopsis, planned-word target, position and Scene
+actual-word counts. Invalid or malformed planning records raise
+`ProtocolError`; valid synopsis and word-count fields remain available to
+plugins under the same explicit `outline.read/current_project` grant. This is
+SDK-side contract validation, not broader project access or human acceptance.
+Verification: the SDK suite passes 18/18, including malformed-field and valid
+projection assertions; `git diff --check` passed for the SDK files. No host,
+database, private plugin, or author-owned project files changed in this
+increment.
+
 ## Ranperen mixed scene-cast preservation — 29 December 2026
 
 The shared Ranperen mapper previously skipped every name in a participant

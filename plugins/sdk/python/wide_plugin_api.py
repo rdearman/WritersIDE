@@ -178,12 +178,19 @@ def project_outline(request: Mapping[str, Any]) -> list[dict[str, Any]]:
             not isinstance(row, Mapping)
             or not isinstance(row.get("id"), str) or not row["id"]
             or row.get("type") not in {"structural", "scene"}
+            or not isinstance(row.get("title"), str) or not row["title"]
+            or ("synopsis" in row and row["synopsis"] is not None and not isinstance(row["synopsis"], str))
             or not isinstance(parent, Mapping)
             or parent.get("type") not in {"book", "structural", "scene"}
             or not isinstance(parent.get("id"), str) or not parent["id"]
             or type(row.get("position")) is not int or row["position"] < 0
+            or ("planned_words" in row and row["planned_words"] is not None
+                and (type(row["planned_words"]) is not int or row["planned_words"] < 0))
+            or (row.get("type") == "structural" and row.get("kind") not in {"section", "chapter"})
+            or (row.get("type") == "scene" and "actual_words" in row
+                and (type(row["actual_words"]) is not int or row["actual_words"] < 0))
         ):
-            raise ProtocolError(f"outline item {index + 1} has invalid identity, parent, or position")
+            raise ProtocolError(f"outline item {index + 1} has invalid identity, title, planning values, parent, or position")
         result.append(dict(row))
     return result
 

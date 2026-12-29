@@ -110,6 +110,10 @@ class PluginApiTests(unittest.TestCase):
                 {
                     "type": "scene",
                     "id": "scene-1",
+                    "title": "Arrival",
+                    "synopsis": "A guest reaches the station.",
+                    "planned_words": 1200,
+                    "actual_words": 0,
                     "parent": {"type": "structural", "id": "chapter-1"},
                     "position": 0,
                 }
@@ -122,7 +126,10 @@ class PluginApiTests(unittest.TestCase):
         self.assertEqual(project_characters(self.request)[0]["full_name"], "Mara Venn")
         self.assertEqual(project_relationships(self.request)[0]["trust"], -25)
         self.assertEqual(active_scene(self.request)["scene"]["id"], "scene-1")
-        self.assertEqual(project_outline(self.request)[0]["id"], "scene-1")
+        outline_item = project_outline(self.request)[0]
+        self.assertEqual(outline_item["id"], "scene-1")
+        self.assertEqual(outline_item["synopsis"], "A guest reaches the station.")
+        self.assertEqual(outline_item["actual_words"], 0)
         self.assertEqual(selected_custom_metadata(self.request)[0][1]["value"], "Crown")
         self.assertNotIn("buffer_id", self.request["context"])
 
@@ -154,6 +161,37 @@ class PluginApiTests(unittest.TestCase):
         }
         with self.assertRaises(ProtocolError):
             project_plotlines(self.request)
+
+    def test_project_outline_rejects_malformed_planning_fields(self):
+        item = {
+            "type": "structural",
+            "kind": "chapter",
+            "id": "chapter-1",
+            "title": "Chapter One",
+            "synopsis": None,
+            "planned_words": 1200,
+            "parent": {"type": "book", "id": "book-1"},
+            "position": 0,
+        }
+        self.request["context"]["values"]["outline"] = {
+            "schema_version": 1,
+            "items": [item],
+        }
+        self.assertEqual(project_outline(self.request)[0]["kind"], "chapter")
+        malformed_values = [
+            {**item, "title": 4},
+            {**item, "synopsis": []},
+            {**item, "kind": "scene"},
+            {**item, "planned_words": True},
+            {**item, "position": -1},
+        ]
+        for malformed in malformed_values:
+            with self.subTest(malformed=malformed), self.assertRaises(ProtocolError):
+                self.request["context"]["values"]["outline"] = {
+                    "schema_version": 1,
+                    "items": [malformed],
+                }
+                project_outline(self.request)
 
     def test_ai_generate_builds_bounded_local_provider_proposal(self):
         proposal = ai_generate(
