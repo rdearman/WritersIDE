@@ -71146,6 +71146,7 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
         Ok(project) => owners.push((
             CustomFieldOwnerKind::Book,
             CustomFieldOwner::Book(project.id),
+            project.title,
         )),
         Err(error) => return vec![format!("Custom metadata analysis unavailable: {error}")],
     }
@@ -71161,7 +71162,7 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
                 CustomFieldOwnerKind::Chapter => CustomFieldOwner::Chapter(node.id),
                 _ => return None,
             };
-            Some((kind, owner))
+            Some((kind, owner, node.title))
         })),
         Err(error) => return vec![format!("Custom metadata analysis unavailable: {error}")],
     }
@@ -71170,6 +71171,7 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
             (
                 CustomFieldOwnerKind::Scene,
                 CustomFieldOwner::Scene(record.scene.id),
+                record.scene.title,
             )
         })),
         Err(error) => return vec![format!("Custom metadata analysis unavailable: {error}")],
@@ -71179,16 +71181,7 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
         (String, &'static str),
         (String, usize, usize, BTreeMap<String, (usize, Vec<String>)>),
     >::new();
-    for (kind, owner) in owners {
-        let scene_title = match owner {
-            CustomFieldOwner::Scene(scene) => match state.app.get_scene(scene) {
-                Ok(record) => Some(record.scene.title),
-                Err(error) => {
-                    return vec![format!("Custom metadata analysis unavailable: {error}")];
-                }
-            },
-            _ => None,
-        };
+    for (kind, owner, owner_title) in owners {
         let values = match state.app.custom_field_values_for_owner(owner) {
             Ok(values) => values,
             Err(error) => {
@@ -71207,8 +71200,18 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
             let display = custom_field_display_value(state, &definition, value);
             let distribution = group.3.entry(display).or_default();
             distribution.0 += 1;
-            if let Some(title) = &scene_title {
-                distribution.1.push(title.clone());
+            let owner_id = match owner {
+                CustomFieldOwner::Book(id) => id.to_string(),
+                CustomFieldOwner::Section(id) | CustomFieldOwner::Chapter(id) => id.to_string(),
+                CustomFieldOwner::Scene(id) => id.to_string(),
+                CustomFieldOwner::Character(_) => continue,
+            };
+            distribution.1.push(format!(
+                "Metadata owner · {} · {owner_id} · {owner_title}",
+                custom_field_owner_label(kind)
+            ));
+            if let CustomFieldOwner::Scene(_) = owner {
+                distribution.1.push(format!("Scene · {owner_title}"));
             }
         }
     }
@@ -71225,15 +71228,100 @@ fn analytics_structural_custom_metadata_rows(state: &AppState) -> Vec<String> {
             total - set,
             total
         ));
-        rows.extend(values.into_iter().flat_map(|(value, (count, scenes))| {
+        rows.extend(values.into_iter().flat_map(|(value, (count, owners))| {
             std::iter::once(format!("  {name} · {owner} · {value} · {count}/{total}")).chain(
-                scenes
+                owners
                     .into_iter()
-                    .map(|title| format!("    Scene · {title}")),
+                    .map(|owner_row| format!("    {owner_row}")),
             )
         }));
     }
     rows
+}
+
+/// Custom metadata report details carry a stable owner identity so Enter can
+/// open the matching manuscript item even when titles are duplicated.
+fn analytics_result_custom_metadata_owner(
+    row: &str,
+) -> Result<Option<story_core::CustomFieldOwner>, Box<dyn std::error::Error>> {
+    let Some(rest) = row.trim_start().strip_prefix("Metadata owner · ") else {
+        return Ok(None);
+    };
+    let (kind, rest) = rest
+        .split_once(" · ")
+        .ok_or("custom metadata result is missing its owner type")?;
+    let (identity, _) = rest
+        .split_once(" · ")
+        .ok_or("custom metadata result is missing its owner title")?;
+    let id = uuid::Uuid::parse_str(identity)?;
+    let owner = match kind {
+        "Book" => story_core::CustomFieldOwner::Book(story_core::ProjectId(id)),
+        "Section" => story_core::CustomFieldOwner::Section(story_core::NodeId(id)),
+        "Chapter" => story_core::CustomFieldOwner::Chapter(story_core::NodeId(id)),
+        "Scene" => story_core::CustomFieldOwner::Scene(SceneId(id)),
+        _ => return Err(format!("unknown custom metadata owner type '{kind}'").into()),
+    };
+    Ok(Some(owner))
+}
+
+fn open_analytics_custom_metadata_owner(
+    state: &mut AppState,
+    owner: story_core::CustomFieldOwner,
+) -> Result<String, Box<dyn std::error::Error>> {
+    use story_core::CustomFieldOwner;
+
+    match owner {
+        CustomFieldOwner::Book(id) => {
+            let project = state.app.get_project()?;
+            if project.id != id {
+                return Err(std::io::Error::other("Book metadata result is stale").into());
+            }
+            state.switch(Workspace::Outline);
+            state.select_outline_item(OutlineRow::Book(id));
+            Ok(format!("Opened {} in the Outline", project.title))
+        }
+        CustomFieldOwner::Section(id) | CustomFieldOwner::Chapter(id) => {
+            let node = state
+                .app
+                .list_structural_nodes()?
+                .into_iter()
+                .find(|node| node.id == id)
+                .ok_or_else(|| std::io::Error::other("Outline metadata result is stale"))?;
+            let row = match (owner, node.kind.as_str()) {
+                (CustomFieldOwner::Section(_), "section") => OutlineRow::Section {
+                    id,
+                    title: node.title.clone(),
+                    collapsed: false,
+                },
+                (CustomFieldOwner::Chapter(_), "chapter") => OutlineRow::Chapter {
+                    id,
+                    title: node.title.clone(),
+                    scene_count: 0,
+                    collapsed: false,
+                },
+                _ => {
+                    return Err(std::io::Error::other(
+                        "Outline metadata result no longer matches its structural type",
+                    )
+                    .into());
+                }
+            };
+            state.switch(Workspace::Outline);
+            state.reveal_outline_ancestors(node.parent_id)?;
+            state.refresh()?;
+            state.select_outline_item(row);
+            Ok(format!("Selected {} in the Outline", node.title))
+        }
+        CustomFieldOwner::Scene(id) => {
+            let title = state.app.get_scene(id)?.scene.title;
+            state.open_scene(id)?;
+            Ok(format!("Opened {title} from its metadata result"))
+        }
+        CustomFieldOwner::Character(_) => Err(std::io::Error::other(
+            "Character metadata is not included in this structural report",
+        )
+        .into()),
+    }
 }
 
 fn analytics_custom_field_value_is_set(value: Option<&story_core::FieldValue>) -> bool {
@@ -84595,42 +84683,51 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 s.message = "No analysis result is selected".into();
                 return Ok(false);
             };
-            match analytics_result_scene_id(&s.app, &row) {
-                Ok(Some(scene)) => {
-                    let title = s.app.get_scene(scene)?.scene.title;
-                    s.open_scene(scene)?;
-                    s.message = format!("Opened {title} from its Analysis result");
-                }
-                Ok(None) => match analytics_result_content_unit_id(&s.app, &row) {
-                    Ok(Some(unit)) => {
-                        let title = s.app.get_content_unit(unit)?.title;
-                        s.open_content_unit(unit)?;
+            match analytics_result_custom_metadata_owner(&row) {
+                Ok(Some(owner)) => match open_analytics_custom_metadata_owner(s, owner) {
+                    Ok(message) => s.message = message,
+                    Err(error) => s.message = error.to_string(),
+                },
+                Err(error) => s.message = error.to_string(),
+                Ok(None) => match analytics_result_scene_id(&s.app, &row) {
+                    Ok(Some(scene)) => {
+                        let title = s.app.get_scene(scene)?.scene.title;
+                        s.open_scene(scene)?;
                         s.message = format!("Opened {title} from its Analysis result");
                     }
-                    Ok(None) => match analytics_result_event_id(&s.app, &row) {
-                        Ok(Some(event)) => {
-                            let events = s.app.list_events()?;
-                            let Some(event_index) = events.iter().position(|item| item.id == event)
-                            else {
-                                s.message = "Continuity event no longer exists".into();
-                                return Ok(false);
-                            };
-                            let title = events[event_index].title.clone();
-                            s.selected = s.app.list_characters()?.len()
-                                + s.app.list_locations()?.len()
-                                + s.app.list_plotlines()?.len()
-                                + event_index;
-                            s.switch(Workspace::StoryBible);
-                            s.message = format!("Opened event {title} from its continuity result");
+                    Ok(None) => match analytics_result_content_unit_id(&s.app, &row) {
+                        Ok(Some(unit)) => {
+                            let title = s.app.get_content_unit(unit)?.title;
+                            s.open_content_unit(unit)?;
+                            s.message = format!("Opened {title} from its Analysis result");
                         }
-                        Ok(None) => {
-                            s.message = "This summary has no direct manuscript target · select a contributing document row".into();
-                        }
+                        Ok(None) => match analytics_result_event_id(&s.app, &row) {
+                            Ok(Some(event)) => {
+                                let events = s.app.list_events()?;
+                                let Some(event_index) =
+                                    events.iter().position(|item| item.id == event)
+                                else {
+                                    s.message = "Continuity event no longer exists".into();
+                                    return Ok(false);
+                                };
+                                let title = events[event_index].title.clone();
+                                s.selected = s.app.list_characters()?.len()
+                                    + s.app.list_locations()?.len()
+                                    + s.app.list_plotlines()?.len()
+                                    + event_index;
+                                s.switch(Workspace::StoryBible);
+                                s.message =
+                                    format!("Opened event {title} from its continuity result");
+                            }
+                            Ok(None) => {
+                                s.message = "This summary has no direct manuscript target · select a contributing document row".into();
+                            }
+                            Err(error) => s.message = error.to_string(),
+                        },
                         Err(error) => s.message = error.to_string(),
                     },
                     Err(error) => s.message = error.to_string(),
                 },
-                Err(error) => s.message = error.to_string(),
             }
         }
         KeyCode::Left if s.workspace == Workspace::Cards && k.modifiers.is_empty() => {
@@ -123140,6 +123237,74 @@ reason = "Resolve the selected Character's primary plotline"
                 row == "  Narrative Function · Section · Inciting incident · 1/1"
             })
         );
+        for (kind, id, title, expected_owner) in [
+            (
+                "Book",
+                book.to_string(),
+                "Book",
+                story_core::CustomFieldOwner::Book(book),
+            ),
+            (
+                "Section",
+                section.to_string(),
+                "Part One",
+                story_core::CustomFieldOwner::Section(section),
+            ),
+            (
+                "Chapter",
+                chapter.to_string(),
+                "Chapter One",
+                story_core::CustomFieldOwner::Chapter(chapter),
+            ),
+            (
+                "Scene",
+                scene.to_string(),
+                "Scene One",
+                story_core::CustomFieldOwner::Scene(scene),
+            ),
+        ] {
+            let owner_row = format!("    Metadata owner · {kind} · {id} · {title}");
+            assert!(rows.contains(&owner_row), "missing {owner_row}");
+            assert_eq!(
+                analytics_result_custom_metadata_owner(&owner_row).unwrap(),
+                Some(expected_owner)
+            );
+        }
+    }
+
+    #[test]
+    fn analytics_metadata_drilldown_selects_stable_structural_owner() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Book"), "Book").unwrap();
+        let section = app.create_section("Part One", 0).unwrap();
+        let chapter = app.create_chapter(Some(section), "Chapter One", 0).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+
+        assert_eq!(
+            open_analytics_custom_metadata_owner(
+                &mut state,
+                story_core::CustomFieldOwner::Chapter(chapter),
+            )
+            .unwrap(),
+            "Selected Chapter One in the Outline"
+        );
+        assert!(matches!(
+            outline_rows(&state).get(state.selected),
+            Some(OutlineRow::Chapter { id, .. }) if *id == chapter
+        ));
+        let book = state.app.get_project().unwrap().id;
+        assert_eq!(
+            open_analytics_custom_metadata_owner(
+                &mut state,
+                story_core::CustomFieldOwner::Book(book),
+            )
+            .unwrap(),
+            "Opened Book in the Outline"
+        );
+        assert!(matches!(
+            outline_rows(&state).get(state.selected),
+            Some(OutlineRow::Book(id)) if *id == book
+        ));
     }
 
     #[test]

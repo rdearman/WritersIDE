@@ -1,5 +1,28 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B12 custom metadata report drill-down
+
+The Custom Metadata Analysis report already covered Book, Section, Chapter and
+Scene values, but its value details only named Scene owners. A report result
+could not take an author to a matching Book or structural container. Every
+owner detail now includes its stable type and identity; Enter opens the
+corresponding Scene or selects the exact Book, Section or Chapter in Outline.
+Structural ancestors are expanded before selection, and stale or type-changed
+results report an error rather than selecting a similarly named item. Existing
+Scene title rows remain available.
+
+Verification: `analytics_custom_metadata_reports_applicable_owner_denominators`
+and `analytics_metadata_drilldown_selects_stable_structural_owner` passed;
+production PTY `production_pty_custom_metadata_report_opens_structural_owner_by_identity`
+passed 1/1 in 7.21 seconds. The adjacent required-metadata completeness PTY
+passed 1/1 in 7.38 seconds. `cargo fmt --all -- --check`, terminal all-target
+Clippy with warnings denied, and scoped `git diff --check` passed. A
+repository-wide diff check still encounters whitespace in unrelated
+pre-existing plugin working files; those files were not changed or staged. No
+T4, package or human acceptance is claimed.
+B12 remains partial; applicability, reporting coverage, bulk editing and
+migration checks remain open.
+
 ## Current increment — B39 hypergeometric lexical diversity
 
 Linguistic Analysis now reports HD-D with the conventional 42-token draw.

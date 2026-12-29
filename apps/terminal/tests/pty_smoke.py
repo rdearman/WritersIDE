@@ -514,6 +514,8 @@ def main():
     analytics_issue_coverage = modes == ["analysis-issue-coverage"]
     analytics_research_coverage = modes == ["analysis-research-coverage"]
     analytics_metadata_completeness = modes == ["analysis-metadata-completeness"]
+    analytics_custom_metadata_owner = bool(modes and modes[0] == "analysis-custom-metadata-owner")
+    analytics_custom_metadata_owner_id = modes[1] if analytics_custom_metadata_owner and len(modes) > 1 else ""
     analytics_challenge_hall = modes == ["analysis-challenge-hall"]
     analytics_character_events = bool(modes and modes[0] == "analysis-character-events")
     analytics_character_scene_id = modes[1] if analytics_character_events and len(modes) > 1 else ""
@@ -3369,6 +3371,7 @@ def main():
             or analytics_issue_coverage
             or analytics_research_coverage
             or analytics_metadata_completeness
+            or analytics_custom_metadata_owner
             or analytics_challenge_hall
             or analytics_character_events
             or analytics_continuity
@@ -3464,7 +3467,7 @@ def main():
                         "Figures and Objects",
                     )
                 )
-            if analytics_metadata_completeness:
+            if analytics_metadata_completeness or analytics_custom_metadata_owner:
                 categories = tuple(
                     marker.encode("utf-8")
                     for marker in (
@@ -4528,6 +4531,41 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit after metadata completeness workflow")
                 print("PTY Analysis passed: required metadata completeness and missing-scene drill-down work.")
+                return
+            if analytics_custom_metadata_owner:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                select_analysis_report("Custom metadata", "Narrative Function")
+                owner_marker = f"Metadata owner · Chapter · {analytics_custom_metadata_owner_id} · Chapter One"
+                if not wait_for_screen_fragments(
+                    (b"Custom metadata", b"Narrative Function", owner_marker.encode("utf-8")),
+                    menu_start,
+                    timeout=3.0,
+                ):
+                    raise AssertionError(
+                        "custom metadata report did not expose the stable Chapter owner; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                focus_analysis_result(f"Metadata owner · Chapter · {analytics_custom_metadata_owner_id}")
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Outline", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"Chapter: Chapter One", b"Selected Outline Item"), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "custom metadata report did not select its stable Chapter owner; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("custom metadata drill-down workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after custom metadata drill-down")
+                print("PTY Analysis passed: structural custom metadata opens its stable outline owner.")
                 return
             if analytics_character_events:
                 set_size(master, 70, 320)
@@ -22262,6 +22300,7 @@ def main():
             and not external_conflict_close
             and not quit_discard_baseline
             and not date_time_unavailable
+            and not analytics_custom_metadata_owner
             and b"Arrival" not in output
         ):
             raise AssertionError(
