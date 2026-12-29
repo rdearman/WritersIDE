@@ -28,6 +28,21 @@ if __name__ == "__main__":
     raise SystemExit(serve(handle))
 ```
 
+The command manifest must declare the corresponding capability, for example:
+
+```toml
+[[commands]]
+id = "import-outline"
+label = "Import Outline"
+contexts = ["outline"]
+requires = ["outline.create"]
+
+[[permissions]]
+capability = "outline.create"
+scope = "selected_outline_parent"
+reason = "Create the author's reviewed Section or Chapter outline items"
+```
+
 The manifest remains the authority for command IDs, contexts, parameters and
 permission requests. A plugin must not infer permission from data being
 present, open a WIDE database, or write project files. To propose a mutation,

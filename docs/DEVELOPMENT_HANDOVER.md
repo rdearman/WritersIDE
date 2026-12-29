@@ -12115,3 +12115,10 @@ python3 -m unittest discover -s plugins/sdk/python/tests -v` passes 10/10.
 The host suite remains at 30/30 from the preceding checkpoint. The SDK
 constructors do not add wire behavior or broaden permissions; no UAT or human
 acceptance is claimed.
+
+The API guide now identifies the per-user and per-project discovery roots,
+plugin state/data locations, and safe manual install/removal sequence: copy,
+rescan, review grants, explicitly enable; disable before moving a directory
+outside the roots. WIDE does not delete plugin code or plugin-owned data. This
+uses the current B67 discovery/manager behavior and does not implement the
+separate V2.0 Add/Remove management dialogue described in #123.

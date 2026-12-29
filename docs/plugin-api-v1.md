@@ -71,6 +71,25 @@ symlink entry points and path traversal are rejected. Discovery reads metadata
 only; it never executes plugin code. Plugin IDs and command IDs are stable,
 lowercase identifiers. A changed manifest requires permission review again.
 
+WIDE discovers plugins from two locations:
+
+- Per user: `$XDG_DATA_HOME/writers-ide/plugins/` (or
+  `$HOME/.local/share/writers-ide/plugins/` when `XDG_DATA_HOME` is unset).
+- Per project: `<project>/.writers-ide/plugins/`.
+
+To install, copy the complete plugin directory, including its manifest and
+entry point, beneath one of those roots, then open Tools → Plugin Manager and
+rescan. Discovery does not enable or execute new code. Review the manifest,
+grant only the declared capabilities the author intends to permit, and enable
+the plugin explicitly. To remove a plugin, disable it first and move its
+directory out of the discovered roots; WIDE does not delete plugin code or
+plugin data. Per-user settings are stored under
+`$XDG_CONFIG_HOME/writers-ide/plugins.toml` (default
+`$HOME/.config/writers-ide/plugins.toml`); plugin-owned local data is under
+`$XDG_DATA_HOME/writers-ide/plugin-data/<plugin-id>/`. A trusted unsandboxed
+plugin has the user's normal OS authority, so its declared WIDE grants are not
+an OS sandbox.
+
 ```toml
 [plugin]
 id = "example.word-count"
