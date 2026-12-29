@@ -2104,9 +2104,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let project = args.next().ok_or("missing project path")?;
             let format_name = args
                 .next()
-                .ok_or("missing format (text, markdown, latex, html, epub, docx, pdf, odt, rtf, azw3, mobi)")?;
+                .ok_or("missing format (text, markdown, latex, html, epub, docx, pdf, typst, odt, rtf, azw3, mobi)")?;
             let format = story_document::CompileFormat::parse(&format_name)
-                .ok_or("format must be text, markdown, latex, html, epub, docx, pdf, odt, rtf, azw3, or mobi")?;
+                .ok_or("format must be text, markdown, latex, html, epub, docx, pdf, typst, odt, rtf, azw3, or mobi")?;
             let remaining = args.collect::<Vec<_>>();
             let expand = remaining
                 .iter()
@@ -2459,7 +2459,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let project = PathBuf::from(args.next().ok_or("missing project path")?);
             let format_name = args.next().ok_or("missing format")?;
             let format = story_document::CompileFormat::parse(&format_name)
-                .ok_or("format must be text, markdown, latex, html, epub, docx, pdf, odt, rtf, azw3, or mobi")?;
+                .ok_or("format must be text, markdown, latex, html, epub, docx, pdf, typst, odt, rtf, azw3, or mobi")?;
             let output = PathBuf::from(args.next().ok_or("missing output path")?);
             let poll_ms = args
                 .next()
@@ -3767,7 +3767,7 @@ fn usage() {
     );
     eprintln!("writers-ide writing-language-default [BCP-47-TAG]");
     eprintln!(
-        "writers-ide compile <project> <text|markdown|latex|html|epub|docx|pdf|odt|rtf|azw3|mobi (legacy)> [output] [--overwrite] [--expand-transclusions] [--design=preset|--design-file=project-relative.toml]"
+        "writers-ide compile <project> <text|markdown|latex|html|epub|docx|pdf|typst|odt|rtf|azw3|mobi (legacy)> [output] [--overwrite] [--expand-transclusions] [--design=preset|--design-file=project-relative.toml]"
     );
     eprintln!("writers-ide compile-check <project>");
     eprintln!("writers-ide compile-recovery <project> [status|retry]");

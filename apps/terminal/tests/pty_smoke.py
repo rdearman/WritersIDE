@@ -365,6 +365,7 @@ def main():
     scene_card_pov = modes == ["scene-card-pov"]
     reference_removal = modes == ["reference-removal"]
     compile_docx = modes == ["compile-docx"]
+    compile_typst_select = modes == ["compile-typst-select"]
     quick_compile = modes in (["quick-compile"], ["quick-compile-conflict"])
     quick_compile_conflict = modes == ["quick-compile-conflict"]
     compile_configuration = modes == ["compile-configuration"]
@@ -21987,6 +21988,36 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after compiling DOCX")
             print("PTY publishing workflow passed: menu → DOCX file browser → compiled output and success feedback.")
+            return
+
+        if compile_typst_select:
+            open_global_menu_category("Publish")
+            select_visible_menu_item("Compile / Export")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(("Compile · PDF".encode("utf-8"),), timeout=4.0):
+                raise AssertionError("configured PDF did not open the Compile / Export browser")
+            os.write(master, b"\x1bOQ")  # F2 cycles the selected publication output format.
+            if not wait_for_screen_fragments(
+                ("Compile · print PDF (Typst)".encode("utf-8"),), timeout=4.0
+            ):
+                raise AssertionError(
+                    "the Compile / Export format cycle did not expose the Typst print PDF"
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_absence(
+                "Compile · print PDF (Typst)".encode("utf-8"), timeout=3.0
+            ):
+                raise AssertionError("Escape did not cancel Typst print PDF selection")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after format selection")
+            print("PTY print-format workflow passed: Publish menu → PDF → Typst print PDF → cancel.")
             return
 
         if create_fiction or create_fiction_paste or create_nonfiction:

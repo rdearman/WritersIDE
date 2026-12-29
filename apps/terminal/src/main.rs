@@ -17362,6 +17362,7 @@ impl AppState {
                         story_document::CompileFormat::Epub,
                         story_document::CompileFormat::Docx,
                         story_document::CompileFormat::Pdf,
+                        story_document::CompileFormat::TypstPdf,
                         story_document::CompileFormat::Odt,
                         story_document::CompileFormat::Rtf,
                         story_document::CompileFormat::Latex,
@@ -43799,9 +43800,9 @@ impl AppState {
             }
         } else if let Some(arguments) = cmd.strip_prefix("compile-format ") {
             let mut parts = arguments.split_whitespace();
-            let format_name = parts.next().ok_or("usage: compile-format <text|markdown|latex|html|epub|docx|pdf|odt|rtf|azw3|mobi> [output-path] [--overwrite] [--expand-transclusions]")?;
+            let format_name = parts.next().ok_or("usage: compile-format <text|markdown|latex|html|epub|docx|pdf|typst|odt|rtf|azw3|mobi> [output-path] [--overwrite] [--expand-transclusions]")?;
             let format = story_document::CompileFormat::parse(format_name)
-                .ok_or("format must be text, markdown, latex, html, epub, docx, pdf, odt, rtf, azw3, or mobi")?;
+                .ok_or("format must be text, markdown, latex, html, epub, docx, pdf, typst, odt, rtf, azw3, or mobi")?;
             let rest = parts.collect::<Vec<_>>();
             let expand = rest.contains(&"--expand-transclusions");
             let design = rest
@@ -67394,6 +67395,7 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             story_document::CompileFormat::Docx => "Compile · DOCX",
             story_document::CompileFormat::Epub => "Compile · EPUB",
             story_document::CompileFormat::Pdf => "Compile · PDF",
+            story_document::CompileFormat::TypstPdf => "Compile · print PDF (Typst)",
             story_document::CompileFormat::Html => "Compile · HTML",
             story_document::CompileFormat::Markdown => "Compile · Markdown",
             story_document::CompileFormat::PlainText => "Compile · Plain text",

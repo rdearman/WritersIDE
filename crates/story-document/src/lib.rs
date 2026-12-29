@@ -2122,6 +2122,9 @@ pub enum CompileFormat {
     Epub,
     Docx,
     Pdf,
+    /// Print PDF rendered by the optional Typst CLI through Pandoc's
+    /// first-party Typst writer. Kept separate from the LuaLaTeX PDF backend.
+    TypstPdf,
     Odt,
     Rtf,
     Azw3,
@@ -2138,6 +2141,7 @@ impl CompileFormat {
             "epub" | "epub3" => Some(Self::Epub),
             "docx" => Some(Self::Docx),
             "pdf" => Some(Self::Pdf),
+            "typst" | "typst-pdf" => Some(Self::TypstPdf),
             "odt" => Some(Self::Odt),
             "rtf" => Some(Self::Rtf),
             "azw3" => Some(Self::Azw3),
@@ -2154,6 +2158,7 @@ impl CompileFormat {
             Self::Epub => "epub",
             Self::Docx => "docx",
             Self::Pdf => "pdf",
+            Self::TypstPdf => "pdf",
             Self::Odt => "odt",
             Self::Rtf => "rtf",
             Self::Azw3 => "azw3",
@@ -2169,6 +2174,7 @@ impl CompileFormat {
             Self::Epub => "application/epub+zip",
             Self::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             Self::Pdf => "application/pdf",
+            Self::TypstPdf => "application/pdf",
             Self::Odt => "application/vnd.oasis.opendocument.text",
             Self::Rtf => "application/rtf",
             Self::Azw3 => "application/vnd.amazon.ebook",
@@ -3088,6 +3094,7 @@ pub fn deterministic_diagnostics(
 pub struct PandocRenderer {
     program: PathBuf,
     converter: PathBuf,
+    typst_program: PathBuf,
 }
 
 impl Default for PandocRenderer {
@@ -3095,8 +3102,101 @@ impl Default for PandocRenderer {
         Self {
             program: PathBuf::from("pandoc"),
             converter: PathBuf::from("ebook-convert"),
+            typst_program: PathBuf::from("typst"),
         }
     }
+}
+
+fn typst_yaml_scalar(value: &str) -> String {
+    format!(
+        "\"{}\"",
+        value
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r")
+            .replace('\t', "\\t")
+    )
+}
+
+fn typst_metadata_yaml(
+    design: &BookDesignProfile,
+    metadata: &CompileMetadata,
+    default_title: &str,
+    default_author: Option<&str>,
+) -> Result<String, String> {
+    design.validate()?;
+    let mut lines = vec![format!(
+        "papersize: {}",
+        match design.paper_size.as_str() {
+            "letter" => "us-letter",
+            "a4" => "a4",
+            // Typst's built-in page names do not cover the trim sizes used by
+            // WIDE's paperback profiles. The generated header rule below
+            // supplies those dimensions explicitly.
+            "6in:9in" | "6.125in:9.25in" => "a4",
+            _ => return Err("unsupported Typst paper size".into()),
+        }
+    )];
+    lines.push(format!(
+        "title: {}",
+        typst_yaml_scalar(metadata.title.as_deref().unwrap_or(default_title))
+    ));
+    if let Some(author) = metadata.author.as_deref().or(default_author) {
+        lines.push(format!("author: {}", typst_yaml_scalar(author)));
+    }
+    lines.push(format!("fontsize: {}pt", design.font_size_pt));
+    if let Some(font) = design.main_font.as_deref() {
+        lines.push(format!("mainfont: {}", typst_yaml_scalar(font)));
+    }
+    let mut margins = Vec::new();
+    for pair in design.geometry.split(',') {
+        let (name, value) = pair
+            .split_once('=')
+            .ok_or_else(|| format!("invalid print margin entry {pair:?}"))?;
+        match name {
+            "margin" => {
+                margins.push(format!("  x: {value}"));
+                margins.push(format!("  y: {value}"));
+            }
+            "inner" => margins.push(format!("  inside: {value}")),
+            "outer" => margins.push(format!("  outside: {value}")),
+            "top" | "bottom" | "left" | "right" => margins.push(format!("  {name}: {value}")),
+            _ => return Err(format!("unsupported Typst print margin {name:?}")),
+        }
+    }
+    if !margins.is_empty() {
+        lines.push("margin:".into());
+        lines.extend(margins);
+    }
+    let typst_overrides = typst_header_overrides(design);
+    lines.push(format!(
+        "header-includes: {}",
+        typst_yaml_scalar(&typst_overrides.join("\n"))
+    ));
+    Ok(lines.join("\n") + "\n")
+}
+
+fn typst_header_overrides(design: &BookDesignProfile) -> Vec<String> {
+    let mut typst_overrides = Vec::new();
+    if design.paper_size == "6in:9in" || design.paper_size == "6.125in:9.25in" {
+        let (width, height) = if design.paper_size == "6in:9in" {
+            ("6in", "9in")
+        } else {
+            ("6.125in", "9.25in")
+        };
+        typst_overrides.push(format!("#set page(width: {width}, height: {height})"));
+    }
+    // WIDE stores a percentage (1.15 means 115%); Typst expresses the gap
+    // between lines as an em length. Scale its documented 0.65em default at
+    // 115% proportionally and round to hundredths for deterministic output.
+    let leading = (u32::from(design.line_spacing_hundredths) * 65 + 57) / 115;
+    typst_overrides.push(format!(
+        "#set par(leading: {}.{:02}em)",
+        leading / 100,
+        leading % 100
+    ));
+    typst_overrides
 }
 
 impl PandocRenderer {
@@ -3104,6 +3204,7 @@ impl PandocRenderer {
         Self {
             program: program.into(),
             converter: PathBuf::from("ebook-convert"),
+            typst_program: PathBuf::from("typst"),
         }
     }
 
@@ -3114,7 +3215,16 @@ impl PandocRenderer {
         Self {
             program: program.into(),
             converter: converter.into(),
+            typst_program: PathBuf::from("typst"),
         }
+    }
+
+    /// Select the optional Typst executable used by the Typst PDF output.
+    /// This keeps the core renderer usable without bundling an external
+    /// typesetter and makes the subprocess boundary testable.
+    pub fn with_typst_program(mut self, program: impl Into<PathBuf>) -> Self {
+        self.typst_program = program.into();
+        self
     }
 
     pub fn render(
@@ -3252,6 +3362,11 @@ impl PandocRenderer {
             auxiliary_files = rendered.auxiliary_files;
             renderer_diagnostics = rendered.diagnostics;
             rendered.bytes
+        } else if format == CompileFormat::TypstPdf {
+            let rendered = self.render_typst_pdf(&markdown, resource_root, design, metadata, ir)?;
+            auxiliary_files = rendered.auxiliary_files;
+            renderer_diagnostics = rendered.diagnostics;
+            rendered.bytes
         } else {
             let temporary =
                 tempfile::tempdir().map_err(|e| format!("create renderer workspace: {e}"))?;
@@ -3276,6 +3391,7 @@ impl PandocRenderer {
                     CompileFormat::Epub => "--to=epub3",
                     CompileFormat::Docx => "--to=docx",
                     CompileFormat::Pdf => unreachable!(),
+                    CompileFormat::TypstPdf => "--to=typst",
                     CompileFormat::Odt => "--to=odt",
                     CompileFormat::Rtf => "--to=rtf",
                     CompileFormat::Azw3 | CompileFormat::Mobi => "--to=epub3",
@@ -3373,6 +3489,126 @@ impl PandocRenderer {
             source_map,
             auxiliary_files,
             diagnostics: compile_variable_diagnostics,
+        })
+    }
+
+    fn render_typst_pdf(
+        &self,
+        markdown: &str,
+        resource_root: Option<&Path>,
+        design: &BookDesignProfile,
+        metadata: &CompileMetadata,
+        ir: &CompileIr,
+    ) -> Result<PdfRenderOutput, String> {
+        if design.template.is_some() {
+            return Err(
+                "Typst PDF currently uses its built-in publication layout; project LaTeX templates are not Typst templates".into(),
+            );
+        }
+        let temporary = tempfile::tempdir()
+            .map_err(|error| format!("create Typst publication workspace: {error}"))?;
+        // Put the temporary Typst source beside project resources so relative
+        // image references emitted by WIDE's shared Compile IR resolve exactly
+        // as they do for the other publication backends.
+        let typst_directory = resource_root.unwrap_or(temporary.path());
+        let typst_path = tempfile::Builder::new()
+            .prefix(".wide-print-")
+            .suffix(".typ")
+            .tempfile_in(typst_directory)
+            .map_err(|error| format!("create temporary Typst source: {error}"))?
+            .into_temp_path();
+        let pdf_path = temporary.path().join("compiled.pdf");
+        let metadata_path = temporary.path().join("typst-metadata.yaml");
+        let yaml = typst_metadata_yaml(design, metadata, &ir.title, ir.author.as_deref())?;
+        std::fs::write(&metadata_path, yaml)
+            .map_err(|error| format!("write Typst publication settings: {error}"))?;
+
+        let mut pandoc = Command::new(&self.program);
+        pandoc
+            .arg("--from=markdown-smart+footnotes+pipe_tables+task_lists+strikeout+fenced_code_blocks+fenced_divs+bracketed_spans")
+            .arg("--to=typst")
+            .arg("--standalone")
+            .arg("--wrap=none")
+            .arg("--metadata-file")
+            .arg(&metadata_path)
+            .arg("--output")
+            .arg(&typst_path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        if let Some(root) = resource_root {
+            pandoc.arg(format!("--resource-path={}", root.display()));
+            pandoc.current_dir(root);
+        } else {
+            pandoc.current_dir(temporary.path());
+        }
+        let mut child = pandoc
+            .spawn()
+            .map_err(|error| format!("cannot start {}: {error}", self.program.display()))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(markdown.as_bytes())
+                .map_err(|error| format!("write Typst renderer input: {error}"))?;
+        }
+        let converted = child
+            .wait_with_output()
+            .map_err(|error| format!("wait for Pandoc Typst conversion: {error}"))?;
+        if !converted.status.success() {
+            return Err(format!(
+                "Pandoc Typst conversion failed ({}): {}",
+                converted.status,
+                String::from_utf8_lossy(&converted.stderr).trim()
+            ));
+        }
+        let source = std::fs::read_to_string(&typst_path)
+            .map_err(|error| format!("read generated Typst source: {error}"))?;
+        if source.is_empty() {
+            return Err("Pandoc produced an empty Typst source file".into());
+        }
+        // Pandoc treats header-includes supplied as metadata text as ordinary
+        // prose and escapes its leading '#'. These directives were generated
+        // solely from the validated print profile, so restore their Typst
+        // syntax before passing the document to the typesetter.
+        let source = typst_header_overrides(design)
+            .iter()
+            .fold(source, |source, directive| {
+                source.replacen(&format!("\\{directive}"), &format!("\n{directive}"), 1)
+            });
+        std::fs::write(&typst_path, &source)
+            .map_err(|error| format!("apply Typst print profile: {error}"))?;
+        let output = Command::new(&self.typst_program)
+            .arg("compile")
+            .arg(&typst_path)
+            .arg(&pdf_path)
+            .current_dir(typst_directory)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|error| {
+                format!(
+                    "cannot start Typst ({}). Install the optional Typst CLI to compile print PDFs: {error}",
+                    self.typst_program.display()
+                )
+            })?;
+        if !output.status.success() {
+            return Err(format!(
+                "Typst compilation failed ({}): {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        let pdf =
+            std::fs::read(&pdf_path).map_err(|error| format!("read Typst PDF output: {error}"))?;
+        if !pdf.starts_with(b"%PDF-") {
+            return Err("Typst output is not a PDF file".into());
+        }
+        Ok(PdfRenderOutput {
+            bytes: pdf,
+            auxiliary_files: vec![CompileAuxiliaryFile {
+                name: "compiled.typ".into(),
+                bytes: source.into_bytes(),
+            }],
+            diagnostics: Vec::new(),
         })
     }
 
@@ -5140,6 +5376,135 @@ output = "exports/old.md"
                 .bytes,
             b"## Scene\n\nProse.\n\n"
         );
+    }
+
+    #[test]
+    fn typst_metadata_maps_wide_print_profiles_and_escapes_metadata() {
+        assert_eq!(CompileFormat::parse("typst"), Some(CompileFormat::TypstPdf));
+        assert_eq!(
+            CompileFormat::parse("typst-pdf"),
+            Some(CompileFormat::TypstPdf)
+        );
+        let mut design = BookDesign::TradePaperback.profile();
+        design.main_font = Some("Libertinus Serif".into());
+        let yaml = typst_metadata_yaml(
+            &design,
+            &CompileMetadata {
+                title: Some("A Writer's \"Book\"".into()),
+                author: Some("Author".into()),
+                genre: None,
+                cover_image: None,
+                custom_fields: BTreeMap::new(),
+            },
+            "Default title",
+            None,
+        )
+        .unwrap();
+        assert!(yaml.contains("papersize: a4\n"));
+        assert!(yaml.contains("title: \"A Writer's \\\"Book\\\"\""));
+        assert!(yaml.contains("mainfont: \"Libertinus Serif\""));
+        assert!(yaml.contains("margin:\n  x: 0.75in\n  y: 0.75in"));
+        assert!(yaml.contains("#set page(width: 6in, height: 9in)"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn typst_pdf_uses_shared_pandoc_conversion_and_returns_print_source() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let pandoc = directory.path().join("pandoc-mock");
+        std::fs::write(
+            &pandoc,
+            "#!/bin/sh\nout=\nwhile [ $# -gt 0 ]; do if [ \"$1\" = \"--output\" ]; then shift; out=$1; fi; shift; done\ncat >/dev/null\nprintf '#set page(paper: \\\"a4\\\")\\n= Book\\n\\nA typographic paragraph.\\n' > \"$out\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&pandoc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let typst = directory.path().join("typst-mock");
+        std::fs::write(
+            &typst,
+            "#!/bin/sh\n[ \"$1\" = compile ] || exit 20\n[ -s \"$2\" ] || exit 21\nprintf '%%PDF-1.7\\nsynthetic print output\\n' > \"$3\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&typst, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut ir = CompileIr::new("Book");
+        ir.push(CompileUnit {
+            id: "scene-stable-id".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "A Scene".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("source", "A typographic paragraph.")],
+        });
+        let renderer = PandocRenderer::with_program(&pandoc).with_typst_program(&typst);
+        let artifact = renderer
+            .render_with_profile(
+                &ir,
+                CompileFormat::TypstPdf,
+                Some(&project),
+                &BookDesign::TradePaperback.profile(),
+            )
+            .unwrap();
+        assert!(artifact.bytes.starts_with(b"%PDF-"));
+        assert_eq!(artifact.media_type, "application/pdf");
+        assert_eq!(artifact.format.extension(), "pdf");
+        assert_eq!(artifact.source_map[0].source_entity_id, "source");
+        assert_eq!(artifact.auxiliary_files.len(), 1);
+        assert_eq!(artifact.auxiliary_files[0].name, "compiled.typ");
+        let source = String::from_utf8_lossy(&artifact.auxiliary_files[0].bytes);
+        assert!(source.contains("A typographic paragraph."));
+        assert!(std::fs::read_dir(&project).unwrap().next().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn installed_pandoc_typst_writer_receives_wide_print_metadata_and_formatting() {
+        use std::os::unix::fs::PermissionsExt;
+
+        if Command::new("pandoc").arg("--version").output().is_err() {
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let typst = directory.path().join("typst-mock");
+        std::fs::write(
+            &typst,
+            "#!/bin/sh\n[ \"$1\" = compile ] || exit 20\n[ -s \"$2\" ] || exit 21\nprintf '%%PDF-1.7\\nsynthetic print output\\n' > \"$3\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&typst, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut ir = CompileIr::new("Typst Test Book");
+        ir.push(CompileUnit {
+            id: "scene-stable-id".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "Chapter Heading".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new(
+                "source",
+                "A **bold** passage with an _emphasis_ span.",
+            )],
+        });
+        let artifact = PandocRenderer::default()
+            .with_typst_program(typst)
+            .render_with_profile(
+                &ir,
+                CompileFormat::TypstPdf,
+                Some(&project),
+                &BookDesign::TradePaperback.profile(),
+            )
+            .unwrap();
+        let source = String::from_utf8(artifact.auxiliary_files[0].bytes.clone()).unwrap();
+        assert!(source.contains("paper: \"a4\""), "{source}");
+        assert!(source.contains("width: 6in, height: 9in"), "{source}");
+        assert!(source.contains("#strong[bold]"), "{source}");
+        assert!(source.contains("#emph[emphasis]"), "{source}");
+        assert!(source.contains("#set par(leading: 0.65em)"), "{source}");
+        assert!(source.contains("Typst Test Book"), "{source}");
     }
 
     #[cfg(unix)]

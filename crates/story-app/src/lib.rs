@@ -1036,10 +1036,12 @@ fn generated_text_payloads_with_extractors(
             }
             Ok(payloads)
         }
-        story_document::CompileFormat::Pdf => match generated_pdf_text(bytes, pdf_extractor)? {
-            Some(text) => Ok(vec![("generated.pdf".into(), text)]),
-            None => Ok(Vec::new()),
-        },
+        story_document::CompileFormat::Pdf | story_document::CompileFormat::TypstPdf => {
+            match generated_pdf_text(bytes, pdf_extractor)? {
+                Some(text) => Ok(vec![("generated.pdf".into(), text)]),
+                None => Ok(Vec::new()),
+            }
+        }
         story_document::CompileFormat::Rtf => {
             let text = story_import::extract_rtf_text_for_validation(bytes)
                 .map_err(|error| format!("extract generated RTF text: {error}"))?;
@@ -1176,7 +1178,7 @@ fn validate_generated_unicode_with_extractors(
     .map_err(|error| AppError::Domain(format!("could not validate generated text: {error}")))?;
     if payloads.is_empty() {
         let message = match artifact.format {
-            story_document::CompileFormat::Pdf => {
+            story_document::CompileFormat::Pdf | story_document::CompileFormat::TypstPdf => {
                 "Generated PDF text was not inspected because the local pdftotext utility is unavailable".to_owned()
             }
             story_document::CompileFormat::Azw3 | story_document::CompileFormat::Mobi => format!(

@@ -1,5 +1,27 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B54 optional Typst print PDF
+
+The shared Compile IR can now target `typst`, which converts through Pandoc's
+Typst writer and invokes an optional local Typst CLI to create a print PDF.
+The path carries WIDE title/author metadata, maps supported print profile
+paper sizes, margins and line spacing, keeps temporary `.typ` files inside a
+RAII cleanup scope, checks PDF output magic, and returns the generated Typst
+source as a compile sidecar. Existing LuaLaTeX PDF, EPUB and DOCX paths are
+unchanged. The compile format is selectable as `typst` in CLI and terminal
+format cycling.
+
+Verification: `cargo test -p story-document` passed 52/52; the three Typst
+tests exercised the installed Pandoc Typst writer and a fake Typst process,
+checking headings, emphasis, bold, trim size, margins and metadata.
+`cargo test -p writers-ide-terminal --test pty_smoke
+publish_menu_exposes_typst_print_pdf_in_a_real_pty -- --nocapture` passed 1/1.
+`cargo check -p story-app -p writers-ide-terminal -p writers-ide --all-targets`
+and `cargo fmt --check` passed.
+Typst itself is not installed on this host, so a real-engine compile and PDF
+inspection remain outstanding. Custom Typst templates and platform packaging
+are not implemented. No UAT package or T4 run was performed.
+
 ## Current increment — PTY child process safety
 
 A process inspection following the host resource alert found one orphaned

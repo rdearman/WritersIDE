@@ -14573,6 +14573,46 @@ fn publish_menu_compiles_a_docx_and_reports_success_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn publish_menu_exposes_typst_print_pdf_in_a_real_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Typst Print Project");
+    let mut app = WriterApp::create_project(&project, "Typst Print Project").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Print format selection test.")
+        .unwrap();
+    app.set_project_setting("quick_compile_format", "pdf")
+        .unwrap();
+    drop(app);
+
+    if Command::new("python3").arg("--version").output().is_err() {
+        eprintln!("skipping Linux PTY Typst selection workflow: python3 is unavailable");
+        return;
+    }
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("compile-typst-select")
+        .output()
+        .expect("run the Linux PTY Typst print format selection workflow");
+    assert!(
+        result.status.success(),
+        "PTY Typst print format selection failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn quick_compile_uses_book_format_and_never_overwrites_an_unrecognized_file() {
     let _guard = lock_pty_test();
     use std::process::Command;
