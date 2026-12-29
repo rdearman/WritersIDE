@@ -30666,6 +30666,7 @@ impl AppState {
                                 | "association.create"
                                 | "outline.create"
                                 | "outline.move"
+                                | "outline.duplicate"
                                 | "character.relationship.read"
                                 | "character.relationship.write"
                                 | "scene.read"
@@ -30687,6 +30688,7 @@ impl AppState {
                             "association.create" => "active_scene",
                             "outline.create" => "selected_outline_parent",
                             "outline.move" => "selected_outline_item",
+                            "outline.duplicate" => "selected_outline_item",
                             "character.relationship.read" => "current_project",
                             "character.relationship.write" => "current_project",
                             "scene.read" => "active_scene",
@@ -31736,7 +31738,11 @@ impl AppState {
         match key.code {
             KeyCode::Esc => {
                 self.help_panel = None;
-                self.message = "Rejected plugin Outline movement · project unchanged".into();
+                self.message = if preview.direction == "duplicate" {
+                    "Rejected plugin Outline duplication · project unchanged".into()
+                } else {
+                    "Rejected plugin Outline movement · project unchanged".into()
+                };
             }
             KeyCode::Enter => {
                 let project_id = self.app.get_project()?.id.to_string();
@@ -31750,7 +31756,11 @@ impl AppState {
                     || current_item.as_deref() != Some(preview.item_id.as_str())
                 {
                     self.help_panel = None;
-                    self.message = "Plugin Outline movement expired because its project, revision or selection changed · project unchanged".into();
+                    self.message = if preview.direction == "duplicate" {
+                        "Plugin Outline duplication expired because its project, revision or selection changed · project unchanged".into()
+                    } else {
+                        "Plugin Outline movement expired because its project, revision or selection changed · project unchanged".into()
+                    };
                     return Ok(());
                 }
                 let (kind, identity) = preview
@@ -31758,6 +31768,35 @@ impl AppState {
                     .split_once(':')
                     .ok_or("plugin Outline selection identity is malformed")?;
                 let identity = uuid::Uuid::parse_str(identity)?;
+                if preview.direction == "duplicate" {
+                    if !matches!(kind, "section" | "chapter") {
+                        self.help_panel = None;
+                        self.message = "Plugin subtree duplication requires a Section or Chapter · project unchanged".into();
+                        return Ok(());
+                    }
+                    let source = story_storage::OutlineItemIdentity::Structural(
+                        story_core::NodeId(identity),
+                    );
+                    let copied = self.app.duplicate_outline_items(&[source])?;
+                    let Some(story_storage::OutlineItemIdentity::Structural(copy_id)) =
+                        copied.first().copied()
+                    else {
+                        self.help_panel = None;
+                        self.message =
+                            "Plugin subtree duplication did not return a structural copy".into();
+                        return Ok(());
+                    };
+                    let selected_copy = format!("{kind}:{copy_id}");
+                    self.help_panel = None;
+                    self.refresh()?;
+                    self.restore_outliner_selection_key(Some(&selected_copy));
+                    self.save_session()?;
+                    self.message = format!(
+                        "Duplicated {} and its subtree through {} · Undo available",
+                        preview.item_title, preview.plugin_name
+                    );
+                    return Ok(());
+                }
                 let item = match kind {
                     "section" | "chapter" => {
                         story_storage::OutlineItemIdentity::Structural(story_core::NodeId(identity))
@@ -52311,6 +52350,7 @@ fn capture_plugin_buffer(
                 | "association.create"
                 | "outline.create"
                 | "outline.move"
+                | "outline.duplicate"
                 | "character.relationship.read"
                 | "character.relationship.write"
                 | "scene.read"
@@ -52485,6 +52525,15 @@ fn prepare_external_plugin_invocation(
     state: &mut AppState,
     request: PendingPluginInvocation,
 ) -> Result<PreparedExternalPluginInvocation, Box<dyn std::error::Error>> {
+    if request
+        .requires
+        .iter()
+        .any(|capability| capability == "outline.duplicate")
+    {
+        // The recursive duplicate service copies persisted managed files.
+        // Save dirty buffers before capturing the revision the proposal binds.
+        state.save_all_dirty_buffers()?;
+    }
     let captured_buffer = capture_plugin_buffer(state, &request)?;
     let host = state.plugin_host.as_ref().ok_or_else(|| {
         state
@@ -52606,7 +52655,7 @@ fn prepare_external_plugin_invocation(
     if request
         .requires
         .iter()
-        .any(|capability| capability == "outline.move")
+        .any(|capability| matches!(capability.as_str(), "outline.move" | "outline.duplicate"))
     {
         let pane = state
             .focused_registered_pane()
@@ -52622,6 +52671,14 @@ fn prepare_external_plugin_invocation(
             return Err(
                 "select a Section, Chapter, or Scene before running this plugin command".into(),
             );
+        }
+        if request
+            .requires
+            .iter()
+            .any(|capability| capability == "outline.duplicate")
+            && !matches!(row, OutlineRow::Section { .. } | OutlineRow::Chapter { .. })
+        {
+            return Err("plugin subtree duplication requires a selected Section or Chapter".into());
         }
         let project = state.app.get_project()?;
         let (cache_instance, cache_revision) = state.app.cache_revision();
@@ -53289,6 +53346,55 @@ fn finish_external_plugin(
                     }
                 }
             }
+            (
+                _,
+                [
+                    PluginProposal::DuplicateOutlineSelection {
+                        project_id,
+                        expected_project_revision,
+                        item_id,
+                    },
+                ],
+            ) if invocation.context.project_id.as_deref() == Some(project_id)
+                && invocation.context.project_revision.as_deref()
+                    == Some(expected_project_revision)
+                && invocation
+                    .context
+                    .values
+                    .get("outline_selected_item_id")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(item_id) =>
+            {
+                let current = focused_outline_row(state)
+                    .as_ref()
+                    .map(outline_row_selection_key);
+                if current.as_deref() != Some(item_id) {
+                    state.message = "Plugin Outline duplication no longer matches the selected item · project unchanged".into();
+                } else if let Some(
+                    row @ (OutlineRow::Section { .. } | OutlineRow::Chapter { .. }),
+                ) = focused_outline_row(state)
+                {
+                    let item_title = match row {
+                        OutlineRow::Section { title, .. } | OutlineRow::Chapter { title, .. } => {
+                            title
+                        }
+                        _ => unreachable!("guarded structural outline row"),
+                    };
+                    let preview = PluginOutlineMovePreview {
+                        plugin_name: request.plugin_id.clone(),
+                        command_label: request.command_label,
+                        project_id: project_id.clone(),
+                        project_revision: expected_project_revision.clone(),
+                        item_id: item_id.clone(),
+                        item_title,
+                        direction: "duplicate".into(),
+                    };
+                    state.help_panel = Some(plugin_outline_move_panel(&preview));
+                    state.plugin_outline_move_preview = Some(preview);
+                } else {
+                    state.message = "Plugin Outline duplication requires a selected Section or Chapter · project unchanged".into();
+                }
+            }
             (_, proposals)
                 if !proposals.is_empty()
                     && proposals.iter().all(|proposal| {
@@ -53885,20 +53991,41 @@ fn plugin_outline_proposal_panel(preview: &PluginOutlineProposalPreview) -> Help
 }
 
 fn plugin_outline_move_panel(preview: &PluginOutlineMovePreview) -> HelpPanel {
-    HelpPanel {
-        title: "Plugin Proposed Outline Movement".into(),
-        lines: vec![
-            format!("{} · {}", preview.plugin_name, preview.command_label),
-            String::new(),
+    let duplicating = preview.direction == "duplicate";
+    let (title, action, final_line) = if duplicating {
+        (
+            "Plugin Proposed Outline Duplication",
+            format!(
+                "Duplicate ‘{}’ and its complete subtree?",
+                preview.item_title
+            ),
+            "Enter duplicates · Esc rejects",
+        )
+    } else {
+        (
+            "Plugin Proposed Outline Movement",
             format!(
                 "Move ‘{}’ {} one Outline position?",
                 preview.item_title, preview.direction
             ),
-            format!("Target: {}", preview.item_id),
-            "WIDE will use its existing cross-parent hierarchy rules.".into(),
-            "A valid move is one structural Undo/Redo operation.".into(),
+            "Enter moves · Esc rejects",
+        )
+    };
+    HelpPanel {
+        title: title.into(),
+        lines: vec![
+            format!("{} · {}", preview.plugin_name, preview.command_label),
             String::new(),
-            "Enter moves · Esc rejects".into(),
+            action,
+            format!("Target: {}", preview.item_id),
+            if duplicating {
+                "WIDE will use its existing recursive copy service.".into()
+            } else {
+                "WIDE will use its existing cross-parent hierarchy rules.".into()
+            },
+            "The accepted operation has guarded structural Undo/Redo.".into(),
+            String::new(),
+            final_line.into(),
         ],
         scroll: 0,
     }
@@ -77417,7 +77544,10 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.handle_plugin_outline_proposal_preview_key(k)?;
             return Ok(false);
         }
-        if panel_title == Some("Plugin Proposed Outline Movement") {
+        if matches!(
+            panel_title,
+            Some("Plugin Proposed Outline Movement" | "Plugin Proposed Outline Duplication")
+        ) {
             s.handle_plugin_outline_move_preview_key(k)?;
             return Ok(false);
         }

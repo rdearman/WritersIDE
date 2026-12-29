@@ -2759,6 +2759,47 @@ def main():
                 (b"Selected outline movement redone atomically",), timeout=5.0
             ):
                 raise AssertionError("plugin outline movement was not redoable")
+            open_global_menu_category("Plugins")
+            select_visible_menu_item("Duplicate Subtree")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Plugin Proposed Outline Duplication", b"Move One", b"complete subtree"),
+                timeout=5.0,
+            ):
+                raise AssertionError("the plugin subtree duplication was not previewed")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Duplicated Move One and its subtree through example.outline-move",),
+                timeout=5.0,
+            ):
+                raise AssertionError(
+                    "the approved subtree duplication was not applied; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "; output tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            if not any("Move One (copy)" in row for row in rows):
+                raise AssertionError(f"the duplicated Chapter was not rendered: {rows!r}")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Undo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Structural creation undone atomically",), timeout=5.0
+            ):
+                raise AssertionError("plugin subtree duplication was not undoable")
+            if any(
+                "Move One (copy)" in row
+                for row in terminal_snapshot(output, screen_rows, screen_columns)
+            ):
+                raise AssertionError("Undo left the duplicated Chapter visible")
+            open_global_menu_category("Edit")
+            select_visible_menu_item("Redo")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Structural creation redone atomically",), timeout=5.0
+            ):
+                raise AssertionError("plugin subtree duplication was not redoable")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), timeout=4.0):
                 raise AssertionError("plugin Outline movement did not save through the normal project save")
@@ -2772,7 +2813,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("WIDE did not exit normally after plugin Outline movement")
-            print("PTY plugin Outline movement passed: selection-bound preview, visible reorder, Undo/Redo, save and exit.")
+            print("PTY plugin Outline workflow passed: selected movement and subtree duplication previews, visible results, Undo/Redo, save and exit.")
             return
         if clipboard_tmux_only:
             dismiss_startup_welcome_if_present()

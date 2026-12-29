@@ -229,6 +229,20 @@ Python SDK's `move_outline_item(...)` helper builds this revision-bound
 proposal. It does not expose storage or permit a plugin to name an arbitrary
 target item.
 
+The separately granted `outline.duplicate/selected_outline_item` capability
+accepts one `duplicate_outline_selection` proposal for the exact selected
+Section or Chapter. Scenes are rejected by this proposal type. WIDE binds the
+proposal to the captured project revision and selected stable identity,
+previews it, then calls the existing recursive Outline duplication service.
+The copied subtree receives fresh identities while preserving its managed
+content, metadata and descendant structure. WIDE saves dirty editor buffers
+before snapshotting the proposal revision because the established duplication
+service copies persisted project documents. The operation is represented in
+the existing grouped structural creation history, so normal guarded Undo/Redo
+applies to the complete copy. Plugins receive neither SQLite access nor a
+filesystem path. The Python SDK's `duplicate_outline_subtree(...)` helper
+constructs this proposal and rejects non-structural targets.
+
 The separately granted `character.relationship.write/current_project`
 capability accepts one or up to 100 `set_character_relationship` proposals
 with stable source and target Character IDs. A batch must use one captured

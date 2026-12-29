@@ -1001,19 +1001,36 @@ label = "Move Outline Later"
 contexts = ["outline"]
 requires = ["outline.move"]
 
+[[commands]]
+id = "duplicate-subtree"
+label = "Duplicate Subtree"
+contexts = ["outline"]
+requires = ["outline.duplicate"]
+
 [[permissions]]
 capability = "outline.move"
 scope = "selected_outline_item"
 reason = "Move the selected outline item one position later"
+
+[[permissions]]
+capability = "outline.duplicate"
+scope = "selected_outline_item"
+reason = "Duplicate the selected Section or Chapter subtree"
 "#,
     )
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        r#"from wide_plugin_api import move_outline_item, serve
+        r#"from wide_plugin_api import duplicate_outline_subtree, move_outline_item, serve
 
 def handle(request):
     context = request["context"]
+    if request["command_id"] == "duplicate-subtree":
+        return {"proposals": [duplicate_outline_subtree(
+            project_id=context["project_id"],
+            expected_project_revision=context["project_revision"],
+            selected_item_id=context["values"]["outline_selected_item_id"],
+        )]}
     return {"proposals": [move_outline_item(
         project_id=context["project_id"],
         expected_project_revision=context["project_revision"],
@@ -1035,11 +1052,18 @@ if __name__ == "__main__":
     .unwrap();
     host.review_permissions(
         "example.outline-move",
-        &BTreeSet::from([PermissionRequest {
-            capability: "outline.move".into(),
-            scope: "selected_outline_item".into(),
-            reason: "Move the selected outline item one position later".into(),
-        }]),
+        &BTreeSet::from([
+            PermissionRequest {
+                capability: "outline.move".into(),
+                scope: "selected_outline_item".into(),
+                reason: "Move the selected outline item one position later".into(),
+            },
+            PermissionRequest {
+                capability: "outline.duplicate".into(),
+                scope: "selected_outline_item".into(),
+                reason: "Duplicate the selected Section or Chapter subtree".into(),
+            },
+        ]),
         true,
     )
     .unwrap();
@@ -1066,6 +1090,11 @@ if __name__ == "__main__":
     let moved_first = nodes.iter().find(|node| node.id == first).unwrap();
     let second = nodes.iter().find(|node| node.id == second).unwrap();
     assert!(moved_first.position > second.position);
+    let copied_chapter = nodes
+        .iter()
+        .find(|node| node.title == "Move One (copy)")
+        .expect("the accepted plugin proposal persisted a copied Chapter");
+    assert_ne!(copied_chapter.id, first);
 }
 
 #[cfg(target_os = "linux")]

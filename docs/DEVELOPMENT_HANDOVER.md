@@ -12523,3 +12523,34 @@ reads, cross-platform and OS-isolation qualification, lifecycle acceptance,
 and the B60 provider provisional-claim and success/failure terminal journeys.
 The author-owned `plugins/character-generator/` and `ranperen/` trees remain
 outside this change and must not be staged.
+
+## B67 selected structural subtree duplication — 29 December 2026
+
+The working B67 increment adds the separately granted
+`outline.duplicate/selected_outline_item` API v1 capability. It is bound to
+the exact captured Section/Chapter identity and project revision; WIDE
+previews, revalidates and applies it through the existing recursive
+`WriterApp::duplicate_outline_items` service. Scene targets are rejected.
+Dirty managed buffers are saved before the revision is captured, and existing
+grouped structural creation history supplies guarded Undo/Redo. Plugins still
+receive no SQLite access. The Python SDK helper is
+`duplicate_outline_subtree(...)`.
+
+The production PTY found that the new preview title was not dispatched to the
+existing acceptance-key handler. The handler now routes both Outline movement
+and duplication previews. The corrected production PTY passes 1/1 (13.83 s),
+covering actual external Python invocation, movement and duplicate preview,
+visible copy, Undo/Redo, save, clean exit and reopened structural identity.
+Plugin Host passed 36/36, Python SDK 19/19, terminal compilation passed, and
+format/syntax/scoped-diff checks passed. Full T4 and human acceptance remain
+unperformed; B67 remains partial. The early targeted PTY failures were fixed
+before the passing run: the test fixture initially selected against an
+expanded descendant row, the example menu label was truncated, and the preview
+dispatch title omitted the new duplication panel.
+
+Next B67 work remains external import proposal support and other justified
+mutations through application services, cross-platform/sandbox qualification,
+and human lifecycle acceptance. Do not touch the author-owned
+`plugins/character-generator/` or `ranperen/` trees. No UAT package was built
+for this small increment; Alpha 216 remains the latest package and its
+critical-gate status is recorded above.

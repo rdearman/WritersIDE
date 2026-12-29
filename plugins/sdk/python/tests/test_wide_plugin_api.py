@@ -15,6 +15,7 @@ from wide_plugin_api import (
     create_character_batch,
     create_outline_batch,
     create_outline_items,
+    duplicate_outline_subtree,
     update_character,
     create_outline_item,
     insert_text,
@@ -228,6 +229,19 @@ class PluginApiTests(unittest.TestCase):
                 selected_item_id="scene:not-a-uuid", direction="up",
             )
 
+    def test_outline_duplicate_helper_requires_section_or_chapter_identity(self):
+        proposal = duplicate_outline_subtree(
+            project_id="project-a",
+            expected_project_revision="r9",
+            selected_item_id="chapter:00000000-0000-0000-0000-000000000001",
+        )
+        self.assertEqual(proposal["type"], "duplicate_outline_selection")
+        self.assertEqual(proposal["item_id"], "chapter:00000000-0000-0000-0000-000000000001")
+        with self.assertRaises(ValueError):
+            duplicate_outline_subtree(
+                project_id="project-a", expected_project_revision="r9",
+                selected_item_id="scene:00000000-0000-0000-0000-000000000001",
+            )
     def test_project_mutation_helpers_preserve_revision_bound_v1_shapes(self):
         insertion = insert_text(
             project_id="project-a",

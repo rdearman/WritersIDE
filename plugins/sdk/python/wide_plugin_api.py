@@ -542,6 +542,33 @@ def move_outline_item(
     }
 
 
+def duplicate_outline_subtree(
+    *, project_id: str, expected_project_revision: str, selected_item_id: str
+) -> dict[str, str]:
+    """Build a revision-bound duplicate proposal for a selected Section/Chapter.
+
+    WIDE captures and validates the selected identity, presents the duplication
+    for confirmation, and calls its managed recursive duplicate service. The
+    resulting subtree is one guarded structural Undo/Redo operation.
+    """
+    kind, separator, identity = selected_item_id.partition(":")
+    if not separator or kind not in {"section", "chapter"}:
+        raise ValueError("selected_item_id must identify a Section or Chapter")
+    try:
+        import uuid
+        uuid.UUID(identity)
+    except (ValueError, AttributeError) as exc:
+        raise ValueError("selected_item_id must contain a WIDE UUID") from exc
+    return {
+        "type": "duplicate_outline_selection",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(
+            expected_project_revision, "expected_project_revision"
+        ),
+        "item_id": selected_item_id,
+    }
+
+
 def ai_generate(*, model: str, instruction: str, source_text: str) -> dict[str, str]:
     """Build a WIDE-brokered local AI proposal.
 
