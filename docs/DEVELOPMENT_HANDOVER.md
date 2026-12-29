@@ -20,7 +20,8 @@ B67 remains mandatory for v1.0. The external plugin API now includes the
 selected Outline movement proposal alongside scoped plotline reading, mixed
 Section/Chapter creation, Character/metadata/relationship proposals, versioned
 JSONL IPC, explicit grants, terminal restoration and conflict-checked
-Undo/Redo. Latest pushed source is `3be8c046b4974fc5fedc273b37ce3c532677db1e`.
+Undo/Redo. Latest code revision is `3be8c046b4974fc5fedc273b37ce3c532677db1e`;
+latest handover/register checkpoint is `4c46d9af331cf898571e3a1c9716bc383c7fe98c`.
 The `local-ai-selection-summary` example uses the shared WIDE provider broker;
 its manifest-backed host contract passes and a production PTY verifies scoped
 selection, source preview, cancellation before provider contact, terminal
