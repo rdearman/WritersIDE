@@ -268,16 +268,58 @@ report a concise diagnostic. Standard output is reserved for the protocol.
 ## B60 optional AI integration
 
 Optional AI commands and providers use this same process/IPC and capability
-model. The planned broker capability asks WIDE to invoke a provider/model
-already configured by the author; provider credentials remain in WIDE and are
-never sent in plugin environment variables or configuration. Provider access
-must be destination- and policy-checked by WIDE; a generic network grant does
-not authorize the broker to send project content to an arbitrary service.
-Plugins may return content or typed proposals, but cannot write manuscript
-data directly. WIDE previews, validates and applies accepted proposals through
-the existing application services and Undo/Redo model. This provider broker
-is not implemented yet; direct plugin network access is not its substitute.
-No competing AI-specific project mutation or host protocol is permitted.
+model. API v1 now recognizes a separate `ai.generate/local_provider` grant and
+the typed `ai_generate` proposal. WIDE validates the model identifier,
+instruction and source bounds, then shows the source and destination in a
+confirmation panel. On confirmation, WIDE uses the existing `story-ollama`
+client against the fixed localhost endpoint `127.0.0.1:11434`; the plugin
+cannot select an endpoint, receive a credential, or obtain network access.
+Generated text is bounded for display, treated as untrusted, and shown as a
+read-only result. It cannot directly change project data. This is the initial
+common broker path for optional local AI through B67, not completion of every
+B60 workflow. The model is currently named by the plugin's proposal and shown
+to the author; persisted WIDE-level provider/model selection, the existing
+provisional-claim review integration, and end-to-end interactive provider
+failure tests remain outstanding. A generic network grant does not authorize
+provider access. No competing AI-specific project mutation protocol is
+permitted.
+
+The API v1 permission declaration is:
+
+```toml
+[[permissions]]
+capability = "ai.generate"
+scope = "local_provider"
+reason = "Prepare an optional local-model suggestion for author review"
+```
+
+The sole AI proposal in a response has this shape:
+
+```json
+{
+  "type": "ai_generate",
+  "model": "author-selected-local-model",
+  "instruction": "Summarise the source for the author",
+  "source_text": "..."
+}
+```
+
+WIDE rejects mixed or repeated AI proposals, empty/oversized instructions,
+oversized source and invalid model labels. The model receives the source only
+after the author confirms the preview. Generated output is displayed as
+untrusted text and never applied to project data automatically.
+
+The Python SDK helper mirrors these bounds:
+
+```python
+from wide_plugin_api import ai_generate, response
+
+return response(proposals=[ai_generate(
+    model="author-selected-local-model",
+    instruction="Summarise the source for the author",
+    source_text=source_text,
+)])
+```
 
 ## Current implementation boundary
 

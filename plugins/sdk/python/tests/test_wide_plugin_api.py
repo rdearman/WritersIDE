@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from wide_plugin_api import API_VERSION, ProtocolError, parse_request, response, serve
+from wide_plugin_api import API_VERSION, ProtocolError, ai_generate, parse_request, response, serve
 
 
 class PluginApiTests(unittest.TestCase):
@@ -35,6 +35,19 @@ class PluginApiTests(unittest.TestCase):
         self.assertEqual(response(message="ok")["api_version"], API_VERSION)
         with self.assertRaises(ValueError):
             response(status="error", proposals=[{"type": "anything"}])
+
+    def test_ai_generate_builds_bounded_local_provider_proposal(self):
+        proposal = ai_generate(
+            model="author-model",
+            instruction="Summarise for the author",
+            source_text="Synthetic text",
+        )
+        self.assertEqual(proposal["type"], "ai_generate")
+        self.assertEqual(proposal["source_text"], "Synthetic text")
+        with self.assertRaises(ValueError):
+            ai_generate(model="model", instruction="", source_text="text")
+        with self.assertRaises(ValueError):
+            ai_generate(model="model", instruction="prompt", source_text="x" * (192 * 1024 + 1))
 
     def test_serve_emits_one_protocol_line_and_keeps_diagnostics_on_stderr(self):
         stdin = io.StringIO(json.dumps(self.request) + "\n")

@@ -237,6 +237,15 @@ pub enum PluginResponseStatus {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PluginProposal {
+    /// Request bounded inference through a provider owned and selected by
+    /// WIDE. Plugins supply a prompt and source, never an endpoint, credential
+    /// or network permission. WIDE brokers local Ollama and asks the author
+    /// before sending the source.
+    AiGenerate {
+        model: String,
+        instruction: String,
+        source_text: String,
+    },
     InsertText {
         project_id: String,
         expected_project_revision: String,
@@ -977,6 +986,17 @@ pub fn validate_response(
         .plugins
         .get(&plugin.manifest.plugin.id)
         .ok_or_else(|| PluginError::Permission("plugin has not been enabled".into()))?;
+    if response
+        .proposals
+        .iter()
+        .any(|proposal| matches!(proposal, PluginProposal::AiGenerate { .. }))
+        && (response.proposals.len() != 1
+            || !matches!(&response.proposals[0], PluginProposal::AiGenerate { .. }))
+    {
+        return Err(PluginError::Protocol(
+            "one local AI request must be returned alone per plugin invocation".into(),
+        ));
+    }
     for proposal in &response.proposals {
         let capability = proposal.capability();
         if !command.requires.contains(&capability)
@@ -988,7 +1008,34 @@ pub fn validate_response(
                 "command is not granted capability '{capability}'"
             )));
         }
+        if let PluginProposal::AiGenerate {
+            model,
+            instruction,
+            source_text,
+        } = proposal
+        {
+            if model.trim().is_empty() || model.len() > 128 || model.contains('\0') {
+                return Err(PluginError::Protocol(
+                    "AI model name must contain 1–128 bytes and no NUL".into(),
+                ));
+            }
+            if instruction.trim().is_empty()
+                || instruction.len() > 16 * 1024
+                || instruction.contains('\0')
+            {
+                return Err(PluginError::Protocol(
+                    "AI instruction must contain 1–16384 bytes and no NUL".into(),
+                ));
+            }
+            if source_text.len() > 192 * 1024 || source_text.contains('\0') {
+                return Err(PluginError::Protocol(
+                    "AI source must be at most 192 KiB and contain no NUL".into(),
+                ));
+            }
+            continue;
+        }
         let (project_id, expected_project_revision) = match proposal {
+            PluginProposal::AiGenerate { .. } => unreachable!("AI requests are validated above"),
             PluginProposal::InsertText {
                 project_id,
                 expected_project_revision,
@@ -1302,6 +1349,7 @@ pub fn validate_response(
 impl PluginProposal {
     pub fn capability(&self) -> String {
         match self {
+            Self::AiGenerate { .. } => "ai.generate".into(),
             Self::InsertText { .. } => "manuscript.insert".into(),
             Self::ReplaceText { .. } => "manuscript.replace".into(),
             Self::CreateCharacter { .. } => "character.create".into(),
@@ -1907,6 +1955,7 @@ fn valid_capability(value: &str) -> bool {
         "association",
         "attachment",
         "analytics",
+        "ai",
         "project",
         "clipboard",
         "compile",
@@ -1925,7 +1974,8 @@ fn valid_capability(value: &str) -> bool {
 fn valid_scope(value: &str) -> bool {
     matches!(
         value,
-        "selection"
+        "local_provider"
+            | "selection"
             | "active_buffer"
             | "active_selection"
             | "active_scene"
@@ -2132,6 +2182,91 @@ reason = "Insert author-approved generated text"
         };
         assert!(
             validate_response(&plugin, &state, command, "manuscript", &invocation, stale).is_err()
+        );
+    }
+
+    #[test]
+    fn ai_generation_requires_separate_local_provider_grant_and_is_bounded() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut plugin = synthetic_plugin(temp.path(), "pass\\n");
+        let permission = PermissionRequest {
+            capability: "ai.generate".into(),
+            scope: "local_provider".into(),
+            reason: "Generate a provisional local suggestion for the author".into(),
+        };
+        plugin.manifest.permissions = vec![permission.clone()];
+        plugin.manifest.commands[0].requires = vec![permission.capability.clone()];
+        let state = PluginState {
+            version: 1,
+            plugins: [(
+                plugin.manifest.plugin.id.clone(),
+                PluginSettings {
+                    enabled: true,
+                    grants: [permission].into(),
+                    reviewed_manifest_fingerprint: plugin.manifest_fingerprint.clone(),
+                    ..PluginSettings::default()
+                },
+            )]
+            .into(),
+        };
+        let command = &plugin.manifest.commands[0];
+        let invocation = PluginInvocation {
+            api_version: HOST_API_VERSION,
+            invocation_id: "ai-test".into(),
+            command_id: command.id.clone(),
+            parameters: empty_object(),
+            configuration: empty_object(),
+            context: ScopedContext::default(),
+        };
+        let response = PluginResponse {
+            api_version: HOST_API_VERSION,
+            status: PluginResponseStatus::Ok,
+            message: None,
+            proposals: vec![PluginProposal::AiGenerate {
+                model: "author-model".into(),
+                instruction: "Offer a provisional summary".into(),
+                source_text: "Synthetic source only".into(),
+            }],
+        };
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                response.clone()
+            )
+            .is_ok()
+        );
+        let mut repeated = response.clone();
+        repeated.proposals.push(response.proposals[0].clone());
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                repeated
+            )
+            .is_err()
+        );
+        let mut oversized = response;
+        let PluginProposal::AiGenerate { source_text, .. } = &mut oversized.proposals[0] else {
+            unreachable!();
+        };
+        source_text.push_str(&"x".repeat(192 * 1024));
+        assert!(
+            validate_response(
+                &plugin,
+                &state,
+                command,
+                "manuscript",
+                &invocation,
+                oversized
+            )
+            .is_err()
         );
     }
 
@@ -2831,7 +2966,9 @@ reason = "Insert author-approved generated text"
         assert!(result.is_err());
         assert!(valid_capability("character.create"));
         assert!(valid_capability("outline.create"));
+        assert!(valid_capability("ai.generate"));
         assert!(valid_scope("selected_outline_parent"));
+        assert!(valid_scope("local_provider"));
         assert!(!valid_capability("database.write"));
         let _ = temp;
     }

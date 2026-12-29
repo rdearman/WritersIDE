@@ -66,6 +66,31 @@ def response(
     return result
 
 
+def ai_generate(*, model: str, instruction: str, source_text: str) -> dict[str, str]:
+    """Build a WIDE-brokered local AI proposal.
+
+    This only describes a request. WIDE shows its destination and source to
+    the author and sends it to the local provider only after confirmation.
+    Plugins do not receive provider credentials or select a network endpoint.
+    """
+    if not isinstance(model, str) or not model.strip() or len(model.encode("utf-8")) > 128:
+        raise ValueError("model must be a non-empty label of at most 128 UTF-8 bytes")
+    if not isinstance(instruction, str) or not instruction.strip():
+        raise ValueError("instruction must be non-empty text")
+    if len(instruction.encode("utf-8")) > 16 * 1024:
+        raise ValueError("instruction exceeds the 16 KiB limit")
+    if not isinstance(source_text, str) or len(source_text.encode("utf-8")) > 192 * 1024:
+        raise ValueError("source_text must be text of at most 192 KiB")
+    if any("\x00" in value for value in (model, instruction, source_text)):
+        raise ValueError("AI request fields may not contain NUL")
+    return {
+        "type": "ai_generate",
+        "model": model,
+        "instruction": instruction,
+        "source_text": source_text,
+    }
+
+
 def serve(
     handler: Callable[[dict[str, Any]], Mapping[str, Any] | None],
     *,

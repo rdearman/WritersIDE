@@ -1,5 +1,28 @@
 # Beta 1 development handover — 28 December 2026
 
+## B60/B67 local AI broker proposal — 29 December 2026
+
+API v1 now has a separate `ai.generate/local_provider` permission and a
+bounded typed `ai_generate` proposal. WIDE validates the model label,
+instruction and source size, shows the exact destination and a source preview,
+and requires a second author confirmation before sending anything. It calls
+the existing `story-ollama` localhost-only client at `127.0.0.1:11434` and
+shows the generated result as read-only, untrusted text. Plugins do not choose
+network destinations, receive credentials or gain a project mutation route.
+No generic network grant is involved.
+
+Focused verification: host crate 23/23 before the final one-request-only
+guard, then the updated AI capability/bounds test 1/1; `story-ollama` 4/4
+including its local-only HTTP contract; terminal preview UI test 1/1; Python
+SDK tests 7/7. The Ollama tests required permission to bind an ephemeral
+loopback port and made no external request. `cargo check`, strict Clippy,
+format and diff checks pass. Full T4 and human acceptance were not run/claimed.
+Remaining B60/B67 integration includes WIDE-persisted
+provider/model selection, routing provisional claim extraction through the
+broker and production PTY coverage of accepted generation and provider
+failure. The model is still named in the plugin proposal; therefore this
+slice does not satisfy all of B60.
+
 ## B67 typed custom metadata read and update — 29 December 2026
 
 Added `metadata.read/active_entity` and `metadata.write/active_entity`. The
