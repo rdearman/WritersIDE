@@ -5669,6 +5669,71 @@ fn production_pty_analysis_shows_required_metadata_completeness() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_exposes_and_drills_into_continuity_failures() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::{ChronologyPreferences, WriterApp};
+    use story_core::{StoryEvent, StoryEventDependency, StoryTime};
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Continuity Analysis");
+    let mut app = WriterApp::create_project(&project, "Continuity Analysis").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The train waits at the station.")
+        .unwrap();
+    app.set_chronology_preferences(ChronologyPreferences {
+        enabled: true,
+        ..ChronologyPreferences::default()
+    })
+    .unwrap();
+    let departure = StoryEvent {
+        id: story_core::EventId::new(),
+        title: "Departure".into(),
+        description: String::new(),
+        start: StoryTime::exact(30),
+        end: StoryTime::exact(50),
+        source_time_text: "morning".into(),
+    };
+    let arrival = StoryEvent {
+        id: story_core::EventId::new(),
+        title: "Arrival".into(),
+        description: String::new(),
+        start: StoryTime::exact(10),
+        end: StoryTime::exact(20),
+        source_time_text: "before dawn".into(),
+    };
+    app.add_story_event(&departure).unwrap();
+    app.add_story_event(&arrival).unwrap();
+    app.add_event_dependency(&StoryEventDependency {
+        predecessor: departure.id,
+        successor: arrival.id,
+        kind: "precedes".into(),
+        notes: "Departure is recorded after Arrival".into(),
+    })
+    .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-continuity")
+        .output()
+        .expect("show continuity failures and navigate to the recorded event in production WIDE");
+    assert!(
+        result.status.success(),
+        "continuity Analysis production workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_analysis_shows_parallel_character_events_and_drilldown() {
     let _guard = lock_pty_test();
     use std::process::Command;

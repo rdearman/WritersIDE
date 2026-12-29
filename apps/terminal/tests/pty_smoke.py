@@ -515,6 +515,7 @@ def main():
     analytics_metadata_completeness = modes == ["analysis-metadata-completeness"]
     analytics_challenge_hall = modes == ["analysis-challenge-hall"]
     analytics_character_events = modes == ["analysis-character-events"]
+    analytics_continuity = modes == ["analysis-continuity"]
     analytics_scene_purpose = bool(modes and modes[0] == "analysis-scene-purpose")
     analytics_scene_purpose_svg = modes == ["analysis-scene-purpose-svg"]
     analytics_heading_hierarchy = modes == ["analysis-heading-hierarchy"]
@@ -3301,6 +3302,7 @@ def main():
             or analytics_metadata_completeness
             or analytics_challenge_hall
             or analytics_character_events
+            or analytics_continuity
             or analytics_scene_purpose
             or analytics_scene_purpose_svg
             or analytics_conflict_profile
@@ -3516,6 +3518,24 @@ def main():
                         "Structure & budgets",
                         "Custom metadata",
                         "Chronology",
+                        "Writing activity",
+                        "Linguistic Analysis",
+                        "Figures and Objects",
+                    )
+                )
+            if analytics_continuity:
+                categories = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Overview",
+                        "Scene status",
+                        "Point of view",
+                        "Characters",
+                        "Locations",
+                        "Plots and subplots",
+                        "Structure & budgets",
+                        "Chronology",
+                        "Continuity",
                         "Writing activity",
                         "Linguistic Analysis",
                         "Figures and Objects",
@@ -3834,6 +3854,44 @@ def main():
                 if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                     raise AssertionError("application did not exit after publication inclusion workflow")
                 print("PTY Analysis passed: scene and prose inclusion results drill down to the exact prose buffer.")
+                return
+            if analytics_continuity:
+                set_size(master, 70, 320)
+                screen_rows, screen_columns = 70, 320
+                select_analysis_report("Continuity", "Event dependencies")
+                dependency_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Event dependencies",
+                        "Event order · FAIL · Departure precedes Arrival",
+                        "Event ·",
+                    )
+                )
+                if not wait_for_screen_fragments(dependency_markers, menu_start, timeout=4.0):
+                    raise AssertionError(
+                        "explicit event-order failure was not visible in Analysis; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                focus_analysis_result("Event ·")
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Story Bible", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"Departure",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "continuity event drill-down did not select its stable Story Bible record; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("continuity Analysis workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after continuity Analysis workflow")
+                print("PTY Analysis passed: explicit event-order failure is visible and opens the exact Story Bible event.")
                 return
             if analytics_media_inventory:
                 set_size(master, 70, 320)

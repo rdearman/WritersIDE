@@ -12925,3 +12925,24 @@ PTY success/failure attempt remains blocked by the execution environment: the
 sandbox refuses socket creation and the elevated test namespace reports fixed
 port 11434 occupied. Those unverified PTY changes were reverted; the previously
 passing consent/cancellation PTY using the local-AI sample remains committed.
+
+## B25 explicit continuity Analysis — 29 December 2026
+
+The existing explicit event-precedence and incompatible-location inspection
+services are now available in a flat Analysis → Continuity category. Results
+show their determinate status and evidence, retain stable event/scene IDs, and
+support Enter drill-down to the exact Story Bible event or contributing
+manuscript scene. Timing checks are explicitly suppressed when chronology is
+disabled. No inferred findings or new continuity model were introduced.
+
+Verification: `analytics_continuity_exposes_explicit_results_and_stable_navigation_targets`
+passes 1/1; production PTY
+`production_pty_analysis_exposes_and_drills_into_continuity_failures` passes
+1/1 in 7.61 seconds. `cargo fmt --all -- --check`, Python syntax compilation
+and scoped `git diff --check` pass. The initial PTY attempt revealed a missing
+mode in the harness dispatch condition; after correcting the harness, the
+visible report and exact event navigation pass. This was a harness correction,
+not an established WIDE defect. No T4 or human acceptance is claimed. B25
+remains partial, and B24 Timeline completion remains separate. Current working
+tree contains unrelated author-owned plugin/Ranperen changes; stage only the
+terminal continuity code/tests and the relevant status rows/notes.

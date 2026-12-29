@@ -67605,6 +67605,11 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
             "Plots and subplots"
         } else if row_start.starts_with("Chronology") {
             "Chronology"
+        } else if row_start.starts_with("Continuity")
+            || row_start.starts_with("Event order ·")
+            || row_start.starts_with("Location rule ·")
+        {
+            "Continuity"
         } else if row_start.starts_with("Manuscript heading hierarchy")
             || row_start.starts_with("Heading level ·")
             || row_start.starts_with("Heading ·")
@@ -67718,6 +67723,7 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         "Issues",
         "Research Coverage",
         "Chronology",
+        "Continuity",
         "Writing activity",
         "Linguistic Analysis",
         "Content Composition",
@@ -67750,6 +67756,7 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
         "Topics and Themes" => "Topic and theme coverage",
         "Figures and Objects" => "Figure and table inventory",
         "Chronology" => "Chronology findings",
+        "Continuity" => "Recorded assertions",
         "Writing activity" => "Writing progress",
         _ => "Manuscript overview",
     };
@@ -67766,6 +67773,17 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                         && current == "Publication inclusion") =>
             {
                 "Publication inclusion"
+            }
+            "Continuity" if trimmed.starts_with("Location rule ·") => "Location incompatibilities",
+            "Continuity" if trimmed.starts_with("Continuity scene ·") => {
+                "Location incompatibilities"
+            }
+            "Continuity"
+                if trimmed.starts_with("Event order ·")
+                    || trimmed.starts_with("Event ·")
+                    || trimmed.starts_with("  Evidence ·") =>
+            {
+                "Event dependencies"
             }
             "Structural Analysis" => "Heading hierarchy",
             "Conflict Analysis"
@@ -69156,6 +69174,13 @@ fn analytics_result_scene_id(
             .ok_or("custom report Scene result is missing its stable identity")?;
         return Ok(Some(SceneId(uuid::Uuid::parse_str(id)?)));
     }
+    if let Some(rest) = row.strip_prefix("Continuity scene ·") {
+        let id = rest
+            .split_once('·')
+            .map(|(id, _)| id.trim())
+            .ok_or("continuity Scene result is missing its stable identity")?;
+        return Ok(Some(SceneId(uuid::Uuid::parse_str(id)?)));
+    }
     let title = if let Some(title) = row.strip_prefix("Heatmap ·") {
         title
             .split_once('│')
@@ -69200,6 +69225,25 @@ fn analytics_result_scene_id(
             "Analysis result '{title}' matches multiple scenes; open it from the Outliner"
         )
         .into()),
+    }
+}
+
+fn analytics_result_event_id(
+    app: &WriterApp,
+    row: &str,
+) -> Result<Option<story_core::EventId>, Box<dyn std::error::Error>> {
+    let Some(rest) = row.trim_start().strip_prefix("Event ·") else {
+        return Ok(None);
+    };
+    let id = rest
+        .split_once('·')
+        .map(|(id, _)| id.trim())
+        .ok_or("continuity Event result is missing its stable identity")?;
+    let id = story_core::EventId(uuid::Uuid::parse_str(id)?);
+    if app.list_events()?.iter().any(|event| event.id == id) {
+        Ok(Some(id))
+    } else {
+        Err(format!("Continuity event {id} no longer exists").into())
     }
 }
 
@@ -74062,6 +74106,99 @@ fn custom_analytics_report_rows(
     rows
 }
 
+fn analytics_continuity_rows(state: &AppState) -> Vec<String> {
+    let preferences = match state.app.chronology_preferences() {
+        Ok(preferences) => preferences,
+        Err(error) => return vec![format!("Continuity unavailable · {error}")],
+    };
+    if !preferences.enabled {
+        return vec!["Continuity · chronology is disabled; timing checks were not run".into()];
+    }
+    let events = match state.app.list_events() {
+        Ok(events) => events,
+        Err(error) => return vec![format!("Continuity unavailable · {error}")],
+    };
+    let event_titles = events
+        .iter()
+        .map(|event| (event.id, event.title.as_str()))
+        .collect::<BTreeMap<_, _>>();
+    let dependencies = match state.app.inspect_event_dependencies() {
+        Ok(dependencies) => dependencies,
+        Err(error) => return vec![format!("Continuity unavailable · {error}")],
+    };
+    let location_findings = match state.app.inspect_location_incompatibilities() {
+        Ok(findings) => findings,
+        Err(error) => return vec![format!("Continuity unavailable · {error}")],
+    };
+    let scenes = match state.app.list_scenes(false) {
+        Ok(scenes) => scenes,
+        Err(error) => return vec![format!("Continuity unavailable · {error}")],
+    };
+    let scene_titles = scenes
+        .iter()
+        .map(|record| (record.scene.id.to_string(), record.scene.title.as_str()))
+        .collect::<BTreeMap<_, _>>();
+    if dependencies.is_empty() && location_findings.is_empty() {
+        return vec![
+            "Continuity · no recorded event dependencies or location-rule findings".into(),
+        ];
+    }
+
+    let mut rows = vec![
+        "Continuity · explicit event dependencies and location rules; unknown data is not a pass"
+            .into(),
+    ];
+    for (dependency, result) in dependencies {
+        use story_analysis::InspectionStatus as Status;
+        let status = match result.status {
+            Status::Pass => "PASS",
+            Status::Fail => "FAIL",
+            Status::Unknown => "UNKNOWN",
+            Status::Skip => "SKIP",
+        };
+        let predecessor = event_titles
+            .get(&dependency.predecessor)
+            .copied()
+            .unwrap_or("missing event");
+        let successor = event_titles
+            .get(&dependency.successor)
+            .copied()
+            .unwrap_or("missing event");
+        rows.push(format!(
+            "Event order · {status} · {predecessor} {} {successor}",
+            dependency.kind
+        ));
+        rows.push(format!(
+            "  Event · {} · {predecessor}",
+            dependency.predecessor
+        ));
+        rows.push(format!("  Event · {} · {successor}", dependency.successor));
+        rows.extend(
+            result
+                .evidence
+                .into_iter()
+                .map(|evidence| format!("  Evidence · {evidence}")),
+        );
+    }
+    for finding in location_findings {
+        use story_analysis::LocationRuleFindingStatus as Status;
+        let status = match finding.status {
+            Status::DefiniteConflict => "FAIL · definite conflict",
+            Status::PossibleConflict => "POSSIBLE · overlapping intervals",
+            Status::Unverified => "UNKNOWN · chronology incomplete",
+        };
+        rows.push(format!(
+            "Location rule · {status} · {}",
+            finding.description
+        ));
+        for id in [finding.first_scene_id, finding.second_scene_id] {
+            let title = scene_titles.get(&id).copied().unwrap_or("missing scene");
+            rows.push(format!("  Continuity scene · {id} · {title}"));
+        }
+    }
+    rows
+}
+
 fn analytics_workspace_items(s: &AppState, pane: Option<&PaneState>) -> Vec<String> {
     if let Some(report) = pane.and_then(|pane| pane.custom_analytics_report.as_ref()) {
         return custom_analytics_report_rows(s, &report.definition);
@@ -74140,6 +74277,7 @@ fn analytics_workspace_items(s: &AppState, pane: Option<&PaneState>) -> Vec<Stri
         .map(|preferences| preferences.enabled)
         .unwrap_or(false);
     let mut rows = analytics_report_rows(&data, target, total, draft, chronology_enabled);
+    rows.extend(analytics_continuity_rows(s));
     let mut status_rows = analytics_scene_status_rows(&s.app);
     status_rows.extend(analytics_publication_inclusion_rows(&s.app, &data));
     status_rows.extend(analytics_prose_inclusion_rows(
@@ -83296,9 +83434,27 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         s.open_content_unit(unit)?;
                         s.message = format!("Opened {title} from its Analysis result");
                     }
-                    Ok(None) => {
-                        s.message = "This summary has no direct manuscript target · select a contributing document row".into();
-                    }
+                    Ok(None) => match analytics_result_event_id(&s.app, &row) {
+                        Ok(Some(event)) => {
+                            let events = s.app.list_events()?;
+                            let Some(event_index) = events.iter().position(|item| item.id == event)
+                            else {
+                                s.message = "Continuity event no longer exists".into();
+                                return Ok(false);
+                            };
+                            let title = events[event_index].title.clone();
+                            s.selected = s.app.list_characters()?.len()
+                                + s.app.list_locations()?.len()
+                                + s.app.list_plotlines()?.len()
+                                + event_index;
+                            s.switch(Workspace::StoryBible);
+                            s.message = format!("Opened event {title} from its continuity result");
+                        }
+                        Ok(None) => {
+                            s.message = "This summary has no direct manuscript target · select a contributing document row".into();
+                        }
+                        Err(error) => s.message = error.to_string(),
+                    },
                     Err(error) => s.message = error.to_string(),
                 },
                 Err(error) => s.message = error.to_string(),
@@ -121969,6 +122125,158 @@ reason = "Resolve the selected Character's primary plotline"
         assert_eq!(
             analytics_result_scene_id(&app, &report[finding + 2]).unwrap(),
             Some(second)
+        );
+    }
+
+    #[test]
+    fn analytics_continuity_exposes_explicit_results_and_stable_navigation_targets() {
+        use story_core::{
+            ContinuityRuleId, LocationIncompatibilityRule, StoryEvent, StoryEventDependency,
+            StoryTime,
+        };
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut preferences = app.chronology_preferences().unwrap();
+        preferences.enabled = true;
+        app.set_chronology_preferences(preferences).unwrap();
+
+        let arrival = story_core::EventId::new();
+        let departure = story_core::EventId::new();
+        app.add_story_event(&StoryEvent {
+            id: arrival,
+            title: "Arrival".into(),
+            description: String::new(),
+            start: StoryTime::exact(10),
+            end: StoryTime::exact(20),
+            source_time_text: "day one".into(),
+        })
+        .unwrap();
+        app.add_story_event(&StoryEvent {
+            id: departure,
+            title: "Departure".into(),
+            description: String::new(),
+            start: StoryTime::exact(15),
+            end: StoryTime::exact(30),
+            source_time_text: "day one".into(),
+        })
+        .unwrap();
+        app.add_event_dependency(&StoryEventDependency {
+            predecessor: departure,
+            successor: arrival,
+            kind: "precedes".into(),
+            notes: String::new(),
+        })
+        .unwrap();
+
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "Station", 0).unwrap();
+        let second = app.create_scene(chapter, "Harbour", 1).unwrap();
+        let character = app.create_character("Mara").unwrap();
+        app.set_scene_characters(first, &[(character, story_core::ParticipationRole::Major)])
+            .unwrap();
+        app.set_scene_characters(second, &[(character, story_core::ParticipationRole::Major)])
+            .unwrap();
+        let station = app.create_location("Station").unwrap();
+        let harbour = app.create_location("Harbour").unwrap();
+        app.update_scene_start_locations(&[first], Some(station))
+            .unwrap();
+        app.update_scene_start_locations(&[second], Some(harbour))
+            .unwrap();
+        for scene in [first, second] {
+            app.update_scene_story_time(scene, StoryTime::exact(10), StoryTime::exact(20))
+                .unwrap();
+        }
+        app.add_location_incompatibility_rule(&LocationIncompatibilityRule {
+            id: ContinuityRuleId::new(),
+            first_location: station,
+            second_location: harbour,
+            description: "Mara cannot be in both places at once".into(),
+            enabled: true,
+        })
+        .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        let rows = analytics_workspace_items(&state, None);
+        let dependency = rows
+            .iter()
+            .find(|row| row.starts_with("Event order · FAIL"))
+            .expect("contradictory explicit dependency is visible as FAIL");
+        assert!(dependency.contains("Departure precedes Arrival"));
+        let event_row = rows
+            .iter()
+            .find(|row| row.starts_with(&format!("  Event · {departure}")))
+            .expect("dependency result exposes its event by stable identity");
+        assert_eq!(
+            analytics_result_event_id(&state.app, event_row).unwrap(),
+            Some(departure)
+        );
+        let location_rule = rows
+            .iter()
+            .position(|row| row.starts_with("Location rule · FAIL · definite conflict"))
+            .expect("explicit incompatible locations report a definite conflict");
+        let first_scene_row = &rows[location_rule + 1];
+        assert_eq!(
+            analytics_result_scene_id(&state.app, first_scene_row).unwrap(),
+            Some(first)
+        );
+        let continuity = analytics_sections(&rows)
+            .into_iter()
+            .find(|(category, _)| category == "Continuity")
+            .expect("continuity findings have their own Analysis category");
+        assert!(continuity.1.iter().any(|row| row == dependency));
+
+        state.switch(Workspace::Analytics);
+        let pane_id = state.focused_pane_id();
+        let pane = state.pane_states.get_mut(pane_id).unwrap();
+        pane.analytics_expanded_categories
+            .insert("Continuity".into());
+        pane.analytics_results_focused = true;
+        let sections = analytics_sections(&workspace_items(&state));
+        let navigation = analytics_navigation_entries(
+            &sections,
+            &state
+                .focused_registered_pane()
+                .unwrap()
+                .analytics_expanded_categories,
+        );
+        let category_index = navigation
+            .iter()
+            .position(|entry| {
+                entry.label.contains("Continuity") && entry.subsection_index.is_none()
+            })
+            .unwrap();
+        let result_entry = navigation
+            .iter()
+            .position(|entry| {
+                entry.category_index == navigation[category_index].category_index
+                    && entry.label.contains("Event dependencies")
+            })
+            .unwrap();
+        let (_, result_rows) = analytics_selected_rows(&sections, navigation.get(result_entry));
+        let result_index = result_rows.iter().position(|row| row == event_row).unwrap();
+        state.selected = result_entry;
+        state.scroll = result_index;
+        state
+            .focused_registered_pane_mut()
+            .unwrap()
+            .analytics_selected_result = Some(event_row.clone());
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.workspace, Workspace::StoryBible);
+        assert!(workspace_items(&state)[state.selected].starts_with("Event · Departure"));
+
+        state
+            .app
+            .set_chronology_preferences(story_app::ChronologyPreferences::default())
+            .unwrap();
+        let disabled = analytics_continuity_rows(&state);
+        assert_eq!(
+            disabled,
+            ["Continuity · chronology is disabled; timing checks were not run"]
         );
     }
 

@@ -4,6 +4,28 @@ The single row-per-requirement B01–B67 status matrix is maintained in
 [`V1_COMPLETION_MATRIX.md`](V1_COMPLETION_MATRIX.md). This register retains
 the detailed implementation and verification evidence.
 
+## B25 explicit continuity Analysis — 29 December 2026
+
+The existing deterministic `WriterApp` event-precedence and location-rule
+inspection services are now surfaced in a flat Analysis → Continuity report.
+The report distinguishes PASS, FAIL, POSSIBLE and UNKNOWN, states that unknown
+data is not a pass, and suppresses timing checks when project chronology is
+disabled. Stable event IDs open the exact Story Bible event; stable scene IDs
+open the contributing manuscript scene. No inferred or AI-generated findings
+were added.
+
+Focused verification: terminal unit test
+`analytics_continuity_exposes_explicit_results_and_stable_navigation_targets`
+passes 1/1; production terminal journey
+`production_pty_analysis_exposes_and_drills_into_continuity_failures` passes
+1/1 (7.61 s), asserting the rendered explicit event-order failure and opening
+the exact event. The first PTY attempt exposed that its mode was absent from
+the harness's Analysis dispatcher; that harness routing was corrected, and
+the product workflow then passed. Formatting, Python syntax, and scoped diff
+checks pass. No T4 or human acceptance is claimed. B25 remains partial: this
+increment does not complete all retained continuity rules or the parallel
+Timeline workspace requirements under B24.
+
 ## B23 saved report management — 29 December 2026
 
 Saved Analysis report definitions can now be edited, renamed and deleted from
