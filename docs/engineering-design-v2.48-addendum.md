@@ -114,6 +114,28 @@ credentials must remain in WIDE's existing provider configuration and be
 brokered through explicit grants rather than exposed to plugin process
 environment variables.
 
+## B67 cast-to-Scene association batches — 29 December 2026
+
+The `association.create/active_scene` capability now accepts the
+`associate_characters` proposal, which carries 1–100 unique Character IDs,
+the captured project revision and the active Scene ID. The host rejects empty,
+duplicate, oversized or differently targeted groups. The terminal resolves and
+previews the full Character list before consent. WIDE revalidates the project,
+Scene and each Character, then calls the existing scene-participation service
+for the complete set. All additions use the existing `mentioned` role; the API
+does not guess POV or importance. One guarded Undo/Redo compares the complete
+participant set and refuses an inverse that would overwrite later author
+changes. The zero-dependency Python SDK exposes
+`associate_characters_with_scene`.
+
+Verification: host 34/34; Python SDK 13/13; focused app tests cover batch and
+single-association compatibility, Undo/Redo and conflict refusal; the
+production PTY passes 1/1 (232.48 s) for menu invocation, full cast preview,
+application, Undo/Redo, save and reopen with exact associations. Strict
+Clippy, formatting and scoped whitespace checks pass. This is automated
+verification only; human acceptance and full T4 remain open. Author-owned
+plugin files were not modified.
+
 ## B60 provider responsiveness checkpoint — 29 December 2026
 
 After the author confirms `ai.generate/local_provider`, the existing
