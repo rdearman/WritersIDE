@@ -66,6 +66,87 @@ def response(
     return result
 
 
+def _required_text(value: Any, field: str, *, maximum: int = 4096) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be non-empty text")
+    if "\x00" in value or len(value.encode("utf-8")) > maximum:
+        raise ValueError(f"{field} contains NUL or exceeds {maximum} UTF-8 bytes")
+    return value
+
+
+def insert_text(
+    *, project_id: str, expected_project_revision: str, buffer_id: str,
+    expected_revision: str, byte_offset: int, text: str
+) -> dict[str, Any]:
+    """Build a revision-bound insertion proposal for WIDE to preview."""
+    if type(byte_offset) is not int or byte_offset < 0:
+        raise ValueError("byte_offset must be a non-negative integer")
+    return {
+        "type": "insert_text",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(expected_project_revision, "expected_project_revision"),
+        "buffer_id": _required_text(buffer_id, "buffer_id"),
+        "expected_revision": _required_text(expected_revision, "expected_revision"),
+        "byte_offset": byte_offset,
+        "text": _required_text(text, "text", maximum=256 * 1024),
+    }
+
+
+def replace_text(
+    *, project_id: str, expected_project_revision: str, buffer_id: str,
+    expected_revision: str, start_byte: int, end_byte: int, text: str
+) -> dict[str, Any]:
+    """Build an exact-selection replacement proposal bound to captured revisions."""
+    if type(start_byte) is not int or type(end_byte) is not int or not 0 <= start_byte < end_byte:
+        raise ValueError("replacement byte range must be non-empty and non-negative")
+    return {
+        "type": "replace_text",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(expected_project_revision, "expected_project_revision"),
+        "buffer_id": _required_text(buffer_id, "buffer_id"),
+        "expected_revision": _required_text(expected_revision, "expected_revision"),
+        "start_byte": start_byte,
+        "end_byte": end_byte,
+        "text": _required_text(text, "text", maximum=256 * 1024),
+    }
+
+
+def create_character(
+    *, project_id: str, expected_project_revision: str, name: str,
+    fields: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """Build one validated-dossier Character creation proposal."""
+    if fields is not None and (not isinstance(fields, Mapping) or any(not isinstance(key, str) for key in fields)):
+        raise ValueError("Character fields must be a mapping with text keys")
+    return {
+        "type": "create_character",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(expected_project_revision, "expected_project_revision"),
+        "name": _required_text(name, "name", maximum=256),
+        "fields": dict(fields or {}),
+    }
+
+
+def create_outline_item(
+    *, project_id: str, expected_project_revision: str, parent_id: str,
+    kind: str, title: str, synopsis: str | None = None
+) -> dict[str, Any]:
+    """Build a Section/Chapter proposal for WIDE's selected-parent transaction."""
+    if kind not in {"section", "chapter"}:
+        raise ValueError("kind must be 'section' or 'chapter'")
+    if synopsis is not None and (not isinstance(synopsis, str) or len(synopsis.encode("utf-8")) > 64 * 1024 or "\x00" in synopsis):
+        raise ValueError("synopsis must be text of at most 64 KiB without NUL")
+    return {
+        "type": "create_outline_item",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(expected_project_revision, "expected_project_revision"),
+        "parent_id": _required_text(parent_id, "parent_id"),
+        "kind": kind,
+        "title": _required_text(title, "title", maximum=256),
+        "synopsis": synopsis,
+    }
+
+
 def ai_generate(*, model: str, instruction: str, source_text: str) -> dict[str, str]:
     """Build a WIDE-brokered local AI proposal.
 

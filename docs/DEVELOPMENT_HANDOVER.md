@@ -12103,3 +12103,15 @@ test. The refreshed full `story-plugin-host` suite passes 30/30, and strict
 Clippy, formatting and scoped diff checks pass. This does not establish
 Windows executable behavior, OS sandbox isolation, import plugin workflow, or
 human acceptance.
+
+## B67 Python proposal SDK constructors — 29 December 2026
+
+The zero-dependency SDK now provides basic-shape-checked constructors for
+revision-bound insert/replace proposals, Character creation, and selected-
+parent Section/Chapter creation. WIDE remains authoritative for grants,
+identity/revision checks, hierarchy, transactions and Undo/Redo. Updated the
+SDK README and protocol guide with this boundary. `PYTHONDONTWRITEBYTECODE=1
+python3 -m unittest discover -s plugins/sdk/python/tests -v` passes 10/10.
+The host suite remains at 30/30 from the preceding checkpoint. The SDK
+constructors do not add wire behavior or broaden permissions; no UAT or human
+acceptance is claimed.

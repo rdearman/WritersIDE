@@ -6,7 +6,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from wide_plugin_api import API_VERSION, ProtocolError, ai_generate, parse_request, response, serve
+from wide_plugin_api import (
+    API_VERSION,
+    ProtocolError,
+    ai_generate,
+    create_character,
+    create_outline_item,
+    insert_text,
+    parse_request,
+    replace_text,
+    response,
+    serve,
+)
 
 
 class PluginApiTests(unittest.TestCase):
@@ -60,6 +71,74 @@ class PluginApiTests(unittest.TestCase):
             ai_generate(model="model", instruction="", source_text="text")
         with self.assertRaises(ValueError):
             ai_generate(model="model", instruction="prompt", source_text="x" * (192 * 1024 + 1))
+
+    def test_project_mutation_helpers_preserve_revision_bound_v1_shapes(self):
+        insertion = insert_text(
+            project_id="project-a",
+            expected_project_revision="project-r3",
+            buffer_id="buffer-a",
+            expected_revision="doc-r8",
+            byte_offset=4,
+            text="new words",
+        )
+        self.assertEqual(insertion["type"], "insert_text")
+        self.assertEqual(insertion["expected_revision"], "doc-r8")
+        replacement = replace_text(
+            project_id="project-a",
+            expected_project_revision="project-r3",
+            buffer_id="buffer-a",
+            expected_revision="doc-r8",
+            start_byte=4,
+            end_byte=9,
+            text="other",
+        )
+        self.assertEqual((replacement["start_byte"], replacement["end_byte"]), (4, 9))
+        character = create_character(
+            project_id="project-a",
+            expected_project_revision="project-r3",
+            name="Mara Venn",
+            fields={"role": "major"},
+        )
+        self.assertEqual(character["fields"], {"role": "major"})
+        chapter = create_outline_item(
+            project_id="project-a",
+            expected_project_revision="project-r3",
+            parent_id="book-a",
+            kind="chapter",
+            title="Chapter One",
+            synopsis="A synthetic premise.",
+        )
+        wire = json.loads(json.dumps(response(proposals=[chapter])))
+        self.assertEqual(wire["proposals"][0]["type"], "create_outline_item")
+
+    def test_project_mutation_helpers_reject_invalid_targets_and_ranges(self):
+        with self.assertRaises(ValueError):
+            insert_text(
+                project_id="project-a",
+                expected_project_revision="r1",
+                buffer_id="buffer-a",
+                expected_revision="d1",
+                byte_offset=-1,
+                text="text",
+            )
+        with self.assertRaises(ValueError):
+            replace_text(
+                project_id="project-a",
+                expected_project_revision="r1",
+                buffer_id="buffer-a",
+                expected_revision="d1",
+                start_byte=5,
+                end_byte=5,
+                text="text",
+            )
+        with self.assertRaises(ValueError):
+            create_outline_item(
+                project_id="project-a",
+                expected_project_revision="r1",
+                parent_id="book-a",
+                kind="scene",
+                title="Unsupported here",
+            )
 
     def test_serve_emits_one_protocol_line_and_keeps_diagnostics_on_stderr(self):
         stdin = io.StringIO(json.dumps(self.request) + "\n")

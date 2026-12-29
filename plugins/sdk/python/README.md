@@ -7,12 +7,21 @@ packages or plugin dependencies. A command process receives one request and
 must write exactly one response JSON line to stdout. Diagnostics go to stderr.
 
 ```python
-from wide_plugin_api import serve
+from wide_plugin_api import create_outline_item, response, serve
 
 
 def handle(request):
-    selected = request["context"].get("values", {}).get("selected_text", "")
-    return {"message": f"Selected passage: {len(selected.split())} words"}
+    context = request["context"]
+    values = context.get("values", {})
+    proposal = create_outline_item(
+        project_id=context["project_id"],
+        expected_project_revision=context["project_revision"],
+        parent_id=values["outline_parent_id"],
+        kind="chapter",
+        title="Imported Chapter",
+        synopsis="A proposed item; WIDE previews and validates it.",
+    )
+    return response(message="One chapter is ready for WIDE review", proposals=[proposal])
 
 
 if __name__ == "__main__":
@@ -22,9 +31,12 @@ if __name__ == "__main__":
 The manifest remains the authority for command IDs, contexts, parameters and
 permission requests. A plugin must not infer permission from data being
 present, open a WIDE database, or write project files. To propose a mutation,
-return only an action supported by the documented API and declared/granted
-capabilities. Unsupported actions fail closed. A separate process is failure
-isolation, not an operating-system sandbox.
+use the helpers `insert_text`, `replace_text`, `create_character` and
+`create_outline_item`, or return the documented JSON proposal shape directly.
+These helpers preserve captured project/buffer revision fields and reject
+basic shape errors; WIDE remains authoritative for permission, target,
+transaction and Undo/Redo validation. Unsupported actions fail closed. A
+separate process is failure isolation, not an operating-system sandbox.
 
 Run the dependency-free contract tests from this directory:
 

@@ -294,6 +294,15 @@ plugins/sdk/python/tests -v`. The production PTY plugin journey also vendors
 this exact helper into a synthetic temporary plugin and exercises read,
 proposal, save, and quit paths through it.
 
+The SDK also supplies proposal constructors for revision-bound text
+insertion/replacement, Character creation and selected-parent Section/Chapter
+creation. They validate basic value shapes and preserve captured IDs and
+revisions. They do not grant capabilities or replace WIDE's authoritative
+validation; WIDE rechecks identity, revisions, hierarchy, permissions and
+transaction semantics before it presents or applies a proposal. Plugins may
+construct documented proposals directly when their language or model does not
+use this Python helper.
+
 ## Configuration, commands and failures
 
 Command labels, parameters and configuration schemas are declared in the
