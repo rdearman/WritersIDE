@@ -21887,6 +21887,7 @@ impl AppState {
             };
             self.focus_manual_pane(pane.pane_id);
         }
+        let scope_label = unicode_scope_label_for_state(self, scope);
         let result = (|| {
             let documents = self.unicode_inspection_documents(scope)?;
             let mut reviews = Vec::new();
@@ -21984,7 +21985,7 @@ impl AppState {
             });
         }
         self.refresh_selected_spelling_suggestions();
-        self.set_spelling_review_notice(&format!("{} · N/P documents", unicode_scope_label(scope)));
+        self.set_spelling_review_notice(&format!("{scope_label} · N/P documents"));
         self.message =
             "Spell Check · Tab actions · Enter selected action · ↑/↓ errors · Esc closes".into();
         // Keep the review pane as the input target while the originating
@@ -22649,7 +22650,8 @@ impl AppState {
         self.unicode_scope_picker = None;
         let documents = self.unicode_inspection_documents(scope)?;
         let findings = unicode_findings(&documents);
-        let title = format!("Unicode Inspection · {}", unicode_scope_label(scope));
+        let scope_label = unicode_scope_label_for_state(self, scope);
+        let title = format!("Unicode Inspection · {scope_label}");
         let body = unicode_review_text(&documents, &findings, 0);
         self.open_temporary_activity_buffer(
             "review-language-tools",
@@ -22676,7 +22678,7 @@ impl AppState {
             .map_or(0, |review| review.findings.len());
         self.message = format!(
             "Unicode inspection complete · {} · {count} finding(s) · manuscript unchanged",
-            unicode_scope_label(scope)
+            scope_label
         );
         Ok(())
     }
@@ -22685,6 +22687,78 @@ impl AppState {
         scope: UnicodeInspectionScope,
     ) -> Result<Vec<UnicodeReviewDocument>, Box<dyn std::error::Error>> {
         let project = self.app.get_project()?;
+        if scope == UnicodeInspectionScope::CurrentDocument
+            && let Some(sources) = self
+                .focused_registered_pane()
+                .and_then(|pane| pane.continuous_edit.as_ref())
+                .map(|view| view.sources.clone())
+        {
+            let external_versions = self
+                .app
+                .external_manuscript_text_versions()?
+                .into_iter()
+                .map(|version| {
+                    let key = (version.document_type.clone(), version.document_id.clone());
+                    (key, version)
+                })
+                .collect::<BTreeMap<_, _>>();
+            let mut documents = Vec::with_capacity(sources.len());
+            for source in sources {
+                let buffer_text = self
+                    .editor
+                    .get_buffer(&source.key)
+                    .map(|buffer| buffer.lines().join("\n"));
+                if let Some(identity) = source.key.strip_prefix("scene:") {
+                    let id = SceneId(identity.parse()?);
+                    let scene = self.app.get_scene(id)?;
+                    let external = external_versions.get(&("scene".to_owned(), id.to_string()));
+                    let source_text = if let Some(external) = external {
+                        external.text.clone()
+                    } else if let Some(buffer) = buffer_text {
+                        buffer
+                    } else {
+                        self.app.load_scene_text(id)?.0.replace("\r\n", "\n")
+                    };
+                    documents.push(UnicodeReviewDocument {
+                        title: source.title,
+                        language: scene.scene.effective_language_code(&project).to_owned(),
+                        source_text,
+                        scene_id: Some(id),
+                        content_unit_id: None,
+                    });
+                } else if let Some(identity) = source.key.strip_prefix("content-unit:") {
+                    let id = story_core::ContentUnitId(identity.parse()?);
+                    let unit = self.app.get_content_unit(id)?;
+                    let external =
+                        external_versions.get(&("content-unit".to_owned(), id.to_string()));
+                    let source_text = if let Some(external) = external {
+                        external.text.clone()
+                    } else if let Some(buffer) = buffer_text {
+                        buffer
+                    } else {
+                        self.app.load_content_unit_text(id)?.0.replace("\r\n", "\n")
+                    };
+                    documents.push(UnicodeReviewDocument {
+                        title: source.title,
+                        language: unit
+                            .language_code
+                            .unwrap_or_else(|| project.language_code.clone()),
+                        source_text,
+                        scene_id: None,
+                        content_unit_id: Some(id),
+                    });
+                } else {
+                    return Err(format!(
+                        "continuous manuscript has unsupported source identity {}",
+                        source.key
+                    )
+                    .into());
+                }
+            }
+            if !documents.is_empty() {
+                return Ok(documents);
+            }
+        }
         if scope == UnicodeInspectionScope::CurrentDocument {
             let external_versions = self
                 .app
@@ -62057,7 +62131,7 @@ fn draw_unicode_scope_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
                 format!(
                     "{} {}",
                     if selected { "▸" } else { " " },
-                    unicode_scope_label(*scope)
+                    unicode_scope_label_for_state(s, *scope)
                 ),
                 if selected {
                     Style::default().fg(Color::White).bg(Color::Blue)
@@ -63506,6 +63580,18 @@ fn unicode_scope_label(scope: UnicodeInspectionScope) -> &'static str {
         UnicodeInspectionScope::CurrentDocument => "Current document",
         UnicodeInspectionScope::SelectedBranch => "Selected branch",
         UnicodeInspectionScope::EntireManuscript => "Entire manuscript",
+    }
+}
+
+fn unicode_scope_label_for_state(state: &AppState, scope: UnicodeInspectionScope) -> String {
+    if scope == UnicodeInspectionScope::CurrentDocument
+        && state
+            .focused_registered_pane()
+            .is_some_and(|pane| pane.continuous_edit.is_some())
+    {
+        "Current continuous view".into()
+    } else {
+        unicode_scope_label(scope).into()
     }
 }
 
@@ -97590,6 +97676,53 @@ reason = "Read the selected passage to count its words"
                 .lines(),
             ["Unrelated"]
         );
+    }
+
+    #[test]
+    fn current_proofreading_scope_covers_every_source_in_the_continuous_view() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app =
+            WriterApp::create_project(root.path().join("Continuous"), "Continuous").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let body = app
+            .create_content_unit(
+                story_core::ContentUnitKind::ChapterBody,
+                "Chapter prose",
+                Some(chapter),
+                0,
+                None,
+            )
+            .unwrap();
+        let (_, body_hash) = app.load_content_unit_text(body).unwrap();
+        app.save_content_unit_text(body, Some(&body_hash), "Saved chapter finding.")
+            .unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, scene_hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&scene_hash), "Saved scene finding.")
+            .unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_outline_container(chapter).unwrap();
+        let body_key = format!("content-unit:{body}");
+        state
+            .editor
+            .get_buffer_mut(&body_key)
+            .unwrap()
+            .replace_lines(vec!["Unsaved chapter finding.".into()]);
+        state.editor.get_buffer_mut(&body_key).unwrap().dirty = true;
+
+        assert_eq!(
+            unicode_scope_label_for_state(&state, UnicodeInspectionScope::CurrentDocument),
+            "Current continuous view"
+        );
+        let documents = state
+            .unicode_inspection_documents(UnicodeInspectionScope::CurrentDocument)
+            .unwrap();
+        assert_eq!(documents.len(), 2);
+        assert_eq!(documents[0].content_unit_id, Some(body));
+        assert_eq!(documents[0].source_text, "Unsaved chapter finding.");
+        assert_eq!(documents[1].scene_id, Some(scene));
+        assert_eq!(documents[1].source_text, "Saved scene finding.");
     }
 
     #[test]

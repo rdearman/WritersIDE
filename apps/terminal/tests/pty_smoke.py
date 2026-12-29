@@ -541,6 +541,7 @@ def main():
     review_spellcheck_maximized_other_pane = modes == ["spellcheck-maximized-other-pane"]
     review_spellcheck_current = modes in (
         ["spellcheck-current"],
+        ["spellcheck-continuous-current"],
         ["spellcheck-shared-origin"],
         ["spellcheck-maximized-other-pane"],
         ["spellcheck-suggestions"],
@@ -11773,14 +11774,34 @@ def main():
                 if wait_for_workspace_title("Outline", timeout=0.1) or wait_for_workspace_title("Editor", timeout=0.1):
                     break
                 read_for(0.1)
+            if modes == ["spellcheck-continuous-current"] and not wait_for_workspace_title(
+                "Outline", timeout=0.1
+            ):
+                menu_start = open_global_menu_category("Navigate")
+                select_visible_menu_item("Outline")
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Outline", timeout=3.0):
+                    raise AssertionError("Navigate > Outline did not open before continuous Spell Check")
             if wait_for_workspace_title("Outline", timeout=3.0):
-                if not move_outline_selection_until(lambda row: "Arrival" in row, "down"):
-                    raise AssertionError("the Arrival scene was not selectable")
+                target = (
+                    "Chapter"
+                    if modes == ["spellcheck-continuous-current"]
+                    else "Arrival"
+                )
+                if not move_outline_selection_until(lambda row: target in row, "down"):
+                    raise AssertionError(f"the {target} manuscript item was not selectable")
                 os.write(master, b"\r")
             elif not wait_for_workspace_title("Editor", timeout=3.0):
                 raise AssertionError("project did not open in an authoring workspace; screen: " + repr(terminal_snapshot(output, 24, 80)))
             if not wait_for_workspace_title("Editor", timeout=3.0):
                 raise AssertionError("the Arrival document did not open")
+            if modes == ["spellcheck-continuous-current"] and not wait_for_screen_fragments(
+                (b"Chapter prose", b"Scene prose"), timeout=3.0
+            ):
+                raise AssertionError(
+                    "the Chapter continuous view did not render both source documents; screen: "
+                    + repr(terminal_snapshot(output, 24, 80))
+                )
             if review_spellcheck_shared_origin:
                 os.write(master, b"\x1cV")
                 if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
@@ -11847,6 +11868,14 @@ def main():
                     b"remaining",
                     b"dictionary",
                     expected_location,
+                )
+            if modes == ["spellcheck-continuous-current"]:
+                expected = (
+                    b"Spell Check",
+                    b"Chapter prose",
+                    b"en-GB",
+                    b"Baad",
+                    b"Scope: 2 document(s)",
                 )
             if not wait_for_screen_fragments(expected, menu_start, timeout=40.0):
                 raise AssertionError(
@@ -12072,6 +12101,50 @@ def main():
                 read_for(0.25)
                 if not wait_for_focused_pane(2, ("Spell Check",), timeout=2.0) or not wait_for_screen_fragments((b"Baad word.",), timeout=2.0):
                     raise AssertionError("repeated Enter left the review or changed the source")
+            if modes == ["spellcheck-continuous-current"]:
+                screen = "\n".join(terminal_snapshot(output, 24, 80))
+                if "Current continuous view" not in screen:
+                    raise AssertionError(
+                        "Spell Check did not identify the continuous view scope; screen: "
+                        + repr(screen.splitlines())
+                    )
+                os.write(master, b"n")
+                if not wait_for_screen_fragments(
+                    (b"Document 2/2", b"Wrng", b"Context: Scene prose Wrng."), timeout=3.0
+                ):
+                    raise AssertionError(
+                        "Spell Check did not navigate from Chapter-owned prose to descendant Scene prose; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                os.write(master, b"\x1b")
+                if not wait_for_screen_fragments((b"Activity closed",), timeout=3.0):
+                    raise AssertionError(
+                        "Escape did not close the continuous-view Spell Check activity; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                if not wait_for_screen_fragments((b"Chapter prose", b"Scene prose"), timeout=3.0):
+                    raise AssertionError(
+                        "closing continuous-view Spell Check did not restore the composite editor; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                restored_screen = terminal_snapshot(output, 24, 80)
+                if any(re.search(r"Pane [1-4] · Spell Check", row) for row in restored_screen):
+                    raise AssertionError(
+                        "closing continuous-view Spell Check left the activity visible; screen: "
+                        + repr(restored_screen)
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("continuous-view Spell Check workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after continuous-view Spell Check")
+                print("Continuous-view Spell Check passed: current scope covers Chapter and descendant Scene buffers and returns to the composite editor.")
+                return
             os.write(master, b"\x1c\t")
             if not wait_for_focused_pane(1, ("Editor",), timeout=3.0):
                 raise AssertionError(

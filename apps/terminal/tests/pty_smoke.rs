@@ -16621,6 +16621,71 @@ fn spell_check_from_review_can_correct_and_reopen_the_open_document() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn spell_check_current_scope_covers_all_documents_in_a_continuous_view() {
+    let _guard = lock_pty_test();
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Continuous Spell Check");
+    let mut app = WriterApp::create_project(&project, "Continuous Spell Check").unwrap();
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+    let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+    let body = app
+        .create_content_unit(
+            story_core::ContentUnitKind::ChapterBody,
+            "Chapter prose",
+            Some(chapter),
+            0,
+            None,
+        )
+        .unwrap();
+    let (_, hash) = app.load_content_unit_text(body).unwrap();
+    app.save_content_unit_text(body, Some(&hash), "Baad chapter prose.")
+        .unwrap();
+    let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Scene prose Wrng.")
+        .unwrap();
+    drop(app);
+
+    let mock = root.path().join("aspell-mock");
+    std::fs::write(
+        &mock,
+        "#!/bin/sh\ntext=$(cat)\ncase \"$*\" in *pipe*) case \"$text\" in *Baad*) echo '& Baad 1 1: bad';; *Wrng*) echo '& Wrng 1 1: wrong';; esac;; *) case \"$text\" in *Baad*) echo Baad;; esac; case \"$text\" in *Wrng*) echo Wrng;; esac;; esac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&mock, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("spellcheck-continuous-current")
+        .env("WIDE_ASPELL", &mock)
+        .env_remove("NO_COLOR")
+        .output()
+        .expect(
+            "run current-scope Spell Check in a continuous Chapter view through the production PTY",
+        );
+    assert!(
+        result.status.success(),
+        "continuous-view Spell Check PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn spell_check_from_a_shared_second_pane_keeps_source_and_activity_identity() {
     let _guard = lock_pty_test();
     use std::os::unix::fs::PermissionsExt;

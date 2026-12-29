@@ -26,6 +26,30 @@ checks pass. No T4 or human acceptance is claimed. B25 remains partial: this
 increment does not complete all retained continuity rules or the parallel
 Timeline workspace requirements under B24.
 
+## B30 continuous-view proofreading scope — 29 December 2026
+
+When Spell Check or Unicode inspection is invoked with Current Document scope
+from a continuous Chapter/Section manuscript view, it now collects all
+ordered, stable source documents in that view, including direct container
+prose and descendant Scenes. The inspection uses live shared buffer contents
+when loaded, so unsaved edits are included. The UI labels the scope “Current
+continuous view”; review navigation retains each document's identity and
+restores the composite editor when Escape closes the activity.
+
+Focused verification: AppState test
+`current_proofreading_scope_covers_every_source_in_the_continuous_view` passes
+1/1 and verifies a dirty Chapter buffer plus its Scene source are returned in
+order. Production PTY
+`spell_check_current_scope_covers_all_documents_in_a_continuous_view` passes
+1/1 (6.24 s), navigating from Chapter prose to a descendant Scene and back to
+the composite editor. Strict terminal Clippy, formatting, Python syntax and
+scoped diff checks pass. Two earlier PTY attempts exposed harness sequencing
+and a substring false-positive on the synthetic project name; the final test
+waits for the visible activity-close status and checks the pane title. No T4
+or human acceptance is claimed. B30 remains partial: cross-document edit
+selection, recovery, other proofreaders and sustained authoring combinations
+remain open.
+
 ## B23 saved report management — 29 December 2026
 
 Saved Analysis report definitions can now be edited, renamed and deleted from

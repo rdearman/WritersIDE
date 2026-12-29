@@ -12947,3 +12947,25 @@ not an established WIDE defect. No T4 or human acceptance is claimed. B25
 remains partial, and B24 Timeline completion remains separate. Current working
 tree contains unrelated author-owned plugin/Ranperen changes; stage only the
 terminal continuity code/tests and the relevant status rows/notes.
+
+## B30 continuous-view proofreading scope — 29 December 2026
+
+Spell Check and Unicode inspection with Current Document scope now collect all
+ordered, stable document sources in the focused continuous container view,
+including direct Chapter/Section prose and descendant Scenes. Loaded shared
+buffers are authoritative for inspection, including dirty unsaved text. The
+review status identifies “Current continuous view”, per-document navigation
+retains source identity, and Escape returns to the composite editor.
+
+Focused evidence: `current_proofreading_scope_covers_every_source_in_the_continuous_view`
+passed 1/1. Production PTY
+`spell_check_current_scope_covers_all_documents_in_a_continuous_view` passed
+1/1 (6.24 seconds), checking both source documents, moving to the second
+finding and returning to the continuous Editor. The targeted terminal unit
+test passed 1/1, strict terminal Clippy passed, and formatting, Python syntax
+and scoped diff checks passed. No T4 or human acceptance is claimed. The first
+PTY attempt began from the resumed
+Editor rather than Outline; the harness now explicitly opens Navigate →
+Outline. The later test's project name contained “Spell Check” after close,
+so the assertion now checks for the activity pane title instead of matching
+the project breadcrumb.
