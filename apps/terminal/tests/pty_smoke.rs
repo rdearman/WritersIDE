@@ -45,7 +45,13 @@ reason = "Resolve a Character's existing primary plotline"
     .unwrap();
     fs::write(
         plugin_root.join("main.py"),
-        "import json, os, pathlib, sys\nrequest = json.loads(sys.stdin.readline())\ndata = pathlib.Path(os.environ['WIDE_PLUGIN_DATA_DIR'])\n(data / 'ran.txt').write_text(request['command_id'], encoding='utf-8')\n(data / 'plotlines.json').write_text(json.dumps(request['context']['values']['plotlines']), encoding='utf-8')\nwith open('/dev/tty', 'w', encoding='utf-8') as terminal:\n    terminal.write('PLUGIN-INTERACTIVE-TTY\\n')\n    terminal.flush()\nprint(json.dumps({'api_version': 1, 'status': 'ok', 'message': 'PLUGIN-PTY-COMPLETED', 'proposals': []}))\n",
+        "import json, os, pathlib, sys\nfrom wide_plugin_api import parse_request, project_plotlines, response\nrequest = parse_request(sys.stdin.readline())\ndata = pathlib.Path(os.environ['WIDE_PLUGIN_DATA_DIR'])\n(data / 'ran.txt').write_text(request['command_id'], encoding='utf-8')\n(data / 'plotlines.json').write_text(json.dumps(project_plotlines(request)), encoding='utf-8')\nwith open('/dev/tty', 'w', encoding='utf-8') as terminal:\n    terminal.write('PLUGIN-INTERACTIVE-TTY\\n')\n    terminal.flush()\nprint(json.dumps(response(message='PLUGIN-PTY-COMPLETED')))\n",
+    )
+    .unwrap();
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../plugins/sdk/python/wide_plugin_api.py"),
+        plugin_root.join("wide_plugin_api.py"),
     )
     .unwrap();
     let plugin_config = home.join("config/writers-ide/plugins.toml");
@@ -95,17 +101,10 @@ reason = "Resolve a Character's existing primary plotline"
     let plotline_context: serde_json::Value =
         serde_json::from_slice(&fs::read(plugin_data.join("example.pty/plotlines.json")).unwrap())
             .unwrap();
-    assert_eq!(plotline_context["schema_version"], 1);
-    assert_eq!(plotline_context["plotlines"].as_array().unwrap().len(), 1);
-    assert_eq!(
-        plotline_context["plotlines"][0]["id"],
-        plotline_id.to_string()
-    );
-    assert_eq!(
-        plotline_context["plotlines"][0]["name"],
-        "Synthetic Crown Plot"
-    );
-    assert_eq!(plotline_context["plotlines"][0]["scene_count"], 0);
+    assert_eq!(plotline_context.as_array().unwrap().len(), 1);
+    assert_eq!(plotline_context[0]["id"], plotline_id.to_string());
+    assert_eq!(plotline_context[0]["name"], "Synthetic Crown Plot");
+    assert_eq!(plotline_context[0]["scene_count"], 0);
     let host = PluginHost::open(
         vec![project.join(".writers-ide/plugins")],
         plugin_config,

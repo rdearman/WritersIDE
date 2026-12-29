@@ -14,8 +14,10 @@ accepted proposal and duplicate refusal. No author-owned plugin files were
 changed.
 
 Verification: SDK tests 16/16; Plugin Host 34/34; the focused external
-Character example host test 1/1; strict Plugin Host Clippy, workspace format
-check and scoped diff check pass. This is an incremental B67 API usability
+Character example host test 1/1; the production external-plugin PTY passes
+1/1 (12.96 s) using the actual vendored `project_plotlines` SDK helper and
+checking WIDE terminal restoration/uninstall; strict Plugin Host Clippy,
+workspace format check and scoped diff check pass. This is an incremental B67 API usability
 improvement, not completion or human acceptance. Full T4 was not run. Remaining
 B67 work remains as listed in the completion register, especially broader
 outline/import proposals, cross-platform sandbox verification, and the
