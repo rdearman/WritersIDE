@@ -136,6 +136,20 @@ Clippy, formatting and scoped whitespace checks pass. This is automated
 verification only; human acceptance and full T4 remain open. Author-owned
 plugin files were not modified.
 
+## B67 non-destructive removal and reinstall — 29 December 2026
+
+Plugin Manager `U` removes a discovered plugin from active WIDE integration.
+It disables commands, clears capability and unsandboxed-trust grants, and
+persists an explicit removed state. It does not delete plugin source,
+configuration or private data. The plugin remains visible to the author as
+removed; Enter requires a fresh permission review to reinstall it. This is
+distinct from `V`, which revokes grants but leaves the plugin installed and
+disabled. A production PTY verifies the full visible key guide, revoke/remove
+workflow, retained source and data, and clean exit; host coverage verifies
+state persistence, invocation denial while removed and permission-reviewed
+reinstallation. This protects project and UAT data by keeping removal away
+from filesystem deletion. Automated verification is not human acceptance.
+
 ## B60 provider responsiveness checkpoint — 29 December 2026
 
 After the author confirms `ai.generate/local_provider`, the existing
