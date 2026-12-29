@@ -14313,6 +14313,34 @@ def main():
             exported_csv = exported_reports[0].read_text(encoding="utf-8")
             if "Harbor thread × Mara" not in exported_csv or "4/4 Actual words" not in exported_csv:
                 raise AssertionError(f"the CSV omitted cross-tab result evidence: {exported_csv!r}")
+            for down_count, label, extension in (
+                (1, b"Analysis TSV exported", "tsv"),
+                (2, b"Analysis Markdown exported", "md"),
+                (3, b"Analysis Plain text exported", "txt"),
+                (4, b"Analysis HTML exported", "html"),
+                (5, b"Analysis SVG exported", "svg"),
+            ):
+                export_menu_start = open_global_menu_category("Analysis")
+                select_visible_menu_item("Export Report…")
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Export Analysis Report",), export_menu_start):
+                    raise AssertionError("the custom report export format dialogue did not open")
+                os.write(master, b"\x1b[B" * down_count + b"\r")
+                if not wait_for_screen_fragments((label,), export_menu_start, timeout=4.0):
+                    raise AssertionError(
+                        f"custom report {extension} export did not complete; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                exported = list((pathlib.Path(project) / "exports").glob(f"analysis-report-*.{extension}"))
+                if len(exported) != 1:
+                    raise AssertionError(f"expected one custom report {extension} export, found {exported!r}")
+                contents = exported[0].read_text(encoding="utf-8")
+                if extension == "svg":
+                    required = ("Harbor thread × Mara", "4 / 4", "100%")
+                else:
+                    required = ("Harbor thread × Mara", "4/4 Actual words")
+                if any(fragment not in contents for fragment in required):
+                    raise AssertionError(f"the {extension} export omitted profile-scoped report evidence: {contents!r}")
             saved_files = list((pathlib.Path(project) / ".writers-ide" / "reports").glob("*.toml"))
             if [path.name for path in saved_files] != ["uat-plotline-words.toml"]:
                 raise AssertionError(

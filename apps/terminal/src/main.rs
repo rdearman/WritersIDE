@@ -68674,7 +68674,76 @@ fn analytics_word_budget_chart_svg(rows: &[String]) -> Result<String, String> {
     Ok(svg)
 }
 
+fn analytics_custom_report_svg(
+    definition: &story_analysis::report_builder::ReportDefinition,
+    results: &[story_analysis::report_builder::ReportResult],
+) -> Result<String, String> {
+    if results.is_empty() {
+        return Err("custom report has no result rows to export".into());
+    }
+    let height = 96_u32.saturating_add((results.len() as u32).saturating_mul(34));
+    let max_value = results
+        .iter()
+        .map(|result| result.value)
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let mut svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 {height}\" role=\"img\" aria-labelledby=\"title description\">\n<title id=\"title\">{}</title>\n<desc id=\"description\">{} grouped by {}, measured as {}</desc>\n<style>text{{font-family:system-ui,sans-serif;fill:#172033}}.track{{fill:#e2e8f0}}.value{{fill:#2563eb}}</style>\n<text x=\"24\" y=\"34\" font-size=\"20\" font-weight=\"bold\">{}</text>\n<text x=\"24\" y=\"58\" font-size=\"13\">{} · {} · {} result row(s)</text>\n",
+        escape_analytics_xml(&definition.name),
+        escape_analytics_xml(&format!("{} results", definition.name)),
+        escape_analytics_xml(report_dimension_label(definition.group_by)),
+        escape_analytics_xml(report_measure_label(definition.measure)),
+        escape_analytics_xml(&definition.name),
+        escape_analytics_xml(report_dimension_label(definition.group_by)),
+        escape_analytics_xml(report_measure_label(definition.measure)),
+        results.len(),
+    );
+    for (index, result) in results.iter().enumerate() {
+        let label = result.cross_tab_label.as_ref().map_or_else(
+            || result.label.clone(),
+            |cross| format!("{} × {cross}", result.label),
+        );
+        let y = 82_u32.saturating_add((index as u32).saturating_mul(34));
+        let width = (500_u128 * u128::from(result.value) / u128::from(max_value)) as u32;
+        let percent = result
+            .percent
+            .map_or_else(|| "n/a".to_owned(), |value| format!("{value}%"));
+        let overlap = if result.overlapping {
+            " · overlapping"
+        } else {
+            ""
+        };
+        svg.push_str(&format!(
+            "<g><title>{}: {} / {} · {}{overlap}</title><text x=\"24\" y=\"{}\" font-size=\"13\">{}</text><rect class=\"track\" x=\"430\" y=\"{}\" width=\"500\" height=\"18\" rx=\"3\"/><rect class=\"value\" x=\"430\" y=\"{}\" width=\"{width}\" height=\"18\" rx=\"3\"/><text x=\"24\" y=\"{}\" font-size=\"12\" fill=\"#475569\">{} / {} · {percent}{overlap}</text></g>\n",
+            escape_analytics_xml(&label),
+            result.value,
+            result.denominator,
+            percent,
+            y + 13,
+            escape_analytics_xml(&label),
+            y,
+            y,
+            y + 29,
+            result.value,
+            result.denominator,
+        ));
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
 fn write_analytics_svg(state: &AppState) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let custom = state
+        .focused_registered_pane()
+        .and_then(|pane| pane.custom_analytics_report.as_ref())
+        .map(|report| report.definition.clone());
+    if let Some(definition) = custom {
+        let data = state.analysis_data_for_report(&definition)?;
+        let results = story_analysis::report_builder::run_report(&definition, &data)?;
+        let report = analytics_custom_report_svg(&definition, &results)?;
+        return write_analytics_text(state, "svg", &report);
+    }
     let rows = analytics_scene_status_rows(&state.app);
     let report = analytics_status_chart_svg(&rows)?;
     write_analytics_text(state, "svg", &report)
@@ -120022,6 +120091,35 @@ reason = "Resolve the selected Character's primary plotline"
         .unwrap();
         assert!(empty.contains("No scenes are available for classification."));
         assert!(analytics_status_chart_svg(&[]).is_err());
+    }
+
+    #[test]
+    fn custom_report_svg_preserves_labels_denominators_and_overlap() {
+        let definition = story_analysis::report_builder::ReportDefinition {
+            version: 1,
+            name: "Plots & POV".into(),
+            group_by: story_analysis::report_builder::ReportDimension::Plotline,
+            cross_tab_by: Some(story_analysis::report_builder::ReportDimension::PointOfView),
+            scope_node_id: None,
+            publication_profile_name: Some("submission".into()),
+            measure: story_analysis::report_builder::ReportMeasure::ActualWords,
+            filters: Vec::new(),
+        };
+        let results = [story_analysis::report_builder::ReportResult {
+            entity_id: Some("plot-1".into()),
+            label: "Harbor & <home>".into(),
+            cross_tab_label: Some("Mara".into()),
+            value: 4,
+            denominator: 9,
+            percent: Some(44),
+            overlapping: true,
+            scene_ids: vec!["scene-1".into()],
+        }];
+        let svg = analytics_custom_report_svg(&definition, &results).unwrap();
+        assert!(svg.contains("Plots &amp; POV"));
+        assert!(svg.contains("Harbor &amp; &lt;home&gt; × Mara"));
+        assert!(svg.contains("4 / 9 · 44% · overlapping"));
+        assert!(!svg.contains("Harbor & <home>"));
     }
 
     #[test]

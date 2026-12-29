@@ -12,13 +12,16 @@ deleted or points to a missing assembly, WIDE reports that instead of silently
 running against all material. Existing report definitions remain readable
 because the new profile field defaults to no selection.
 
-Verification: `story-analysis report_builder::tests` passes 6/6;
+Verification: `story-analysis report_builder::tests` passes 7/7;
 `story-app analysis_publication_scope_matches_canonical_and_assembly_inclusion`
 passes 1/1, including changed assembly inclusion; terminal saved-report unit
-passes 1/1; production Report Builder PTY passes 1/1 (about 22 seconds),
-selecting a publication profile, checking the scoped 4/4 result, exporting and
-reading CSV, confirming saved profile identity and reopening the saved-report
-list. Full T4 and human acceptance have not been run. The open-source register
+passes 1/1; terminal SVG escaping/denominator unit passes 1/1; production
+Report Builder PTY passes 1/1 (46.34 seconds), selecting a publication
+profile, checking the scoped 4/4 result, exporting and reading CSV, TSV,
+Markdown, plain text, HTML and SVG, confirming saved profile identity and
+reopening the saved-report list. Every export contains the expected cross-tab
+result and explicit denominator. Full T4 and human acceptance have not been
+run. The open-source register
 was checked before this analytics increment: BookNLP is an optional heavyweight
 analysis adapter, Textstat is not needed for this report-scope work,
 LexicalRichness remains an optional B39 provider candidate, and Typst applies
@@ -34,8 +37,9 @@ included on rerun. The Report Builder exposes Entire Book and all current
 structural containers in a single flat choice, with ancestor paths to
 disambiguate repeated titles. Saved definitions retain scope across reopen;
 deleted scope identities fail with an actionable error. Existing saved
-definitions without a scope remain compatible. Selected-publication-profile
-scope remains outstanding.
+definitions without a scope remain compatible. At this historical checkpoint,
+selected-publication-profile scope remained outstanding; it was completed in
+the B22/B23 increment above.
 
 Focused evidence: story-analysis report tests 6/6; story-app analytics path and
 portable scope save/reopen tests 1/1 each; terminal multi-filter/report unit
