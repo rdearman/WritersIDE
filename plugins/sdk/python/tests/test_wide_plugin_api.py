@@ -21,6 +21,7 @@ from wide_plugin_api import (
     response,
     serve,
     set_character_relationship_batch,
+    set_custom_metadata,
 )
 
 
@@ -122,6 +123,31 @@ class PluginApiTests(unittest.TestCase):
             update_character(
                 project_id="project-a", expected_project_revision="r3",
                 character_id="character-a", fields={1: "invalid"},
+            )
+        metadata = set_custom_metadata(
+            project_id="project-a",
+            expected_project_revision="project-r3",
+            owner_kind="character",
+            owner_id="00000000-0000-0000-0000-000000000001",
+            field_id="00000000-0000-0000-0000-000000000002",
+            value={"Text": "Tower Guard"},
+        )
+        self.assertEqual(metadata["value"], {"Text": "Tower Guard"})
+        self.assertEqual(metadata["owner_kind"], "character")
+        cleared = set_custom_metadata(
+            project_id="project-a", expected_project_revision="project-r3",
+            owner_kind="scene", owner_id="scene-1", field_id="field-1", value=None,
+        )
+        self.assertIsNone(cleared["value"])
+        with self.assertRaises(ValueError):
+            set_custom_metadata(
+                project_id="project-a", expected_project_revision="project-r3",
+                owner_kind="workspace", owner_id="owner", field_id="field", value="x",
+            )
+        with self.assertRaises(ValueError):
+            set_custom_metadata(
+                project_id="project-a", expected_project_revision="project-r3",
+                owner_kind="scene", owner_id="owner", field_id="field", value={"Text": float("nan")},
             )
         chapter = create_outline_item(
             project_id="project-a",

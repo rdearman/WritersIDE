@@ -148,6 +148,36 @@ def update_character(
     }
 
 
+def set_custom_metadata(
+    *, project_id: str, expected_project_revision: str, owner_kind: str,
+    owner_id: str, field_id: str, value: Any | None
+) -> dict[str, Any]:
+    """Build a proposal to set or clear one applicable custom metadata value.
+
+    ``value`` uses WIDE's JSON representation of ``story_core::FieldValue``;
+    use ``None`` only to clear an optional field. WIDE validates the definition,
+    value type, applicability, captured entity and revision before previewing.
+    """
+    if owner_kind not in {"book", "section", "chapter", "scene", "character"}:
+        raise ValueError("owner_kind must identify a supported WIDE entity")
+    if value is not None:
+        try:
+            encoded = json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (TypeError, ValueError, UnicodeEncodeError) as error:
+            raise ValueError("metadata value must be finite JSON data") from error
+        if len(encoded) > 16 * 1024:
+            raise ValueError("metadata value exceeds 16 KiB")
+    return {
+        "type": "set_custom_metadata",
+        "project_id": _required_text(project_id, "project_id"),
+        "expected_project_revision": _required_text(expected_project_revision, "expected_project_revision"),
+        "owner_kind": owner_kind,
+        "owner_id": _required_text(owner_id, "owner_id", maximum=64),
+        "field_id": _required_text(field_id, "field_id", maximum=64),
+        "value": value,
+    }
+
+
 def create_character_batch(
     *, project_id: str, expected_project_revision: str,
     characters: Sequence[Mapping[str, Any]]

@@ -258,7 +258,10 @@ validates the value against the existing field definition and owner
 applicability, and presents an author-facing before/after preview. Confirmation
 uses the canonical custom-field service. Undo/Redo is guarded against changes
 to that field and never rewrites unrelated metadata. Required fields cannot be
-cleared. A command that needs to discover typed definitions should request
+cleared. The Python SDK's `set_custom_metadata(...)` helper builds this typed
+proposal and rejects unsupported owner kinds and non-JSON values; the host
+remains authoritative for field-type and applicability checks. A command that
+needs to discover typed definitions should request
 `metadata.read` separately; write permission does not imply read permission.
 
 `outline.read/current_project` is a separate permission for the active
