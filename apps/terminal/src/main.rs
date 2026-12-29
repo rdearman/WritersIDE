@@ -67863,6 +67863,8 @@ fn analytics_sections(rows: &[String]) -> Vec<(String, Vec<String>)> {
         {
             "Locations"
         } else if row_start.starts_with("Plotline")
+            || row_start.starts_with("Timeline lane ·")
+            || row_start.starts_with("Timeline scene ·")
             || row_start.starts_with("Unassigned ·")
             || row_start.starts_with("Associated-word totals")
             || row_start.starts_with("Subplot gaps")
@@ -68124,6 +68126,13 @@ fn analytics_subsections(category: &str, rows: &[String]) -> Vec<AnalyticsSubsec
                 "Transitions"
             }
             "Locations" => "Location coverage",
+            "Plots and subplots"
+                if trimmed.starts_with("Plotline timeline lanes")
+                    || trimmed.starts_with("Timeline lane ·")
+                    || trimmed.starts_with("Timeline scene ·") =>
+            {
+                "Timeline lanes"
+            }
             "Plots and subplots"
                 if trimmed.starts_with("Plotline progression")
                     || trimmed.starts_with("Plotline in ")
@@ -69450,6 +69459,32 @@ fn analytics_result_scene_id(
             .ok_or("custom report Scene result is missing its stable identity")?;
         return Ok(Some(SceneId(uuid::Uuid::parse_str(id)?)));
     }
+    if let Some(rest) = row.strip_prefix("Timeline scene ·") {
+        let (title, time) = rest
+            .split_once(" · at ")
+            .map(|(title, time)| (title.trim(), time.trim()))
+            .ok_or("plotline timeline result is missing its scene title or story time")?;
+        let matches = app
+            .list_scenes(false)?
+            .into_iter()
+            .filter(|record| {
+                record.scene.title == title
+                    && calendar_story_time(app, record.scene.start_time) == time
+            })
+            .map(|record| record.scene.id)
+            .collect::<Vec<_>>();
+        return match matches.as_slice() {
+            [scene] => Ok(Some(*scene)),
+            [] => Err(format!(
+                "No current scene matches Timeline result '{title}' at '{time}'"
+            )
+            .into()),
+            _ => Err(format!(
+                "Timeline result '{title}' at '{time}' matches multiple scenes; open it from the Outliner"
+            )
+            .into()),
+        };
+    }
     if let Some(rest) = row.strip_prefix("Continuity scene ·") {
         let id = rest
             .split_once('·')
@@ -69625,6 +69660,97 @@ fn analytics_plotline_coverage_rows(
             .map(|scene| format!("  Unassigned scene · {}", scene.title)),
     );
     rows.push("Associated-word totals may exceed 100% because a scene can contribute to multiple plotlines".into());
+    rows
+}
+
+/// Present each plotline as an independent fictional-time lane. A Scene with
+/// multiple plotline associations appears in each matching lane; scenes with
+/// no plotline remain visible in a separate lane. This report never changes
+/// manuscript order or structural placement.
+fn analytics_plotline_timeline_lane_rows(
+    app: &WriterApp,
+    data: &[story_analysis::SceneAnalysisInput],
+    plotlines: &[(String, String)],
+) -> Vec<String> {
+    if !app
+        .chronology_preferences()
+        .is_ok_and(|preferences| preferences.enabled)
+    {
+        return vec![
+            "Plotline timeline lanes · unavailable · chronology is disabled for this book".into(),
+        ];
+    }
+    let mut rows = vec![
+        "Plotline timeline lanes · fictional start-time order; scenes can appear in multiple associated lanes; unknown times sort last".into(),
+    ];
+    let mut ordered_plotlines = plotlines.to_vec();
+    ordered_plotlines
+        .sort_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0)));
+    let sort_scenes = |scenes: &mut Vec<&story_analysis::SceneAnalysisInput>| {
+        scenes.sort_by(|first, second| {
+            let first_tick = first
+                .start_time
+                .nominal
+                .or(first.start_time.lower)
+                .or(first.start_time.upper);
+            let second_tick = second
+                .start_time
+                .nominal
+                .or(second.start_time.lower)
+                .or(second.start_time.upper);
+            (first_tick.is_none(), first_tick.unwrap_or(i64::MAX))
+                .cmp(&(second_tick.is_none(), second_tick.unwrap_or(i64::MAX)))
+                .then_with(|| first.title.cmp(&second.title))
+                .then_with(|| first.scene_id.cmp(&second.scene_id))
+        });
+    };
+    for (plotline_id, plotline_name) in ordered_plotlines {
+        let mut scenes = data
+            .iter()
+            .filter(|scene| {
+                scene
+                    .plotlines
+                    .iter()
+                    .any(|plotline| plotline.id == plotline_id)
+            })
+            .collect::<Vec<_>>();
+        if scenes.is_empty() {
+            continue;
+        }
+        sort_scenes(&mut scenes);
+        rows.push(format!(
+            "Timeline lane · {plotline_name} · {} scenes",
+            scenes.len()
+        ));
+        for scene in scenes {
+            rows.push(format!(
+                "  Timeline scene · {} · at {}",
+                scene.title,
+                calendar_story_time(app, scene.start_time)
+            ));
+        }
+    }
+    let mut unassigned = data
+        .iter()
+        .filter(|scene| scene.plotlines.is_empty())
+        .collect::<Vec<_>>();
+    if !unassigned.is_empty() {
+        sort_scenes(&mut unassigned);
+        rows.push(format!(
+            "Timeline lane · No plotline association · {} scenes",
+            unassigned.len()
+        ));
+        for scene in unassigned {
+            rows.push(format!(
+                "  Timeline scene · {} · at {}",
+                scene.title,
+                calendar_story_time(app, scene.start_time)
+            ));
+        }
+    }
+    if rows.len() == 1 {
+        rows.push("No plotline-associated or unassigned manuscript scenes are available".into());
+    }
     rows
 }
 
@@ -74676,6 +74802,9 @@ fn analytics_workspace_items(s: &AppState, pane: Option<&PaneState>) -> Vec<Stri
         Err(error) => return vec![format!("Analysis unavailable: {error}")],
     };
     rows.extend(analytics_plotline_coverage_rows(&data, &plotlines));
+    rows.extend(analytics_plotline_timeline_lane_rows(
+        &s.app, &data, &plotlines,
+    ));
     let placements = match s.app.list_scene_placement_summaries(false) {
         Ok(placements) => placements
             .into_iter()
@@ -123212,6 +123341,107 @@ reason = "Resolve the selected Character's primary plotline"
             analytics_plotline_coverage_rows(&[], &[("empty".into(), "Empty".into())])
                 .iter()
                 .any(|row| row.contains("0/0 scenes (n/a)"))
+        );
+    }
+
+    #[test]
+    fn plotline_timeline_lanes_sort_by_fictional_time_and_link_scenes() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Lanes"), "Lanes").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let later = app.create_scene(chapter, "Later", 0).unwrap();
+        let earlier = app.create_scene(chapter, "Earlier", 1).unwrap();
+        app.create_scene(chapter, "Undated", 2).unwrap();
+        let main = app.create_plotline("Main").unwrap();
+        let subplot = app.create_plotline("Subplot").unwrap();
+        for (scene, links) in [
+            (
+                later,
+                vec![
+                    story_core::ScenePlotline {
+                        plotline_id: main,
+                        role: "advances".into(),
+                        share_basis_points: None,
+                    },
+                    story_core::ScenePlotline {
+                        plotline_id: subplot,
+                        role: "advances".into(),
+                        share_basis_points: None,
+                    },
+                ],
+            ),
+            (
+                earlier,
+                vec![story_core::ScenePlotline {
+                    plotline_id: main,
+                    role: "advances".into(),
+                    share_basis_points: None,
+                }],
+            ),
+        ] {
+            app.set_scene_plotlines(scene, &links, story_core::WordAttributionPolicy::Overlap)
+                .unwrap();
+        }
+        let origin = story_core::StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap();
+        app.set_story_calendar_origin(origin).unwrap();
+        for (scene_id, text) in [(later, "1960-07-13 18:00"), (earlier, "1960-07-12 10:00")] {
+            let mut scene = app.get_scene(scene_id).unwrap().scene;
+            scene.start_time = origin.parse_time(text).unwrap();
+            app.update_scene_metadata(&scene).unwrap();
+        }
+        let data = app.analytics_dataset().unwrap();
+        let plotlines = app
+            .list_plotlines()
+            .unwrap()
+            .into_iter()
+            .map(|plotline| (plotline.id.to_string(), plotline.name))
+            .collect::<Vec<_>>();
+        let rows = analytics_plotline_timeline_lane_rows(&app, &data, &plotlines);
+        let main_lane = rows
+            .iter()
+            .position(|row| row == "Timeline lane · Main · 2 scenes")
+            .unwrap();
+        let earlier_row = rows
+            .iter()
+            .position(|row| row == "  Timeline scene · Earlier · at 1960-07-12 10:00")
+            .unwrap();
+        let later_row = rows
+            .iter()
+            .position(|row| row == "  Timeline scene · Later · at 1960-07-13 18:00")
+            .unwrap();
+        assert!(main_lane < earlier_row && earlier_row < later_row);
+        assert!(
+            rows.iter()
+                .any(|row| row == "Timeline lane · Subplot · 1 scenes")
+        );
+        let unassigned_row = rows
+            .iter()
+            .position(|row| row == "Timeline lane · No plotline association · 1 scenes")
+            .unwrap();
+        assert!(rows[unassigned_row + 1].contains("Undated"));
+        assert_eq!(
+            analytics_result_scene_id(&app, &rows[later_row]).unwrap(),
+            Some(later)
+        );
+        let sections = analytics_sections(&rows);
+        let plots = sections
+            .iter()
+            .find(|(category, _)| category == "Plots and subplots")
+            .unwrap();
+        assert!(
+            analytics_subsections(&plots.0, &plots.1)
+                .iter()
+                .any(|subsection| subsection.title == "Timeline lanes")
+        );
+        let preferences = app.chronology_preferences().unwrap();
+        app.set_chronology_preferences(story_app::ChronologyPreferences {
+            enabled: false,
+            ..preferences
+        })
+        .unwrap();
+        assert!(
+            analytics_plotline_timeline_lane_rows(&app, &data, &plotlines)[0]
+                .contains("chronology is disabled")
         );
     }
 

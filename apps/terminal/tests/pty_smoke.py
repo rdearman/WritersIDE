@@ -508,6 +508,7 @@ def main():
     review_spellcheck_origin_close = modes == ["spellcheck-origin-close"]
     review_spellcheck_escape = modes == ["spellcheck-escape"]
     analytics_plot_coverage = modes == ["analysis-plot-coverage"]
+    analytics_plotline_timeline = modes == ["analysis-plotline-timeline"]
     analytics_recursive_hierarchy = modes == ["analysis-recursive-hierarchy"]
     analytics_media_inventory = modes == ["analysis-media-inventory"]
     analytics_issue_coverage = modes == ["analysis-issue-coverage"]
@@ -3301,6 +3302,7 @@ def main():
 
         if (
             analytics_plot_coverage
+            or analytics_plotline_timeline
             or analytics_recursive_hierarchy
             or analytics_media_inventory
             or analytics_issue_coverage
@@ -3547,6 +3549,24 @@ def main():
                         "Figures and Objects",
                     )
                 )
+            if analytics_plotline_timeline:
+                categories = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Overview",
+                        "Scene status",
+                        "Point of view",
+                        "Characters",
+                        "Locations",
+                        "Plots and subplots",
+                        "Structure & budgets",
+                        "Chronology",
+                        "Continuity",
+                        "Writing activity",
+                        "Linguistic Analysis",
+                        "Figures and Objects",
+                    )
+                )
             if analytics_document_readability or analytics_selection_readability:
                 categories = tuple(
                     marker.encode("utf-8")
@@ -3729,6 +3749,49 @@ def main():
                     f"Analysis results did not expose selectable row {marker!r}; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+
+            if analytics_plotline_timeline:
+                set_size(master, 70, 220)
+                screen_rows, screen_columns = 70, 220
+                select_analysis_report("Plots and subplots", "Timeline lanes")
+                timeline_markers = tuple(
+                    marker.encode("utf-8")
+                    for marker in (
+                        "Plots and subplots / Timeline lanes",
+                        "fictional start-time order",
+                        "Timeline lane · Main · 2 scenes",
+                        "Timeline scene · Earlier · at 1960-07-12 10:00",
+                        "Timeline scene · Later · at 1960-07-13 18:00",
+                        "Timeline lane · No plotline association · 1 scenes",
+                        "Timeline scene · Undated · at undated",
+                    )
+                )
+                if not wait_for_screen_fragments(timeline_markers, menu_start, timeout=4.0):
+                    raise AssertionError(
+                        "plotline timeline lanes were incomplete or not chronologically ordered; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                focus_analysis_result("Timeline scene · Earlier")
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Editor", timeout=3.0) or not wait_for_screen_fragments(
+                    (b"EARLIER-SCENE-PROSE",), menu_start, timeout=3.0
+                ):
+                    raise AssertionError(
+                        "timeline result did not open its corresponding manuscript scene; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                if not request_saved_quit():
+                    raise AssertionError("plotline timeline workflow did not quit cleanly")
+                quit_deadline = time.monotonic() + 5.0
+                finished_pid = 0
+                status = 0
+                while finished_pid == 0 and time.monotonic() < quit_deadline:
+                    read_for(0.1)
+                    finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+                if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                    raise AssertionError("application did not exit after plotline timeline workflow")
+                print("PTY Analysis passed: plotline lanes sort by fictional time and drill down to prose.")
+                return
 
             if analytics_recursive_hierarchy:
                 set_size(master, 70, 320)

@@ -1,5 +1,19 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B24 plotline timeline lanes (in progress)
+
+Analysis now includes fictional-time-ordered lanes per plotline. A scene in
+multiple plotlines appears in each associated lane, while scenes without a
+plotline remain in an unassigned lane; undated entries sort last. Selecting a
+lane scene drills down to the matching manuscript scene. The report uses the
+existing chronology and plotline associations and does not alter manuscript
+order. Drill-down matches both the scene title and fictional start time so
+duplicate titles at different times remain distinguishable; an exact
+title-and-time collision is still reported as ambiguous. Unit coverage and a
+production PTY menu-to-scene workflow both pass. B24 remains partial, and
+human acceptance is pending. Next: finish scoped lint/diff checks, then
+continue on the next actionable matrix requirement.
+
 ## Current increment — B39 basic lexical diversity measures
 
 The existing Linguistic Analysis report now adds case-insensitive Unicode

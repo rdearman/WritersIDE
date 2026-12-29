@@ -5669,6 +5669,72 @@ fn production_pty_analysis_shows_required_metadata_completeness() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_analysis_drills_down_from_chronological_plotline_lanes() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::{ChronologyPreferences, WriterApp};
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Plotline Timeline Lanes");
+    let mut app = WriterApp::create_project(&project, "Plotline Timeline Lanes").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let earlier = app.create_scene(chapter, "Earlier", 0).unwrap();
+    let later = app.create_scene(chapter, "Later", 1).unwrap();
+    let undated = app.create_scene(chapter, "Undated", 2).unwrap();
+    for (scene, prose) in [
+        (earlier, "EARLIER-SCENE-PROSE"),
+        (later, "LATER-SCENE-PROSE"),
+        (undated, "UNDATED-SCENE-PROSE"),
+    ] {
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), prose).unwrap();
+    }
+    let main = app.create_plotline("Main").unwrap();
+    for scene in [earlier, later] {
+        app.set_scene_plotlines(
+            scene,
+            &[story_core::ScenePlotline {
+                plotline_id: main,
+                role: "advances".into(),
+                share_basis_points: None,
+            }],
+            story_core::WordAttributionPolicy::Overlap,
+        )
+        .unwrap();
+    }
+    let origin = story_core::StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap();
+    app.set_chronology_preferences(ChronologyPreferences {
+        enabled: true,
+        ..ChronologyPreferences::default()
+    })
+    .unwrap();
+    app.set_story_calendar_origin(origin).unwrap();
+    for (scene_id, date) in [(earlier, "1960-07-12 10:00"), (later, "1960-07-13 18:00")] {
+        let mut scene = app.get_scene(scene_id).unwrap().scene;
+        scene.start_time = origin.parse_time(date).unwrap();
+        app.update_scene_metadata(&scene).unwrap();
+    }
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("analysis-plotline-timeline")
+        .output()
+        .expect("open plotline timeline lanes and navigate to a manuscript Scene");
+    assert!(
+        result.status.success(),
+        "plotline timeline lane author workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_analysis_exposes_and_drills_into_continuity_failures() {
     let _guard = lock_pty_test();
     use std::process::Command;
