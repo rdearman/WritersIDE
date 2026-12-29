@@ -3783,12 +3783,13 @@ def main():
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
 
-            def focus_analysis_result(marker):
-                os.write(master, b"\t")
-                if not wait_for_screen_fragments(
-                    (b"Analysis results focused",), menu_start, timeout=3.0
-                ):
-                    raise AssertionError("Tab did not focus the Analysis results pane")
+            def focus_analysis_result(marker, focus=True):
+                if focus:
+                    os.write(master, b"\t")
+                    if not wait_for_screen_fragments(
+                        (b"Analysis results focused",), menu_start, timeout=3.0
+                    ):
+                        raise AssertionError("Tab did not focus the Analysis results pane")
                 def selected_row():
                     for row in terminal_snapshot(output, screen_rows, screen_columns):
                         columns = row.split("││")
@@ -4130,6 +4131,8 @@ def main():
                         "Linguistic Analysis",
                         "Chapter detail · Chapter One · en-GB · Lexical diversity · 23 Unicode word tokens",
                         "Chapter detail · Chapter One · en-GB · Lexical diversity · Type-token ratio (TTR)",
+                        "Chapter detail · Chapter One · en-GB · Lexical diversity · Measure of Textual Lexical Diversity (MTLD; threshold 0.72)",
+                        "Chapter detail · Chapter One · en-GB · Lexical diversity · Moving-average TTR (MATTR; 100-word window)",
                         "Chapter readability · Chapter One · en-GB · 2 documents",
                     )
                 )
@@ -4156,6 +4159,24 @@ def main():
                     raise AssertionError(
                         "the author-facing Analysis result did not show the independently checked TTR: "
                         + repr(lexical_row)
+                    )
+                mtld_row = focus_analysis_result(
+                    "Chapter detail · Chapter One · en-GB · Lexical diversity · Measure of Textual Lexical Diversity (MTLD; threshold 0.72)",
+                    focus=False,
+                )
+                if "short sample (<100 tokens); unstable" not in mtld_row:
+                    raise AssertionError(
+                        "the short document did not label its MTLD estimate as unstable: "
+                        + repr(mtld_row)
+                    )
+                mattr_row = focus_analysis_result(
+                    "Chapter detail · Chapter One · en-GB · Lexical diversity · Moving-average TTR (MATTR; 100-word window)",
+                    focus=False,
+                )
+                if "requires at least 100 word tokens" not in mattr_row:
+                    raise AssertionError(
+                        "MATTR did not explain why the short document has no 100-word score: "
+                        + repr(mattr_row)
                     )
                 def selected_analysis_result():
                     rows = terminal_snapshot(output, screen_rows, screen_columns)

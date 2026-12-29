@@ -1,5 +1,24 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current increment — B39 MTLD and moving-average lexical diversity
+
+The existing Linguistic Analysis report now adds moving-average type-token
+ratio (MATTR) over a 100-token window and bidirectional mean textual lexical
+diversity (MTLD, TTR threshold 0.72), using WIDE's shared Unicode word tokens
+and case-folding policy. Short passages are labelled as unstable for MTLD;
+MATTR explains when fewer than 100 tokens prevent a result. The measures remain
+descriptive and do not assess prose quality. LexicalRichness was checked as an
+upstream formula reference; WIDE does not add its Python runtime or a second
+tokenisation path. Unit fixtures verify known examples and token-window bounds.
+
+Verification: `cargo test -p writers-ide-terminal lexical_diversity --
+--nocapture` passed 2/2; production PTY
+`production_pty_analysis_compares_document_readability_and_drills_down` passed
+1/1 in 23.27 seconds and checked visible rows, caveats and result navigation;
+`cargo fmt --all -- --check` and
+`cargo clippy -p writers-ide-terminal --all-targets -- -D warnings` passed.
+This is focused Linux evidence, not T4 or human acceptance. B39 remains partial.
+
 ## Current increment — stable character-event Timeline navigation (B24/B25)
 
 Parallel character-event Analysis rows used event and scene titles as their

@@ -72042,6 +72042,8 @@ struct ReadabilityTextMeasures {
 struct LexicalDiversityMeasures {
     tokens: usize,
     types: usize,
+    mattr_100: Option<f64>,
+    mtld: f64,
 }
 
 /// Case-insensitive word-form diversity using the same Unicode word
@@ -72049,19 +72051,92 @@ struct LexicalDiversityMeasures {
 /// reports conventional descriptive measures rather than inferring literary
 /// quality or treating a short passage as representative of a whole book.
 fn lexical_diversity_measures(text: &str) -> Option<LexicalDiversityMeasures> {
-    let words = text.unicode_words().collect::<Vec<_>>();
+    let words = text
+        .unicode_words()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>();
     if words.is_empty() {
         return None;
     }
     let types = words
         .iter()
-        .map(|word| word.to_lowercase())
         .collect::<std::collections::BTreeSet<_>>()
         .len();
     Some(LexicalDiversityMeasures {
         tokens: words.len(),
         types,
+        mattr_100: moving_average_type_token_ratio(&words, 100),
+        mtld: mean_textual_lexical_diversity(&words, 0.72),
     })
+}
+
+/// Moving-average type-token ratio with the conventional 100-token window.
+/// The rolling frequency table keeps this linear in manuscript length.
+fn moving_average_type_token_ratio(words: &[String], window: usize) -> Option<f64> {
+    if window == 0 || words.len() < window {
+        return None;
+    }
+    let mut frequencies = std::collections::HashMap::<&str, usize>::new();
+    for word in &words[..window] {
+        *frequencies.entry(word.as_str()).or_default() += 1;
+    }
+    let mut distinct = frequencies.len();
+    let mut total = distinct as f64 / window as f64;
+    let windows = words.len() - window + 1;
+    for start in 1..windows {
+        let outgoing = words[start - 1].as_str();
+        if let Some(count) = frequencies.get_mut(outgoing) {
+            *count -= 1;
+            if *count == 0 {
+                frequencies.remove(outgoing);
+                distinct -= 1;
+            }
+        }
+        let incoming = words[start + window - 1].as_str();
+        let count = frequencies.entry(incoming).or_default();
+        if *count == 0 {
+            distinct += 1;
+        }
+        *count += 1;
+        total += distinct as f64 / window as f64;
+    }
+    Some(total / windows as f64)
+}
+
+/// Mean forward/reverse MTLD using the LexicalRichness reference definition:
+/// complete factors end when TTR reaches 0.72, and a trailing partial factor
+/// is weighted by its distance from TTR 1.0. WIDE's Unicode word tokenizer and
+/// lowercase policy are shared with the basic diversity measures above.
+fn mean_textual_lexical_diversity(words: &[String], threshold: f64) -> f64 {
+    fn directional<'a>(words: impl Iterator<Item = &'a String>, threshold: f64) -> f64 {
+        let mut terms = std::collections::HashSet::<&str>::new();
+        let mut tokens_in_factor = 0usize;
+        let mut factors = 0.0;
+        let mut tokens = 0usize;
+        let mut last_ttr = 1.0;
+        for word in words {
+            tokens += 1;
+            tokens_in_factor += 1;
+            terms.insert(word.as_str());
+            last_ttr = terms.len() as f64 / tokens_in_factor as f64;
+            if last_ttr <= threshold {
+                factors += 1.0;
+                terms.clear();
+                tokens_in_factor = 0;
+            }
+        }
+        if tokens_in_factor > 0 {
+            factors += (1.0 - last_ttr) / (1.0 - threshold);
+        }
+        if factors == 0.0 {
+            factors = 1.0;
+        }
+        tokens as f64 / factors
+    }
+
+    let forward = directional(words.iter(), threshold);
+    let reverse = directional(words.iter().rev(), threshold);
+    (forward + reverse) / 2.0
 }
 
 fn analytics_lexical_diversity_rows(text: &str) -> Vec<String> {
@@ -72086,8 +72161,23 @@ fn analytics_lexical_diversity_rows(text: &str) -> Vec<String> {
             "Lexical diversity · Herdan's C · unavailable · requires at least 2 tokens".into(),
         );
     }
+    rows.push(format!(
+        "Lexical diversity · Measure of Textual Lexical Diversity (MTLD; threshold 0.72) · {:.3}{}",
+        measures.mtld,
+        if measures.tokens < 100 {
+            " · short sample (<100 tokens); unstable"
+        } else {
+            ""
+        }
+    ));
+    rows.push(match measures.mattr_100 {
+        Some(value) => format!(
+            "Lexical diversity · Moving-average TTR (MATTR; 100-word window) · {value:.3}"
+        ),
+        None => "Lexical diversity · Moving-average TTR (MATTR; 100-word window) · unavailable · requires at least 100 word tokens".into(),
+    });
     rows.push(
-        "Lexical diversity method · Unicode word boundaries, Unicode lowercase, punctuation excluded; TTR varies with sample length and is descriptive only".into(),
+        "Lexical diversity method · Unicode word boundaries, Unicode lowercase, punctuation excluded; TTR varies with sample length and all measures are descriptive only".into(),
     );
     rows
 }
@@ -122338,7 +122428,10 @@ reason = "Resolve the selected Character's primary plotline"
         );
         assert_eq!(rows[2], "Lexical diversity · Guiraud's R · 1.000");
         assert_eq!(rows[3], "Lexical diversity · Herdan's C · 0.500");
-        assert!(rows[4].contains("TTR varies with sample length"));
+        assert!(rows[4].contains("MTLD; threshold 0.72) · 4.000"));
+        assert!(rows[4].contains("short sample (<100 tokens); unstable"));
+        assert!(rows[5].contains("MATTR; 100-word window) · unavailable"));
+        assert!(rows[6].contains("TTR varies with sample length"));
 
         assert_eq!(
             analytics_lexical_diversity_rows("word"),
@@ -122347,12 +122440,40 @@ reason = "Resolve the selected Character's primary plotline"
                 "Lexical diversity · Type-token ratio (TTR) · 1.000",
                 "Lexical diversity · Guiraud's R · 1.000",
                 "Lexical diversity · Herdan's C · unavailable · requires at least 2 tokens",
-                "Lexical diversity method · Unicode word boundaries, Unicode lowercase, punctuation excluded; TTR varies with sample length and is descriptive only",
+                "Lexical diversity · Measure of Textual Lexical Diversity (MTLD; threshold 0.72) · 1.000 · short sample (<100 tokens); unstable",
+                "Lexical diversity · Moving-average TTR (MATTR; 100-word window) · unavailable · requires at least 100 word tokens",
+                "Lexical diversity method · Unicode word boundaries, Unicode lowercase, punctuation excluded; TTR varies with sample length and all measures are descriptive only",
             ]
         );
         assert_eq!(
             analytics_lexical_diversity_rows(" !!! "),
             ["Lexical diversity · unavailable · sample contains no word tokens"]
+        );
+    }
+
+    #[test]
+    fn lexical_diversity_mattr_and_mtld_match_published_reference_examples() {
+        let repeating_cycle = (0..90)
+            .map(|index| ["red", "blue", "green"][index % 3].to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(mean_textual_lexical_diversity(&repeating_cycle, 0.72), 5.0);
+
+        let unique = (0..100)
+            .map(|index| format!("word{index}"))
+            .collect::<Vec<_>>();
+        assert_eq!(moving_average_type_token_ratio(&unique, 100), Some(1.0));
+        assert_eq!(mean_textual_lexical_diversity(&unique, 0.72), 100.0);
+
+        let alternating = (0..101)
+            .map(|index| if index % 2 == 0 { "a" } else { "b" }.to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            moving_average_type_token_ratio(&alternating, 100),
+            Some(0.02)
+        );
+        assert_eq!(
+            moving_average_type_token_ratio(&alternating[..99], 100),
+            None
         );
     }
 
