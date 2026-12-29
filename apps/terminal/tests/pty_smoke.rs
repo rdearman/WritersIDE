@@ -17531,23 +17531,31 @@ fn report_builder_saves_runs_and_reopens_a_definition_in_a_real_pty() {
     );
 
     let reopened = WriterApp::open_project(&project).unwrap();
-    let reports = reopened.list_analysis_report_definitions().unwrap();
-    assert_eq!(reports.len(), 1);
-    assert_eq!(reports[0].name, "UAT Plotline Words");
-    assert_eq!(
-        reports[0].group_by,
-        story_analysis::report_builder::ReportDimension::Plotline
+    assert!(
+        reopened
+            .list_analysis_report_definitions()
+            .unwrap()
+            .is_empty(),
+        "the production PTY edited, renamed, confirmed deletion and reopened the project"
     );
     assert_eq!(
-        reports[0].measure,
-        story_analysis::report_builder::ReportMeasure::ActualWords
+        reopened
+            .load_analysis_report_definition("UAT Plotline Words")
+            .unwrap(),
+        None
     );
     assert_eq!(
-        reports[0].filters,
-        vec![story_analysis::report_builder::ReportFilter {
-            dimension: story_analysis::report_builder::ReportDimension::Plotline,
-            value: plot.to_string(),
-        }]
+        reopened
+            .load_analysis_report_definition("Renamed Report")
+            .unwrap(),
+        None
+    );
+    assert!(
+        project
+            .join(".writers-ide/reports/renamed-report.toml")
+            .parent()
+            .unwrap()
+            .is_dir()
     );
 }
 

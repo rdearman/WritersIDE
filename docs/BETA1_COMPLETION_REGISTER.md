@@ -1,5 +1,29 @@
 # Beta 1 completion register
 
+The single row-per-requirement B01–B67 status matrix is maintained in
+[`V1_COMPLETION_MATRIX.md`](V1_COMPLETION_MATRIX.md). This register retains
+the detailed implementation and verification evidence.
+
+## B23 saved report management — 29 December 2026
+
+Saved Analysis report definitions can now be edited, renamed and deleted from
+the Saved Reports dialog. Delete requires a second Enter and Escape cancels.
+Rename writes the replacement atomically before removing the old definition;
+the app service rejects destination collisions and symlink/non-file targets.
+Definitions with more than one filter remain protected from editing in this
+dialog until its UI can represent all filters; users receive a no-change
+message rather than losing filters.
+
+Verification: story-app saved-report rename/delete tests pass 2/2, including
+collision and symlink refusal. Production PTY
+`report_builder_saves_runs_and_reopens_a_definition_in_a_real_pty` passes
+1/1, exercising create/run, edit/rename, deletion cancellation, confirmed
+deletion and project reopen through the actual Analysis menu. Strict Clippy
+for `story-app` and terminal and formatting pass. No full T4 or human
+acceptance is claimed. B23 still has export-content and human workflow
+acceptance work; the report builder's multi-filter/cross-tab scope also remains
+incomplete.
+
 ## Current packaging-gate status — 29 December 2026
 
 The initial package attempt for `7326eca1` stopped at the critical gate after
@@ -8,7 +32,18 @@ names but checked persisted dossier text before its profile projection was
 visible. After changing only that readiness wait to include the exact values
 already asserted, the targeted production PTY passed 1/1 (57.08 s). This
 classifies the first failure as test synchronization, not as proven data loss.
-The complete critical gate remains to be rerun before publishing a package.
+The complete critical gate remains unpassed before publishing a package.
+
+The next run at pushed source `148d421b` again stopped before publication, this
+time after 10 workflows at
+`character_reference_follows_scene_and_shows_directional_relationships_through_pty`:
+the PTY reported that Down had not advanced from `Reference (F13)` to
+`Open Scene in Focused Pane…`. The exact test then passed four isolated
+serial attempts (the immediate rerun plus three stability checks; each
+14–15 seconds). This is currently classified as a load-sensitive terminal
+test synchronization failure, not a reproduced application defect. Do not
+claim that the 39-workflow gate passed; no package was published and retention
+did not run. Re-run the gate only at a later coherent packaging checkpoint.
 
 ## B27 Harper grammar provider checkpoint — 29 December 2026
 

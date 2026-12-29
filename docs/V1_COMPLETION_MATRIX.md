@@ -1,0 +1,93 @@
+# WIDE Version 1.0 completion matrix
+
+**Updated:** 29 December 2026
+**Authority:** original B01–B66 catalogue, subsequent approved clarifications,
+and mandatory B67.
+**Evidence policy:** this is an implementation register, not an acceptance
+claim. Automated tests and human acceptance are separate columns. The full T4
+gate has not passed on current source.
+
+The repository does not contain the original numbered B01–B66 catalogue as a
+single normative file. The short names below are a traceability crosswalk from
+issue #120 and the existing `BETA1_COMPLETION_REGISTER.md`; where #120 groups
+several B IDs, the per-ID title is provisional and must be reconciled to the
+original source before release. Do not interpret that limitation as a scope
+reduction. Use the completion register for detailed evidence and exact
+outstanding behavior.
+
+| ID | Requirement crosswalk | Functional implementation | Outstanding functionality | Automated verification | Human acceptance |
+|---|---|---|---|---|---|
+| B01 | Stable manuscript editing | Substantially implemented | Complete editor workflows and regressions listed in the register | Focused tests exist; current critical gate unpassed | Prior partial acceptance; current workflow retest pending |
+| B02 | Save, reopen and quit | Substantially implemented | Resolve all save/backup/recovery edge cases and qualify integrated gate | Focused lifecycle tests; T4 not current | Backup/exit correction pending author acceptance |
+| B03 | Independent panes and document identity | Partially implemented | Complete equal-pane behavior, identity, focus, rendering and recovery combinations | Focused multi-pane PTYs; not full qualification | Current multi-pane workflow pending retest |
+| B04 | Scratch and session restoration | Partially implemented | Complete scratch isolation and workspace restoration edge cases | Focused PTYs and state tests | Retest across project lifecycle |
+| B05 | Project operations and outline CRUD | Substantially implemented | Complete collective operations and all boundary cases | Focused structural tests | Latest structural acceptance pending |
+| B06 | Book/Section/Chapter/Scene hierarchy | Substantially implemented | Reconcile B33 conversions, ordering and compilation across all levels | Storage and production PTYs | Human hierarchy acceptance pending |
+| B07 | Outline movement and restructuring | Partially implemented | Complete collective movement, Undo/Redo and destination reveal | Focused storage/PTY cases | Retest required |
+| B08 | Bulk outline creation | Substantially implemented | Verify full author workflow and persistence at scale | Production PTY coverage exists | Human acceptance pending |
+| B09 | Characters and narrative entities | Partially implemented | Finish dossier, grouping, search, metadata and navigation requirements | Focused app/PTY tests | Character workspace retest pending |
+| B10 | Entity associations | Substantially implemented | Complete all applicable associations and cross-view consistency | Focused tests | Human acceptance pending |
+| B11 | Synopsis, status and POV | Substantially implemented | Verify parity across inspectors, outline and reports | Focused PTYs | Human acceptance pending |
+| B12 | Hierarchical budgets and all-level metadata | Partially implemented | Complete applicability, reporting, editing and migration coverage | Budget/metadata PTYs | Human acceptance pending |
+| B13 | Find and Replace | Substantially implemented | Complete remaining semantic-format and cross-document cases | Focused editor PTYs | Human acceptance pending |
+| B14 | Semantic manuscript formatting | Substantially implemented | Complete interoperability and combined workflow regressions | Formatting PTYs and units | Human acceptance pending |
+| B15 | Scrivener and Ranperen import | Partially implemented | Ranperen fidelity, unsupported-format diagnostics and corpus reconciliation | Synthetic and targeted import tests | Real-project import acceptance pending |
+| B16 | Publication outputs / compile formats | Partially implemented | Full supported-format fidelity and diagnostics | EPUB/DOCX focused output tests | Publication acceptance pending |
+| B17 | Book publication defaults | Substantially implemented | Verify every applicable profile/output combination | Focused compile PTYs | Human acceptance pending |
+| B18 | One-command Quick Compile | Substantially implemented | Retest defaults, output existence and failure reporting | Focused production PTY | Human acceptance pending |
+| B19 | Backup and recovery requirements in grouped #120 scope | Partially implemented | Complete retention/history, restore and failure matrix | Focused P0 tests; critical gate unpassed | P0 human acceptance pending |
+| B20 | Configurable shortcuts and reproducible packaging in grouped #120 scope | Partially implemented | Complete cross-host routes and successful current critical package gate | Focused keymap tests; UAT 217 publication blocked | Terminal-host and package acceptance pending |
+| B21 | Narrative analytics | Partially implemented | Complete retained reports, independent calculations and drill-down | Multiple focused Analysis PTYs | Human report acceptance pending |
+| B22 | Custom report builder | Substantially implemented | Cross-tab/scope controls and complete multiple-filter UI | Engine/app/PTY tests | Human acceptance pending |
+| B23 | Saved reports and CSV export | Substantially implemented | Saved report edit/rename/delete delivered; export content and multi-filter editor remain | App 2/2 and production report PTY 1/1 on current worktree | Human acceptance pending |
+| B24 | Parallel timelines | Partially implemented | Complete author-facing timeline lanes and linked navigation | Focused chronology/timeline tests | Human acceptance pending |
+| B25 | Continuity checking | Partially implemented | Complete retained rule coverage, evidence and author workflow | Focused tests exist; scope coverage incomplete | Human acceptance pending |
+| B26 | British English spelling | Substantially implemented | Finish workflow/interoperability acceptance and dictionary coverage | Focused production PTYs | Human acceptance pending |
+| B27 | Interactive grammar | Substantially implemented | Weirpack/profile management, vocabulary and performance qualification | Harper/provider/rule tests and grammar PTY | Human acceptance pending |
+| B28 | Thesaurus | Substantially implemented | Complete retained workflow and terminal-host acceptance | Focused production PTYs | Human acceptance pending |
+| B29 | Multilingual proofreading | Not implemented | Add language-aware grammar providers and full review routing | Existing language-tag/readability tests are not proof of grammar support | No acceptance |
+| B30 | Continuous multi-document editing | Partially implemented | Shared-buffer recovery/proofreading and complete selection workflow | Focused units and PTYs; latest #88 records next-match gap | Human acceptance pending |
+| B31 | Document split and merge | Substantially implemented | Complete selected-text split/merge workflow and interoperability | Focused production PTYs | Human acceptance pending |
+| B32 | Advanced restructuring | Partially implemented | Complete remaining approved group/ungroup and structural operations | Existing structural tests cover subsets | Human acceptance pending |
+| B33 | Subtree promotion/demotion and type conversion | Substantially implemented | Complete integrated Undo/Redo and all valid/invalid transformations | Storage and production PTYs | Mandatory human acceptance pending |
+| B34 | Recursive Scene hierarchy | Partially implemented; known regressions | Reconcile against reinstated V1.0 scope after core hierarchy; two deferred-scope failures are no longer automatically exempt under the V1.0 decision | Existing recursive tests include failures | Human acceptance not established |
+| B35 | Document references | Substantially implemented | Verify external/reference lifecycle and cross-pane workflows | Focused production PTY | Human acceptance pending |
+| B36 | Research library | Substantially implemented | Complete retained workflow and project persistence cases | Focused Analysis/research tests | Human acceptance pending |
+| B37 | Name generation | Not implemented in WIDE | Author-owned character-generator plugin integration remains unapproved for modification | No WIDE integration evidence | Author-owned plugin boundary; acceptance not reached |
+| B38 | Writing forecasts/deadlines | Partially implemented | Reconcile story-clock/deadline requirements and finish forecasting UI | Chronology/storage coverage exists | Human acceptance pending |
+| B39 | Linguistic analysis | Partially implemented | Lexical diversity and remaining approved linguistic measures; candidate evaluation recorded in open-source register | Readability measures/PTYs exist; broader coverage missing | Human acceptance pending |
+| B40 | Snapshots and recovery | Substantially implemented | Verify complete restoration/history and project-integrity matrix | Focused snapshot/recovery PTY | Human acceptance pending |
+| B41 | DOCX tracked changes | Partially implemented / incomplete | Complete approved import, review and reconciliation workflow | Existing interchange coverage does not establish full workflow | Human acceptance pending |
+| B42 | Formatting-aware search | Not implemented | Search and replace semantic formatting properties | No complete author workflow evidence | No acceptance |
+| B43 | Formatting-only clipboard | Partially implemented / incomplete | Complete independent format-copy/paste semantics | Existing ordinary clipboard tests do not establish this requirement | Human acceptance pending |
+| B44 | Reveal Codes | Substantially implemented | Complete semantic/source round-trip and usability verification | Focused source/render tests | Human acceptance pending |
+| B45 | Footnotes and endnotes | Partially implemented | Complete author editing, persistence and publication outputs | Parser/compile subsets exist | Human acceptance pending |
+| B46 | Annotations | Substantially implemented | Verify anchoring, re-anchoring and persistence workflows | Focused app/storage tests | Human acceptance pending |
+| B47 | Tables | Partially implemented | Complete author-facing table editing and publication fidelity | Basic Markdown/import coverage exists | Human acceptance pending |
+| B48 | Inline illustrations | Partially implemented | Complete selection/edit/removal and supported output round trips | Image insertion/EPUB focused tests | Human acceptance pending |
+| B49 | Illustrated non-fiction fidelity | Partially implemented | Complete retained figure/table/asset fidelity and actionable loss reports | Synthetic importer/compiler tests | Human acceptance pending |
+| B50 | Indexes | Not implemented | Add semantic index terms and publication generation | No complete workflow evidence | No acceptance |
+| B51 | Cross-references and generated content | Partially implemented | Complete persistent targets, generation and diagnostics | Existing link/compile tests cover subsets | Human acceptance pending |
+| B52 | Publication metadata substitutions | Substantially implemented | Complete supported fields and format consistency | Focused compile PTY verifies built-in/custom substitutions | Human acceptance pending |
+| B53 | Conditional publication | Partially implemented | Complete conditional passages and deterministic replacement rules | Existing compile conditions cover subsets | Human acceptance pending |
+| B54 | Printing / print-ready publication | Not implemented | Evaluate and integrate suitable typesetting path; Typst candidate recorded | No WIDE print acceptance evidence | No acceptance |
+| B55 | Additional publication formats | Partially implemented | Complete original supported format matrix | EPUB/DOCX/text coverage is partial | Human acceptance pending |
+| B56 | LaTeX output | Substantially implemented | Complete fidelity and diagnostics verification | Focused compiler tests exist | Human acceptance pending |
+| B57 | Publication preview | Substantially implemented | Complete profile/result navigation and fidelity checks | Focused preview tests exist | Human acceptance pending |
+| B58 | Tutorial | Partially implemented | Complete delivered-feature coverage without obscuring controls | Focused tutorial/menu tests | Human acceptance pending |
+| B59 | Help | Substantially implemented | Reconcile help with actual commands/shortcuts and remaining workflows | Focused help tests | Human acceptance pending |
+| B60 | Optional AI integration | Partially implemented | Provider success/failure PTY and completed provisional-claim review; keep B67 boundary | Host/client tests and limited PTY coverage | Human acceptance pending |
+| B61 | Browser planning | Not implemented / not reconciled | Recover exact requirement wording and implement only original V1.0 behavior | No current completion evidence | No acceptance |
+| B62 | Bootable USB portability | Not implemented | Complete only after core behavior and release packaging requirements are reconciled | No current completion evidence | No acceptance |
+| B63 | Cross-platform validation | Partially implemented | Windows runtime and terminal acceptance; Linux/TUI remains current evidence | Windows compile-only checks and Linux PTYs | Human acceptance pending |
+| B64 | Series libraries | Not implemented | Implement original V1.0 series-management requirements | No current completion evidence | No acceptance |
+| B65 | Refactoring / technical integrity | Partially implemented | Close only safety or requirement-driven gaps; avoid unrelated rewrites | Technical audits and focused tests, not release-complete | Human acceptance not applicable until behavior is covered |
+| B66 | Essential documentation | Partially implemented | Complete accurate author guide, required docs and independent workflows | Documentation checks only | Author usability acceptance pending |
+| B67 | Stable external plugin architecture | Partially implemented | Complete justified mutation/read APIs, lifecycle/platform qualification and shared B60 provider paths | Plugin host/SDK suites and focused PTYs; no full T4 | Human plugin UAT pending |
+
+**Current-source note:** B23 saved-report editing, rename and confirmed delete
+were added on this worktree and are automatically verified; the 29 December
+critical production gate failed earlier in a character-reference menu journey,
+so there is no new package or full-gate pass. Update this matrix alongside each
+functional increment and replace provisional scope summaries when the
+canonical B01–B66 source is restored to the repository.

@@ -14268,6 +14268,45 @@ def main():
             if current_menu_category() is not None:
                 os.write(master, b"\x1b")
                 read_for(0.15)
+            saved_menu_start = open_global_menu_category("Analysis")
+            select_visible_menu_item("Saved Reports…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"UAT Plotline Words",), saved_menu_start, timeout=3.0):
+                raise AssertionError("renaming test could not reopen the saved report list")
+            os.write(master, b"e")
+            if not wait_for_screen_fragments(
+                (b"Report Builder", b"Name: UAT Plotline Words"), saved_menu_start, timeout=3.0
+            ):
+                raise AssertionError("E did not open the selected report for editing")
+            os.write(master, b"\x7f" * len("UAT Plotline Words"))
+            type_text_and_wait_for_field("Renamed Report", "Name: ", saved_menu_start)
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments(
+                (b"Renamed Report", b"Harbor thread", b"4 / 4 Actual words"),
+                saved_menu_start,
+                timeout=5.0,
+            ):
+                raise AssertionError("editing and renaming the report did not save and rerun it")
+            reports_directory = pathlib.Path(project) / ".writers-ide" / "reports"
+            renamed_files = sorted(path.name for path in reports_directory.glob("*.toml"))
+            if renamed_files != ["renamed-report.toml"]:
+                raise AssertionError(f"report rename did not replace the prior file: {renamed_files!r}")
+
+            saved_menu_start = open_global_menu_category("Analysis")
+            select_visible_menu_item("Saved Reports…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Renamed Report",), saved_menu_start, timeout=3.0):
+                raise AssertionError("renamed report did not appear in Saved Reports")
+            os.write(master, b"d\x1b")
+            if not wait_for_screen_fragments((b"Renamed Report",), saved_menu_start, timeout=3.0):
+                raise AssertionError("Escape did not cancel saved report deletion")
+            if not (reports_directory / "renamed-report.toml").is_file():
+                raise AssertionError("cancelling deletion removed the saved report")
+            os.write(master, b"d\r")
+            if not wait_for_screen_fragments((b"Deleted saved report",), saved_menu_start, timeout=3.0):
+                raise AssertionError("confirmed report deletion was not reported")
+            if list(reports_directory.glob("*.toml")):
+                raise AssertionError("confirmed deletion left a saved report definition")
             quit_requested = request_saved_quit()
             quit_deadline = time.monotonic() + 6.0
             finished_pid = 0

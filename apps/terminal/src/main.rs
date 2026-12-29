@@ -496,6 +496,7 @@ struct AnalyticsExportPicker {
 enum AnalyticsReportDialog {
     Builder {
         name: String,
+        previous_name: Option<String>,
         dimension: story_analysis::report_builder::ReportDimension,
         measure: story_analysis::report_builder::ReportMeasure,
         filters: Vec<ReportFilterChoice>,
@@ -505,6 +506,7 @@ enum AnalyticsReportDialog {
     Saved {
         reports: Vec<story_analysis::report_builder::ReportDefinition>,
         selected: usize,
+        confirm_delete: bool,
     },
 }
 
@@ -34003,6 +34005,7 @@ impl AppState {
         if command_id == "analysis.report-builder" && arguments.is_none() {
             self.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
                 name: String::new(),
+                previous_name: None,
                 dimension: story_analysis::report_builder::ReportDimension::Plotline,
                 measure: story_analysis::report_builder::ReportMeasure::SceneCount,
                 filters: report_filter_choices(&self.app)?,
@@ -34022,6 +34025,7 @@ impl AppState {
                 self.analytics_report_dialog = Some(AnalyticsReportDialog::Saved {
                     reports,
                     selected: 0,
+                    confirm_delete: false,
                 });
             }
             return Ok(());
@@ -47785,6 +47789,7 @@ impl AppState {
     fn finish_analytics_report_builder(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         let Some(AnalyticsReportDialog::Builder {
             name,
+            previous_name,
             dimension,
             measure,
             filters,
@@ -47805,13 +47810,60 @@ impl AppState {
                 .into_iter()
                 .collect(),
         };
-        let path = self.app.save_analysis_report_definition(&definition)?;
+        let path = if let Some(previous_name) = previous_name {
+            self.app
+                .update_analysis_report_definition(&previous_name, &definition)?
+        } else {
+            self.app.save_analysis_report_definition(&definition)?
+        };
         self.analytics_report_dialog = None;
         self.run_analytics_report(definition)?;
         self.message = format!(
             "Saved report definition and opened report · {}",
             path.display()
         );
+        Ok(())
+    }
+
+    fn edit_saved_analysis_report(
+        &mut self,
+        definition: story_analysis::report_builder::ReportDefinition,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if definition.filters.len() > 1 {
+            self.message = "This report uses multiple filters; the current editor can preserve only one. No changes made".into();
+            return Ok(());
+        }
+        let filters = report_filter_choices(&self.app)?;
+        let filter_index = definition
+            .filters
+            .first()
+            .and_then(|filter| {
+                filters
+                    .iter()
+                    .position(|choice| choice.filter.as_ref() == Some(filter))
+            })
+            .unwrap_or(0);
+        if !definition.filters.is_empty()
+            && filters
+                .get(filter_index)
+                .is_none_or(|choice| choice.filter.as_ref() != definition.filters.first())
+        {
+            self.message =
+                "A saved report filter is no longer available in this project; no changes made"
+                    .into();
+            return Ok(());
+        }
+        self.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
+            name: definition.name.clone(),
+            previous_name: Some(definition.name),
+            dimension: definition.group_by,
+            measure: definition.measure,
+            filters,
+            filter_index,
+            focus: 0,
+        });
+        self.message =
+            "Edit report · Ctrl+S saves changes and runs; Enter moves between fields".into();
         Ok(())
     }
 
@@ -61567,6 +61619,7 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
             filters,
             filter_index,
             focus,
+            ..
         } => {
             let filter_label = filters
                 .get(*filter_index)
@@ -61594,7 +61647,11 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
             ];
             f.render_widget(Paragraph::new(rows.join("\n")), inner);
         }
-        AnalyticsReportDialog::Saved { reports, selected } => {
+        AnalyticsReportDialog::Saved {
+            reports,
+            selected,
+            confirm_delete,
+        } => {
             let items = reports
                 .iter()
                 .map(|definition| {
@@ -61611,7 +61668,11 @@ fn draw_analytics_report_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
                 List::new(items)
                     .highlight_symbol("▸ ")
                     .highlight_style(Style::default().fg(Color::White).bg(Color::Blue))
-                    .block(Block::default().title("↑/↓ choose · Enter run · Esc close")),
+                    .block(Block::default().title(if *confirm_delete {
+                        "Delete selected report? · Enter confirm · Esc cancel"
+                    } else {
+                        "↑/↓ choose · Enter run · E edit · D delete · Esc close"
+                    })),
                 inner,
                 &mut state,
             );
@@ -77188,6 +77249,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 filters,
                 filter_index,
                 focus,
+                ..
             } => match k.code {
                 KeyCode::Esc => {
                     s.analytics_report_dialog = None;
@@ -77228,28 +77290,79 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 _ => {}
             },
-            AnalyticsReportDialog::Saved { reports, selected } => match k.code {
-                KeyCode::Esc => {
-                    s.analytics_report_dialog = None;
-                    s.message = "Saved Reports closed".into();
+            AnalyticsReportDialog::Saved {
+                reports,
+                selected,
+                confirm_delete,
+            } => {
+                let mut action: Option<(char, story_analysis::report_builder::ReportDefinition)> =
+                    None;
+                match k.code {
+                    KeyCode::Esc if *confirm_delete => {
+                        *confirm_delete = false;
+                        s.message = "Saved report deletion cancelled".into();
+                    }
+                    KeyCode::Esc => {
+                        s.analytics_report_dialog = None;
+                        s.message = "Saved Reports closed".into();
+                    }
+                    KeyCode::Up | KeyCode::Char('k') if !*confirm_delete => {
+                        *selected = selected.saturating_sub(1);
+                    }
+                    KeyCode::Down | KeyCode::Char('j') if !*confirm_delete => {
+                        *selected = selected
+                            .saturating_add(1)
+                            .min(reports.len().saturating_sub(1));
+                    }
+                    KeyCode::Char('e') | KeyCode::Char('E') if !*confirm_delete => {
+                        action = reports.get(*selected).cloned().map(|report| ('e', report));
+                    }
+                    KeyCode::Char('d') | KeyCode::Char('D') if !*confirm_delete => {
+                        if reports.get(*selected).is_some() {
+                            *confirm_delete = true;
+                            s.message =
+                                "Delete selected report? Enter confirms; Esc cancels".into();
+                        }
+                    }
+                    KeyCode::Enter if *confirm_delete => {
+                        action = reports.get(*selected).cloned().map(|report| ('d', report));
+                    }
+                    KeyCode::Enter => {
+                        action = reports.get(*selected).cloned().map(|report| ('r', report));
+                    }
+                    _ => {}
                 }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    *selected = selected.saturating_sub(1);
+                if let Some((kind, definition)) = action {
+                    match kind {
+                        'e' => s.edit_saved_analysis_report(definition)?,
+                        'd' => {
+                            s.app.delete_analysis_report_definition(&definition.name)?;
+                            let reports = s.app.list_analysis_report_definitions()?;
+                            if reports.is_empty() {
+                                s.analytics_report_dialog = None;
+                                s.message = format!("Deleted saved report · {}", definition.name);
+                            } else {
+                                let selected = match s.analytics_report_dialog.as_ref() {
+                                    Some(AnalyticsReportDialog::Saved { selected, .. }) => {
+                                        (*selected).min(reports.len() - 1)
+                                    }
+                                    _ => 0,
+                                };
+                                s.analytics_report_dialog = Some(AnalyticsReportDialog::Saved {
+                                    reports,
+                                    selected,
+                                    confirm_delete: false,
+                                });
+                                s.message = format!("Deleted saved report · {}", definition.name);
+                            }
+                        }
+                        _ => {
+                            s.run_analytics_report(definition)?;
+                            s.analytics_report_dialog = None;
+                        }
+                    }
                 }
-                KeyCode::Down | KeyCode::Char('j') => {
-                    *selected = selected
-                        .saturating_add(1)
-                        .min(reports.len().saturating_sub(1));
-                }
-                KeyCode::Enter => {
-                    let Some(definition) = reports.get(*selected).cloned() else {
-                        return Ok(false);
-                    };
-                    s.run_analytics_report(definition)?;
-                    s.analytics_report_dialog = None;
-                }
-                _ => {}
-            },
+            }
         }
         return Ok(false);
     }
@@ -121659,6 +121772,7 @@ reason = "Resolve the selected Character's primary plotline"
         let mut state = AppState::new(app, default_bindings());
         state.analytics_report_dialog = Some(AnalyticsReportDialog::Builder {
             name: "Words by plotline".into(),
+            previous_name: None,
             dimension: story_analysis::report_builder::ReportDimension::Plotline,
             measure: story_analysis::report_builder::ReportMeasure::ActualWords,
             filters: report_filter_choices(&state.app).unwrap(),
@@ -121690,7 +121804,7 @@ reason = "Resolve the selected Character's primary plotline"
             .unwrap();
         assert!(matches!(
             state.analytics_report_dialog,
-            Some(AnalyticsReportDialog::Saved { reports, selected: 0 }) if reports.len() == 1
+            Some(AnalyticsReportDialog::Saved { reports, selected: 0, .. }) if reports.len() == 1
         ));
         assert_eq!(state.app.load_scene_text(second).unwrap().0, "One two.");
     }

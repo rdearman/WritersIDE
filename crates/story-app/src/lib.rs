@@ -1511,6 +1511,19 @@ fn analysis_report_path(project_root: &Path, name: &str) -> Result<PathBuf> {
         .join(format!("{}.toml", analysis_report_slug(name)?)))
 }
 
+fn validate_saved_report_file(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(error) => Err(AppError::Domain(format!(
+            "inspect saved report {}: {error}",
+            path.display()
+        ))),
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => Err(
+            AppError::Domain("saved report must be a regular project file".into()),
+        ),
+        Ok(_) => Ok(()),
+    }
+}
+
 fn validate_compile_configuration_name(name: &str) -> Result<()> {
     if name.is_empty()
         || name.len() > 48
@@ -10182,6 +10195,61 @@ impl WriterApp {
         reports.sort_by_key(|report| report.name.to_lowercase());
         Ok(reports)
     }
+    /// Rename or replace a saved report definition without exposing its path
+    /// to the terminal UI. When the name changes, publish the new definition
+    /// first and remove the old file only after the replacement is durable.
+    /// If cleanup fails, both definitions remain available and the error is
+    /// reported rather than losing the saved report.
+    pub fn update_analysis_report_definition(
+        &self,
+        previous_name: &str,
+        definition: &story_analysis::report_builder::ReportDefinition,
+    ) -> Result<PathBuf> {
+        let contents = definition
+            .to_toml()
+            .map_err(|error| AppError::Domain(format!("invalid report definition: {error}")))?;
+        let previous_path = analysis_report_path(self.project_root(), previous_name)?;
+        let target_path = analysis_report_path(self.project_root(), &definition.name)?;
+        validate_saved_report_file(&previous_path)?;
+        if previous_path != target_path {
+            match fs::symlink_metadata(&target_path) {
+                Ok(_) => {
+                    return Err(AppError::Domain(format!(
+                        "a saved report named '{}' already exists",
+                        definition.name
+                    )));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(AppError::Domain(format!(
+                        "inspect destination report {}: {error}",
+                        target_path.display()
+                    )));
+                }
+            }
+        }
+        write_project_file_atomically(&target_path, contents.as_bytes())?;
+        if previous_path != target_path {
+            fs::remove_file(&previous_path).map_err(|error| {
+                AppError::Domain(format!(
+                    "saved report was renamed to {}, but the previous file could not be removed: {error}",
+                    target_path.display()
+                ))
+            })?;
+            sync_output_directory(previous_path.parent().expect("report path has a parent"))?;
+        }
+        Ok(target_path)
+    }
+    /// Remove one saved report definition after rejecting links and non-file
+    /// paths. Callers must obtain author confirmation before invoking this.
+    pub fn delete_analysis_report_definition(&self, name: &str) -> Result<()> {
+        let path = analysis_report_path(self.project_root(), name)?;
+        validate_saved_report_file(&path)?;
+        fs::remove_file(&path)
+            .map_err(|error| AppError::Domain(format!("delete saved report: {error}")))?;
+        sync_output_directory(path.parent().expect("report path has a parent"))?;
+        Ok(())
+    }
     pub fn run_scene_query(&self, query: QueryId) -> Result<Vec<SceneId>> {
         Ok(self.store.run_scene_query(query)?)
     }
@@ -17903,6 +17971,88 @@ unexpected_prose = "must not be silently discarded"
             None,
             "unsafe path text remains inside the managed report namespace"
         );
+    }
+
+    #[test]
+    fn saved_analysis_report_can_be_edited_renamed_and_deleted_safely() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let app = WriterApp::create_project(&project, "Novel").unwrap();
+        let original = story_analysis::report_builder::ReportDefinition {
+            version: 1,
+            name: "Words by Plotline".into(),
+            group_by: story_analysis::report_builder::ReportDimension::Plotline,
+            measure: story_analysis::report_builder::ReportMeasure::ActualWords,
+            filters: Vec::new(),
+        };
+        app.save_analysis_report_definition(&original).unwrap();
+        let edited = story_analysis::report_builder::ReportDefinition {
+            version: 1,
+            name: "Chapter Word Budget".into(),
+            group_by: story_analysis::report_builder::ReportDimension::Character,
+            measure: story_analysis::report_builder::ReportMeasure::PlannedWords,
+            filters: Vec::new(),
+        };
+        let renamed = app
+            .update_analysis_report_definition(&original.name, &edited)
+            .unwrap();
+        assert!(renamed.ends_with("chapter-word-budget.toml"));
+        assert_eq!(
+            app.load_analysis_report_definition(&original.name).unwrap(),
+            None
+        );
+        assert_eq!(
+            app.load_analysis_report_definition(&edited.name).unwrap(),
+            Some(edited.clone())
+        );
+
+        app.delete_analysis_report_definition(&edited.name).unwrap();
+        assert!(app.list_analysis_report_definitions().unwrap().is_empty());
+    }
+
+    #[test]
+    fn saved_analysis_report_rename_refuses_existing_destination_and_symlinks() {
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("Novel");
+        let app = WriterApp::create_project(&project, "Novel").unwrap();
+        let make = |name: &str| story_analysis::report_builder::ReportDefinition {
+            version: 1,
+            name: name.into(),
+            group_by: story_analysis::report_builder::ReportDimension::Plotline,
+            measure: story_analysis::report_builder::ReportMeasure::SceneCount,
+            filters: Vec::new(),
+        };
+        let first = make("First report");
+        let second = make("Second report");
+        app.save_analysis_report_definition(&first).unwrap();
+        app.save_analysis_report_definition(&second).unwrap();
+        assert!(
+            app.update_analysis_report_definition(&first.name, &make("Second report"))
+                .is_err()
+        );
+        assert_eq!(
+            app.load_analysis_report_definition(&first.name).unwrap(),
+            Some(first)
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let report_directory = project.join(".writers-ide/reports");
+            let symlink_name = report_directory.join("linked-report.toml");
+            symlink(directory.path().join("outside.toml"), &symlink_name).unwrap();
+            assert!(
+                app.delete_analysis_report_definition("Linked report")
+                    .is_err()
+            );
+            assert!(
+                symlink_name
+                    .symlink_metadata()
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+        }
     }
 
     #[test]

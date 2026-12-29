@@ -1,5 +1,43 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Current checkpoint — B23 saved-report management
+
+The Saved Reports UI now edits/renames existing definitions and deletes them
+only after a confirmation key; Escape cancels deletion. The app service keeps
+report files inside `.writers-ide/reports`, rejects links/non-files and
+destination collisions, and writes a renamed definition before removing the
+old path. A report with multiple filters is deliberately left unchanged by
+the current one-filter editor with a clear message.
+
+Targeted verification: 2 story-app report service tests pass; the production
+Report Builder PTY passes create/run/edit/rename/delete-cancel/delete/reopen;
+format and strict Clippy for story-app and terminal pass. No T4 or human
+acceptance.
+
+Packaging: the exact pushed critical-gate candidate failed at the character
+reference Navigate-menu journey after 10 preceding workflows. The same
+character-reference test passed four isolated serial attempts immediately
+afterwards. This is a load-sensitive test synchronization suspicion, not an
+established application defect. No new package was published, the counter was
+not advanced and retention was not applied. Existing Alpha 216 remains the
+latest available package until a later coherent exact-revision gate succeeds.
+
+Upstream reuse: the bounded BookNLP/Textstat/LexicalRichness/Typst evaluation
+is now in `OPEN_SOURCE_INTEGRATION_REGISTER.md`. Textstat overlaps WIDE's
+existing readability formulas; BookNLP and LexicalRichness need a
+host-rendered structured-analysis result path before plugin adoption; Typst
+remains a print/PDF candidate only. Code licences are not treated as model or
+dataset redistribution approval.
+
+The single row-per-ID matrix is
+[`V1_COMPLETION_MATRIX.md`](V1_COMPLETION_MATRIX.md). Its B01–B20 titles are
+provisional because the original numbered catalogue is not present as one
+canonical file in this checkout; detailed mappings must be corrected from the
+approved source before release, with no scope reduction. The B23 row now
+records the current saved-report management increment. Next work should
+continue through B30/B39/B54 and other incomplete requirements, checking the
+matrix and owner issues as each workstream starts.
+
 ## UAT 217 packaging gate follow-up — 29 December 2026
 
 The first packaging attempt fetched exact pushed revision `7326eca1` and stopped
@@ -37,8 +75,8 @@ Outstanding B27 work: managed/persisted Weirpack workflows, rules compatibility
 policy, global/project profile selection, global/project/narrative-entity
 dictionary integration, human-reviewed English false-positive testing, and
 scene/chapter/full-book release-build benchmark. B29 language-provider and B67
-plugin capability integration remain open. Latest code is uncommitted until
-the next coherent commit; user-owned plugin/workbook paths remain untouched.
+plugin capability integration remain open. Harper provider work is committed
+at `7326eca1`; user-owned plugin/workbook paths remain untouched.
 
 ## B21–23 reusable Analysis reports — 29 December 2026
 
