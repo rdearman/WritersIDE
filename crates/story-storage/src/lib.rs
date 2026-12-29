@@ -12808,6 +12808,20 @@ impl ProjectStore {
              WHERE instr(lower(c.name),lower(?1))>0
                 OR instr(lower(c.preferred_name),lower(?1))>0
                 OR EXISTS(SELECT 1 FROM character_alias a WHERE a.character_id=c.id AND instr(lower(a.alias),lower(?1))>0)
+                OR instr(lower(c.description),lower(?1))>0
+                OR instr(lower(c.background),lower(?1))>0
+                OR instr(lower(c.motivations),lower(?1))>0
+                OR instr(lower(c.goals),lower(?1))>0
+                OR instr(lower(c.secrets),lower(?1))>0
+                OR instr(lower(c.internal_conflict),lower(?1))>0
+                OR instr(lower(c.external_conflict),lower(?1))>0
+                OR EXISTS(
+                    SELECT 1 FROM custom_field_owner_value value
+                    JOIN custom_field_definition definition ON definition.id=value.field_id
+                    WHERE value.owner_kind='character' AND value.owner_id=c.id
+                      AND definition.field_type IN('text','long_text','enum','datetime')
+                      AND instr(lower(COALESCE(value.text_value,'')),lower(?1))>0
+                )
              ORDER BY COALESCE(NULLIF(c.preferred_name,''),c.name) COLLATE NOCASE,c.id",
         )?;
         let ids = statement

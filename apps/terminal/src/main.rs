@@ -6046,7 +6046,7 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command(
             "character.search",
             "Find Characters…",
-            "Filter the cast by character name or alias",
+            "Filter the cast by name, alias, dossier or text metadata",
             "Characters",
             "character-search",
             false,
@@ -6054,7 +6054,7 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command(
             "character.clear-search",
             "Clear Character Search",
-            "Remove the cast name/alias filter",
+            "Remove the cast search filter",
             "Characters",
             "character-clear-search",
             false,
@@ -44471,7 +44471,7 @@ impl AppState {
                 .map(|pane| pane.character_search_query.clone())
                 .unwrap_or_default();
             self.prompt_cursor = grapheme_count(&self.prompt);
-            self.message = "Find Characters · name or alias · Enter filters · Esc cancels".into();
+            self.message = "Find Characters · names, aliases, dossier and text metadata · Enter filters · Esc cancels".into();
         } else if cmd == "character-clear-search" {
             let selected_character = self
                 .focused_registered_pane()
@@ -108418,6 +108418,11 @@ reason = "Read the selected passage to count its words"
             &story_core::FieldValue::Text("Harbor Office".into()),
         )
         .unwrap();
+        assert_eq!(app.search_character_ids("shipping").unwrap(), vec![mara]);
+        assert_eq!(
+            app.search_character_ids("cartographer").unwrap(),
+            vec![mara]
+        );
 
         let mut state = AppState::new(app, default_bindings());
         state

@@ -16,6 +16,19 @@ collapse/expand and persistence. Formatting passed. This is not T4 or human
 acceptance. Next actionable work remains in the B09/B12 matrix; no package was
 created for this bounded increment.
 
+## Follow-up — Character search covers dossier and custom text (B09)
+
+The existing Find Characters route now matches the character's name, preferred
+name, aliases, dossier text (description, background, motivations, goals,
+secrets and conflicts), and text/long-text/choice/date custom metadata. Numeric
+and entity-reference IDs are not searched as text. Clear Character Search
+remains unchanged and restores the full cast. The production character PTY now
+filters on `shipping` stored only in a custom Company field, verifies that Mara
+alone remains, clears the query and verifies the full cast returns. It also
+keeps the prior Text/Enum grouping and persistence checks. Unit test and
+production PTY both pass 1/1; latest PTY duration 41.05 s. This is focused Linux
+synthetic evidence, not T4 or human acceptance.
+
 ## Current increment — B24 duplicate-label Timeline drill-down
 
 Plotline Timeline entries now show a short stable Scene ID and resolve

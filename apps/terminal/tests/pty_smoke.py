@@ -2936,11 +2936,40 @@ def main():
             select_visible_menu_item("Group by Character Category…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Group Characters By", b"Gender", b"House"), menu_start, timeout=3.0
+                (b"Group Characters By", b"Company", b"House"), menu_start, timeout=3.0
             ):
-                raise AssertionError("author-defined category chooser did not show House")
-            os.write(master, b"\x1b[B")  # Gender is first; House is the next author field.
+                raise AssertionError("author-defined category chooser did not show text and choice fields")
+            os.write(master, b"\x1b[B")  # Select the Text-valued Company category.
             read_for(0.25)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                tuple(value.encode("utf-8") for value in (
+                    "▾ Harbor Office (1)", "▾ Unassigned (1)", "▾ Vale Shipping (1)"
+                )),
+                menu_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Text category values and missing-value group were not rendered: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            menu_start = len(output)
+            os.write(master, b"\x1f")
+            for _ in range(16):
+                current = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+                if "Characters · actions" in current:
+                    break
+                os.write(master, b"\x1b[C")
+                read_for(0.22)
+            else:
+                raise AssertionError("Characters menu could not be reopened for Enum grouping")
+            select_visible_menu_item("Group by Character Category…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Group Characters By", b"House"), menu_start, timeout=3.0):
+                raise AssertionError("choice category was unavailable after Text grouping")
+            for _ in range(3):
+                os.write(master, b"\x1b[B")
+                read_for(0.15)
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
                 tuple(value.encode("utf-8") for value in (
@@ -2949,10 +2978,7 @@ def main():
                 menu_start,
                 timeout=3.0,
             ):
-                raise AssertionError(
-                    "custom category values and missing-value group were not rendered: "
-                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
-                )
+                raise AssertionError("Enum category grouping regressed after adding Text grouping")
             for _ in range(8):
                 os.write(master, b"\x1b[A")
                 read_for(0.18)
@@ -2964,6 +2990,38 @@ def main():
                 ("▾ Orin (1)".encode(), b"Eli Orin"), menu_start, timeout=3.0
             ):
                 raise AssertionError("the custom category group did not expand")
+            menu_start = len(output)
+            os.write(master, b"\x1f")
+            for _ in range(16):
+                current = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+                if "Characters · actions" in current:
+                    break
+                os.write(master, b"\x1b[C")
+                read_for(0.22)
+            else:
+                raise AssertionError("Characters menu could not be reopened for dossier search")
+            select_visible_menu_item("Find Characters…")
+            os.write(master, b"\rshipping\r")
+            read_for(0.6)
+            filtered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "Mara Vale" not in filtered or "Eli Orin" in filtered or "Noa Pell" in filtered:
+                raise AssertionError("custom metadata search did not isolate Mara: " + filtered)
+            menu_start = len(output)
+            os.write(master, b"\x1f")
+            for _ in range(16):
+                current = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+                if "Characters · actions" in current:
+                    break
+                os.write(master, b"\x1b[C")
+                read_for(0.22)
+            else:
+                raise AssertionError("Characters menu could not be reopened to clear search")
+            select_visible_menu_item("Clear Character Search")
+            os.write(master, b"\r")
+            read_for(0.5)
+            unfiltered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
+            if "Mara Vale" not in unfiltered or "Eli Orin" not in unfiltered or "Noa Pell" not in unfiltered:
+                raise AssertionError("clearing dossier search did not restore the full cast: " + unfiltered)
             if not request_saved_quit():
                 raise AssertionError("custom category grouping workflow did not quit cleanly")
             quit_deadline = time.monotonic() + 5.0
