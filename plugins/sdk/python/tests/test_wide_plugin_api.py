@@ -13,6 +13,7 @@ from wide_plugin_api import (
     associate_characters_with_scene,
     create_character,
     create_character_batch,
+    create_outline_batch,
     update_character,
     create_outline_item,
     insert_text,
@@ -159,6 +160,27 @@ class PluginApiTests(unittest.TestCase):
         )
         wire = json.loads(json.dumps(response(proposals=[chapter])))
         self.assertEqual(wire["proposals"][0]["type"], "create_outline_item")
+        outline_batch = create_outline_batch(
+            project_id="project-a",
+            expected_project_revision="project-r3",
+            parent_id="section-a",
+            kind="chapter",
+            items=[{"title": "Chapter One"}, {"title": "Chapter Two", "synopsis": "Arrival."}],
+        )
+        self.assertEqual([item["title"] for item in outline_batch], ["Chapter One", "Chapter Two"])
+        self.assertTrue(all(item["parent_id"] == "section-a" for item in outline_batch))
+        self.assertTrue(all(item["kind"] == "chapter" for item in outline_batch))
+        self.assertTrue(all(item["expected_project_revision"] == "project-r3" for item in outline_batch))
+        with self.assertRaises(ValueError):
+            create_outline_batch(
+                project_id="project-a", expected_project_revision="r3", parent_id="section-a",
+                kind="chapter", items=[],
+            )
+        with self.assertRaises(ValueError):
+            create_outline_batch(
+                project_id="project-a", expected_project_revision="r3", parent_id="section-a",
+                kind="chapter", items=[{"title": "Chapter", "kind": "section"}],
+            )
 
     def test_character_batch_helper_keeps_one_captured_project_revision(self):
         proposals = create_character_batch(

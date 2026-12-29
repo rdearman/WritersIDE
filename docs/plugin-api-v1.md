@@ -213,7 +213,9 @@ or mixed-kind batches are rejected. WIDE validates the approved hierarchy,
 previews every title and synopsis, then rechecks project revision and parent
 identity before using the existing structural batch service. The batch is one
 persistent structural Undo/Redo unit. This writes no plugin-visible database
-surface. Other structural mutations and Scene creation remain unsupported by
+surface. The Python SDK's `create_outline_batch(...)` helper constructs a
+homogeneous revision-bound group and rejects item fields outside title and
+synopsis. Other structural mutations and Scene creation remain unsupported by
 this proposal capability.
 
 The separately granted `character.relationship.write/current_project`

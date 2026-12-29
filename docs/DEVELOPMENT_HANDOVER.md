@@ -2,21 +2,23 @@
 
 ## B67 Python SDK mutation helpers — 29 December 2026
 
-The versioned Python SDK now exposes `update_character(...)` and
-`set_custom_metadata(...)` for the existing B67 capabilities. Each helper
-constructs a project-revision-bound proposal; neither applies changes. WIDE
-remains responsible for permission checks, target validation, preview,
-application-service mutation and conflict-checked Undo/Redo. The metadata
-helper rejects unsupported owner types and non-JSON values, while WIDE remains
-authoritative for field definition, type and applicability. These helpers give
-Python plugin authors typed conveniences matching the host API without changing
-or importing the author-owned standalone Character plugin.
+The versioned Python SDK now exposes `update_character(...)`,
+`set_custom_metadata(...)` and `create_outline_batch(...)` for existing B67
+capabilities. Each helper constructs project-revision-bound proposals; none
+applies changes. WIDE remains responsible for permission checks, target
+validation, preview, application-service mutation and conflict-checked
+Undo/Redo. The metadata helper rejects unsupported owner types and non-JSON
+values, while WIDE remains authoritative for field definition, type and
+applicability. The outline helper emits only same-parent, same-kind Section or
+Chapter groups supported by the host. These typed conveniences match the host
+API without changing or importing the author-owned standalone Character plugin.
 
 Verification: `python3 -m unittest discover -s plugins/sdk/python/tests -v`
-passes 13/13, including both proposal shapes, shared revisions, metadata clear
-and rejection of empty/non-text-key character patches, unsupported metadata
-owners and non-finite JSON. Focused host regressions for Character update target
-binding and custom metadata owner/value bounds pass 1/1 each. The existing host regression
+passes 13/13, including the three proposal shapes, shared revisions, metadata
+clear and rejection of empty/non-text-key character patches, unsupported
+metadata owners and non-finite JSON, and invalid outline batch shapes. Focused
+host regressions for Character update target binding and custom metadata
+owner/value bounds pass 1/1 each. The existing host regression
 `cargo test -p story-plugin-host
 character_update_proposal_is_bound_to_granted_project_revision_and_target`
 passes 1/1. Scoped `git diff --check` passes. No terminal PTY was needed for
