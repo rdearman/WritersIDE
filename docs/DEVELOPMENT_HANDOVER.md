@@ -20,13 +20,14 @@ B67 remains mandatory for v1.0. The external plugin API now includes the
 selected Outline movement proposal alongside scoped plotline reading, mixed
 Section/Chapter creation, Character/metadata/relationship proposals, versioned
 JSONL IPC, explicit grants, terminal restoration and conflict-checked
-Undo/Redo. Latest pushed source is `8464f89eb3912a1b22f693b62e5db81149ad5d6c`.
+Undo/Redo. Latest pushed source is `3be8c046b4974fc5fedc273b37ce3c532677db1e`.
 The `local-ai-selection-summary` example uses the shared WIDE provider broker;
 its manifest-backed host contract passes and a production PTY verifies scoped
 selection, source preview, cancellation before provider contact, terminal
 return and unchanged save/reopen. The complete Plugin Host suite passes 38/38;
 the production consent/cancel PTY passes 1/1 (7.01 s); strict Clippy for the
-Host and terminal, formatting and scoped diff checks pass. Alpha UAT 216
+Host and terminal, formatting and scoped diff checks pass. The Host also
+cross-compiles for `x86_64-pc-windows-gnu` without warnings. Alpha UAT 216
 remains the latest package and its incomplete failed critical gate is
 unchanged. This does not close B67: other justified mutation/import proposal
 needs, heterogeneous service transactions, cross-platform/sandbox
