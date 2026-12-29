@@ -1,5 +1,18 @@
 # Beta 1 development handover — 28 December 2026
 
+## B67 manifest API compatibility negotiation — 29 December 2026
+
+Plugin manifests may now declare `compatible_api_versions` in addition to
+their primary `api_version`. WIDE selects its host version when either entry
+matches and rejects unsupported manifests before process launch. Existing v1
+manifests remain valid; compatibility lists reject zero, duplicates, the
+primary version repeated, and more than eight entries. A host regression
+accepts a primary v2 manifest declaring v1 compatibility and rejects
+unsupported/invalid declarations. This establishes manifest negotiation only;
+the response/request wire protocol remains version 1 and API evolution still
+requires explicit tests and documentation. Human acceptance and full T4 are
+pending.
+
 ## B60/B67 persisted model preference — 29 December 2026
 
 The existing B67 Plugin Manager now exposes a WIDE-owned local Ollama model

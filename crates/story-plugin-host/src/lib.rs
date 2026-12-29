@@ -71,6 +71,11 @@ pub struct PluginIdentity {
     pub name: String,
     pub version: String,
     pub api_version: u32,
+    /// Additional host protocol versions this plugin can speak. The host
+    /// selects its current version when listed here; existing manifests that
+    /// declare only `api_version` remain valid.
+    #[serde(default)]
+    pub compatible_api_versions: Vec<u32>,
     /// `python3` launches `entrypoint` with the Python runtime. `executable`
     /// launches `entrypoint` directly.
     pub runtime: PluginRuntime,
@@ -720,9 +725,27 @@ pub fn validate_manifest(root: &Path, manifest: &PluginManifest) -> Result<(), P
             "plugin ID, name and version must be valid and non-empty".into(),
         ));
     }
-    if identity.api_version != HOST_API_VERSION {
+    if identity.compatible_api_versions.len() > 8
+        || identity.compatible_api_versions.contains(&0)
+        || identity
+            .compatible_api_versions
+            .iter()
+            .collect::<BTreeSet<_>>()
+            .len()
+            != identity.compatible_api_versions.len()
+        || identity
+            .compatible_api_versions
+            .contains(&identity.api_version)
+    {
+        return Err(PluginError::Manifest(
+            "compatible_api_versions must contain at most eight unique positive versions, excluding api_version".into(),
+        ));
+    }
+    if identity.api_version != HOST_API_VERSION
+        && !identity.compatible_api_versions.contains(&HOST_API_VERSION)
+    {
         return Err(PluginError::Manifest(format!(
-            "plugin requires API {}, host supports API {}",
+            "plugin targets API {} and does not declare compatibility with host API {}",
             identity.api_version, HOST_API_VERSION
         )));
     }
@@ -2077,6 +2100,45 @@ reason = "Insert author-approved generated text"
         assert!(report.errors.is_empty());
         let state_path = temp.path().join("plugins-state.toml");
         assert!(!state_path.exists());
+    }
+
+    #[test]
+    fn manifest_api_compatibility_selects_supported_host_version() {
+        let temp = tempfile::tempdir().unwrap();
+        let plugin_dir = temp.path().join("compatible");
+        fs::create_dir_all(&plugin_dir).unwrap();
+        fs::write(plugin_dir.join("main.py"), "pass\n").unwrap();
+        let compatible = manifest_text("main.py").replace(
+            "api_version = 1",
+            "api_version = 2\ncompatible_api_versions = [1, 3]",
+        );
+        fs::write(plugin_dir.join(MANIFEST_NAME), compatible).unwrap();
+        let plugin = load_manifest(&plugin_dir).unwrap();
+        assert_eq!(plugin.manifest.plugin.api_version, 2);
+        assert_eq!(plugin.manifest.plugin.compatible_api_versions, [1, 3]);
+
+        let unsupported_dir = temp.path().join("unsupported");
+        fs::create_dir_all(&unsupported_dir).unwrap();
+        fs::write(unsupported_dir.join("main.py"), "pass\n").unwrap();
+        fs::write(
+            unsupported_dir.join(MANIFEST_NAME),
+            manifest_text("main.py").replace("api_version = 1", "api_version = 2"),
+        )
+        .unwrap();
+        assert!(load_manifest(&unsupported_dir).is_err());
+
+        let duplicate_dir = temp.path().join("duplicate");
+        fs::create_dir_all(&duplicate_dir).unwrap();
+        fs::write(duplicate_dir.join("main.py"), "pass\n").unwrap();
+        fs::write(
+            duplicate_dir.join(MANIFEST_NAME),
+            manifest_text("main.py").replace(
+                "api_version = 1",
+                "api_version = 2\ncompatible_api_versions = [1, 1]",
+            ),
+        )
+        .unwrap();
+        assert!(load_manifest(&duplicate_dir).is_err());
     }
 
     #[test]

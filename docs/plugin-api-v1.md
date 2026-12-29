@@ -43,8 +43,15 @@ generic multi-capability proposal transactions remain incomplete.
 Plugins are separate processes. They receive one UTF-8 JSON request on stdin
 and return one UTF-8 JSON response on stdout. Diagnostics belong on stderr.
 The host applies request/response size limits, a deadline, cancellation and
-process cleanup. API version 1 is explicit in both messages. Plugins must not
-open, inspect or modify WIDE project databases.
+process cleanup. API version 1 is explicit in both messages. A manifest's
+`api_version` is its primary protocol version; optional
+`compatible_api_versions` lists additional versions the executable supports.
+WIDE runs the host's current supported version when either declaration
+matches, and rejects a plugin with no supported version before invocation.
+Existing manifests with only `api_version = 1` remain valid. A compatible
+version must mean the plugin truly implements that version's request,
+response, permission and proposal contract. Plugins must not open, inspect or
+modify WIDE project databases.
 
 The host may run a plugin in an OS sandbox. If required isolation cannot be
 established, invocation fails closed. An explicitly trusted unsandboxed mode
