@@ -1,5 +1,34 @@
 # Version 1.0 development handover — 29 December 2026
 
+## Alpha UAT 216 and B67 checkpoint — 29 December 2026
+
+Alpha UAT 216 is available at `test-builds/alpha-uat-216-4bbcb19`; the
+`test-builds/current-test` reference points there. Its exact source is
+`4bbcb193f4df557a5c8912886410978e03f93f51`. Use
+`./test-builds/current-test/run.sh` to launch it. Package integrity, sample
+database verification, launcher, chooser, start/restore and diagnostic smoke
+checks passed. The bundled 39-workflow critical gate failed early and is
+incomplete: the failed-backup close-choice PTY passed (1/1, 51.35 s), while
+`production_pty_can_explicitly_exit_while_backup_worker_is_stalled` failed
+before opening the project. Its child was observed in Linux `D (disk sleep)`
+state. An isolated exact-case rerun passed (1/1, 9.11 s); this is not evidence
+that the integrated failure is harmless. The remaining 37 cases were not run
+in that gate invocation. Full T4 was not run, human acceptance is pending, and
+the package remains exploratory. Do not edit the immutable package.
+
+B67 remains mandatory for v1.0. The external plugin API now includes the
+selected Outline movement proposal alongside scoped plotline reading, mixed
+Section/Chapter creation, Character/metadata/relationship proposals, versioned
+JSONL IPC, explicit grants, terminal restoration and conflict-checked
+Undo/Redo. Host tests pass 35/35; Python SDK tests 17/17; focused movement PTY
+passes 1/1 (8.59 s), and the expanded existing plugin author journey passes
+1/1 (257.27 s). Formatting and strict affected-crate Clippy pass. This does
+not close B67: heterogeneous service transactions, further demonstrated
+outline/import proposal needs, cross-platform/sandbox qualification, B60
+provisional-claim/provider success-failure paths and human acceptance remain
+open. Author-owned `plugins/character-generator/` and `ranperen/` changes were
+not staged or modified.
+
 ## Ranperen mixed scene-cast preservation — 29 December 2026
 
 The shared Ranperen mapper previously skipped every name in a participant
