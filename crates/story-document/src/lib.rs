@@ -1893,6 +1893,11 @@ pub struct CompilePresentation {
     /// This never changes canonical manuscript inclusion.
     #[serde(default, alias = "unit_inclusion_overrides")]
     pub item_inclusion_overrides: std::collections::BTreeMap<String, bool>,
+    /// Ordered, profile-only replacements applied to the publication
+    /// projection after metadata variables have been resolved. The
+    /// authoritative manuscript source is never changed.
+    #[serde(default)]
+    pub replacement_rules: Vec<PublicationReplacementRule>,
     /// Optional replacement chapter heading template using `{number}` and
     /// `{title}`. For example, `Chapter {number}` replaces binder titles.
     pub chapter_title_template: Option<String>,
@@ -1922,6 +1927,7 @@ impl Default for CompilePresentation {
             heading_overrides: std::collections::BTreeMap::new(),
             toc_overrides: std::collections::BTreeMap::new(),
             item_inclusion_overrides: std::collections::BTreeMap::new(),
+            replacement_rules: Vec::new(),
             chapter_title_template: None,
             scene_separator: None,
             suppress_body_unit_ids: std::collections::BTreeSet::new(),
@@ -1985,8 +1991,130 @@ impl CompilePresentation {
         {
             return Err("suppressed body unit identifiers cannot be empty".into());
         }
+        if self.replacement_rules.len() > 100 {
+            return Err("publication profiles support at most 100 replacement rules".into());
+        }
+        for (index, rule) in self.replacement_rules.iter().enumerate() {
+            if rule.pattern.is_empty() || rule.pattern.len() > 512 {
+                return Err(format!(
+                    "publication replacement rule {} needs a pattern of 1 to 512 bytes",
+                    index + 1
+                ));
+            }
+            if rule.replacement.len() > 4096
+                || rule.pattern.chars().any(char::is_control)
+                || rule.replacement.chars().any(char::is_control)
+            {
+                return Err(format!(
+                    "publication replacement rule {} contains an unsupported control character or oversized value",
+                    index + 1
+                ));
+            }
+            publication_replacement_regex(rule).map_err(|error| {
+                format!(
+                    "publication replacement rule {} is invalid: {error}",
+                    index + 1
+                )
+            })?;
+        }
         Ok(())
     }
+}
+
+/// A literal or regular-expression replacement scoped to one named
+/// publication profile. Rules run in vector order against the compiled
+/// publication projection only.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PublicationReplacementRule {
+    pub pattern: String,
+    pub replacement: String,
+    pub regular_expression: bool,
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+}
+
+impl Default for PublicationReplacementRule {
+    fn default() -> Self {
+        Self {
+            pattern: String::new(),
+            replacement: String::new(),
+            regular_expression: false,
+            case_sensitive: true,
+            whole_word: false,
+        }
+    }
+}
+
+fn publication_replacement_regex(
+    rule: &PublicationReplacementRule,
+) -> Result<regex::Regex, regex::Error> {
+    let pattern = if rule.regular_expression {
+        rule.pattern.clone()
+    } else {
+        regex::escape(&rule.pattern)
+    };
+    regex::RegexBuilder::new(&pattern)
+        .case_insensitive(!rule.case_sensitive)
+        .build()
+}
+
+fn apply_publication_replacement_rule(
+    source: &str,
+    rule: &PublicationReplacementRule,
+) -> Result<String, String> {
+    let compiled = publication_replacement_regex(rule)
+        .map_err(|error| format!("invalid publication replacement pattern: {error}"))?;
+    if !rule.whole_word {
+        return Ok(compiled
+            .replace_all(source, regex::NoExpand(&rule.replacement))
+            .into_owned());
+    }
+    let mut output = String::with_capacity(source.len());
+    let mut copied_until = 0;
+    for found in compiled.find_iter(source) {
+        let before_is_word = source[..found.start()]
+            .chars()
+            .next_back()
+            .is_some_and(|character| character.is_alphanumeric() || character == '_');
+        let after_is_word = source[found.end()..]
+            .chars()
+            .next()
+            .is_some_and(|character| character.is_alphanumeric() || character == '_');
+        if before_is_word || after_is_word {
+            continue;
+        }
+        output.push_str(&source[copied_until..found.start()]);
+        output.push_str(&rule.replacement);
+        copied_until = found.end();
+    }
+    output.push_str(&source[copied_until..]);
+    Ok(output)
+}
+
+fn apply_publication_replacements(
+    ir: &mut CompileIr,
+    rules: &[PublicationReplacementRule],
+) -> Result<(), String> {
+    for rule in rules {
+        for group in &mut ir.groups {
+            group.title = apply_publication_replacement_rule(&group.title, rule)?;
+        }
+        for unit in &mut ir.units {
+            unit.title = apply_publication_replacement_rule(&unit.title, rule)?;
+            for segment in &mut unit.segments {
+                let source = apply_publication_replacement_rule(&segment.document.source, rule)?;
+                if source != segment.document.source {
+                    let original_hash = segment.document.source_sha256.clone();
+                    segment.document = SemanticDocument::parse(source);
+                    // Compile IR keeps the canonical input fingerprint for
+                    // traceability even though the rendered projection varies.
+                    segment.document.source_sha256 = original_hash;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn valid_chapter_title_template(template: &str) -> bool {
@@ -3511,6 +3639,9 @@ impl PandocRenderer {
         let mut resolved_ir = ir.clone();
         let mut compile_variable_diagnostics =
             resolve_compile_variables(&mut resolved_ir, metadata);
+        resolved_ir.presentation.validate()?;
+        let replacement_rules = resolved_ir.presentation.replacement_rules.clone();
+        apply_publication_replacements(&mut resolved_ir, &replacement_rules)?;
         let ir = &resolved_ir;
         let template_path = if let Some(template) = &design.template {
             if !matches!(format, CompileFormat::Latex | CompileFormat::Pdf) {
@@ -5387,6 +5518,69 @@ output = "exports/old.md"
             format!("{:x}", Sha256::digest(source.as_bytes()))
         );
         assert!(artifact.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn publication_replacements_are_ordered_profile_only_and_support_literal_regex_options() {
+        let mut ir = CompileIr::new("Novel");
+        ir.push(CompileUnit {
+            id: "scene-1".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "The old title".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new(
+                "scene-1",
+                "Élodie met OLD town and old-town. OLD OLDLY. <$n>",
+            )],
+        });
+        ir.presentation.replacement_rules = vec![
+            PublicationReplacementRule {
+                pattern: "old".into(),
+                replacement: "new".into(),
+                regular_expression: false,
+                case_sensitive: false,
+                whole_word: true,
+            },
+            PublicationReplacementRule {
+                pattern: r"Élodie met new town".into(),
+                replacement: "Élodie met revised town".into(),
+                regular_expression: true,
+                case_sensitive: true,
+                whole_word: false,
+            },
+        ];
+        let original = ir.units[0].segments[0].document.source.clone();
+        let artifact = PandocRenderer::default()
+            .render_with_profile_and_metadata(
+                &ir,
+                CompileFormat::Markdown,
+                None,
+                &BookDesign::default().profile(),
+                &CompileMetadata::default(),
+            )
+            .unwrap();
+        let output = String::from_utf8(artifact.bytes).unwrap();
+        assert!(
+            output.contains("Élodie met revised town and new-town. new OLDLY. 1"),
+            "{output}"
+        );
+        assert_eq!(ir.units[0].segments[0].document.source, original);
+        assert_eq!(artifact.source_map[0].source.end, original.len());
+    }
+
+    #[test]
+    fn publication_replacement_rules_reject_invalid_regex_before_rendering() {
+        let presentation = CompilePresentation {
+            replacement_rules: vec![PublicationReplacementRule {
+                pattern: "[".into(),
+                replacement: "safe".into(),
+                regular_expression: true,
+                ..PublicationReplacementRule::default()
+            }],
+            ..CompilePresentation::default()
+        };
+        assert!(presentation.validate().unwrap_err().contains("invalid"));
     }
 
     #[test]

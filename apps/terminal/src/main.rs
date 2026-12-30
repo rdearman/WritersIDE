@@ -759,6 +759,20 @@ struct PendingSemanticIndexEntry {
     see_also: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PublicationReplacementInputStage {
+    Pattern,
+    Replacement,
+}
+
+#[derive(Clone, Debug)]
+struct PendingPublicationReplacement {
+    profile: String,
+    existing_index: Option<usize>,
+    stage: PublicationReplacementInputStage,
+    rule: story_document::PublicationReplacementRule,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BulkSceneAssociationField {
     PovCharacter,
@@ -831,6 +845,7 @@ struct AppState {
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
     pending_scene_split: Option<PendingSceneSplit>,
     pending_semantic_index_entry: Option<PendingSemanticIndexEntry>,
+    pending_publication_replacement: Option<PendingPublicationReplacement>,
     pending_scene_custom_field_targets: Vec<SceneId>,
     pending_owner_custom_field: Option<(story_core::CustomFieldOwner, story_core::FieldId)>,
     pending_owner_custom_field_management:
@@ -12854,6 +12869,7 @@ impl AppState {
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -40788,7 +40804,49 @@ impl AppState {
             scroll: 0,
         });
         self.message =
-            "↑/↓ select · Enter toggles and saves immediately · Esc returns to profiles".into();
+            "↑/↓ select · Enter changes a setting or opens replacement rules · Esc returns to profiles".into();
+        Ok(())
+    }
+
+    fn open_publication_replacement_manager(
+        &mut self,
+        name: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recipe = self.app.get_compile_configuration(name)?;
+        self.help_panel = Some(HelpPanel {
+            title: format!("Publication Replacement Rules · {name}"),
+            lines: publication_replacement_lines(&recipe),
+            scroll: 0,
+        });
+        self.message = "Enter adds, edits or toggles the selected rule · Remove requires confirmation · rules affect this profile's output only".into();
+        Ok(())
+    }
+
+    fn begin_publication_replacement_edit(
+        &mut self,
+        profile: &str,
+        existing_index: Option<usize>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let recipe = self.app.get_compile_configuration(profile)?;
+        let rule = existing_index
+            .and_then(|index| recipe.presentation.replacement_rules.get(index).cloned())
+            .unwrap_or_default();
+        self.pending_publication_replacement = Some(PendingPublicationReplacement {
+            profile: profile.to_owned(),
+            existing_index,
+            stage: PublicationReplacementInputStage::Pattern,
+            rule: rule.clone(),
+        });
+        self.help_panel = None;
+        self.mode = Some('E');
+        self.prompt = rule.pattern;
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
+        self.message = if existing_index.is_some() {
+            "Edit the find pattern · Enter continues to replacement text · Esc cancels".into()
+        } else {
+            "Add a find pattern · Enter continues to replacement text · Esc cancels".into()
+        };
         Ok(())
     }
 
@@ -40833,7 +40891,9 @@ impl AppState {
         if !(title == "Publication Profiles"
             || title.starts_with("Publication Profiles · Item ")
             || title.starts_with("Edit Publication Profile · ")
-            || title.starts_with("Edit Item Publication · "))
+            || title.starts_with("Edit Item Publication · ")
+            || title.starts_with("Publication Replacement Rules · ")
+            || title.starts_with("Confirm Publication Replacement Removal · "))
         {
             return Ok(false);
         }
@@ -40851,6 +40911,13 @@ impl AppState {
                     }
                 } else if title.starts_with("Edit Publication Profile · ") {
                     self.open_publication_profile_chooser(None)?;
+                } else if let Some(name) = title.strip_prefix("Publication Replacement Rules · ") {
+                    self.open_publication_profile_editor(name)?;
+                } else if let Some(rest) =
+                    title.strip_prefix("Confirm Publication Replacement Removal · ")
+                    && let Some((name, _)) = rest.rsplit_once(" · ")
+                {
+                    self.open_publication_replacement_manager(name)?;
                 } else {
                     self.help_panel = None;
                     self.message = "Publication presentation settings closed".into();
@@ -40914,6 +40981,10 @@ impl AppState {
                         5 => {
                             recipe.presentation.include_matter_titles =
                                 !recipe.presentation.include_matter_titles
+                        }
+                        6 => {
+                            self.open_publication_replacement_manager(name)?;
+                            return Ok(true);
                         }
                         _ => return Ok(true),
                     }
@@ -41002,6 +41073,84 @@ impl AppState {
                         "Publication settings for {identity} saved · manuscript source unchanged"
                     );
                 }
+                if let Some(name) = title.strip_prefix("Publication Replacement Rules · ") {
+                    let recipe = self.app.get_compile_configuration(name)?;
+                    if selected == 0 {
+                        self.begin_publication_replacement_edit(name, None)?;
+                        return Ok(true);
+                    }
+                    let offset = selected.saturating_sub(1);
+                    let rule_index = offset / 5;
+                    let field = offset % 5;
+                    let Some(mut rule) = recipe
+                        .presentation
+                        .replacement_rules
+                        .get(rule_index)
+                        .cloned()
+                    else {
+                        return Ok(true);
+                    };
+                    if field == 0 {
+                        self.begin_publication_replacement_edit(name, Some(rule_index))?;
+                        return Ok(true);
+                    }
+                    if field == 4 {
+                        self.help_panel = Some(HelpPanel {
+                            title: format!(
+                                "Confirm Publication Replacement Removal · {name} · {rule_index}"
+                            ),
+                            lines: vec![
+                                format!("Remove rule ‘{}’?", rule.pattern),
+                                "Confirm removal".into(),
+                                "Cancel".into(),
+                            ],
+                            scroll: 2,
+                        });
+                        self.message = "Removing this publication-only rule does not change manuscript text · choose Confirm removal or Cancel".into();
+                        return Ok(true);
+                    }
+                    match field {
+                        1 => rule.regular_expression = !rule.regular_expression,
+                        2 => rule.case_sensitive = !rule.case_sensitive,
+                        3 => rule.whole_word = !rule.whole_word,
+                        _ => unreachable!(),
+                    }
+                    let mut recipe = recipe;
+                    recipe.presentation.replacement_rules[rule_index] = rule;
+                    if let Err(error) = self.app.update_compile_configuration(name, &recipe) {
+                        self.open_publication_replacement_manager(name)?;
+                        self.message = format!(
+                            "Replacement setting was not saved: {error} · existing rule retained"
+                        );
+                        return Ok(true);
+                    }
+                    if let Some(panel) = self.help_panel.as_mut() {
+                        panel.lines = publication_replacement_lines(&recipe);
+                    }
+                    self.message = format!(
+                        "Publication replacement rule saved in profile {name} · manuscript unchanged"
+                    );
+                    return Ok(true);
+                }
+                if let Some(rest) = title.strip_prefix("Confirm Publication Replacement Removal · ")
+                    && let Some((name, index)) = rest.rsplit_once(" · ")
+                    && (selected == 1 || selected == 2)
+                {
+                    if selected == 1
+                        && let Ok(index) = index.parse::<usize>()
+                    {
+                        let mut recipe = self.app.get_compile_configuration(name)?;
+                        if index < recipe.presentation.replacement_rules.len() {
+                            recipe.presentation.replacement_rules.remove(index);
+                            self.app.update_compile_configuration(name, &recipe)?;
+                            self.message = format!(
+                                "Publication replacement removed from {name} · manuscript unchanged"
+                            );
+                        }
+                    }
+                    self.open_publication_replacement_manager(name)?;
+                    return Ok(true);
+                }
             }
             _ => {}
         }
@@ -41073,6 +41222,59 @@ impl AppState {
             prompt.trim().to_owned()
         };
         self.hidden_command_prefix_len = None;
+        if mode == Some('E')
+            && let Some(mut pending) = self.pending_publication_replacement.take()
+        {
+            match pending.stage {
+                PublicationReplacementInputStage::Pattern => {
+                    if cmd.trim().is_empty() {
+                        self.pending_publication_replacement = Some(pending);
+                        self.mode = Some('E');
+                        self.message =
+                            "Find pattern cannot be empty · enter a pattern or Esc cancels".into();
+                        return Ok(());
+                    }
+                    pending.rule.pattern = cmd;
+                    pending.stage = PublicationReplacementInputStage::Replacement;
+                    self.prompt = pending.rule.replacement.clone();
+                    self.prompt_cursor = grapheme_count(&self.prompt);
+                    self.prompt_selection_anchor = None;
+                    self.mode = Some('E');
+                    self.message =
+                        "Enter replacement text · Enter saves this rule · Esc cancels".into();
+                    self.pending_publication_replacement = Some(pending);
+                    return Ok(());
+                }
+                PublicationReplacementInputStage::Replacement => {
+                    pending.rule.replacement = cmd;
+                    let mut recipe = self.app.get_compile_configuration(&pending.profile)?;
+                    if let Some(index) = pending.existing_index {
+                        if index >= recipe.presentation.replacement_rules.len() {
+                            self.message =
+                                "Publication rule changed elsewhere · no update was saved".into();
+                            return Ok(());
+                        }
+                        recipe.presentation.replacement_rules[index] = pending.rule;
+                    } else {
+                        recipe.presentation.replacement_rules.push(pending.rule);
+                    }
+                    if let Err(error) = self
+                        .app
+                        .update_compile_configuration(&pending.profile, &recipe)
+                    {
+                        self.message = format!("Publication replacement was not saved: {error}");
+                        self.open_publication_replacement_manager(&pending.profile)?;
+                        return Ok(());
+                    }
+                    self.open_publication_replacement_manager(&pending.profile)?;
+                    self.message = format!(
+                        "Publication replacement saved in {} · source manuscript unchanged",
+                        pending.profile
+                    );
+                    return Ok(());
+                }
+            }
+        }
         if mode == Some('i') {
             self.set_picture_alt_text(&cmd);
             return Ok(());
@@ -65207,7 +65409,11 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let publication_presentation_dialog = panel.title == "Publication Profiles"
         || panel.title.starts_with("Publication Profiles · Item ")
         || panel.title.starts_with("Edit Publication Profile · ")
-        || panel.title.starts_with("Edit Item Publication · ");
+        || panel.title.starts_with("Edit Item Publication · ")
+        || panel.title.starts_with("Publication Replacement Rules · ")
+        || panel
+            .title
+            .starts_with("Confirm Publication Replacement Removal · ");
     let scene_planning_field_chooser = panel.title == "Edit Scene Metadata";
     let scene_plotline_chooser = panel.title == "Edit Scene Plotlines";
     let scene_character_chooser = panel.title == "Edit Scene Characters";
@@ -65469,7 +65675,41 @@ fn publication_profile_presentation_lines(recipe: &story_document::EditionRecipe
                 "Hide"
             }
         ),
+        format!(
+            "Publication replacement rules: {} · Enter to manage",
+            recipe.presentation.replacement_rules.len()
+        ),
     ]
+}
+
+fn publication_replacement_lines(recipe: &story_document::EditionRecipe) -> Vec<String> {
+    let mut lines = vec!["Add replacement rule…".into()];
+    for (index, rule) in recipe.presentation.replacement_rules.iter().enumerate() {
+        lines.push(format!(
+            "Rule {} · Edit ‘{}’ → ‘{}’",
+            index + 1,
+            rule.pattern,
+            rule.replacement
+        ));
+        lines.push(format!(
+            "  Pattern: {}",
+            if rule.regular_expression {
+                "Regular expression"
+            } else {
+                "Literal text"
+            }
+        ));
+        lines.push(format!(
+            "  Case-sensitive: {}",
+            if rule.case_sensitive { "Yes" } else { "No" }
+        ));
+        lines.push(format!(
+            "  Whole word: {}",
+            if rule.whole_word { "Yes" } else { "No" }
+        ));
+        lines.push(format!("  Remove rule {}…", index + 1));
+    }
+    lines
 }
 
 fn publication_item_presentation_lines(
@@ -82347,6 +82587,8 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     || title.starts_with("Publication Profiles · Item ")
                     || title.starts_with("Edit Publication Profile · ")
                     || title.starts_with("Edit Item Publication · ")
+                    || title.starts_with("Publication Replacement Rules · ")
+                    || title.starts_with("Confirm Publication Replacement Removal · ")
             })
             .map(str::to_owned)
         {
@@ -84059,6 +84301,35 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 SingleLineEditResult::Cut => s.message = "Index term cut".into(),
                 SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
             },
+        }
+        return Ok(false);
+    }
+    if s.pending_publication_replacement.is_some() && s.mode == Some('E') {
+        match k.code {
+            KeyCode::Esc => {
+                let profile = s
+                    .pending_publication_replacement
+                    .take()
+                    .map(|pending| pending.profile);
+                s.mode = None;
+                s.prompt.clear();
+                s.prompt_selection_anchor = None;
+                if let Some(profile) = profile {
+                    s.open_publication_replacement_manager(&profile)?;
+                    s.message =
+                        "Publication replacement edit cancelled · manuscript unchanged".into();
+                }
+            }
+            KeyCode::Enter => s.command()?,
+            _ => {
+                let _ = edit_single_line(
+                    &mut s.prompt,
+                    &mut s.prompt_cursor,
+                    &mut s.prompt_selection_anchor,
+                    k,
+                    &mut s.clipboard,
+                );
+            }
         }
         return Ok(false);
     }
@@ -96310,6 +96581,130 @@ reason = "Read the selected passage to count its words"
     }
 
     #[test]
+    fn publication_profile_replacement_dialog_adds_toggles_compiles_and_removes_rule() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("Publication Rules");
+        let mut app = WriterApp::create_project(&project, "Publication Rules").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Opening", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Élodie found the old key.")
+            .unwrap();
+        app.create_builtin_compile_configuration("review", "markdown")
+            .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_publication_profile_chooser(None).unwrap();
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                "Publication Profiles",
+            )
+            .unwrap();
+        let profile_title = "Edit Publication Profile · review";
+        for _ in 0..6 {
+            state
+                .handle_publication_presentation_dialog_key(
+                    KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+                    profile_title,
+                )
+                .unwrap();
+        }
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                profile_title,
+            )
+            .unwrap();
+        let manager_title = "Publication Replacement Rules · review";
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                manager_title,
+            )
+            .unwrap();
+        assert_eq!(state.mode, Some('E'));
+        state.prompt = "old".into();
+        state.command().unwrap();
+        state.prompt = "new".into();
+        state.command().unwrap();
+        let mut recipe = state.app.get_compile_configuration("review").unwrap();
+        assert_eq!(recipe.presentation.replacement_rules.len(), 1);
+        let original_source = state.app.load_scene_text(scene).unwrap().0;
+        for _ in 0..2 {
+            state
+                .handle_publication_presentation_dialog_key(
+                    KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+                    manager_title,
+                )
+                .unwrap();
+        }
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                manager_title,
+            )
+            .unwrap();
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+                manager_title,
+            )
+            .unwrap();
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                manager_title,
+            )
+            .unwrap();
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+                manager_title,
+            )
+            .unwrap();
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                manager_title,
+            )
+            .unwrap();
+        recipe = state.app.get_compile_configuration("review").unwrap();
+        assert!(recipe.presentation.replacement_rules[0].regular_expression);
+        assert!(!recipe.presentation.replacement_rules[0].case_sensitive);
+        assert!(recipe.presentation.replacement_rules[0].whole_word);
+        let build = state.app.compile_configuration("review", false).unwrap();
+        assert_eq!(build.status, "success", "{build:?}");
+        let output = std::fs::read_to_string(project.join(&recipe.output)).unwrap();
+        assert!(output.contains("Élodie found the new key."), "{output}");
+        assert_eq!(state.app.load_scene_text(scene).unwrap().0, original_source);
+
+        state.help_panel.as_mut().unwrap().scroll = 5;
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                manager_title,
+            )
+            .unwrap();
+        let confirm_title = "Confirm Publication Replacement Removal · review · 0";
+        state.help_panel.as_mut().unwrap().scroll = 1;
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                confirm_title,
+            )
+            .unwrap();
+        assert!(
+            state
+                .app
+                .get_compile_configuration("review")
+                .unwrap()
+                .presentation
+                .replacement_rules
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn publication_heading_and_toc_controls_are_menu_accessible_and_persisted() {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("Presentation");
@@ -104112,6 +104507,7 @@ reason = "Read the selected passage to count its words"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -118885,6 +119281,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -119068,6 +119465,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -119371,6 +119769,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -119558,6 +119957,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -119900,6 +120300,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -120087,6 +120488,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -122450,6 +122852,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -122854,6 +123257,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -128430,6 +128834,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -128627,6 +129032,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -128876,6 +129282,7 @@ reason = "Resolve the selected Character's primary plotline"
             pending_scene_custom_field: None,
             pending_scene_split: None,
             pending_semantic_index_entry: None,
+            pending_publication_replacement: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,

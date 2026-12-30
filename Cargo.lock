@@ -4975,6 +4975,7 @@ name = "story-document"
 version = "0.1.0"
 dependencies = [
  "pulldown-cmark 0.9.6",
+ "regex",
  "serde",
  "serde_json",
  "sha2",

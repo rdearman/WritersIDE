@@ -1,5 +1,25 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B53 publication-only replacement rules — 30 December 2026
+
+Named publication profiles now support ordered replacement rules. Authors can
+add/edit a find and replacement value, choose literal or regular-expression
+matching, and toggle case sensitivity and whole-word matching in the Publish
+profile editor. Rules apply in list order to the compile projection after
+publication variables resolve; they may change rendered headings and prose,
+but never write into the canonical manuscript buffer or source file. Invalid
+regex is rejected during profile validation before rendering. Legacy profile
+TOML without these rules continues to load with an empty rule list.
+
+Verification: two `story-document` tests pass for ordered profile-only
+replacement, literal/regex selection, case and whole-word behavior, malformed
+regex validation, source preservation and source-map identity. The terminal
+profile-dialog test passes; production PTY publication workflow verifies
+author entry, setting changes, compiled output and unchanged source. The full
+T4 suite was not run. Conditional passage/paragraph markers, format-specific
+conditions and visual nonprinting indicators remain outstanding under B53;
+no human acceptance is claimed.
+
 ## B50 semantic index increment — 30 December 2026
 
 The Insert menu and command palette now expose **Mark Index Entry…**. From a

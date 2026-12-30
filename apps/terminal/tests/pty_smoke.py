@@ -5550,6 +5550,43 @@ def main():
             os.write(master, b"\x1b[B\r")
             if not wait_for_screen_fragments((b"Front/back matter titles: Hide",), timeout=3.0):
                 raise AssertionError("front/back matter titles could not be hidden")
+            os.write(master, b"\x1b[B")
+            read_for(0.1)
+            os.write(master, b"\r")
+            read_for(0.1)
+            if not wait_for_screen_fragments((b"Publication Replacement Rules", b"Add replacement rule"), timeout=3.0):
+                raise AssertionError(
+                    "the profile replacement manager did not open; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Add a find pattern",), timeout=3.0):
+                raise AssertionError(
+                    "the replacement pattern field did not open; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"Part One")
+            read_for(0.1)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Enter replacement text",), timeout=3.0):
+                raise AssertionError(
+                    "the replacement text field did not open; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"Volume One")
+            read_for(0.1)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit ", b"Part One", b"Volume One"), timeout=3.0):
+                raise AssertionError(
+                    "a publication-only text replacement could not be created; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[B\x1b[B\r\x1b[B\r\x1b[B\r")
+            if not wait_for_screen_fragments((b"Regular expression", b"Case-sensitive: No", b"Whole word: Yes"), timeout=3.0):
+                raise AssertionError("regex, case sensitivity and whole-word options were not saved")
+            os.write(master, b"\x1b")
+            if not wait_for_screen_fragments((b"Edit Publication Profile",), timeout=3.0):
+                raise AssertionError("replacement rules did not return to the profile editor")
             os.write(master, b"\x1b\x1b")
             if not wait_for_screen_absence(b"Publication Profiles", timeout=3.0):
                 raise AssertionError("the profile controls did not close predictably")

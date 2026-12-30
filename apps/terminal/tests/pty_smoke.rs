@@ -6340,15 +6340,25 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
     assert_eq!(
         recipe
             .presentation
-            .unit_inclusion_overrides
+            .item_inclusion_overrides
             .get(&format!("unit:{second_scene}")),
         Some(&false)
     );
+    assert_eq!(recipe.presentation.replacement_rules.len(), 1);
+    assert_eq!(recipe.presentation.replacement_rules[0].pattern, "Part One");
+    assert_eq!(
+        recipe.presentation.replacement_rules[0].replacement,
+        "Volume One"
+    );
+    assert!(recipe.presentation.replacement_rules[0].regular_expression);
+    assert!(!recipe.presentation.replacement_rules[0].case_sensitive);
+    assert!(recipe.presentation.replacement_rules[0].whole_word);
     let build = reopened.compile_configuration("review", false).unwrap();
     assert_eq!(build.status, "success");
     let compiled = std::fs::read_to_string(project.join(&recipe.output)).unwrap();
     assert!(compiled.contains("# Contents"), "{compiled}");
-    assert!(compiled.contains("[Part One](#"), "{compiled}");
+    assert!(compiled.contains("[Volume One](#"), "{compiled}");
+    assert!(!compiled.contains("[Part One](#"), "{compiled}");
     assert!(!compiled.contains("[Part Two](#"), "{compiled}");
     let headings = compiled
         .lines()
