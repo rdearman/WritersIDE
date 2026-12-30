@@ -13418,14 +13418,15 @@ and flat-menu registry are now updated, and the production menu journey passes.
 ## B53 profile-specific publication inclusion — 30 December 2026
 
 The existing Outline → Publication Settings for Selected Item dialogue now
-offers a third, independent setting for Scenes and front/back-matter
-documents: inherit manuscript inclusion, include in this named publication
-profile, or exclude from this profile. The option is stored with the profile,
-does not mutate canonical manuscript inclusion, and the selected item's
+offers a third, independent setting for structural items, Scenes and
+front/back-matter documents: inherit manuscript inclusion, include in this
+named publication profile, or exclude from this profile. Structural choices
+inherit through descendants and a child can override the parent. The option is
+stored with the profile, does not mutate canonical manuscript inclusion, and
 heading/TOC settings remain independent. For an explicit manuscript assembly,
 profile rules can omit an assembled unit; they do not add units outside the
-assembly. Section/Chapter subtree rules and conditional passages are not yet
-implemented.
+assembly. Conditional passages/paragraphs and output-format predicates are not
+yet implemented.
 
 Focused checks pass: `cargo test --locked -p story-app
 publication_profile_inclusion_overrides_are_independent_of_manuscript_state`

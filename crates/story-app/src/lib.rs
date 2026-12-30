@@ -5209,20 +5209,42 @@ impl WriterApp {
         } else {
             story_pipeline::compile_ir(&self.processing_input_mode_with_publication_overrides(
                 recipe.expand_transclusions,
-                &recipe.presentation.unit_inclusion_overrides,
+                &recipe.presentation.item_inclusion_overrides,
             )?)
         };
         if recipe.assembly_id.is_some() {
             // Assembly membership remains the source of inclusion. A profile
             // may conditionally omit an assembled document, but cannot add a
             // document that is outside the selected assembly.
+            let parents = ir
+                .groups
+                .iter()
+                .map(|group| (group.id.as_str(), group.parent_id.as_deref()))
+                .collect::<std::collections::BTreeMap<_, _>>();
             ir.units.retain(|unit| {
-                recipe
+                if let Some(included) = recipe
                     .presentation
-                    .unit_inclusion_overrides
+                    .item_inclusion_overrides
                     .get(&format!("unit:{}", unit.id))
-                    .copied()
-                    .unwrap_or(true)
+                {
+                    return *included;
+                }
+                let mut parent = unit.parent_id.as_deref();
+                let mut visited = std::collections::BTreeSet::new();
+                while let Some(id) = parent {
+                    if !visited.insert(id) {
+                        break;
+                    }
+                    if let Some(included) = recipe
+                        .presentation
+                        .item_inclusion_overrides
+                        .get(&format!("group:{id}"))
+                    {
+                        return *included;
+                    }
+                    parent = parents.get(id).copied().flatten();
+                }
+                true
             });
         }
         ir.presentation = recipe.presentation.clone();
@@ -6788,7 +6810,7 @@ impl WriterApp {
     fn processing_input_mode_with_publication_overrides(
         &self,
         expand_transclusions: bool,
-        unit_inclusion_overrides: &std::collections::BTreeMap<String, bool>,
+        item_inclusion_overrides: &std::collections::BTreeMap<String, bool>,
     ) -> Result<story_pipeline::PipelineInput> {
         let project = self.get_project()?;
         let chronology_enabled = self.chronology_preferences()?.enabled;
@@ -6809,7 +6831,36 @@ impl WriterApp {
                 },
                 title: node.title,
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let group_parents = groups
+            .iter()
+            .map(|group| {
+                (
+                    group.id.as_str(),
+                    group
+                        .parent_id
+                        .as_deref()
+                        .or(group.parent_scene_id.as_deref()),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let resolve_inclusion = |unit_id: &str, parent_id: Option<&str>, canonical: bool| {
+            if let Some(included) = item_inclusion_overrides.get(&format!("unit:{unit_id}")) {
+                return *included;
+            }
+            let mut parent = parent_id;
+            let mut visited = std::collections::BTreeSet::new();
+            while let Some(id) = parent {
+                if !visited.insert(id) {
+                    break;
+                }
+                if let Some(included) = item_inclusion_overrides.get(&format!("group:{id}")) {
+                    return *included;
+                }
+                parent = group_parents.get(id).copied().flatten();
+            }
+            canonical
+        };
         let mut scenes = Vec::new();
         let mut content_units = Vec::new();
         for unit in self.store.list_content_units(false)? {
@@ -6828,20 +6879,21 @@ impl WriterApp {
                 title: unit.title,
                 language_code,
                 text,
-                included: unit_inclusion_overrides
-                    .get(&format!("unit:{}", unit.id))
-                    .copied()
-                    .unwrap_or(unit.included),
+                included: resolve_inclusion(
+                    &unit.id.to_string(),
+                    unit.parent_id.map(|id| id.to_string()).as_deref(),
+                    unit.included,
+                ),
             });
         }
         let mut snapshots = 0usize;
         for row in self.store.list_scenes(false)? {
             let included = self.store.scene_is_included(row.scene.id)?;
-            if !unit_inclusion_overrides
-                .get(&format!("unit:{}", row.scene.id))
-                .copied()
-                .unwrap_or(included)
-            {
+            if !resolve_inclusion(
+                &row.scene.id.to_string(),
+                row.chapter_id.map(|id| id.to_string()).as_deref(),
+                included,
+            ) {
                 continue;
             }
             let (text, _) = self.store.load_text(row.scene.id)?;
@@ -15231,11 +15283,11 @@ unexpected_prose = "must not be silently discarded"
         app.set_scene_included(included_by_profile, false).unwrap();
         let mut presentation = story_document::CompilePresentation::default();
         presentation
-            .unit_inclusion_overrides
-            .insert(format!("unit:{included_by_profile}"), true);
+            .item_inclusion_overrides
+            .insert(format!("group:{chapter}"), false);
         presentation
-            .unit_inclusion_overrides
-            .insert(format!("unit:{excluded_by_profile}"), false);
+            .item_inclusion_overrides
+            .insert(format!("unit:{included_by_profile}"), true);
         let recipe = story_document::EditionRecipe {
             version: 1,
             name: "Alternate edition".into(),

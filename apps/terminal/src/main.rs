@@ -40803,7 +40803,7 @@ impl AppState {
             lines: publication_item_presentation_lines(&recipe, identity),
             scroll: 0,
         });
-        self.message = "↑/↓ choose · Enter cycles heading, TOC or profile inclusion · saved immediately · Esc returns".into();
+        self.message = "↑/↓ choose · Enter cycles heading, TOC or profile inclusion · structural choices inherit to descendants · saved immediately · Esc returns".into();
         Ok(())
     }
 
@@ -40968,26 +40968,26 @@ impl AppState {
                         }
                         match recipe
                             .presentation
-                            .unit_inclusion_overrides
+                            .item_inclusion_overrides
                             .get(identity)
                             .copied()
                         {
                             None => {
                                 recipe
                                     .presentation
-                                    .unit_inclusion_overrides
+                                    .item_inclusion_overrides
                                     .insert(identity.into(), false);
                             }
                             Some(false) => {
                                 recipe
                                     .presentation
-                                    .unit_inclusion_overrides
+                                    .item_inclusion_overrides
                                     .insert(identity.into(), true);
                             }
                             Some(true) => {
                                 recipe
                                     .presentation
-                                    .unit_inclusion_overrides
+                                    .item_inclusion_overrides
                                     .remove(identity);
                             }
                         }
@@ -65493,15 +65493,15 @@ fn publication_item_presentation_lines(
         .get(identity)
         .copied()
         .unwrap_or(true);
-    let inclusion = if identity.starts_with("unit:") {
+    let inclusion = if identity.starts_with("unit:") || identity.starts_with("group:") {
         recipe
             .presentation
-            .unit_inclusion_overrides
+            .item_inclusion_overrides
             .get(identity)
             .map(|included| if *included { "Include" } else { "Exclude" })
-            .unwrap_or("Inherit manuscript setting")
+            .unwrap_or("Inherit parent/profile setting")
     } else {
-        "Choose a Scene or matter document to override"
+        "Choose a manuscript item to override"
     };
     vec![
         format!("Heading visibility: {heading}"),
