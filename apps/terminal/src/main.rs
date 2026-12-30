@@ -64811,6 +64811,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
     let scene_character_chooser = panel.title == "Edit Scene Characters";
     let outliner_column_chooser = panel.title == "Outliner Columns";
     let scene_sort_chooser = panel.title == "Sort Scene Rows";
+    let character_group_chooser = panel.title == "Group Characters By";
     let plugin_manager = panel.title == "Plugin Manager";
     let plugin_permission_review = panel.title.starts_with("Review Plugin Permissions · ");
     let plugin_parameters = panel.title.starts_with("Plugin Parameters · ");
@@ -64940,6 +64941,7 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
             })
             .collect::<Text>()
     } else if scrivener_layout_chooser
+        || character_group_chooser
         || scene_planning_field_chooser
         || scene_plotline_chooser
         || scene_character_chooser
@@ -64987,6 +64989,8 @@ fn draw_help_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
                     " Outliner Columns · ↑/↓ select · Space toggles · ←/→ reorder · [/] width · Backspace auto · Esc close ".into()
                 } else if scene_sort_chooser {
                     " Sort Scene Rows · ↑/↓ select · Enter apply · Esc cancel ".into()
+                } else if character_group_chooser {
+                    " Group Characters By · ↑/↓ select · Enter apply · Esc cancel ".into()
                 } else if plugin_manager {
                     " Plugin Manager · ↑/↓ · Enter enable/review · U remove · V revoke · Esc close ".into()
                 } else if plugin_permission_review {

@@ -304,7 +304,15 @@ try:
     wait("Supporting (2)", "Find the lost atlas")
     choose_character_menu("Group by Character Category")
     wait("Group Characters By", "Gender")
-    send(b"\r")  # Use the standard Gender field as an author category.
+    # Category choices are alphabetical and must visibly select Gender instead
+    # of relying on whichever custom field happens to be first in storage.
+    for _ in range(20):
+        if any("› Gender" in row for row in screen()):
+            break
+        send(b"\x1b[B")
+    else:
+        raise AssertionError(f"Gender was not reachable in the grouping chooser: {screen()!r}")
+    send(b"\r")
     wait("Female (1)", "Unassigned (1)", "Find the lost atlas")
     choose_character_menu("Group by Role")
     wait("Supporting (2)", "Find the lost atlas")
