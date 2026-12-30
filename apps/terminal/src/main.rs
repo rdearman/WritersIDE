@@ -52707,6 +52707,11 @@ impl AppState {
             .graphemes(true)
             .skip(end_col)
             .collect();
+        // Selection deletion is a single authoring operation even when the
+        // selection spans several lines. Record the buffer snapshot before
+        // mutating it so Ctrl+Z restores the exact selection, and keep every
+        // pane showing this shared buffer mapped to the new text.
+        self.push_undo_for_buffer(&buffer_id);
         let new_text = if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
             let lines = buffer.lines_mut();
             lines[start_row] = format!("{prefix}{suffix}");
@@ -52722,6 +52727,7 @@ impl AppState {
         self.cursor = (start_row, start_col);
         self.editor_selection = None;
         self.update_narrowed_passage_with_text(&original, &new_text);
+        self.remap_pane_views_after_shared_text_change(&buffer_id, &original, &new_text);
         true
     }
     fn move_cursor(&mut self, row: usize, col: usize, selecting: bool) {
@@ -112620,6 +112626,53 @@ reason = "Read the selected passage to count its words"
         let focused = state.editor.get_buffer(&scene_buffer).unwrap();
         assert!(focused.dirty);
         assert_eq!(focused.undo_stack.len(), 1);
+    }
+
+    #[test]
+    fn deleting_multiline_selection_is_one_undoable_editor_operation() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        let original = "Opening line\nselected passage\nclosing line";
+        app.save_scene_text(scene, Some(&hash), original).unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor_selection = Some((0, 8));
+        state.cursor = (2, 0);
+
+        assert!(state.delete_selection());
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "Opening closing line"
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .undo_stack
+                .len(),
+            1
+        );
+
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
     }
 
     #[test]

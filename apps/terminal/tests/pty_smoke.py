@@ -455,6 +455,7 @@ def main():
     find_replace_wildcard = modes == ["find-replace-wildcard"]
     find_replace_zero_width_regex = modes == ["find-replace-zero-width-regex"]
     delete_sentence = modes == ["delete-sentence"]
+    delete_selection_undo = modes == ["delete-selection-undo"]
     same_chapter_move = modes == ["same-chapter-move"]
     structural_move = modes == ["structural-move"]
     collapsed_outline_scene_move = modes == ["collapsed-outline-scene-move"]
@@ -17823,6 +17824,45 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after sentence deletion")
             print("PTY Delete Sentence passed: one line removed from a four-line unpunctuated passage.")
+            return
+
+        if delete_selection_undo:
+            if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=1.0):
+                os.write(master, b"\x1b")
+            if wait_for_workspace_title("Outline", timeout=3.0):
+                if not move_outline_selection_until(lambda row: "Selection" in row, "down"):
+                    raise AssertionError("the selection-test scene was not selectable")
+                os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=3.0):
+                raise AssertionError("the selection-test scene did not open in the editor")
+            os.write(master, b"\x1b[1;2B\x1b[1;2B")  # select from document start through line two
+            read_for(0.2)
+            os.write(master, b"\x7f")  # Delete the visible multiline selection
+            if not wait_for_screen_absence(b"Middle passage", timeout=3.0):
+                raise AssertionError(
+                    "multiline selection deletion did not remove the selected passage; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not wait_for_screen_fragments((b"Closing text",), timeout=3.0):
+                raise AssertionError("the unselected closing text disappeared during selection deletion")
+            os.write(master, b"\x1a")  # Ctrl+Z
+            if not wait_for_screen_fragments(
+                (b"Opening selected", b"Middle passage", b"Closing text"), timeout=3.0
+            ):
+                raise AssertionError("Ctrl+Z did not restore the complete multiline selection")
+            os.write(master, b"\x13")  # Save the restored original manuscript
+            if not wait_for_screen_fragments((b"Saved at",), timeout=3.0):
+                raise AssertionError("the restored selection could not be saved")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("selection Undo workflow did not exit cleanly")
+            print("PTY multiline selection deletion passed: visible deletion, Ctrl+Z restoration, Save, and reopen.")
             return
 
         if format_menu:
