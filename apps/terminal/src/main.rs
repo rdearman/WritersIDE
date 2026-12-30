@@ -1454,6 +1454,15 @@ enum FileBrowserPurpose {
 }
 
 #[derive(Clone, Debug)]
+struct PictureReplacementTarget {
+    buffer_id: String,
+    range: std::ops::Range<usize>,
+    original: String,
+    alt_text: String,
+    title: Option<String>,
+}
+
+#[derive(Clone, Debug)]
 struct FileBrowserState {
     save_buffer_id: Option<String>,
     close_buffer_after_save: Option<bool>,
@@ -1461,6 +1470,7 @@ struct FileBrowserState {
     /// the eventual reference open to whichever pane happens to be focused
     /// when the browser closes.
     target_pane_id: Option<u64>,
+    picture_replacement: Option<PictureReplacementTarget>,
     restore_archive: Option<PathBuf>,
     purpose: FileBrowserPurpose,
     current_dir: PathBuf,
@@ -3894,6 +3904,7 @@ enum CommandAction {
     InsertTable,
     InsertFile,
     InsertPicture,
+    ReplacePicture,
     EditPictureAltText,
     OpenSpecialCharacterPicker,
     UndoEdit,
@@ -5765,6 +5776,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::InsertPicture,
         },
         CommandSpec {
+            id: "edit.replace-picture",
+            label: "Replace Picture…",
+            description: "Replace the image at the manuscript cursor while keeping its description and title",
+            category: "Insert",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["replace picture", "replace image"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Editor Insertion",
+            menu_priority: 14,
+            advanced: false,
+            action: CommandAction::ReplacePicture,
+        },
+        CommandSpec {
             id: "edit.picture-alt-text",
             label: "Edit Picture Alternative Text…",
             description: "Change the alternative text of the image at the manuscript cursor",
@@ -5775,7 +5801,7 @@ fn command_registry() -> Vec<CommandSpec> {
             palette_prefix: None,
             takes_arguments: false,
             task_group: "Editor Insertion",
-            menu_priority: 14,
+            menu_priority: 15,
             advanced: false,
             action: CommandAction::EditPictureAltText,
         },
@@ -16953,6 +16979,7 @@ impl AppState {
             .flatten(),
             target_pane_id: (purpose == FileBrowserPurpose::OpenTextFile)
                 .then_some(self.pane_states.focused_id()),
+            picture_replacement: None,
             restore_archive: None,
             purpose,
             current_dir,
@@ -17910,11 +17937,17 @@ impl AppState {
                                 self.retain_file_browser(browser);
                                 return Ok(());
                             }
-                            browser.name = Path::new(&name)
-                                .file_stem()
-                                .and_then(|value| value.to_str())
-                                .unwrap_or("Illustration")
-                                .to_owned();
+                            browser.name = browser
+                                .picture_replacement
+                                .as_ref()
+                                .map(|target| target.alt_text.clone())
+                                .unwrap_or_else(|| {
+                                    Path::new(&name)
+                                        .file_stem()
+                                        .and_then(|value| value.to_str())
+                                        .unwrap_or("Illustration")
+                                        .to_owned()
+                                });
                             self.message = "Edit Alternative text · Enter inserts the image at the manuscript cursor".into();
                         } else {
                             browser.name = name;
@@ -18070,15 +18103,21 @@ impl AppState {
                             self.retain_file_browser(browser);
                             return Ok(());
                         };
+                        let selected_name = source
+                            .file_stem()
+                            .and_then(|stem| stem.to_str())
+                            .unwrap_or("Illustration");
                         let alt_text = if browser.name.trim().is_empty() {
-                            source
-                                .file_stem()
-                                .and_then(|stem| stem.to_str())
-                                .unwrap_or("Illustration")
+                            selected_name
                         } else {
                             browser.name.trim()
                         };
-                        if self.import_and_insert_picture(&source, alt_text) {
+                        let imported = if let Some(target) = browser.picture_replacement.as_ref() {
+                            self.import_and_replace_picture(&source, alt_text, target)
+                        } else {
+                            self.import_and_insert_picture(&source, alt_text, None)
+                        };
+                        if imported {
                             close = true;
                         } else {
                             self.retain_file_browser(browser);
@@ -39688,6 +39727,7 @@ impl AppState {
             CommandAction::InsertPicture => {
                 self.start_file_browser(FileBrowserPurpose::InsertPicture)?
             }
+            CommandAction::ReplacePicture => self.start_picture_replacement()?,
             CommandAction::EditPictureAltText => self.start_picture_alt_text_edit(),
             CommandAction::OpenSpecialCharacterPicker => self.open_special_character_picker(),
             CommandAction::UndoEdit => {
@@ -40907,6 +40947,10 @@ impl AppState {
             }
             CommandAction::EditPictureAltText => {
                 self.start_picture_alt_text_edit();
+                return Ok(());
+            }
+            CommandAction::ReplacePicture => {
+                self.start_picture_replacement()?;
                 return Ok(());
             }
             _ => {}
@@ -49644,6 +49688,116 @@ impl AppState {
         );
     }
 
+    fn picture_replacement_target(&self) -> Option<PictureReplacementTarget> {
+        let buffer_id = self.focused_registered_buffer_identity()?.to_owned();
+        let buffer = self.editor.get_buffer(&buffer_id)?;
+        let source = buffer.lines().join("\n");
+        let source_offset = if self.renders_manuscript_markdown() {
+            let projection =
+                story_document::SemanticDocument::parse(source.clone()).editable_projection();
+            self.rendered_source_offset_for_cursor(&projection, self.cursor)?
+        } else {
+            editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1)
+        };
+        let document = story_document::SemanticDocument::parse(source.clone());
+        let image = document.nodes.iter().find(|node| {
+            matches!(node.kind, story_document::SemanticKind::Image { .. })
+                && node.source.start <= source_offset
+                && source_offset <= node.source.end
+        })?;
+        let alt_range = markdown_image_alt_range(&source, image)?;
+        let title = match &image.kind {
+            story_document::SemanticKind::Image { title, .. } if !title.is_empty() => {
+                Some(title.clone())
+            }
+            _ => None,
+        };
+        Some(PictureReplacementTarget {
+            buffer_id,
+            range: image.source.start..image.source.end,
+            original: source[image.source.start..image.source.end].to_owned(),
+            alt_text: source[alt_range]
+                .replace("\\[", "[")
+                .replace("\\]", "]")
+                .replace("\\\\", "\\"),
+            title,
+        })
+    }
+
+    fn start_picture_replacement(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.workspace != Workspace::Editor {
+            self.message =
+                "Focus a manuscript editor and place the cursor on a picture first".into();
+            return Ok(());
+        }
+        let Some(target) = self.picture_replacement_target() else {
+            self.message = "Place the manuscript cursor on an inserted picture first".into();
+            return Ok(());
+        };
+        self.start_file_browser(FileBrowserPurpose::InsertPicture)?;
+        if let Some(browser) = self.file_browser.as_mut() {
+            browser.picture_replacement = Some(target.clone());
+            browser.name = target.alt_text;
+            browser.name_cursor = grapheme_count(&browser.name);
+            browser.name_selection_anchor = None;
+        }
+        self.message = "Replace picture · choose PNG/JPEG · alternative text and title are preserved; edit the description if needed · Esc cancels".into();
+        Ok(())
+    }
+
+    fn import_and_replace_picture(
+        &mut self,
+        source: &Path,
+        alt_text: &str,
+        target: &PictureReplacementTarget,
+    ) -> bool {
+        if self.focused_registered_buffer_identity() != Some(target.buffer_id.as_str()) {
+            self.message =
+                "The picture's manuscript buffer is no longer focused; replacement was cancelled"
+                    .into();
+            return false;
+        }
+        let Some(buffer) = self.editor.get_buffer(&target.buffer_id) else {
+            self.message = "The picture's manuscript buffer is no longer available".into();
+            return false;
+        };
+        let current = buffer.lines().join("\n");
+        if current.get(target.range.clone()) != Some(target.original.as_str()) {
+            self.message =
+                "The picture changed while the file chooser was open; nothing was replaced".into();
+            return false;
+        }
+
+        let prior_cursor = self.cursor;
+        let prior_selection = self.editor_selection;
+        let anchor = editor_position_from_byte(&current, target.range.start);
+        let cursor = editor_position_from_byte(&current, target.range.end);
+        let (Some(anchor), Some(cursor)) = (anchor, cursor) else {
+            self.message =
+                "The picture source range is no longer valid; nothing was replaced".into();
+            return false;
+        };
+        self.cursor = cursor;
+        self.editor_selection = Some(anchor);
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.cursor = cursor;
+            pane.editor_selection = Some(anchor);
+        }
+        let imported = self.import_and_insert_picture(source, alt_text, target.title.as_deref());
+        if imported {
+            self.message =
+                "Picture replaced · alternative text and title preserved · Undo available".into();
+            return true;
+        }
+        self.cursor = prior_cursor;
+        self.editor_selection = prior_selection;
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.cursor = prior_cursor;
+            pane.editor_selection = prior_selection;
+        }
+        false
+    }
+
     fn insert_table_with_dimensions(
         &mut self,
         rows: usize,
@@ -51946,7 +52100,12 @@ impl AppState {
         }
         self.insert_text_direct_undoably(text, success)
     }
-    fn import_and_insert_picture(&mut self, source: &Path, alt_text: &str) -> bool {
+    fn import_and_insert_picture(
+        &mut self,
+        source: &Path,
+        alt_text: &str,
+        title: Option<&str>,
+    ) -> bool {
         let fail = |state: &mut AppState, message: String| {
             state.message = message;
             false
@@ -52053,7 +52212,12 @@ impl AppState {
             .replace('\\', "\\\\")
             .replace('[', "\\[")
             .replace(']', "\\]");
-        let markdown = format!("![{escaped_alt}]({relative})");
+        let markdown = if let Some(title) = title.filter(|title| !title.is_empty()) {
+            let escaped_title = title.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("![{escaped_alt}]({relative} \"{escaped_title}\")")
+        } else {
+            format!("![{escaped_alt}]({relative})")
+        };
         if self.insert_text_undoably(&markdown, "Picture inserted · Undo available") {
             true
         } else {
@@ -115650,6 +115814,59 @@ reason = "Resolve the selected Character's primary plotline"
                 .lines()
                 .join("\n"),
             original
+        );
+    }
+
+    #[test]
+    fn replacing_picture_preserves_its_alt_text_title_and_undoes_as_one_edit() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        let original = r#"Before ![Old map](attachments/old.png "Regional survey") after"#;
+        app.save_scene_text(scene, Some(&hash), original).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor =
+            editor_position_from_byte(original, original.find("Old map").unwrap()).unwrap();
+        let target = state.picture_replacement_target().unwrap();
+        assert_eq!(target.alt_text, "Old map");
+        assert_eq!(target.title.as_deref(), Some("Regional survey"));
+
+        let image = directory.path().join("replacement.png");
+        fs::write(&image, b"\x89PNG\r\n\x1a\nreplacement image fixture").unwrap();
+        assert!(state.import_and_replace_picture(&image, &target.alt_text, &target));
+        let replaced = state
+            .editor
+            .get_buffer(&format!("scene:{scene}"))
+            .unwrap()
+            .lines()
+            .join("\n");
+        assert!(replaced.starts_with("Before ![Old map](attachments/illustration-"));
+        assert!(replaced.contains("\"Regional survey\") after"));
+        assert!(!replaced.contains("attachments/old.png"));
+
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
+        state.redo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines()
+                .join("\n"),
+            replaced
         );
     }
 

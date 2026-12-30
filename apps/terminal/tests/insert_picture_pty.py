@@ -147,6 +147,18 @@ try:
     wait("[Image: A red sail against the dawn]")
     send(b"\x19")  # Redo.
     wait("[Image: A red sail under storm clouds]")
+    send(b"\x10")  # Search All Commands.
+    wait("Command Palette")
+    send(b"Replace Picture")
+    send(b"\r")
+    wait("Replace picture")
+    send(b"\t")  # Folder contents; retained at the prior picture directory.
+    wait_region_border("Folder contents", "╔")
+    send(b"\r")  # Select the same image as a replacement.
+    wait("Alternative text")
+    send(b"\r")  # Keep the existing alternative text and title.
+    wait("Picture replaced")
+    wait("[Image: A red sail under storm clouds]")
     # Select the rendered image placeholder through ordinary keyboard
     # navigation, remove the semantic object, then verify Undo restores it.
     send(b"\x1b[1;5H")  # Ctrl+Home
