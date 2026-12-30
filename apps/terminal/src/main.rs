@@ -68681,13 +68681,17 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
                 } else {
                     format!(" · {}", shortcut.join(", "))
                 };
-                ListItem::new(format!("{}{}", command.label, shortcut)).style(
-                    if disabled.is_some() {
-                        Style::default().fg(Color::DarkGray)
-                    } else {
-                        Style::default()
-                    },
-                )
+                ListItem::new(format!(
+                    "{} · {}{}",
+                    command.label,
+                    menu_category(command),
+                    shortcut
+                ))
+                .style(if disabled.is_some() {
+                    Style::default().fg(Color::DarkGray)
+                } else {
+                    Style::default()
+                })
             })
             .chain(
                 plugin_candidates
@@ -95910,6 +95914,14 @@ reason = "Read the selected passage to count its words"
             .collect::<String>();
         assert!(screen.contains("Command Palette"));
         assert!(screen.contains("Timeline"));
+        assert!(
+            screen.contains("Navigate"),
+            "palette result should show its menu location: {screen:?}"
+        );
+        assert!(
+            screen.contains("F8"),
+            "palette result should show its effective shortcut: {screen:?}"
+        );
         assert!(!screen.contains("view.timeline"), "{screen:?}");
         handle(&mut state, KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
         assert_eq!(state.command_palette.as_ref().unwrap().query, "Timeline");
