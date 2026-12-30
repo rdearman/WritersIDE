@@ -6901,6 +6901,162 @@ fn formatting_only_clipboard_is_available_in_the_format_menu_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn footnote_is_inserted_through_the_real_insert_menu_and_persists() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Footnote PTY");
+    let mut app = WriterApp::create_project(&project, "Footnote PTY").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "A factual sentence.")
+        .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("footnote-insert")
+        .output()
+        .expect("exercise Insert > Footnote in the production terminal application");
+    assert!(
+        result.status.success(),
+        "footnote insertion PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "A factual sentence.[^wide-note-1]\n\n[^wide-note-1]: The provenance for this statement."
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn table_is_inserted_and_edited_through_the_real_insert_menu() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Table PTY");
+    let mut app = WriterApp::create_project(&project, "Table PTY").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "A factual sentence.")
+        .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("table-insert")
+        .output()
+        .expect("exercise Insert > Insert Table in the production terminal application");
+    assert!(
+        result.status.success(),
+        "table insertion PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let persisted = reopened.load_scene_text(scene).unwrap().0;
+    assert_eq!(
+        persisted,
+        "A factual sentence.\n\n| Character | Heading 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |"
+    );
+    let semantic = story_document::SemanticDocument::parse(persisted);
+    assert!(
+        semantic
+            .nodes
+            .iter()
+            .any(|node| matches!(node.kind, story_document::SemanticKind::Table))
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn outline_grouping_is_available_in_the_menu_and_one_undo_restores_the_siblings() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Outline Group PTY");
+    let mut app = WriterApp::create_project(&project, "Outline Group PTY").unwrap();
+    let first = app
+        .create_structural_node(None, story_core::NodeKind::Section, "First section", 0)
+        .unwrap();
+    let second = app
+        .create_structural_node(None, story_core::NodeKind::Section, "Second section", 1)
+        .unwrap();
+    drop(app);
+    std::fs::create_dir_all(project.join(".writers-ide")).unwrap();
+    std::fs::write(
+        project.join(".writers-ide/editor-preferences.toml"),
+        "[editor]\nbackup_on_exit = false\n",
+    )
+    .unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("outline-grouping")
+        .output()
+        .expect("exercise Group and Ungroup through the production terminal UI");
+    assert!(
+        result.status.success(),
+        "Outline grouping PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let active = reopened.list_structural_nodes().unwrap();
+    assert!(
+        active
+            .iter()
+            .any(|node| node.id == first && node.parent_id.is_none())
+    );
+    assert!(
+        active
+            .iter()
+            .any(|node| node.id == second && node.parent_id.is_none())
+    );
+    assert!(!active.iter().any(|node| node.title == "Opening material"));
+    reopened.validate_project().unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn rendered_empty_lines_and_caret_survive_production_edit_and_reopen() {
     let _guard = lock_pty_test();
     use std::process::Command;

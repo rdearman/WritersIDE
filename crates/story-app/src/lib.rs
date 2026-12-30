@@ -2887,6 +2887,25 @@ impl WriterApp {
             .store
             .move_outline_selection_one_position(selection, move_down)?)
     }
+    pub fn group_outline_items(
+        &mut self,
+        title: &str,
+        selection: &[story_storage::OutlineItemIdentity],
+    ) -> Result<(uuid::Uuid, NodeId)> {
+        Ok(self.store.group_outline_items(title, selection)?)
+    }
+    pub fn ungroup_outline_group(&mut self, group: NodeId) -> Result<uuid::Uuid> {
+        Ok(self.store.ungroup_outline_group(group)?)
+    }
+    pub fn latest_outline_group(&self, undone: bool) -> Result<Option<(uuid::Uuid, NodeId)>> {
+        Ok(self.store.latest_outline_group(undone)?)
+    }
+    pub fn undo_outline_group(&mut self, operation: uuid::Uuid) -> Result<NodeId> {
+        Ok(self.store.undo_outline_group(operation)?)
+    }
+    pub fn redo_outline_group(&mut self, operation: uuid::Uuid) -> Result<NodeId> {
+        Ok(self.store.redo_outline_group(operation)?)
+    }
     pub fn duplicate_structural_node(&mut self, node: NodeId) -> Result<NodeId> {
         Ok(self.store.duplicate_structural_node(node)?)
     }

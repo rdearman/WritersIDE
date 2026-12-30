@@ -438,6 +438,7 @@ def main():
     format_clipboard = modes == ["format-clipboard"]
     footnote_insert = modes == ["footnote-insert"]
     table_insert = modes == ["table-insert"]
+    outline_grouping = modes == ["outline-grouping"]
     date_time_insertion = modes == ["date-time-insertion"]
     date_time_unavailable = modes == ["date-time-unavailable"]
     find_replace_focus = modes == ["find-replace-focus"]
@@ -17958,6 +17959,92 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after table insertion")
             print("PTY table workflow passed: Insert menu creates a table, selects its first header, and saves the edit.")
+            return
+
+        if outline_grouping:
+            set_size(master, 50, 160)
+            screen_rows, screen_columns = 50, 160
+            start = len(output)
+            os.write(master, b"\x1b")  # dismiss first-run onboarding
+            show_outline_tree_presentation()
+            if not wait_for_screen_fragments((b"First section",), start, timeout=3.0):
+                raise AssertionError("the seeded outline did not open")
+            if not move_outline_selection_until(
+                lambda row: "First section" in row, "down", attempts=5
+            ):
+                raise AssertionError(
+                    "the first section was not selectable; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + "\noutput tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1800:]))
+                )
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"1 selected structural item(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not select the first Section")
+            os.write(master, b"\x1b[B")
+            read_for(0.2)
+            os.write(master, b"\x00")
+            if not wait_for_screen_fragments((b"2 selected structural item(s)",), timeout=3.0):
+                raise AssertionError("Ctrl+Space did not select the second Section")
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Group Selected Items")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Group title",), menu_start, timeout=3.0):
+                raise AssertionError("the Outline menu did not open the Group title prompt")
+            os.write(master, b"Opening material\r")
+            if not wait_for_screen_fragments((b"Grouped 2 sibling items",), menu_start, timeout=5.0):
+                raise AssertionError("the selected Sections were not grouped")
+            if not wait_for_screen_fragments((b"Group \xc2\xb7 Opening material", b"First section", b"Second section"), timeout=3.0):
+                raise AssertionError("the Group and its descendants were not rendered")
+            os.write(master, b"\x1a")  # Undo
+            if not wait_for_screen_fragments((b"Outline grouping undone atomically",), timeout=4.0):
+                history = []
+                with sqlite3.connect(pathlib.Path(project) / "story.db") as database:
+                    history = database.execute(
+                        "SELECT history.sequence, history.operation_kind, history.operation_id, "
+                        "operation.undone_at FROM structural_history_order history "
+                        "LEFT JOIN outline_group_operation operation "
+                        "ON operation.id=history.operation_id "
+                        "ORDER BY history.sequence DESC LIMIT 5"
+                    ).fetchall()
+                raise AssertionError(
+                    "one Undo did not restore the original sibling outline; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    + f"\nstructural history: {history!r}"
+                    + "\noutput tail: "
+                    + repr(ANSI_CONTROL.sub(b"", output[-1200:]))
+                )
+            os.write(master, b"\x19")  # Redo
+            if not wait_for_screen_fragments((b"Outline grouping redone atomically",), timeout=4.0):
+                raise AssertionError("Redo did not restore the Group")
+            if not move_outline_selection_until_in_pane(
+                1,
+                lambda row: "Group · Opening material" in row,
+                "up",
+                attempts=8,
+            ):
+                raise AssertionError(
+                    "redo did not select the Group; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            menu_start = open_outline_menu()
+            select_visible_menu_item("Ungroup Selected Group")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Group removed",), menu_start, timeout=5.0):
+                raise AssertionError("the Outline menu did not ungroup the selected Group")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=3.0):
+                raise AssertionError("the ungrouped outline was not saved")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after group/ungroup")
+            print("PTY Outline grouping passed: menu creation, mixed undo/redo, ungroup and save/quit.")
             return
 
         if outline_unfocused_selection:

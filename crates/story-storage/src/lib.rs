@@ -102,13 +102,14 @@ const MIGRATION_74: &str =
 const MIGRATION_75: &str = include_str!("../migrations/0075_structural_conversion_history.sql");
 const MIGRATION_76: &str = include_str!("../migrations/0076_direct_conversion_history.sql");
 const MIGRATION_77: &str = include_str!("../migrations/0077_reading_original_sources.sql");
+const MIGRATION_78: &str = include_str!("../migrations/0078_outline_group_history.sql");
 
 // New projects have no historical state to protect between migrations. Apply
 // their schema bootstrap as one SQLite transaction so the author does not pay
 // for dozens of separate durable commits when creating or closing into a clean
 // start screen. Existing projects still use the versioned migration path in
 // `open`, where each upgrade retains its backup and recovery guarantees.
-const FRESH_SCHEMA_MIGRATIONS: [&str; 77] = [
+const FRESH_SCHEMA_MIGRATIONS: [&str; 78] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -186,6 +187,7 @@ const FRESH_SCHEMA_MIGRATIONS: [&str; 77] = [
     MIGRATION_75,
     MIGRATION_76,
     MIGRATION_77,
+    MIGRATION_78,
 ];
 
 fn initialize_fresh_schema(conn: &mut Connection) -> Result<()> {
@@ -2762,7 +2764,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..77).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..78).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -2847,7 +2849,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 77 {
+        if version > 78 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -3156,6 +3158,10 @@ impl ProjectStore {
         }
         if current_version == 76 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_77}\nINSERT INTO schema_migrations(version,applied_at) VALUES(77,'{}');\nCOMMIT;", now()))?;
+            current_version = 77;
+        }
+        if current_version == 77 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_78}\nINSERT INTO schema_migrations(version,applied_at) VALUES(78,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -5875,6 +5881,526 @@ impl ProjectStore {
         }
         tx.commit()?;
         Ok(moved)
+    }
+
+    /// Wrap selected direct siblings in one Group while retaining every
+    /// selected item's stable identity and mixed Scene/structural ordering.
+    /// The complete transformation and its guarded Undo/Redo record are one
+    /// SQLite transaction.
+    pub fn group_outline_items(
+        &mut self,
+        title: &str,
+        selection: &[OutlineItemIdentity],
+    ) -> Result<(Uuid, NodeId)> {
+        let title = title.trim();
+        if title.is_empty() || title.len() > 512 || title.contains('\0') {
+            return Err(StorageError::Invalid(
+                "Group title must contain 1–512 characters".into(),
+            ));
+        }
+        if selection.len() < 2 {
+            return Err(StorageError::Invalid(
+                "select at least two Outline siblings to group".into(),
+            ));
+        }
+        let mut selected = std::collections::HashSet::with_capacity(selection.len());
+        for identity in selection {
+            let item = match identity {
+                OutlineItemIdentity::Structural(id) => MixedOutlineItem::Structural(id.to_string()),
+                OutlineItemIdentity::Scene(id) => MixedOutlineItem::Scene(id.to_string()),
+            };
+            if !selected.insert(item) {
+                return Err(StorageError::Invalid(
+                    "the same Outline item is selected more than once".into(),
+                ));
+            }
+        }
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let parent_key: Option<String> = match selection[0] {
+            OutlineItemIdentity::Structural(id) => tx
+                .query_row(
+                    "SELECT CASE WHEN parent_scene_id IS NOT NULL THEN 'scene:'||parent_scene_id ELSE parent_id END FROM structural_node WHERE id=?1 AND archived=0",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| StorageError::NotFound(id.to_string()))?,
+            OutlineItemIdentity::Scene(id) => tx
+                .query_row(
+                    "SELECT CASE WHEN parent_scene_id IS NOT NULL THEN 'scene:'||parent_scene_id ELSE chapter_id END FROM scene_placement WHERE scene_id=?1 AND EXISTS(SELECT 1 FROM scene WHERE id=?1 AND archived=0)",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| StorageError::NotFound(id.to_string()))?,
+        };
+        for identity in selection.iter().skip(1) {
+            let item_parent: Option<String> = match identity {
+                OutlineItemIdentity::Structural(id) => tx
+                    .query_row(
+                        "SELECT CASE WHEN parent_scene_id IS NOT NULL THEN 'scene:'||parent_scene_id ELSE parent_id END FROM structural_node WHERE id=?1 AND archived=0",
+                        [id.to_string()],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .ok_or_else(|| StorageError::NotFound(id.to_string()))?,
+                OutlineItemIdentity::Scene(id) => tx
+                    .query_row(
+                        "SELECT CASE WHEN parent_scene_id IS NOT NULL THEN 'scene:'||parent_scene_id ELSE chapter_id END FROM scene_placement WHERE scene_id=?1 AND EXISTS(SELECT 1 FROM scene WHERE id=?1 AND archived=0)",
+                        [id.to_string()],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .ok_or_else(|| StorageError::NotFound(id.to_string()))?,
+            };
+            if item_parent != parent_key {
+                return Err(StorageError::Invalid(
+                    "grouped Outline items must be siblings under the same parent".into(),
+                ));
+            }
+        }
+        let before = query_mixed_outline_siblings(&tx, parent_key.as_deref())?;
+        if selected.iter().any(|item| !before.contains(item)) {
+            return Err(StorageError::RecoveryConflict(
+                "a selected Outline item is no longer a direct sibling".into(),
+            ));
+        }
+        let group_position = before
+            .iter()
+            .position(|item| selected.contains(item))
+            .ok_or_else(|| StorageError::Invalid("no selected Outline siblings found".into()))?;
+        let members = before
+            .iter()
+            .filter(|item| selected.contains(*item))
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut after = before
+            .iter()
+            .filter(|item| !selected.contains(*item))
+            .cloned()
+            .collect::<Vec<_>>();
+
+        let parent_id = parent_key
+            .as_deref()
+            .filter(|key| !key.starts_with("scene:"))
+            .map(|key| key.parse::<Uuid>().map(NodeId))
+            .transpose()
+            .map_err(|error| StorageError::Invalid(error.to_string()))?;
+        let parent_scene_id = parent_key
+            .as_deref()
+            .and_then(|key| key.strip_prefix("scene:"))
+            .map(|key| key.parse::<Uuid>().map(SceneId))
+            .transpose()
+            .map_err(|error| StorageError::Invalid(error.to_string()))?;
+        if parent_scene_id.is_some_and(|id| {
+            !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scene WHERE id=?1 AND archived=0)",
+                [id.to_string()],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap_or(false)
+        }) {
+            return Err(StorageError::NotFound("active Scene parent".into()));
+        }
+
+        let staging = stage_mixed_outline_siblings(&tx, parent_key.as_deref())?;
+        let group_id = NodeId::new();
+        let timestamp = now();
+        tx.execute(
+            "INSERT INTO structural_node(id,parent_id,parent_scene_id,kind,title,position,created_at,updated_at) VALUES(?1,?2,?3,'group',?4,?5,?6,?6)",
+            params![group_id.to_string(), parent_id.map(|id| id.to_string()), parent_scene_id.map(|id| id.to_string()), title, staging.saturating_add(1), timestamp],
+        )?;
+        insert_structural_custom_field_defaults(&tx, group_id, "group")?;
+        after.insert(
+            group_position,
+            MixedOutlineItem::Structural(group_id.to_string()),
+        );
+        write_mixed_outline_order(&tx, Some(&group_id.to_string()), &members)?;
+        write_mixed_outline_order(&tx, parent_key.as_deref(), &after)?;
+
+        let operation_id = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO outline_group_operation(id,operation_type,group_node_id,parent_key,group_position,created_at) VALUES(?1,'group',?2,?3,?4,?5)",
+            params![operation_id.to_string(), group_id.to_string(), parent_key.as_deref().unwrap_or("book"), group_position as i64, now()],
+        )?;
+        for (position, item) in before.iter().enumerate() {
+            let is_selected = selected.contains(item);
+            let (kind, item_id) = match item {
+                MixedOutlineItem::Structural(id) => ("structural", id),
+                MixedOutlineItem::Scene(id) => ("scene", id),
+            };
+            let nested_position = is_selected.then(|| {
+                members
+                    .iter()
+                    .position(|member| member == item)
+                    .unwrap_or(0) as i64
+            });
+            tx.execute(
+                "INSERT INTO outline_group_operation_item(operation_id,item_kind,item_id,before_position,selected,group_position) VALUES(?1,?2,?3,?4,?5,?6)",
+                params![operation_id.to_string(), kind, item_id, position as i64, is_selected, nested_position],
+            )?;
+        }
+        for (position, item) in members.iter().enumerate() {
+            let (kind, item_id) = match item {
+                MixedOutlineItem::Structural(id) => ("structural", id),
+                MixedOutlineItem::Scene(id) => ("scene", id),
+            };
+            tx.execute(
+                "INSERT INTO outline_group_operation_member(operation_id,item_kind,item_id,group_position) VALUES(?1,?2,?3,?4)",
+                params![operation_id.to_string(), kind, item_id, position as i64],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO structural_history_order(operation_kind,operation_id) VALUES('group',?1)",
+            [operation_id.to_string()],
+        )?;
+        let mut owners = vec![word_budget_owner_for_parent_id(&tx, parent_key.as_deref())?];
+        owners.push(WordBudgetOwner::Section(group_id));
+        for owner in owners {
+            recalculate_word_budget_tree(&tx, owner)?;
+        }
+        tx.commit()?;
+        Ok((operation_id, group_id))
+    }
+
+    /// Remove an active Group wrapper while preserving its children as
+    /// siblings at the wrapper's former position. Groups that own prose are
+    /// rejected so ungrouping cannot hide or detach that prose. Child IDs,
+    /// content, metadata and associations are untouched.
+    pub fn ungroup_outline_group(&mut self, group_id: NodeId) -> Result<Uuid> {
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let (kind, archived, parent_key): (String, bool, Option<String>) = tx
+            .query_row(
+                "SELECT kind,archived,CASE WHEN parent_scene_id IS NOT NULL THEN 'scene:'||parent_scene_id ELSE parent_id END FROM structural_node WHERE id=?1",
+                [group_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(group_id.to_string()))?;
+        if kind != "group" || archived {
+            return Err(StorageError::Invalid(
+                "select an active Group to ungroup".into(),
+            ));
+        }
+        let owns_prose: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM content_unit WHERE parent_node_id=?1 AND archived=0)",
+            [group_id.to_string()],
+            |row| row.get(0),
+        )?;
+        if owns_prose {
+            return Err(StorageError::Invalid(
+                "this Group owns manuscript prose; move that prose before ungrouping".into(),
+            ));
+        }
+        let children = query_mixed_outline_siblings(&tx, Some(&group_id.to_string()))?;
+        if children.is_empty() {
+            return Err(StorageError::Invalid(
+                "an empty Group cannot be ungrouped".into(),
+            ));
+        }
+        let parent = parent_key.as_deref();
+        let before = query_mixed_outline_siblings(&tx, parent)?;
+        let group_item = MixedOutlineItem::Structural(group_id.to_string());
+        let group_position = before
+            .iter()
+            .position(|item| item == &group_item)
+            .ok_or_else(|| {
+                StorageError::RecoveryConflict("Group is missing from its parent order".into())
+            })?;
+        let mut after = before.clone();
+        after.remove(group_position);
+        after.splice(group_position..group_position, children.iter().cloned());
+        stage_mixed_outline_siblings(&tx, parent)?;
+        stage_mixed_outline_siblings(&tx, Some(&group_id.to_string()))?;
+        write_mixed_outline_order(&tx, parent, &after)?;
+        tx.execute(
+            "UPDATE structural_node SET archived=1,updated_at=?2 WHERE id=?1",
+            params![group_id.to_string(), now()],
+        )?;
+
+        let operation_id = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO outline_group_operation(id,operation_type,group_node_id,parent_key,group_position,created_at) VALUES(?1,'ungroup',?2,?3,?4,?5)",
+            params![operation_id.to_string(), group_id.to_string(), parent.unwrap_or("book"), group_position as i64, now()],
+        )?;
+        for (position, item) in before.iter().enumerate() {
+            let child_position = children.iter().position(|child| child == item);
+            let (kind, item_id) = match item {
+                MixedOutlineItem::Structural(id) => ("structural", id),
+                MixedOutlineItem::Scene(id) => ("scene", id),
+            };
+            tx.execute(
+                "INSERT INTO outline_group_operation_item(operation_id,item_kind,item_id,before_position,selected,group_position) VALUES(?1,?2,?3,?4,?5,?6)",
+                params![operation_id.to_string(), kind, item_id, position as i64, child_position.is_some(), child_position.map(|position| position as i64)],
+            )?;
+        }
+        for (position, item) in children.iter().enumerate() {
+            let (kind, item_id) = match item {
+                MixedOutlineItem::Structural(id) => ("structural", id),
+                MixedOutlineItem::Scene(id) => ("scene", id),
+            };
+            tx.execute(
+                "INSERT INTO outline_group_operation_member(operation_id,item_kind,item_id,group_position) VALUES(?1,?2,?3,?4)",
+                params![operation_id.to_string(), kind, item_id, position as i64],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO structural_history_order(operation_kind,operation_id) VALUES('group',?1)",
+            [operation_id.to_string()],
+        )?;
+        recalculate_word_budget_tree(&tx, word_budget_owner_for_parent_id(&tx, parent)?)?;
+        tx.commit()?;
+        Ok(operation_id)
+    }
+
+    pub fn latest_outline_group(&self, undone: bool) -> Result<Option<(Uuid, NodeId)>> {
+        let record: Option<(String, String)> = self.conn.query_row(
+            "SELECT operation.id,operation.group_node_id FROM outline_group_operation operation
+             JOIN structural_history_order history ON history.operation_kind='group' AND history.operation_id=operation.id
+             WHERE (operation.undone_at IS NOT NULL)=?1
+               AND history.sequence=(SELECT MAX(sequence) FROM structural_history_order)
+             ORDER BY operation.rowid DESC LIMIT 1",
+            [undone],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?;
+        record
+            .map(|(operation, group)| {
+                Ok((
+                    Uuid::parse_str(&operation)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                    NodeId(
+                        Uuid::parse_str(&group)
+                            .map_err(|error| StorageError::Invalid(error.to_string()))?,
+                    ),
+                ))
+            })
+            .transpose()
+    }
+
+    pub fn undo_outline_group(&mut self, operation_id: Uuid) -> Result<NodeId> {
+        self.apply_outline_group_history(operation_id, false)
+    }
+
+    pub fn redo_outline_group(&mut self, operation_id: Uuid) -> Result<NodeId> {
+        self.apply_outline_group_history(operation_id, true)
+    }
+
+    fn apply_outline_group_history(&mut self, operation_id: Uuid, redo: bool) -> Result<NodeId> {
+        let tx = ObservedTransaction::begin(&mut self.conn, TransactionBehavior::Immediate)?;
+        let (operation_type, group_text, parent_key, group_position, undone_at): (String, String, String, i64, Option<String>) = tx
+            .query_row(
+                "SELECT operation_type,group_node_id,parent_key,group_position,undone_at FROM outline_group_operation WHERE id=?1",
+                [operation_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .optional()?
+            .ok_or_else(|| StorageError::NotFound(format!("Outline group operation {operation_id}")))?;
+        if undone_at.is_some() != redo {
+            return Err(StorageError::Invalid(if redo {
+                "this Outline grouping is not currently undone".into()
+            } else {
+                "this Outline grouping is already undone".into()
+            }));
+        }
+        let latest: Option<(String, String)> = tx.query_row(
+            "SELECT operation_kind,operation_id FROM structural_history_order ORDER BY sequence DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?;
+        if latest.as_ref() != Some(&("group".to_owned(), operation_id.to_string())) {
+            return Err(StorageError::RecoveryConflict(
+                "a newer structural operation prevents safe group Undo/Redo".into(),
+            ));
+        }
+        let group_id = NodeId(
+            Uuid::parse_str(&group_text)
+                .map_err(|error| StorageError::Invalid(error.to_string()))?,
+        );
+        let parent = (parent_key != "book").then_some(parent_key.as_str());
+        let group_parent_key = Some(group_text.as_str());
+        let current_group_active = if operation_type == "group" {
+            !redo
+        } else {
+            redo
+        };
+        let group_kind: Option<(String, bool)> = tx
+            .query_row(
+                "SELECT kind,archived FROM structural_node WHERE id=?1",
+                [group_text.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let group_active = if operation_type == "group" {
+            redo
+        } else {
+            !redo
+        };
+        if group_kind != Some(("group".to_owned(), !current_group_active)) {
+            return Err(StorageError::RecoveryConflict(
+                "the Group changed type or active state since grouping".into(),
+            ));
+        }
+        let mut items_statement = tx.prepare(
+            "SELECT item_kind,item_id,before_position,selected,group_position FROM outline_group_operation_item WHERE operation_id=?1 ORDER BY before_position",
+        )?;
+        let rows = items_statement
+            .query_map([operation_id.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, bool>(3)?,
+                    row.get::<_, Option<i64>>(4)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(items_statement);
+        if rows.is_empty() {
+            return Err(StorageError::RecoveryConflict(
+                "Outline grouping history is empty".into(),
+            ));
+        }
+        let to_item = |kind: &str, id: &str| -> Result<MixedOutlineItem> {
+            match kind {
+                "structural" => Ok(MixedOutlineItem::Structural(id.to_owned())),
+                "scene" => Ok(MixedOutlineItem::Scene(id.to_owned())),
+                _ => Err(StorageError::RecoveryConflict(
+                    "invalid Outline group history item".into(),
+                )),
+            }
+        };
+        let before = rows
+            .iter()
+            .map(|(kind, id, _, _, _)| to_item(kind, id))
+            .collect::<Result<Vec<_>>>()?;
+        let selected = {
+            let mut statement = tx.prepare(
+                "SELECT item_kind,item_id FROM outline_group_operation_member WHERE operation_id=?1 ORDER BY group_position",
+            )?;
+            let rows = statement.query_map([operation_id.to_string()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut items = Vec::new();
+            for row in rows {
+                let (kind, id) = row?;
+                items.push(to_item(&kind, &id)?);
+            }
+            items
+        };
+        if selected.len() < 2 {
+            return Err(StorageError::RecoveryConflict(
+                "Outline grouping has fewer than two members".into(),
+            ));
+        }
+        let position = usize::try_from(group_position)
+            .map_err(|error| StorageError::Invalid(error.to_string()))?;
+        let after = if operation_type == "group" {
+            let mut after = before
+                .iter()
+                .filter(|item| !selected.contains(item))
+                .cloned()
+                .collect::<Vec<_>>();
+            after.insert(position, MixedOutlineItem::Structural(group_text.clone()));
+            after
+        } else {
+            let mut after = before.clone();
+            let group_item = MixedOutlineItem::Structural(group_text.clone());
+            if after.get(position) != Some(&group_item) {
+                return Err(StorageError::RecoveryConflict(
+                    "Group position changed since ungrouping".into(),
+                ));
+            }
+            after.remove(position);
+            after.splice(position..position, selected.iter().cloned());
+            after
+        };
+        let expected_parent = if current_group_active == (operation_type == "group") {
+            &after
+        } else {
+            &before
+        };
+        if query_mixed_outline_siblings(&tx, parent)? != *expected_parent {
+            return Err(StorageError::RecoveryConflict(
+                "the original Outline sibling order changed since grouping".into(),
+            ));
+        }
+        let expected_group = if current_group_active {
+            selected.clone()
+        } else {
+            Vec::new()
+        };
+        if query_mixed_outline_siblings(&tx, group_parent_key.as_deref())? != expected_group {
+            return Err(StorageError::RecoveryConflict(
+                "the Group's child identities or order changed since grouping".into(),
+            ));
+        }
+        if group_active {
+            let dependents: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM content_unit WHERE parent_node_id=?1 AND archived=0)",
+                [group_text.as_str()],
+                |row| row.get(0),
+            )?;
+            if dependents {
+                return Err(StorageError::RecoveryConflict(
+                    "the Group now owns prose and cannot be redone safely".into(),
+                ));
+            }
+            stage_mixed_outline_siblings(&tx, parent)?;
+            tx.execute(
+                "UPDATE structural_node SET archived=0,updated_at=?2 WHERE id=?1",
+                params![group_text, now()],
+            )?;
+            write_mixed_outline_order(&tx, group_parent_key.as_deref(), &selected)?;
+            let grouped_parent = if operation_type == "group" {
+                &after
+            } else {
+                &before
+            };
+            write_mixed_outline_order(&tx, parent, grouped_parent)?;
+        } else {
+            let dependents: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM content_unit WHERE parent_node_id=?1 AND archived=0)",
+                [group_text.as_str()],
+                |row| row.get(0),
+            )?;
+            if dependents {
+                return Err(StorageError::RecoveryConflict(
+                    "the Group now owns prose and cannot be undone safely".into(),
+                ));
+            }
+            stage_mixed_outline_siblings(&tx, parent)?;
+            stage_mixed_outline_siblings(&tx, group_parent_key.as_deref())?;
+            let ungrouped_parent = if operation_type == "ungroup" {
+                &after
+            } else {
+                &before
+            };
+            write_mixed_outline_order(&tx, parent, ungrouped_parent)?;
+            tx.execute(
+                "UPDATE structural_node SET archived=1,updated_at=?2 WHERE id=?1",
+                params![group_text, now()],
+            )?;
+        }
+        if redo {
+            tx.execute(
+                "UPDATE outline_group_operation SET undone_at=NULL WHERE id=?1",
+                [operation_id.to_string()],
+            )?;
+        } else {
+            tx.execute(
+                "UPDATE outline_group_operation SET undone_at=?2 WHERE id=?1",
+                params![operation_id.to_string(), now()],
+            )?;
+        }
+        let mut owners = vec![word_budget_owner_for_parent_id(&tx, parent)?];
+        if group_active {
+            owners.push(WordBudgetOwner::Section(group_id));
+        }
+        for owner in owners {
+            recalculate_word_budget_tree(&tx, owner)?;
+        }
+        tx.commit()?;
+        Ok(group_id)
     }
 
     pub fn create_scene(&mut self, chapter: NodeId, position: u32, title: &str) -> Result<SceneId> {
@@ -20707,7 +21233,7 @@ fn compact_assembly_positions(
     Ok(())
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 enum MixedOutlineItem {
     Structural(String),
     Scene(String),
@@ -21214,7 +21740,50 @@ fn query_ref_ids(conn: &Connection, field: FieldId, value: &str) -> Result<Vec<S
 
 #[cfg(test)]
 mod tests {
+    fn remove_outline_group_schema_for_legacy_fixture(conn: &rusqlite::Connection) {
+        conn.execute_batch(
+            "DROP TABLE IF EXISTS outline_group_operation_member;
+             DROP TABLE IF EXISTS outline_group_operation_item;
+             DROP TABLE IF EXISTS outline_group_operation;
+             DROP TRIGGER IF EXISTS structural_history_order_removal_insert;
+             DROP TRIGGER IF EXISTS structural_history_order_batch_insert;
+             DROP TRIGGER IF EXISTS structural_history_order_reorder_insert;
+             DROP TRIGGER IF EXISTS structural_history_order_conversion_insert;
+             ALTER TABLE structural_history_order RENAME TO structural_history_order_v78_fixture;
+             CREATE TABLE structural_history_order(
+               sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+               operation_kind TEXT NOT NULL CHECK(operation_kind IN('removal','batch_creation','reorder','conversion')),
+               operation_id TEXT NOT NULL,
+               UNIQUE(operation_kind,operation_id)
+             );
+             INSERT INTO structural_history_order(sequence,operation_kind,operation_id)
+               SELECT sequence,operation_kind,operation_id
+                 FROM structural_history_order_v78_fixture
+                WHERE operation_kind IN('removal','batch_creation','reorder','conversion')
+                ORDER BY sequence;
+             DROP TABLE structural_history_order_v78_fixture;
+             CREATE TRIGGER structural_history_order_removal_insert
+               AFTER INSERT ON structural_removal BEGIN
+                 INSERT INTO structural_history_order(operation_kind,operation_id) VALUES('removal',NEW.id);
+               END;
+             CREATE TRIGGER structural_history_order_batch_insert
+               AFTER INSERT ON structural_batch_creation BEGIN
+                 INSERT INTO structural_history_order(operation_kind,operation_id) VALUES('batch_creation',NEW.id);
+               END;
+             CREATE TRIGGER structural_history_order_reorder_insert
+               AFTER INSERT ON structural_reorder_operation BEGIN
+                 INSERT INTO structural_history_order(operation_kind,operation_id) VALUES('reorder',NEW.id);
+               END;
+             CREATE TRIGGER structural_history_order_conversion_insert
+               AFTER INSERT ON structural_conversion_operation BEGIN
+                 INSERT INTO structural_history_order(operation_kind,operation_id) VALUES('conversion',NEW.id);
+               END;",
+        )
+        .unwrap();
+    }
+
     fn remove_reorder_history_schema_for_legacy_fixture(conn: &rusqlite::Connection) {
+        remove_outline_group_schema_for_legacy_fixture(conn);
         conn.execute_batch(
             "DROP TRIGGER IF EXISTS structural_history_order_conversion_insert;
              DROP TABLE IF EXISTS structural_conversion_outline_item;
@@ -21473,7 +22042,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            77
+            78
         );
     }
 
@@ -22092,7 +22661,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 77);
+        assert_eq!(version, 78);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -22151,7 +22720,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 77);
+        assert_eq!(schema_version, 78);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -23568,7 +24137,7 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
                    WHERE parent_id IS NULL AND parent_scene_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74,75,76,77);",
+                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74,75,76,77,78);",
             )
             .unwrap();
         drop(database);
@@ -23596,7 +24165,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            77
+            78
         );
     }
 
@@ -23610,7 +24179,7 @@ mod tests {
         remove_reorder_history_schema_for_legacy_fixture(&database);
         database
             .execute(
-                "DELETE FROM schema_migrations WHERE version IN (72,73,74,75,76,77)",
+                "DELETE FROM schema_migrations WHERE version IN (72,73,74,75,76,77,78)",
                 [],
             )
             .unwrap();
@@ -23633,7 +24202,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 77);
+        assert_eq!(upgraded_version, 78);
     }
 
     #[test]
@@ -23643,13 +24212,14 @@ mod tests {
         drop(ProjectStore::create(&project, "Schema 72 Structural Copy History").unwrap());
 
         let database = Connection::open(project.join("story.db")).unwrap();
+        remove_outline_group_schema_for_legacy_fixture(&database);
         database
             .execute_batch(
                 "DROP TRIGGER structural_history_order_conversion_insert;
                  DROP TABLE structural_conversion_outline_item;
                  DROP TABLE structural_conversion_preserved_scene;
                  DROP TABLE structural_conversion_operation;
-                 DELETE FROM schema_migrations WHERE version IN (73,74,75,76,77);",
+                 DELETE FROM schema_migrations WHERE version IN (73,74,75,76,77,78);",
             )
             .unwrap();
         drop(database);
@@ -23671,7 +24241,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 77);
+        assert_eq!(upgraded_version, 78);
         let table_exists: bool = upgraded
             .conn
             .query_row(
@@ -23692,13 +24262,14 @@ mod tests {
         let project = directory.path().join("Schema 74 Conversion History");
         drop(ProjectStore::create(&project, "Schema 74 Conversion History").unwrap());
         let database = Connection::open(project.join("story.db")).unwrap();
+        remove_outline_group_schema_for_legacy_fixture(&database);
         database
             .execute_batch(
                 "DROP TRIGGER structural_history_order_conversion_insert;
                  DROP TABLE structural_conversion_outline_item;
                  DROP TABLE structural_conversion_preserved_scene;
                  DROP TABLE structural_conversion_operation;
-                 DELETE FROM schema_migrations WHERE version IN (75,76,77);",
+                 DELETE FROM schema_migrations WHERE version IN (75,76,77,78);",
             )
             .unwrap();
         drop(database);
@@ -23720,7 +24291,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 77);
+        assert_eq!(upgraded_version, 78);
         assert!(
             upgraded
                 .conn
@@ -23811,7 +24382,7 @@ mod tests {
                  INSERT INTO custom_field_owner_value SELECT owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value_v70;
                  DROP TABLE custom_field_owner_value_v70;
                  DROP TABLE custom_field_applicability_v70;
-                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74,75,76,77);
+                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74,75,76,77,78);
                  COMMIT;
                  PRAGMA foreign_keys=ON;",
             )
@@ -24620,7 +25191,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 77);
+        assert_eq!(version, 78);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -24978,7 +25549,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 77);
+        assert_eq!(schema_version, 78);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -25046,7 +25617,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 77);
+        assert_eq!(schema_version, 78);
         let tables: i64 = store
             .conn
             .query_row(
@@ -27364,7 +27935,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 77))
+            .map(|version| assert_eq!(version, 78))
             .unwrap();
     }
 
@@ -27786,7 +28357,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 77);
+        assert_eq!(version, 78);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -28319,6 +28890,103 @@ mod tests {
             Some(parent)
         );
         assert!(!reopened.get_scene(book_duplicate).unwrap().is_unplaced());
+    }
+
+    #[test]
+    fn group_and_ungroup_mixed_outline_items_are_atomic_and_undoable() {
+        let directory = tempdir().unwrap();
+        let project = directory.path().join("Grouped outline");
+        let mut store = ProjectStore::create(&project, "Grouped outline").unwrap();
+        let first = store
+            .create_node(None, NodeKind::Section, "First section", 0)
+            .unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Middle chapter", 1)
+            .unwrap();
+        let scene = store.create_book_scene(2, "Third scene").unwrap();
+        let final_section = store
+            .create_node(None, NodeKind::Section, "Last section", 3)
+            .unwrap();
+        let scene_hash = store.load_text(scene).unwrap().1;
+        store
+            .save_text(scene, Some(&scene_hash), "Text that stays with the scene.")
+            .unwrap();
+        let original = query_mixed_outline_siblings(&store.conn, None).unwrap();
+
+        let (group_operation, group) = store
+            .group_outline_items(
+                "Opening material",
+                &[
+                    OutlineItemIdentity::Structural(first),
+                    OutlineItemIdentity::Structural(chapter),
+                    OutlineItemIdentity::Scene(scene),
+                ],
+            )
+            .unwrap();
+        assert_eq!(
+            query_mixed_outline_siblings(&store.conn, None).unwrap(),
+            [
+                MixedOutlineItem::Structural(group.to_string()),
+                MixedOutlineItem::Structural(final_section.to_string())
+            ]
+        );
+        assert_eq!(
+            query_mixed_outline_siblings(&store.conn, Some(&group.to_string())).unwrap(),
+            [
+                MixedOutlineItem::Structural(first.to_string()),
+                MixedOutlineItem::Structural(chapter.to_string()),
+                MixedOutlineItem::Scene(scene.to_string())
+            ]
+        );
+        drop(store);
+
+        let mut reopened = ProjectStore::open(&project).unwrap();
+        assert_eq!(
+            reopened.latest_outline_group(false).unwrap(),
+            Some((group_operation, group))
+        );
+        reopened.undo_outline_group(group_operation).unwrap();
+        assert_eq!(
+            query_mixed_outline_siblings(&reopened.conn, None).unwrap(),
+            original
+        );
+        assert_eq!(
+            reopened.load_text(scene).unwrap().0,
+            "Text that stays with the scene."
+        );
+        reopened.redo_outline_group(group_operation).unwrap();
+        assert_eq!(
+            query_mixed_outline_siblings(&reopened.conn, Some(&group.to_string())).unwrap(),
+            [
+                MixedOutlineItem::Structural(first.to_string()),
+                MixedOutlineItem::Structural(chapter.to_string()),
+                MixedOutlineItem::Scene(scene.to_string())
+            ]
+        );
+
+        let ungroup_operation = reopened.ungroup_outline_group(group).unwrap();
+        assert_eq!(
+            query_mixed_outline_siblings(&reopened.conn, None).unwrap(),
+            original
+        );
+        assert_eq!(
+            reopened.latest_outline_group(false).unwrap(),
+            Some((ungroup_operation, group))
+        );
+        reopened.undo_outline_group(ungroup_operation).unwrap();
+        assert_eq!(
+            query_mixed_outline_siblings(&reopened.conn, None).unwrap(),
+            [
+                MixedOutlineItem::Structural(group.to_string()),
+                MixedOutlineItem::Structural(final_section.to_string())
+            ]
+        );
+        reopened.redo_outline_group(ungroup_operation).unwrap();
+        assert_eq!(
+            query_mixed_outline_siblings(&reopened.conn, None).unwrap(),
+            original
+        );
+        reopened.validate().unwrap();
     }
 
     #[test]
@@ -30854,7 +31522,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 77);
+        assert_eq!(version, 78);
     }
 
     #[test]
@@ -32416,7 +33084,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 77);
+        assert_eq!(version, 78);
     }
 
     #[test]
@@ -33324,7 +33992,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 77);
+        assert_eq!(version, 78);
     }
 
     #[test]

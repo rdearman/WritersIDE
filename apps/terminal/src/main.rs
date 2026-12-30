@@ -2399,6 +2399,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "outline.move-down",
         "outline.promote",
         "outline.demote",
+        "outline.group",
+        "outline.ungroup",
         "outline.hoist",
         "outline.widen",
         "document.removed-content-units",
@@ -3867,6 +3869,8 @@ enum CommandAction {
     MoveOutlineDown,
     PromoteOutlineItem,
     DemoteOutlineItem,
+    GroupOutlineSelection,
+    UngroupOutlineItem,
     DeleteSelectedOutlineItem,
     DuplicateSelectedOutlineItem,
     MoveSceneEarlier,
@@ -5954,6 +5958,36 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::InsertMultipleStructuralNodes,
             task_group: "Outline",
             menu_priority: 22,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "outline.group",
+            label: "Group Selected Items…",
+            description: "Wrap selected sibling Scenes, Sections and Chapters in a recoverable Group",
+            category: "Outline",
+            default_shortcuts: &["Ctrl+G"],
+            mnemonic: None,
+            palette_aliases: &["group outline", "group selected items", "create outline group"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::GroupOutlineSelection,
+            task_group: "Manuscript Structure",
+            menu_priority: 24,
+            advanced: false,
+        },
+        CommandSpec {
+            id: "outline.ungroup",
+            label: "Ungroup Selected Group",
+            description: "Promote a Group's Scenes and structural children to its parent as one undoable operation",
+            category: "Outline",
+            default_shortcuts: &["Ctrl+Shift+G"],
+            mnemonic: None,
+            palette_aliases: &["ungroup outline", "ungroup selected group", "remove outline group"],
+            palette_prefix: None,
+            takes_arguments: false,
+            action: CommandAction::UngroupOutlineItem,
+            task_group: "Manuscript Structure",
+            menu_priority: 25,
             advanced: false,
         },
         CommandSpec {
@@ -33249,6 +33283,38 @@ impl AppState {
         self.menu_commands()
     }
     fn command_disabled_reason(&self, spec: CommandSpec) -> Option<&'static str> {
+        if matches!(spec.id, "outline.group" | "outline.ungroup") {
+            if self.workspace != Workspace::Outline {
+                return Some("Open Outline first");
+            }
+            if self.removed_scenes_list
+                || self.removed_content_units_list
+                || self.removed_structural_nodes_list
+            {
+                return Some("Return to the active manuscript first");
+            }
+            if spec.id == "outline.group" {
+                if self.selected_scenes.len()
+                    + self
+                        .focused_registered_pane()
+                        .map_or(0, |pane| pane.selected_structural_nodes.len())
+                    < 2
+                {
+                    return Some("Select at least two sibling items with Ctrl+Space");
+                }
+            } else {
+                let Some(OutlineRow::Section { id, .. }) = focused_outline_row(self) else {
+                    return Some("Select a Group first");
+                };
+                if !self.app.list_structural_nodes().is_ok_and(|nodes| {
+                    nodes
+                        .iter()
+                        .any(|node| node.id == id && node.kind == "group")
+                }) {
+                    return Some("Select a Group first");
+                }
+            }
+        }
         if spec.id == "document.open-selected-continuous" {
             if self.workspace != Workspace::Outline {
                 return Some("Open Outline first");
@@ -33438,6 +33504,12 @@ impl AppState {
                         .ok()
                         .flatten()
                         .is_none()
+                    && self
+                        .app
+                        .latest_outline_group(false)
+                        .ok()
+                        .flatten()
+                        .is_none()
                     && !self.app.can_undo_plugin_character_creation()
                     && !self.app.can_undo_plugin_character_association()
                     && !self.app.can_undo_plugin_character_relationship()
@@ -33474,6 +33546,7 @@ impl AppState {
                         .ok()
                         .flatten()
                         .is_none()
+                    && self.app.latest_outline_group(true).ok().flatten().is_none()
                     && !self.app.has_scene_merge_redo()
                     && !self.app.can_redo_plugin_character_creation()
                     && !self.app.can_redo_plugin_character_association()
@@ -35384,6 +35457,93 @@ impl AppState {
             }
         }
         Ok(retained)
+    }
+
+    fn start_group_outline_items(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(reason) =
+            command_by_id("outline.group").and_then(|spec| self.command_disabled_reason(spec))
+        {
+            self.message = reason.into();
+            return Ok(());
+        }
+        self.mode = Some('G');
+        self.prompt.clear();
+        self.prompt_cursor = 0;
+        self.prompt_selection_anchor = None;
+        self.message =
+            "Group title · Enter creates one Group around the selected siblings · Esc cancels"
+                .into();
+        Ok(())
+    }
+
+    fn finish_group_outline_items(
+        &mut self,
+        title: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if title.trim().is_empty() {
+            self.mode = Some('G');
+            self.prompt.clear();
+            self.prompt_cursor = 0;
+            self.message = "Enter a Group title or press Esc to cancel".into();
+            return Ok(());
+        }
+        let sources = self
+            .outline_items_for_clipboard_copy()
+            .map_err(|error| format!("selected Outline items could not be grouped: {error}"))?;
+        let identities = sources
+            .iter()
+            .map(|source| match source {
+                OutlineClipboardItem::Structural(id) => {
+                    story_storage::OutlineItemIdentity::Structural(*id)
+                }
+                OutlineClipboardItem::Scene(id) => story_storage::OutlineItemIdentity::Scene(*id),
+            })
+            .collect::<Vec<_>>();
+        match self.app.group_outline_items(title, &identities) {
+            Ok((_, group)) => {
+                self.refresh()?;
+                if let Some(item) = outline_rows(self)
+                    .iter()
+                    .find(|row| matches!(row, OutlineRow::Section { id, .. } if *id == group))
+                    .cloned()
+                {
+                    self.select_outline_item(item);
+                }
+                self.message = format!(
+                    "Grouped {} sibling items · identities and order preserved · Undo available",
+                    identities.len()
+                );
+            }
+            Err(error) => {
+                self.message = format!("Outline items were not grouped: {error}");
+            }
+        }
+        Ok(())
+    }
+
+    fn ungroup_selected_outline_group(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(reason) =
+            command_by_id("outline.ungroup").and_then(|spec| self.command_disabled_reason(spec))
+        {
+            self.message = reason.into();
+            return Ok(());
+        }
+        let Some(OutlineRow::Section { id: group, .. }) = focused_outline_row(self) else {
+            self.message = "Select a Group in Outline first".into();
+            return Ok(());
+        };
+        match self.app.ungroup_outline_group(group) {
+            Ok(_) => {
+                self.refresh()?;
+                self.selected = self
+                    .selected
+                    .min(outline_rows(self).len().saturating_sub(1));
+                self.message =
+                    "Group removed · child order and identities preserved · Undo available".into();
+            }
+            Err(error) => self.message = format!("Group was not removed: {error}"),
+        }
+        Ok(())
     }
 
     fn duplicate_selected_outline_item(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -39467,6 +39627,7 @@ impl AppState {
                     .focused_registered_pane()
                     .is_some_and(|pane| pane.workspace == Workspace::Outline)
                     && (self.app.latest_structural_batch_creation(false)?.is_some()
+                        || self.app.latest_outline_group(false)?.is_some()
                         || self.app.latest_structural_reorder(false)?.is_some()
                         || self.app.latest_structural_conversion(false)?.is_some()
                         || self.app.latest_structural_removal(false)?.is_some()
@@ -39517,6 +39678,7 @@ impl AppState {
                     .focused_registered_pane()
                     .is_some_and(|pane| pane.workspace == Workspace::Outline)
                     && (self.app.latest_structural_batch_creation(true)?.is_some()
+                        || self.app.latest_outline_group(true)?.is_some()
                         || self.app.latest_structural_reorder(true)?.is_some()
                         || self.app.latest_structural_conversion(true)?.is_some()
                         || self.app.latest_structural_removal(true)?.is_some()
@@ -39681,6 +39843,8 @@ impl AppState {
             CommandAction::MoveOutlineDown => self.move_selected_outline_entry(true)?,
             CommandAction::PromoteOutlineItem => self.move_selected_outline_depth(false)?,
             CommandAction::DemoteOutlineItem => self.move_selected_outline_depth(true)?,
+            CommandAction::GroupOutlineSelection => self.start_group_outline_items()?,
+            CommandAction::UngroupOutlineItem => self.ungroup_selected_outline_group()?,
             CommandAction::DeleteSelectedOutlineItem => self.delete_selected_outline_item()?,
             CommandAction::DuplicateSelectedOutlineItem => {
                 self.duplicate_selected_outline_item()?
@@ -40708,6 +40872,10 @@ impl AppState {
             prompt.trim().to_owned()
         };
         self.hidden_command_prefix_len = None;
+        if mode == Some('G') {
+            self.finish_group_outline_items(&cmd)?;
+            return Ok(());
+        }
         if mode == Some('#') {
             match cmd.to_ascii_uppercase().as_str() {
                 "MERGE" => self.confirm_merge_selected_scenes(false)?,
@@ -53507,6 +53675,19 @@ impl AppState {
                     self.message = format!("Scene merge could not be undone safely: {error}")
                 }
             }
+        } else if let Ok(Some((group_operation, group_id))) = self.app.latest_outline_group(false) {
+            match self.app.undo_outline_group(group_operation) {
+                Ok(restored) if restored == group_id => {
+                    let _ = self.refresh();
+                    self.message = "Outline grouping undone atomically · Redo available".into();
+                }
+                Ok(_) => self.message = "Outline group undo restored an unexpected item".into(),
+                Err(error) => {
+                    self.message = format!("Outline group could not be undone safely: {error}")
+                }
+            }
+        } else if let Err(error) = self.app.latest_outline_group(false) {
+            self.message = format!("Outline group history could not be read: {error}");
         } else if let Ok(Some((conversion_id, root_id))) =
             self.app.latest_structural_conversion(false)
         {
@@ -53644,6 +53825,28 @@ impl AppState {
                     self.message = format!("Scene merge could not be redone safely: {error}")
                 }
             }
+        } else if let Ok(Some((group_operation, group_id))) = self.app.latest_outline_group(true) {
+            match self.app.redo_outline_group(group_operation) {
+                Ok(restored) if restored == group_id => {
+                    let _ = self.refresh();
+                    if let Some(item) = outline_rows(self)
+                        .iter()
+                        .find(
+                            |row| matches!(row, OutlineRow::Section { id, .. } if *id == group_id),
+                        )
+                        .cloned()
+                    {
+                        self.select_outline_item(item);
+                    }
+                    self.message = "Outline grouping redone atomically".into();
+                }
+                Ok(_) => self.message = "Outline group redo restored an unexpected item".into(),
+                Err(error) => {
+                    self.message = format!("Outline group could not be redone safely: {error}")
+                }
+            }
+        } else if let Err(error) = self.app.latest_outline_group(true) {
+            self.message = format!("Outline group history could not be read: {error}");
         } else if let Ok(Some((conversion_id, root_id))) =
             self.app.latest_structural_conversion(true)
         {
@@ -75979,6 +76182,11 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                     unit.kind == story_core::ContentUnitKind::SectionBody
                         && unit.parent_id == Some(id)
                 });
+                let display_title = if metadata.is_some_and(|node| node.kind == "group") {
+                    format!("Group · {title}")
+                } else {
+                    title.clone()
+                };
                 let prefix = "  ".repeat(outline_item_depth(
                     &parent_by_identity,
                     story_storage::OutlineParent::Structural(id),
@@ -75991,7 +76199,7 @@ fn outline_workspace_items_uncached(s: &AppState, pane: &PaneState) -> Vec<Strin
                         "[ ] "
                     },
                     if collapsed { "▸" } else { "▾" },
-                    title,
+                    display_title,
                     if own_prose.is_some_and(|unit| !unit.included) {
                         " [own prose excluded]"
                     } else {
@@ -84091,6 +84299,28 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                     SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
                 },
+            }
+            return Ok(false);
+        }
+        if s.mode == Some('G') {
+            match k.code {
+                KeyCode::Esc => {
+                    s.mode = None;
+                    s.prompt.clear();
+                    s.prompt_cursor = 0;
+                    s.prompt_selection_anchor = None;
+                    s.message = "Outline grouping cancelled · hierarchy unchanged".into();
+                }
+                KeyCode::Enter => s.command()?,
+                _ => {
+                    let _ = edit_single_line(
+                        &mut s.prompt,
+                        &mut s.prompt_cursor,
+                        &mut s.prompt_selection_anchor,
+                        k,
+                        &mut s.clipboard,
+                    );
+                }
             }
             return Ok(false);
         }
