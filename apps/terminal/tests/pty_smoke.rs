@@ -17189,6 +17189,16 @@ fn grammar_provider_settings_are_discoverable_and_editable_through_review_menu_p
             .provider,
         story_analysis::GrammarProviderKind::LanguageTool
     );
+    assert_eq!(
+        WriterApp::open_project(&project)
+            .unwrap()
+            .proofreading_config()
+            .unwrap()
+            .grammar
+            .rule_overrides
+            .get("WHITESPACE_RULE"),
+        Some(&true)
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -19135,12 +19145,12 @@ fn production_menu_authoring_workflow_creates_edits_and_links_manuscript_documen
     let links = reopened
         .outgoing_links(story_core::EntityRef::Scene(opening.scene.id))
         .unwrap();
-    assert_eq!(links.len(), 1);
-    assert_eq!(links[0].kind, story_core::LinkKind::Navigates);
-    assert_eq!(
-        links[0].target,
-        story_core::EntityRef::Scene(discovery.scene.id)
-    );
+    assert_eq!(links.len(), 2);
+    assert!(links.iter().any(|link| {
+        link.kind == story_core::LinkKind::Navigates
+            && link.target == story_core::EntityRef::Scene(discovery.scene.id)
+            && link.label == "Read onward"
+    }));
     let artifact = reopened
         .compile_artifact_with_profile(
             story_document::CompileFormat::Markdown,
@@ -19154,7 +19164,7 @@ fn production_menu_authoring_workflow_creates_edits_and_links_manuscript_documen
         "generated reference content is missing: {compiled}"
     );
     assert!(
-        compiled.contains("Opening — See [Discovery]"),
+        compiled.contains("Opening — Read onward: [Discovery]"),
         "generated reference does not resolve the source and target: {compiled}"
     );
 }

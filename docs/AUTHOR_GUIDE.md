@@ -219,6 +219,14 @@ adapter currently sends source text as plain text, so semantic Markdown-aware
 span handling and a fully asynchronous continuous-view request remain
 outstanding. Do not configure a non-local server.
 
+To configure individual checks, open **Review → Grammar Rule Settings…**. The
+dialogue lists available Harper rules or rule IDs already configured for the
+selected provider. Use the arrow keys to move, Space or Enter to enable or
+disable a rule, and Ctrl+S to save. With LanguageTool selected, Ctrl+N lets you
+add a rule ID supported by your local LanguageTool installation; the ID is
+stored as enabled. Press Esc to leave without saving. Search the command
+palette for “grammar rules” or “proofreading rules” to find this dialogue.
+
 Use the **Publish** menu to configure or run a supported compile. Select an
 output destination in the file browser and inspect the generated file. Check
 for missing assets or other diagnostics before sharing the result; format

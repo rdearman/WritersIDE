@@ -21544,11 +21544,29 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S saves the selected provider.
             if not wait_for_screen_fragments((b"Grammar settings saved", b"LanguageTool (local)"), timeout=4.0):
                 raise AssertionError("grammar engine selection did not save through the settings dialogue")
+            rules_start = open_global_menu_category("Review")
+            select_visible_menu_item("Grammar Rule Settings")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Grammar Rule Settings", b"LanguageTool", b"Ctrl+N"),
+                rules_start,
+                timeout=4.0,
+            ):
+                raise AssertionError("Review menu did not open the rule settings dialogue")
+            os.write(master, b"\x0e")  # Ctrl+N adds a LanguageTool rule ID.
+            if not wait_for_screen_fragments((b"New rule ID",), rules_start, timeout=3.0):
+                raise AssertionError("Grammar Rule Settings did not offer an add-rule field")
+            os.write(master, b"WHITESPACE_RULE\r")
+            if not wait_for_screen_fragments((b"WHITESPACE_RULE", b"enabled"), rules_start, timeout=3.0):
+                raise AssertionError("the new LanguageTool rule ID was not listed as enabled")
+            os.write(master, b"\x13")  # Ctrl+S saves the rule preferences.
+            if not wait_for_screen_fragments((b"Grammar rule settings saved",), timeout=3.0):
+                raise AssertionError("grammar rule preferences did not save")
             request_saved_quit()
             finished_pid, status = os.waitpid(child_pid, 0)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after grammar settings")
-            print("PTY grammar settings passed: Review menu opened the provider dialogue and saved LanguageTool using keyboard controls.")
+            print("PTY grammar settings passed: Review menus selected LanguageTool, added a rule ID, saved it, and exited cleanly.")
             return
 
         if semantic_index_entry:

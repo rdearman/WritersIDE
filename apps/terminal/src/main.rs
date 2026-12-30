@@ -586,6 +586,17 @@ struct GrammarProviderDialog {
     selected: usize,
     endpoint_cursor: usize,
     editing_endpoint: bool,
+    rules: Option<GrammarRuleDialog>,
+}
+
+#[derive(Clone, Debug)]
+struct GrammarRuleDialog {
+    names: Vec<String>,
+    overrides: BTreeMap<String, bool>,
+    selected: usize,
+    filter: String,
+    adding_rule: bool,
+    new_rule: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2416,6 +2427,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "analysis.thesaurus",
         "proofread.grammar-check",
         "proofread.grammar-settings",
+        "proofread.grammar-rules",
         "revision.history",
         "revision.diff",
         "revision.snapshot",
@@ -6969,6 +6981,7 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command("analysis.thesaurus", "Thesaurus", "Look up synonyms in an installed offline thesaurus", "Review", "thesaurus", true),
         legacy_command("proofread.grammar-check", "Grammar Check", "Check the current scene or manuscript using the offline grammar engine", "Review", "grammar-check", false),
         legacy_command("proofread.grammar-settings", "Grammar Engine Settings…", "Choose the grammar provider and configure its local LanguageTool address", "Review", "grammar-settings", false),
+        legacy_command("proofread.grammar-rules", "Grammar Rule Settings…", "Enable or disable individual Harper rules or configured LanguageTool rule IDs", "Review", "grammar-rules", false),
         legacy_command(
             "link.create",
             "Create Story Link",
@@ -8199,6 +8212,17 @@ fn command_registry() -> Vec<CommandSpec> {
                 "link scenes in publication",
             ];
         }
+        if command.id == "proofread.grammar-settings" {
+            command.mnemonic = Some('e');
+        }
+        if command.id == "proofread.grammar-rules" {
+            command.mnemonic = Some('r');
+            command.palette_aliases = &[
+                "grammar rules",
+                "proofreading rules",
+                "disable grammar rule",
+            ];
+        }
         match command.id {
             "edit.bookmark-save" => {
                 command.mnemonic = Some('s');
@@ -8429,14 +8453,14 @@ fn legacy_command(
         category,
         default_shortcuts,
         mnemonic: None,
-        palette_aliases: if alias == "grammar-settings" {
-            &[
+        palette_aliases: match alias {
+            "grammar-settings" => &[
                 "grammar engine",
                 "proofreading language",
                 "language settings",
-            ]
-        } else {
-            &[]
+            ],
+            "grammar-rules" => &["grammar rules", "proofreading rules"],
+            _ => &[],
         },
         palette_prefix: Some(alias),
         takes_arguments,
@@ -22982,9 +23006,40 @@ impl AppState {
             selected: 0,
             endpoint_cursor,
             editing_endpoint: false,
+            rules: None,
         });
         self.menu = None;
         self.message = "Grammar Engine Settings · ↑/↓ choose · ←/→ change engine · Enter edits endpoint · Ctrl+S saves · Esc cancels".into();
+        Ok(())
+    }
+
+    fn open_grammar_rules_dialog(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let config = self.app.proofreading_config()?;
+        let mut names = if config.grammar.provider == story_analysis::GrammarProviderKind::Harper {
+            story_analysis::harper_rule_names()
+        } else {
+            Vec::new()
+        };
+        names.extend(config.grammar.rule_overrides.keys().cloned());
+        names.sort();
+        names.dedup();
+        self.grammar_provider_dialog = Some(GrammarProviderDialog {
+            provider: config.grammar.provider,
+            endpoint: config.grammar.language_tool_endpoint,
+            selected: 0,
+            endpoint_cursor: 0,
+            editing_endpoint: false,
+            rules: Some(GrammarRuleDialog {
+                names,
+                overrides: config.grammar.rule_overrides,
+                selected: 0,
+                filter: String::new(),
+                adding_rule: false,
+                new_rule: String::new(),
+            }),
+        });
+        self.menu = None;
+        self.message = "Grammar Rules · type to filter · Space toggles · Ctrl+N adds an ID · Ctrl+S saves · Esc closes".into();
         Ok(())
     }
 
@@ -22995,6 +23050,9 @@ impl AppState {
         let Some(mut dialog) = self.grammar_provider_dialog.take() else {
             return Ok(());
         };
+        if dialog.rules.is_some() {
+            return self.handle_grammar_rules_dialog_key(dialog, key);
+        }
         if dialog.editing_endpoint {
             match key.code {
                 KeyCode::Esc => dialog.editing_endpoint = false,
@@ -23112,6 +23170,131 @@ impl AppState {
         self.grammar_provider_dialog = Some(dialog);
         Ok(())
     }
+
+    fn handle_grammar_rules_dialog_key(
+        &mut self,
+        mut parent: GrammarProviderDialog,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(mut dialog) = parent.rules.take() else {
+            self.grammar_provider_dialog = Some(parent);
+            return Ok(());
+        };
+        if dialog.adding_rule {
+            match key.code {
+                KeyCode::Esc => {
+                    dialog.adding_rule = false;
+                    dialog.new_rule.clear();
+                    self.message = "Adding a grammar rule cancelled".into();
+                }
+                KeyCode::Enter => {
+                    let name = dialog.new_rule.trim().to_owned();
+                    if name.is_empty() {
+                        self.message = "Enter a grammar rule ID or Esc to cancel".into();
+                    } else if parent.provider == story_analysis::GrammarProviderKind::Harper
+                        && !story_analysis::harper_rule_names().contains(&name)
+                    {
+                        self.message = format!("Unknown Harper rule: {name}");
+                    } else {
+                        if !dialog.names.contains(&name) {
+                            dialog.names.push(name.clone());
+                            dialog.names.sort();
+                        }
+                        dialog.overrides.insert(name.clone(), true);
+                        dialog.filter.clear();
+                        dialog.selected = dialog
+                            .names
+                            .iter()
+                            .position(|candidate| candidate == &name)
+                            .unwrap_or(0);
+                        dialog.adding_rule = false;
+                        dialog.new_rule.clear();
+                        self.message =
+                            format!("Rule {name} enabled in this settings draft · Ctrl+S saves");
+                    }
+                }
+                KeyCode::Backspace => {
+                    dialog.new_rule.pop();
+                }
+                KeyCode::Char(character)
+                    if !character.is_control()
+                        && !key
+                            .modifiers
+                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    if dialog.new_rule.len() < 128 {
+                        dialog.new_rule.push(character);
+                    }
+                }
+                _ => {}
+            }
+        } else {
+            match key.code {
+                KeyCode::Esc => {
+                    self.message = "Grammar rule changes discarded".into();
+                    return Ok(());
+                }
+                KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    let mut config = self.app.proofreading_config()?;
+                    config.grammar.rule_overrides = dialog.overrides;
+                    self.app.save_proofreading_config(&config)?;
+                    self.message = "Grammar rule settings saved".into();
+                    return Ok(());
+                }
+                KeyCode::Char('n') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    dialog.adding_rule = true;
+                    dialog.new_rule.clear();
+                    self.message = if parent.provider == story_analysis::GrammarProviderKind::Harper
+                    {
+                        "Enter a Harper rule name · Enter adds it enabled · Esc cancels".into()
+                    } else {
+                        "Enter a LanguageTool rule ID · Enter adds it enabled · Esc cancels".into()
+                    };
+                }
+                KeyCode::Up | KeyCode::BackTab => {
+                    dialog.selected = dialog.selected.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Tab => {
+                    let count = filtered_grammar_rule_indices(&dialog).len();
+                    if count > 0 {
+                        dialog.selected = (dialog.selected + 1).min(count - 1);
+                    }
+                }
+                KeyCode::Char(' ') | KeyCode::Enter => {
+                    if let Some(index) = filtered_grammar_rule_indices(&dialog)
+                        .get(dialog.selected)
+                        .copied()
+                    {
+                        let name = dialog.names[index].clone();
+                        let enabled = dialog.overrides.get(&name).copied().unwrap_or(true);
+                        dialog.overrides.insert(name.clone(), !enabled);
+                        self.message = format!(
+                            "Rule {name} {} in this settings draft · Ctrl+S saves",
+                            if enabled { "disabled" } else { "enabled" }
+                        );
+                    }
+                }
+                KeyCode::Backspace => {
+                    dialog.filter.pop();
+                    dialog.selected = 0;
+                }
+                KeyCode::Char(character)
+                    if !character.is_control()
+                        && !key
+                            .modifiers
+                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    dialog.filter.push(character);
+                    dialog.selected = 0;
+                }
+                _ => {}
+            }
+        }
+        parent.rules = Some(dialog);
+        self.grammar_provider_dialog = Some(parent);
+        Ok(())
+    }
+
     fn open_backup_preferences_dialog(&mut self) {
         self.open_editor_preferences_dialog();
         if let Some(dialog) = self.editor_preferences_dialog.as_mut() {
@@ -47825,6 +48008,9 @@ impl AppState {
             } else {
                 rows.join(" | ")
             };
+        } else if cmd == "grammar-rules" {
+            self.open_grammar_rules_dialog()?;
+            return Ok(());
         } else if cmd == "grammar-settings" || cmd.starts_with("grammar-settings ") {
             let mut config = self.app.proofreading_config()?;
             let mut parts = cmd.split_whitespace().skip(1);
@@ -65527,6 +65713,10 @@ fn draw_grammar_provider_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
     let Some(dialog) = &s.grammar_provider_dialog else {
         return;
     };
+    if dialog.rules.is_some() {
+        draw_grammar_rules_dialog_overlay(f, dialog);
+        return;
+    }
     let area = diagnostics::workspace_area(f.area());
     let width = area.width.saturating_sub(4).min(78);
     let height = 10.min(area.height.saturating_sub(2));
@@ -65584,6 +65774,95 @@ fn draw_grammar_provider_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState
         Paragraph::new(values.to_vec()).wrap(Wrap { trim: false }),
         inner,
     );
+}
+
+fn filtered_grammar_rule_indices(dialog: &GrammarRuleDialog) -> Vec<usize> {
+    let filter = dialog.filter.trim().to_lowercase();
+    dialog
+        .names
+        .iter()
+        .enumerate()
+        .filter_map(|(index, name)| {
+            (filter.is_empty() || name.to_lowercase().contains(&filter)).then_some(index)
+        })
+        .collect()
+}
+
+fn draw_grammar_rules_dialog_overlay(f: &mut ratatui::Frame<'_>, parent: &GrammarProviderDialog) {
+    let Some(dialog) = &parent.rules else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.saturating_sub(4).min(88);
+    let height = area.height.saturating_sub(2).min(19);
+    if width < 36 || height < 8 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let provider = match parent.provider {
+        story_analysis::GrammarProviderKind::Harper => "Harper",
+        story_analysis::GrammarProviderKind::LanguageTool => "LanguageTool",
+    };
+    let block = Block::default()
+        .title(format!(" Grammar Rule Settings · {provider} "))
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let mut lines = Vec::new();
+    if dialog.adding_rule {
+        lines.push(Line::from(format!("New rule ID: {}▏", dialog.new_rule)));
+        lines.push(Line::from("Enter adds enabled · Esc cancels"));
+    } else {
+        lines.push(Line::from(format!("Filter: {}▏", dialog.filter)));
+        let indices = filtered_grammar_rule_indices(dialog);
+        if indices.is_empty() {
+            lines.push(Line::from(
+                if parent.provider == story_analysis::GrammarProviderKind::LanguageTool {
+                    "No LanguageTool rule IDs configured; Ctrl+N adds an ID from a finding"
+                } else {
+                    "No rules match this filter"
+                },
+            ));
+        } else {
+            let visible = inner.height.saturating_sub(4) as usize;
+            let start = dialog.selected.saturating_sub(visible / 2);
+            for (relative, index) in indices
+                .iter()
+                .copied()
+                .enumerate()
+                .skip(start)
+                .take(visible)
+            {
+                let name = &dialog.names[index];
+                let state = match dialog.overrides.get(name) {
+                    Some(true) => "enabled",
+                    Some(false) => "disabled",
+                    None => "default enabled",
+                };
+                lines.push(Line::from(format!(
+                    "{} {} · {state}",
+                    if relative == dialog.selected {
+                        "›"
+                    } else {
+                        " "
+                    },
+                    name
+                )));
+            }
+        }
+        lines.push(Line::from(
+            "Type filters · ↑/↓ select · Space toggles · Ctrl+N adds rule ID",
+        ));
+        lines.push(Line::from("Ctrl+S saves · Esc discards changes"));
+    }
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
 fn draw_spelling_suggestions_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
@@ -122263,6 +122542,7 @@ reason = "Resolve the selected Character's primary plotline"
             ("replay command sequence", "command-macro.run"),
             ("grammar engine", "proofread.grammar-settings"),
             ("proofreading language", "proofread.grammar-settings"),
+            ("grammar rules", "proofread.grammar-rules"),
         ] {
             assert!(
                 command_palette_candidates(query)
@@ -131863,6 +132143,81 @@ reason = "Resolve the selected Character's primary plotline"
         assert_eq!(
             state.app.proofreading_config().unwrap().grammar.provider,
             story_analysis::GrammarProviderKind::Harper
+        );
+        state.open_grammar_rules_dialog().unwrap();
+        let dialog = state
+            .grammar_provider_dialog
+            .as_mut()
+            .unwrap()
+            .rules
+            .as_mut()
+            .unwrap();
+        dialog.selected = dialog.names.iter().position(|name| name == &rule).unwrap();
+        state
+            .handle_grammar_provider_dialog_key(KeyEvent::new(
+                KeyCode::Char(' '),
+                KeyModifiers::NONE,
+            ))
+            .unwrap();
+        state
+            .handle_grammar_provider_dialog_key(KeyEvent::new(
+                KeyCode::Char('s'),
+                KeyModifiers::CONTROL,
+            ))
+            .unwrap();
+        assert_eq!(
+            state
+                .app
+                .proofreading_config()
+                .unwrap()
+                .grammar
+                .rule_overrides
+                .get(&rule),
+            Some(&true)
+        );
+    }
+
+    #[test]
+    fn grammar_rule_dialog_adds_language_tool_rule_ids_without_command_syntax() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let mut config = app.proofreading_config().unwrap();
+        config.grammar.provider = story_analysis::GrammarProviderKind::LanguageTool;
+        app.save_proofreading_config(&config).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_grammar_rules_dialog().unwrap();
+        state
+            .handle_grammar_provider_dialog_key(KeyEvent::new(
+                KeyCode::Char('n'),
+                KeyModifiers::CONTROL,
+            ))
+            .unwrap();
+        for character in "WHITESPACE_RULE".chars() {
+            state
+                .handle_grammar_provider_dialog_key(KeyEvent::new(
+                    KeyCode::Char(character),
+                    KeyModifiers::NONE,
+                ))
+                .unwrap();
+        }
+        state
+            .handle_grammar_provider_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_grammar_provider_dialog_key(KeyEvent::new(
+                KeyCode::Char('s'),
+                KeyModifiers::CONTROL,
+            ))
+            .unwrap();
+        assert_eq!(
+            state
+                .app
+                .proofreading_config()
+                .unwrap()
+                .grammar
+                .rule_overrides
+                .get("WHITESPACE_RULE"),
+            Some(&true)
         );
     }
 
