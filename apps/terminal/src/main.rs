@@ -1456,6 +1456,8 @@ enum SeriesFormKind {
     SetStoryStart,
     SetStoryDeadline,
     SetActiveStoryDeadline,
+    CreateTimedStoryEvent,
+    EditStoryEventChronology,
 }
 
 impl SeriesFormKind {
@@ -1485,6 +1487,18 @@ impl SeriesFormKind {
                 "Fictional deadline date and time (YYYY-MM-DD HH:MM)",
             ],
             Self::SetActiveStoryDeadline => &["Active deadline name"],
+            Self::CreateTimedStoryEvent => &[
+                "Event title",
+                "Start story time (tick, ?, ~nominal,lower,upper, or lower..upper)",
+                "End story time (tick, ?, ~nominal,lower,upper, or lower..upper)",
+                "Source-time description",
+            ],
+            Self::EditStoryEventChronology => &[
+                "Story event",
+                "Start story time (tick, ?, ~nominal,lower,upper, or lower..upper)",
+                "End story time (tick, ?, ~nominal,lower,upper, or lower..upper)",
+                "Source-time description",
+            ],
         }
     }
 }
@@ -1496,6 +1510,8 @@ struct SeriesActionForm {
     input: String,
     entity_choices: Vec<(String, story_core::EntityRef)>,
     selected_entities: Vec<story_core::EntityRef>,
+    event_choices: Vec<(String, story_core::EventId)>,
+    selected_event: Option<story_core::EventId>,
     selected_choice: usize,
 }
 
@@ -2571,6 +2587,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 16] = [
         "chronology.story-start",
         "chronology.deadline",
         "chronology.active-deadline",
+        "event.create-timed",
+        "event.edit-time",
         "scene.edit-time",
     ],
     &["plugin.run-command"],
@@ -6832,18 +6850,18 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command(
             "event.create-timed",
             "New Timed Story Event",
-            "Create an event with start and end intervals",
-            "Plot",
+            "Create an event with guided start, end, and source-time fields",
+            "Analysis",
             "event-time",
-            true,
+            false,
         ),
         legacy_command(
             "event.edit-time",
             "Edit Event Chronology",
-            "Update story-time bounds while preserving manuscript order",
-            "Plot",
+            "Choose a story event and edit its story-time bounds without changing manuscript order",
+            "Analysis",
             "event-time-set",
-            true,
+            false,
         ),
         legacy_command(
             "chronology.settings",
@@ -19358,6 +19376,8 @@ impl AppState {
                     input: String::new(),
                     entity_choices: Vec::new(),
                     selected_entities: Vec::new(),
+                    event_choices: Vec::new(),
+                    selected_event: None,
                     selected_choice: 0,
                 });
                 self.menu = None;
@@ -19377,6 +19397,8 @@ impl AppState {
             "chronology.story-start" => SeriesFormKind::SetStoryStart,
             "chronology.deadline" => SeriesFormKind::SetStoryDeadline,
             "chronology.active-deadline" => SeriesFormKind::SetActiveStoryDeadline,
+            "event.create-timed" => SeriesFormKind::CreateTimedStoryEvent,
+            "event.edit-time" => SeriesFormKind::EditStoryEventChronology,
             _ => return Err("unknown Series form action".into()),
         };
         if !matches!(
@@ -19389,6 +19411,8 @@ impl AppState {
                 | SeriesFormKind::SetStoryStart
                 | SeriesFormKind::SetStoryDeadline
                 | SeriesFormKind::SetActiveStoryDeadline
+                | SeriesFormKind::CreateTimedStoryEvent
+                | SeriesFormKind::EditStoryEventChronology
         ) {
             self.series_root()?;
         }
@@ -19425,6 +19449,16 @@ impl AppState {
             } else {
                 Vec::new()
             },
+            event_choices: if kind == SeriesFormKind::EditStoryEventChronology {
+                self.app
+                    .list_events()?
+                    .into_iter()
+                    .map(|event| (event.title, event.id))
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            selected_event: None,
             selected_choice: 0,
         });
         self.menu = None;
@@ -19445,6 +19479,12 @@ impl AppState {
                 | SeriesFormKind::SetActiveStoryDeadline
         ) {
             "Enter the fictional date/time or deadline name · Enter continues · Esc cancels".into()
+        } else if kind == SeriesFormKind::EditStoryEventChronology {
+            "Choose the story event · type to filter · ↑/↓ choose · Enter selects · Esc cancels"
+                .into()
+        } else if kind == SeriesFormKind::CreateTimedStoryEvent {
+            "Enter event details · story times accept exact, approximate, bounded, or unknown values"
+                .into()
         } else {
             "Enter a value · Enter continues · Esc cancels".into()
         };
@@ -19461,6 +19501,8 @@ impl AppState {
                 | SeriesFormKind::CreateCrossReference
                 | SeriesFormKind::DeleteStoryLink
         ) && form.selected_entities.len() < 2;
+        let event_picker =
+            form.kind == SeriesFormKind::EditStoryEventChronology && form.selected_event.is_none();
         match key.code {
             KeyCode::Esc => {
                 self.message = "Action cancelled; no project or source was changed".into();
@@ -19479,12 +19521,33 @@ impl AppState {
                     form.input.clear();
                     self.message = if form.kind == SeriesFormKind::CreateCrossReference {
                         "Target Scene selected · enter an optional label · Enter creates the reference · Esc cancels".into()
+                    } else if form.kind == SeriesFormKind::EditStoryEventChronology {
+                        "Event selected · enter start, end, and source-time description · Enter saves"
+                            .into()
                     } else if form.selected_entities.len() < 2 {
                         "Choose the target entity · type to filter · ↑/↓ choose · Enter selects"
                             .into()
                     } else {
                         "Choose a relationship type · Enter continues · Esc cancels".into()
                     };
+                    self.series_form = Some(form);
+                    return Ok(());
+                }
+                if event_picker {
+                    let options = filtered_story_event_choices(&form);
+                    if options.is_empty() {
+                        self.message =
+                            "No matching story event · change the filter or Esc cancels".into();
+                        self.series_form = Some(form);
+                        return Ok(());
+                    }
+                    let selected = form.selected_choice.min(options.len() - 1);
+                    form.selected_event = Some(options[selected].1);
+                    form.selected_choice = 0;
+                    form.input.clear();
+                    self.message =
+                        "Event selected · enter start, end, and source-time description · Enter saves"
+                            .into();
                     self.series_form = Some(form);
                     return Ok(());
                 }
@@ -19508,13 +19571,17 @@ impl AppState {
                     form.selected_entities.len().saturating_sub(1) + form.values.len()
                         == form.kind.fields().len()
                 } else {
-                    form.selected_entities.len() + form.values.len() == form.kind.fields().len()
+                    form.selected_entities.len()
+                        + usize::from(form.selected_event.is_some())
+                        + form.values.len()
+                        == form.kind.fields().len()
                 };
                 if complete {
                     if let Err(error) = self.complete_series_form(
                         form.kind,
                         &form.values,
                         &form.selected_entities,
+                        form.selected_event,
                         &form.entity_choices,
                     ) {
                         self.message = format!("Action failed: {error}");
@@ -19535,8 +19602,22 @@ impl AppState {
                 }
                 self.series_form = Some(form);
             }
+            KeyCode::Up if event_picker => {
+                let count = filtered_story_event_choices(&form).len();
+                if count > 0 {
+                    form.selected_choice = form.selected_choice.saturating_sub(1);
+                }
+                self.series_form = Some(form);
+            }
             KeyCode::Down if entity_picker => {
                 let count = filtered_story_link_choices(&form).len();
+                if count > 0 {
+                    form.selected_choice = (form.selected_choice + 1).min(count - 1);
+                }
+                self.series_form = Some(form);
+            }
+            KeyCode::Down if event_picker => {
+                let count = filtered_story_event_choices(&form).len();
                 if count > 0 {
                     form.selected_choice = (form.selected_choice + 1).min(count - 1);
                 }
@@ -19558,6 +19639,7 @@ impl AppState {
         kind: SeriesFormKind,
         values: &[String],
         entities: &[story_core::EntityRef],
+        selected_event: Option<story_core::EventId>,
         entity_choices: &[(String, story_core::EntityRef)],
     ) -> Result<(), Box<dyn std::error::Error>> {
         match kind {
@@ -19727,6 +19809,45 @@ impl AppState {
                 preferences.active_deadline = Some(name.to_owned());
                 self.app.set_chronology_preferences(preferences)?;
                 self.message = format!("Active story deadline: {name}");
+            }
+            SeriesFormKind::CreateTimedStoryEvent => {
+                let event = story_core::StoryEvent {
+                    id: story_core::EventId::new(),
+                    title: values[0].trim().to_owned(),
+                    description: String::new(),
+                    start: parse_story_time_input(&values[1])?,
+                    end: parse_story_time_input(&values[2])?,
+                    source_time_text: values[3].trim().to_owned(),
+                };
+                self.app.add_story_event(&event)?;
+                // Event creation is available from Analysis while the author
+                // may be working in Timeline, the manuscript, or another
+                // pane. Do not steal that workspace just to select the new
+                // event: Timeline should refresh from the shared project
+                // state, and manuscript focus/buffer identity must remain
+                // untouched.
+                if self.workspace == Workspace::StoryBible {
+                    self.selected = self.app.list_characters()?.len()
+                        + self.app.list_locations()?.len()
+                        + self.app.list_plotlines()?.len()
+                        + self
+                            .app
+                            .list_events()?
+                            .iter()
+                            .position(|candidate| candidate.id == event.id)
+                            .ok_or("created event was not listed")?;
+                }
+                self.message = format!("Created timed story event {}", event.id);
+            }
+            SeriesFormKind::EditStoryEventChronology => {
+                let id = selected_event.ok_or("choose a story event")?;
+                self.app.update_story_event_time(
+                    id,
+                    parse_story_time_input(&values[0])?,
+                    parse_story_time_input(&values[1])?,
+                    values[2].trim(),
+                )?;
+                self.message = format!("Updated story-time bounds for event {id}");
             }
         }
         Ok(())
@@ -35834,7 +35955,11 @@ impl AppState {
         }
         if matches!(
             command_id,
-            "chronology.story-start" | "chronology.deadline" | "chronology.active-deadline"
+            "chronology.story-start"
+                | "chronology.deadline"
+                | "chronology.active-deadline"
+                | "event.create-timed"
+                | "event.edit-time"
         ) && arguments.is_none()
         {
             self.start_series_form(command_id)?;
@@ -70674,7 +70799,10 @@ fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             | SeriesFormKind::CreateCrossReference
             | SeriesFormKind::DeleteStoryLink
     ) && form.selected_entities.len() < 2;
-    let height = if link_picker { 13 } else { 8 }.min(area.height);
+    let event_picker =
+        form.kind == SeriesFormKind::EditStoryEventChronology && form.selected_event.is_none();
+    let picker = link_picker || event_picker;
+    let height = if picker { 13 } else { 8 }.min(area.height);
     let popup = Rect {
         x: area.x + (area.width.saturating_sub(width)) / 2,
         y: area.y + (area.height.saturating_sub(height)) / 2,
@@ -70685,7 +70813,9 @@ fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let step = if form.kind == SeriesFormKind::CreateCrossReference {
         form.selected_entities.len().saturating_sub(1) + form.values.len()
     } else {
-        form.selected_entities.len() + form.values.len()
+        form.selected_entities.len()
+            + usize::from(form.selected_event.is_some())
+            + form.values.len()
     };
     let field = fields.get(step).copied().unwrap_or("Value");
     let title = match form.kind {
@@ -70694,7 +70824,9 @@ fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         SeriesFormKind::DeleteStoryLink => " Remove Story Relationship ",
         SeriesFormKind::SetStoryStart
         | SeriesFormKind::SetStoryDeadline
-        | SeriesFormKind::SetActiveStoryDeadline => " Story Chronology ",
+        | SeriesFormKind::SetActiveStoryDeadline
+        | SeriesFormKind::CreateTimedStoryEvent
+        | SeriesFormKind::EditStoryEventChronology => " Story Chronology ",
         _ => " Series setup ",
     };
     f.render_widget(Clear, popup);
@@ -70715,6 +70847,26 @@ fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         let choices = filtered_story_link_choices(form);
         if choices.is_empty() {
             lines.push(Line::from("  No matching entities"));
+        } else {
+            let start = form.selected_choice.saturating_sub(2);
+            for (index, (label, _)) in choices.iter().enumerate().skip(start).take(5) {
+                lines.push(Line::from(format!(
+                    "{} {}",
+                    if index == form.selected_choice {
+                        "▸"
+                    } else {
+                        " "
+                    },
+                    label
+                )));
+            }
+        }
+        lines.push(Line::from("↑/↓ choose · Enter selects · Esc cancels"));
+    } else if event_picker {
+        lines.push(Line::from("Story events:"));
+        let choices = filtered_story_event_choices(form);
+        if choices.is_empty() {
+            lines.push(Line::from("  No matching events"));
         } else {
             let start = form.selected_choice.saturating_sub(2);
             for (index, (label, _)) in choices.iter().enumerate().skip(start).take(5) {
@@ -81891,6 +82043,14 @@ fn story_link_scene_choices(
 fn filtered_story_link_choices(form: &SeriesActionForm) -> Vec<&(String, story_core::EntityRef)> {
     let filter = form.input.trim().to_lowercase();
     form.entity_choices
+        .iter()
+        .filter(|(label, _)| filter.is_empty() || label.to_lowercase().contains(&filter))
+        .collect()
+}
+
+fn filtered_story_event_choices(form: &SeriesActionForm) -> Vec<&(String, story_core::EventId)> {
+    let filter = form.input.trim().to_lowercase();
+    form.event_choices
         .iter()
         .filter(|(label, _)| filter.is_empty() || label.to_lowercase().contains(&filter))
         .collect()

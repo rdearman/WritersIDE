@@ -18886,6 +18886,15 @@ fn production_pty_story_clock_edits_calendar_chronology_and_reopens() {
         Some(story_core::StoryCalendarOrigin::new(1960, 7, 11, 9, 0).unwrap())
     );
     assert_eq!(preferences.active_deadline.as_deref(), Some("Deadline"));
+    let event = reopened
+        .list_events()
+        .unwrap()
+        .into_iter()
+        .find(|event| event.title == "Timed conference")
+        .expect("guided event creation persists the selected event");
+    assert_eq!(event.start, story_core::StoryTime::exact(100_000));
+    assert_eq!(event.end, story_core::StoryTime::exact(104_000));
+    assert_eq!(event.source_time, "Tuesday afternoon");
     let record = reopened.get_scene(scene).unwrap();
     assert_eq!(
         record.scene.start_time,

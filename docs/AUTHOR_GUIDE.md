@@ -114,7 +114,13 @@ deadline the Timeline displays. These guided fields use fictional story time;
 they do not use the computer clock or the author's writing-session duration.
 Scene dates and times are edited separately through Scene Metadata. Open
 **Navigate → Timeline** to inspect scenes in chronological order without
-changing manuscript order.
+changing manuscript order. From **Analysis**, **New Timed Story Event** opens
+fields for an event title, start and end story time, and the source-time
+description; **Edit Event Chronology** lets you choose an existing event and
+change those fields. The event editor keeps the current workspace open, so a
+Timeline pane remains available while event chronology is changed. Event times
+accept exact ticks, unknown (`?`), approximate (`~nominal,lower,upper`) and
+bounded (`lower..upper`) values.
 
 ### Macros and command sequences
 

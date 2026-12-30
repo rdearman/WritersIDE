@@ -21794,7 +21794,10 @@ def main():
                 if not wait_for_screen_fragments((b"Story Chronology", b"Filter / value:"), timeout=3.0):
                     raise AssertionError(f"{label} did not open its guided field dialogue: " + repr(terminal_snapshot(output, 24, 80)))
                 for index, value in enumerate(values):
-                    os.write(master, value.encode("utf-8") + b"\r")
+                    os.write(master, value.encode("utf-8"))
+                    read_for(0.12)
+                    os.write(master, b"\r")
+                    read_for(0.12)
                     if index + 1 < len(values) and not wait_for_screen_fragments((b"Step",), timeout=2.0):
                         raise AssertionError(f"{label} did not advance to its next field: " + repr(terminal_snapshot(output, 24, 80)))
                 if not wait_for_screen_fragments((expected.encode("utf-8"),), timeout=4.0):
@@ -21810,6 +21813,16 @@ def main():
             )
             run_guided_chronology_command(
                 "Set Active Story Deadline", ["Deadline"], "Active story deadline"
+            )
+            run_guided_chronology_command(
+                "New Timed Story Event",
+                ["Timed conference", "90000", "93600", "Tuesday morning"],
+                "Created timed story event",
+            )
+            run_guided_chronology_command(
+                "Edit Event Chronology",
+                ["Timed conference", "100000", "104000", "Tuesday afternoon"],
+                "Updated story-time bounds",
             )
             run_plot_command(
                 "Edit Scene Chronology",
