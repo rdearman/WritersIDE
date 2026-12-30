@@ -5559,7 +5559,7 @@ def main():
             ):
                 raise AssertionError("Part Two was not selectable for item overrides")
             start = open_named_menu("Outline")
-            select_visible_menu_item("Heading and Contents for Selected Item…")
+            select_visible_menu_item("Publication Settings for Selected Item…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(("Publication Profiles · Item".encode(), "Edit · review".encode()), start, timeout=3.0):
                 raise AssertionError("selected-item publication settings did not open the profile chooser")
@@ -5588,7 +5588,7 @@ def main():
                         + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     )
                 start = open_named_menu("Outline")
-                select_visible_menu_item("Heading and Contents for Selected Item…")
+                select_visible_menu_item("Publication Settings for Selected Item…")
                 os.write(master, b"\r")
                 if not wait_for_screen_fragments(
                     ("Publication Profiles · Item".encode(), "Edit · review".encode()),
@@ -5605,6 +5605,14 @@ def main():
                 os.write(master, b"\r")
                 if not wait_for_screen_fragments((b"Heading visibility: Show",), timeout=3.0):
                     raise AssertionError(f"{title} could not override the hidden profile heading")
+                if title == "Second Scene":
+                    os.write(master, b"\x1b[B")
+                    read_for(0.05)
+                    os.write(master, b"\x1b[B")
+                    read_for(0.05)
+                    os.write(master, b"\r")
+                    if not wait_for_screen_fragments((b"This publication: Exclude",), timeout=3.0):
+                        raise AssertionError("profile-specific scene inclusion was not saved")
                 os.write(master, b"\x1b")
                 if not wait_for_screen_fragments((b"Publication Profiles",), timeout=3.0):
                     raise AssertionError(f"{title} settings did not return to the profile chooser")

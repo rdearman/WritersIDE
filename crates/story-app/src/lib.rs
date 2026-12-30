@@ -5207,8 +5207,24 @@ impl WriterApp {
                 })?);
             self.compile_assembly_ir(assembly)?
         } else {
-            story_pipeline::compile_ir(&self.processing_input_mode(recipe.expand_transclusions)?)
+            story_pipeline::compile_ir(&self.processing_input_mode_with_publication_overrides(
+                recipe.expand_transclusions,
+                &recipe.presentation.unit_inclusion_overrides,
+            )?)
         };
+        if recipe.assembly_id.is_some() {
+            // Assembly membership remains the source of inclusion. A profile
+            // may conditionally omit an assembled document, but cannot add a
+            // document that is outside the selected assembly.
+            ir.units.retain(|unit| {
+                recipe
+                    .presentation
+                    .unit_inclusion_overrides
+                    .get(&format!("unit:{}", unit.id))
+                    .copied()
+                    .unwrap_or(true)
+            });
+        }
         ir.presentation = recipe.presentation.clone();
         let mut artifact = story_document::PandocRenderer::default()
             .render_with_profile_and_metadata(
@@ -6763,6 +6779,17 @@ impl WriterApp {
         &self,
         expand_transclusions: bool,
     ) -> Result<story_pipeline::PipelineInput> {
+        self.processing_input_mode_with_publication_overrides(
+            expand_transclusions,
+            &std::collections::BTreeMap::new(),
+        )
+    }
+
+    fn processing_input_mode_with_publication_overrides(
+        &self,
+        expand_transclusions: bool,
+        unit_inclusion_overrides: &std::collections::BTreeMap<String, bool>,
+    ) -> Result<story_pipeline::PipelineInput> {
         let project = self.get_project()?;
         let chronology_enabled = self.chronology_preferences()?.enabled;
         let analytics = self.analytics_dataset()?;
@@ -6801,12 +6828,20 @@ impl WriterApp {
                 title: unit.title,
                 language_code,
                 text,
-                included: unit.included,
+                included: unit_inclusion_overrides
+                    .get(&format!("unit:{}", unit.id))
+                    .copied()
+                    .unwrap_or(unit.included),
             });
         }
         let mut snapshots = 0usize;
         for row in self.store.list_scenes(false)? {
-            if !self.store.scene_is_included(row.scene.id)? {
+            let included = self.store.scene_is_included(row.scene.id)?;
+            if !unit_inclusion_overrides
+                .get(&format!("unit:{}", row.scene.id))
+                .copied()
+                .unwrap_or(included)
+            {
                 continue;
             }
             let (text, _) = self.store.load_text(row.scene.id)?;
@@ -15157,6 +15192,62 @@ unexpected_prose = "must not be silently discarded"
         assert!(output.contains("## Chapter 2\n\nThe final paragraph."));
         assert!(!output.contains("Chapter 3"));
         assert_eq!(app.load_scene_text(first_scene).unwrap(), source_before);
+    }
+
+    #[test]
+    fn publication_profile_inclusion_overrides_are_independent_of_manuscript_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Novel");
+        let mut app = WriterApp::create_project(&project, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let included_by_profile = app.create_scene(chapter, "Profile-only", 0).unwrap();
+        let excluded_by_profile = app.create_scene(chapter, "Manuscript-only", 1).unwrap();
+        for (scene, text) in [
+            (
+                included_by_profile,
+                "This appears only in the alternate edition.",
+            ),
+            (
+                excluded_by_profile,
+                "This appears only in the canonical manuscript.",
+            ),
+        ] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), text).unwrap();
+        }
+        app.set_scene_included(included_by_profile, false).unwrap();
+        let mut presentation = story_document::CompilePresentation::default();
+        presentation
+            .unit_inclusion_overrides
+            .insert(format!("unit:{included_by_profile}"), true);
+        presentation
+            .unit_inclusion_overrides
+            .insert(format!("unit:{excluded_by_profile}"), false);
+        let recipe = story_document::EditionRecipe {
+            version: 1,
+            name: "Alternate edition".into(),
+            format: story_document::CompileFormat::Markdown,
+            assembly_id: None,
+            output: "exports/alternate.md".into(),
+            metadata_title: None,
+            metadata_author: None,
+            cover_image: None,
+            design: story_document::BookDesign::Manuscript,
+            expand_transclusions: false,
+            spellcheck: false,
+            language: None,
+            dictionary: None,
+            spelling_engine: story_document::SpellcheckEngine::default(),
+            diagnostics: story_document::DiagnosticPolicy::default(),
+            presentation,
+        };
+
+        let artifact = app.compile_artifact_for_edition(&recipe).unwrap();
+        let output = String::from_utf8(artifact.bytes).unwrap();
+        assert!(output.contains("alternate edition"));
+        assert!(!output.contains("canonical manuscript"));
+        assert!(!app.store.scene_is_included(included_by_profile).unwrap());
+        assert!(app.store.scene_is_included(excluded_by_profile).unwrap());
     }
 
     #[test]

@@ -13414,3 +13414,22 @@ otherwise strict all-target Clippy run passes when that single known lint is
 allowed. The first PTY attempts exposed that the new command IDs were not
 routed into the Format menu by the existing category resolver. The resolver
 and flat-menu registry are now updated, and the production menu journey passes.
+
+## B53 profile-specific publication inclusion — 30 December 2026
+
+The existing Outline → Publication Settings for Selected Item dialogue now
+offers a third, independent setting for Scenes and front/back-matter
+documents: inherit manuscript inclusion, include in this named publication
+profile, or exclude from this profile. The option is stored with the profile,
+does not mutate canonical manuscript inclusion, and the selected item's
+heading/TOC settings remain independent. For an explicit manuscript assembly,
+profile rules can omit an assembled unit; they do not add units outside the
+assembly. Section/Chapter subtree rules and conditional passages are not yet
+implemented.
+
+Focused checks pass: `cargo test --locked -p story-app
+publication_profile_inclusion_overrides_are_independent_of_manuscript_state`
+and production PTY `production_pty_publication_heading_and_toc_controls_compile_as_configured`
+(1 passed). The PTY verifies actual menu navigation, profile persistence,
+independent global inclusion, and omitted prose/headings in Markdown and EPUB.
+No T4 or human acceptance is claimed.

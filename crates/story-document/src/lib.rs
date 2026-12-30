@@ -1887,6 +1887,11 @@ pub struct CompilePresentation {
     /// Stable compile identity (`group:<id>` or `unit:<id>`) to TOC inclusion.
     #[serde(default)]
     pub toc_overrides: std::collections::BTreeMap<String, bool>,
+    /// Stable `unit:<id>` identities to profile-specific publication
+    /// inclusion. Missing entries inherit the manuscript's inclusion state.
+    /// This never changes canonical manuscript inclusion.
+    #[serde(default)]
+    pub unit_inclusion_overrides: std::collections::BTreeMap<String, bool>,
     /// Optional replacement chapter heading template using `{number}` and
     /// `{title}`. For example, `Chapter {number}` replaces binder titles.
     pub chapter_title_template: Option<String>,
@@ -1915,6 +1920,7 @@ impl Default for CompilePresentation {
             include_table_of_contents: false,
             heading_overrides: std::collections::BTreeMap::new(),
             toc_overrides: std::collections::BTreeMap::new(),
+            unit_inclusion_overrides: std::collections::BTreeMap::new(),
             chapter_title_template: None,
             scene_separator: None,
             suppress_body_unit_ids: std::collections::BTreeSet::new(),

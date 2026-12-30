@@ -6337,6 +6337,13 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
         recipe.presentation.toc_overrides.get(&second_identity),
         Some(&false)
     );
+    assert_eq!(
+        recipe
+            .presentation
+            .unit_inclusion_overrides
+            .get(&format!("unit:{second_scene}")),
+        Some(&false)
+    );
     let build = reopened.compile_configuration("review", false).unwrap();
     assert_eq!(build.status, "success");
     let compiled = std::fs::read_to_string(project.join(&recipe.output)).unwrap();
@@ -6353,21 +6360,24 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
             "hidden heading {hidden:?} leaked into Markdown headings: {headings:?}"
         );
     }
-    assert!(compiled.contains("# Part Two {"), "{compiled}");
+    assert!(!compiled.contains("# Part Two {"), "{compiled}");
     assert!(
-        headings
+        !headings
             .iter()
             .any(|heading| heading.contains("Second Chapter")),
-        "{headings:?}"
+        "excluded section retained a child heading: {headings:?}"
     );
     assert!(
-        headings
+        !headings
             .iter()
             .any(|heading| heading.contains("Second Scene")),
-        "{headings:?}"
+        "excluded scene heading leaked into Markdown: {headings:?}"
     );
     assert!(compiled.contains("First section prose."), "{compiled}");
-    assert!(compiled.contains("Second section prose."), "{compiled}");
+    assert!(
+        !compiled.contains("Second section prose."),
+        "profile-specific exclusion leaked into Markdown output: {compiled}"
+    );
 
     // Exercise the same author-configured presentation through the actual
     // EPUB backend. Markdown-only checks do not catch format-specific heading
@@ -6401,10 +6411,12 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
         .iter()
         .find(|contents| contents.contains("First section prose."))
         .expect("first scene prose must be present in EPUB XHTML");
-    let second_epub_chapter = chapter_xhtml
-        .iter()
-        .find(|contents| contents.contains("Second section prose."))
-        .expect("second scene prose must be present in EPUB XHTML");
+    assert!(
+        chapter_xhtml
+            .iter()
+            .all(|contents| !contents.contains("Second section prose.")),
+        "profile-excluded prose leaked into EPUB XHTML: {chapter_xhtml:?}"
+    );
     assert!(
         !first_epub_chapter.contains("<h1>Part One")
             && !first_epub_chapter.contains("<h2>Part One")
@@ -6418,19 +6430,11 @@ fn production_pty_publication_heading_and_toc_controls_compile_as_configured() {
         "hidden Section/Chapter/Scene title leaked into EPUB headings: {first_epub_chapter}"
     );
     assert!(
-        second_epub_chapter.contains("<h1>Part Two")
-            || second_epub_chapter.contains("<h2>Part Two")
-            || second_epub_chapter.contains("<h3>Part Two"),
-        "selected-item Show override did not reach EPUB output: {second_epub_chapter}"
+        chapter_xhtml.iter().all(|contents| {
+            !contents.contains("Second Chapter") && !contents.contains("Second Scene")
+        }),
+        "profile-excluded Scene or its now-empty headings leaked into EPUB XHTML: {chapter_xhtml:?}"
     );
-    for shown in ["Second Chapter", "Second Scene"] {
-        assert!(
-            second_epub_chapter.contains(&format!("<h1>{shown}"))
-                || second_epub_chapter.contains(&format!("<h2>{shown}"))
-                || second_epub_chapter.contains(&format!("<h3>{shown}")),
-            "item Show override for {shown:?} did not reach EPUB output: {second_epub_chapter}"
-        );
-    }
     assert_eq!(
         reopened.load_scene_text(first_scene).unwrap().0,
         "First section prose."

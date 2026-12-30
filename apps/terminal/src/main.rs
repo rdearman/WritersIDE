@@ -4774,8 +4774,8 @@ fn command_registry() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "compile.selected-item-presentation",
-            label: "Heading and Contents for Selected Item…",
-            description: "Override publication heading visibility and contents-page inclusion for the selected section, chapter or scene",
+            label: "Publication Settings for Selected Item…",
+            description: "Configure profile-specific manuscript inclusion, heading visibility and contents-page inclusion for the selected item",
             category: "Outline",
             default_shortcuts: &[],
             mnemonic: None,
@@ -40785,7 +40785,7 @@ impl AppState {
             lines: publication_item_presentation_lines(&recipe, identity),
             scroll: 0,
         });
-        self.message = "Heading: Enter cycles Inherit/Show/Hide · Contents: Enter toggles · saved immediately · Esc returns".into();
+        self.message = "↑/↓ choose · Enter cycles heading, TOC or profile inclusion · saved immediately · Esc returns".into();
         Ok(())
     }
 
@@ -40943,6 +40943,36 @@ impl AppState {
                             .presentation
                             .toc_overrides
                             .insert(identity.into(), !included);
+                    } else if selected == 2 {
+                        if !identity.starts_with("unit:") {
+                            self.message = "Profile-specific content inclusion currently applies to Scenes and front/back matter documents".into();
+                            return Ok(true);
+                        }
+                        match recipe
+                            .presentation
+                            .unit_inclusion_overrides
+                            .get(identity)
+                            .copied()
+                        {
+                            None => {
+                                recipe
+                                    .presentation
+                                    .unit_inclusion_overrides
+                                    .insert(identity.into(), false);
+                            }
+                            Some(false) => {
+                                recipe
+                                    .presentation
+                                    .unit_inclusion_overrides
+                                    .insert(identity.into(), true);
+                            }
+                            Some(true) => {
+                                recipe
+                                    .presentation
+                                    .unit_inclusion_overrides
+                                    .remove(identity);
+                            }
+                        }
                     } else {
                         return Ok(true);
                     }
@@ -65266,9 +65296,20 @@ fn publication_item_presentation_lines(
         .get(identity)
         .copied()
         .unwrap_or(true);
+    let inclusion = if identity.starts_with("unit:") {
+        recipe
+            .presentation
+            .unit_inclusion_overrides
+            .get(identity)
+            .map(|included| if *included { "Include" } else { "Exclude" })
+            .unwrap_or("Inherit manuscript setting")
+    } else {
+        "Choose a Scene or matter document to override"
+    };
     vec![
         format!("Heading visibility: {heading}"),
         format!("Contents entry: {}", if toc { "Include" } else { "Omit" }),
+        format!("This publication: {inclusion}"),
     ]
 }
 
