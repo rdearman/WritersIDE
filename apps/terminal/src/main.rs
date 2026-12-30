@@ -2361,6 +2361,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "view.follow-scene-card",
         "view.pin-reference",
         "view.character-reference",
+        "view.story-bible",
+        "view.planning-boards",
         "view.reference-outline",
         "view.reference-scene-metadata",
         "view.reference-timeline",
@@ -2397,6 +2399,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "comment.list",
     ],
     &[
+        "compile.quick",
         "compile.run",
         "compile.format",
         "compile.scrivener-layout",
@@ -4067,12 +4070,24 @@ fn command_registry() -> Vec<CommandSpec> {
                 Workspace::Outline => "View and organise chapters and scenes",
                 Workspace::Cards => "Show the same manuscript outline as ordered scene cards",
                 Workspace::Reading => "Browse imported reference materials",
+                Workspace::StoryBible => {
+                    "Browse and edit the story bible and its approved knowledge"
+                }
+                Workspace::PlanningBoards => "Open visual planning boards for the current book",
                 _ => "Open an advanced workspace",
             },
             category: "View",
             default_shortcuts: workspace_default_shortcuts(workspace),
-            mnemonic: None,
-            palette_aliases: &[],
+            mnemonic: match workspace {
+                Workspace::StoryBible => Some('b'),
+                Workspace::PlanningBoards => Some('p'),
+                _ => None,
+            },
+            palette_aliases: match workspace {
+                Workspace::StoryBible => &["story planning", "worldbuilding", "world bible"],
+                Workspace::PlanningBoards => &["planning board", "plot board", "planning canvas"],
+                _ => &[],
+            },
             palette_prefix: None,
             takes_arguments: false,
             task_group: "",
@@ -8126,6 +8141,13 @@ fn command_registry() -> Vec<CommandSpec> {
             "search.find-previous" => &["Shift+F3"],
             _ => command.default_shortcuts,
         };
+        if command.id == "link.create" {
+            command.palette_aliases = &[
+                "cross-reference",
+                "insert cross-reference",
+                "link story entities",
+            ];
+        }
         command.task_group = task_group_for_command(*command);
         command.menu_priority = MENU_CATEGORIES
             .iter()
@@ -8805,6 +8827,8 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
     } else if id == "search.save-query"
         || id == "view.cards"
         || id == "view.character-reference"
+        || id == "view.story-bible"
+        || id == "view.planning-boards"
         || matches!(id, "view.formatting-marks" | "view.rendered-markdown")
         || id.starts_with("view.reference-")
         || matches!(id, "view.follow-scene-card" | "view.pin-reference")
@@ -121634,6 +121658,28 @@ reason = "Resolve the selected Character's primary plotline"
         assert!(!registered_ids.contains("view.toggle-references"));
         assert!(registered_ids.contains("window.split-side-by-side"));
         assert!(registered_ids.contains("window.split-top-bottom"));
+        for (query, command_id) in [
+            ("worldbuilding", "view.story-bible"),
+            ("plot board", "view.planning-boards"),
+            ("compile review copy", "compile.quick"),
+            ("cross-reference", "link.create"),
+        ] {
+            assert!(
+                command_palette_candidates(query)
+                    .iter()
+                    .any(|command| command.id == command_id),
+                "ordinary author query {query:?} must find {command_id}"
+            );
+        }
+        assert_eq!(
+            command_by_id("view.story-bible").unwrap().mnemonic,
+            Some('b')
+        );
+        assert_eq!(
+            command_by_id("view.planning-boards").unwrap().mnemonic,
+            Some('p')
+        );
+        assert_eq!(command_by_id("compile.quick").unwrap().mnemonic, Some('q'));
 
         for (top, category) in MENU_CATEGORIES.iter().enumerate() {
             for id in MENU_COMMON_COMMANDS[top] {
@@ -121683,6 +121729,8 @@ reason = "Resolve the selected Character's primary plotline"
                             | "view.rendered-markdown"
                             | "view.follow-scene-card"
                             | "view.character-reference"
+                            | "view.story-bible"
+                            | "view.planning-boards"
                             | "view.reference-outline"
                             | "view.reference-scene-metadata"
                             | "view.reference-timeline"
@@ -121711,6 +121759,9 @@ reason = "Resolve the selected Character's primary plotline"
             }
             if top != OUTLINE_MENU_INDEX && category != &"Tools" && category != &"Help" {
                 expected.push("command.palette-open");
+            }
+            if top == PLUGIN_MENU_INDEX && !menu_category_available(&state, top) {
+                expected.clear();
             }
             assert_eq!(
                 ids, expected,

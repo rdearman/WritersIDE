@@ -14264,6 +14264,16 @@ def main():
             os.write(master, b"\x1b")  # dismiss first-run welcome
             read_for(0.25)
             open_global_menu_category("View")
+            select_visible_menu_item("Story Bible")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(1, "Story Bible", timeout=3.0):
+                raise AssertionError("View menu did not open the Story Bible workspace")
+            open_global_menu_category("View")
+            select_visible_menu_item("Planning Boards")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(1, "Planning Boards", timeout=3.0):
+                raise AssertionError("View menu did not open the Planning Boards workspace")
+            open_global_menu_category("View")
             active_view = wait_for_any_screen_fragment(
                 (b"Show Scene Cards", b"Show Outline Tree"), timeout=3.0
             )
@@ -22323,13 +22333,9 @@ def main():
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
             start = len(output)
-            os.write(master, b"\x10")
-            if not wait_for_screen_fragments((b"Command Palette",), start, timeout=3.0):
-                raise AssertionError(
-                    "Quick Compile command palette did not open; screen: "
-                    + repr(terminal_snapshot(output, 40, 140))
-                )
-            os.write(master, b"compile.quick\r")
+            open_global_menu_category("Publish")
+            select_visible_menu_item("Quick Compile")
+            os.write(master, b"\r")
             expected = (
                 (b"Quick Compile left the existing file untouched",)
                 if quick_compile_conflict

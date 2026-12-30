@@ -37,6 +37,18 @@ memorising a shortcut, open **Search All Commands** with **Ctrl+P**, type part
 of its name, and choose the matching command. The menus remain the source of
 author-facing operations; shortcuts provide additional routes.
 
+### Find the main workspaces and compile quickly
+
+Use the flat **View** menu to open **Story Bible** or **Planning Boards** in
+the focused pane. Their menu letters are **B** and **P** after opening View;
+the command palette also finds them with terms such as “worldbuilding” and
+“plot board”. Use **Publish → Quick Compile** (menu letter **Q**) to compile
+with the Book's saved Quick Compile format and project output settings. It
+reports the verified output path and protects an unrecognised existing file.
+To create a typed link between story entities, choose **Insert → Create Story
+Link**; searching for “cross-reference” in **Search All Commands** finds the
+same guided selection form.
+
 ## Use independent panes
 
 Choose **View → Split side-by-side** or **View → Split top-to-bottom** to add a
