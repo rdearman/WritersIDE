@@ -2250,11 +2250,11 @@ const CHARACTER_PROFILE_FIELD_LABELS: [&str; CHARACTER_PROFILE_FIELD_COUNT] = [
     "Notes:",
 ];
 
-const MENU_CATEGORIES: [&str; 15] = [
+const MENU_CATEGORIES: [&str; 16] = [
     "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish", "Tools", "Help",
-    "Outline", "Research", "Buffer", "Analysis", "Plugins",
+    "Outline", "Research", "Buffer", "Analysis", "Plugins", "Table",
 ];
-const MENU_CATEGORY_COMMAND_IDS: [&str; 15] = [
+const MENU_CATEGORY_COMMAND_IDS: [&str; 16] = [
     "menu.file",
     "menu.edit",
     "menu.insert",
@@ -2270,8 +2270,9 @@ const MENU_CATEGORY_COMMAND_IDS: [&str; 15] = [
     "menu.buffer",
     "menu.analysis",
     "menu.plugins",
+    "menu.table",
 ];
-const MENU_CATEGORY_DEFAULT_SHORTCUTS: [&[&str]; 15] = [
+const MENU_CATEGORY_DEFAULT_SHORTCUTS: [&[&str]; 16] = [
     &["Alt+F"],
     &["Alt+E"],
     &["Alt+I"],
@@ -2287,8 +2288,9 @@ const MENU_CATEGORY_DEFAULT_SHORTCUTS: [&[&str]; 15] = [
     &["Alt+B"],
     &["Alt+Y"],
     &["Alt+G"],
+    &["Alt+A"],
 ];
-const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
+const MENU_COMMON_COMMANDS: [&[&str]; 16] = [
     &[
         "file.new-project",
         "file.open-project",
@@ -2562,6 +2564,13 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "scene.edit-time",
     ],
     &["plugin.run-command"],
+    &[
+        "table.insert-row-below",
+        "table.insert-column-right",
+        "table.delete-row",
+        "table.delete-column",
+        "table.delete",
+    ],
 ];
 
 const CHARACTER_MENU_COMMANDS: &[&str] = &[
@@ -2588,6 +2597,26 @@ const PUBLISH_MENU_INDEX: usize = 7;
 const OUTLINE_MENU_INDEX: usize = 10;
 const RESEARCH_MENU_INDEX: usize = 11;
 const PLUGIN_MENU_INDEX: usize = 14;
+const TABLE_MENU_INDEX: usize = 15;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TableEdit {
+    InsertRowBelow,
+    InsertColumnRight,
+    DeleteRow,
+    DeleteColumn,
+    DeleteTable,
+}
+
+#[derive(Clone, Debug)]
+struct TableEditContext {
+    buffer_id: String,
+    source: String,
+    range: std::ops::Range<usize>,
+    row: usize,
+    column: usize,
+    columns: usize,
+}
 
 fn menu_category_available(state: &AppState, index: usize) -> bool {
     let workspace = menu_workspace(state);
@@ -2607,6 +2636,9 @@ fn menu_category_available(state: &AppState, index: usize) -> bool {
     if index == RESEARCH_MENU_INDEX {
         return matches!(workspace, Workspace::Research | Workspace::Reading);
     }
+    if index == TABLE_MENU_INDEX {
+        return state.cursor_is_table_row();
+    }
     // The compact card presentation leaves Publish to the command search.
     !(workspace == Workspace::Cards && index == PUBLISH_MENU_INDEX)
 }
@@ -2614,6 +2646,8 @@ fn menu_category_available(state: &AppState, index: usize) -> bool {
 fn menu_category_label(state: &AppState, index: usize) -> &'static str {
     if index == OUTLINE_MENU_INDEX && menu_workspace(state) == Workspace::Characters {
         "Characters"
+    } else if index == TABLE_MENU_INDEX {
+        "Table"
     } else {
         MENU_CATEGORIES[index]
     }
@@ -3990,6 +4024,11 @@ enum CommandAction {
     MarkIndexEntry,
     ManageIndexEntries,
     InsertTable,
+    TableInsertRowBelow,
+    TableInsertColumnRight,
+    TableDeleteRow,
+    TableDeleteColumn,
+    TableDelete,
     InsertFile,
     InsertPicture,
     ReplacePicture,
@@ -4169,6 +4208,7 @@ fn command_registry() -> Vec<CommandSpec> {
                     "Buffer" => "Open Buffer Menu",
                     "Analysis" => "Open Analysis Menu",
                     "Plugins" => "Open Plugins Menu",
+                    "Table" => "Open Table Menu",
                     _ => "Open Menu",
                 },
                 description: "Open this top-level menu directly",
@@ -4176,6 +4216,8 @@ fn command_registry() -> Vec<CommandSpec> {
                 default_shortcuts: MENU_CATEGORY_DEFAULT_SHORTCUTS[index],
                 mnemonic: if index == FORMAT_MENU_INDEX {
                     Some('o')
+                } else if index == TABLE_MENU_INDEX {
+                    Some('a')
                 } else if index == RESEARCH_MENU_INDEX {
                     Some('s')
                 } else if *category == "Analysis" {
@@ -5863,6 +5905,81 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 14,
             advanced: false,
             action: CommandAction::InsertTable,
+        },
+        CommandSpec {
+            id: "table.insert-row-below",
+            label: "Insert Row Below",
+            description: "Add a blank manuscript table row below the active cell",
+            category: "Table",
+            default_shortcuts: &[],
+            mnemonic: Some('i'),
+            palette_aliases: &["add table row", "new row below", "table row"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Table Editing",
+            menu_priority: 1,
+            advanced: false,
+            action: CommandAction::TableInsertRowBelow,
+        },
+        CommandSpec {
+            id: "table.insert-column-right",
+            label: "Insert Column Right",
+            description: "Add a blank manuscript table column to the right of the active cell",
+            category: "Table",
+            default_shortcuts: &[],
+            mnemonic: Some('c'),
+            palette_aliases: &["add table column", "new column right", "table column"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Table Editing",
+            menu_priority: 2,
+            advanced: false,
+            action: CommandAction::TableInsertColumnRight,
+        },
+        CommandSpec {
+            id: "table.delete-row",
+            label: "Delete Current Row",
+            description: "Delete the body row containing the active table cell",
+            category: "Table",
+            default_shortcuts: &[],
+            mnemonic: Some('r'),
+            palette_aliases: &["remove table row", "delete table row"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Table Editing",
+            menu_priority: 3,
+            advanced: false,
+            action: CommandAction::TableDeleteRow,
+        },
+        CommandSpec {
+            id: "table.delete-column",
+            label: "Delete Current Column",
+            description: "Delete the column containing the active table cell",
+            category: "Table",
+            default_shortcuts: &[],
+            mnemonic: Some('d'),
+            palette_aliases: &["remove table column", "delete table column"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Table Editing",
+            menu_priority: 4,
+            advanced: false,
+            action: CommandAction::TableDeleteColumn,
+        },
+        CommandSpec {
+            id: "table.delete",
+            label: "Delete Table",
+            description: "Delete the complete table containing the active cell as one undoable edit",
+            category: "Table",
+            default_shortcuts: &[],
+            mnemonic: Some('x'),
+            palette_aliases: &["remove table", "delete current table"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Table Editing",
+            menu_priority: 5,
+            advanced: false,
+            action: CommandAction::TableDelete,
         },
         CommandSpec {
             id: "edit.insert-special-character",
@@ -8975,7 +9092,9 @@ fn subsequence_matches(
 
 fn menu_category(spec: &CommandSpec) -> &'static str {
     let id = spec.id;
-    if id == "plugin.manager" {
+    if id.starts_with("table.") {
+        "Table"
+    } else if id == "plugin.manager" {
         "Tools"
     } else if id.starts_with("plugin.") {
         "Plugins"
@@ -9206,6 +9325,51 @@ fn search_source_fingerprint(text: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
+}
+
+fn split_markdown_table_row(line: &str) -> Option<Vec<String>> {
+    if !line.contains('|') {
+        return None;
+    }
+    let mut boundaries = Vec::new();
+    let mut escaped = false;
+    let mut code = false;
+    for (index, character) in line.char_indices() {
+        if character == '\\' {
+            escaped = !escaped;
+            continue;
+        }
+        if character == '`' && !escaped {
+            code = !code;
+        } else if character == '|' && !escaped && !code {
+            boundaries.push(index);
+        }
+        escaped = false;
+    }
+    let mut start = 0;
+    let mut cells = Vec::new();
+    for boundary in boundaries {
+        cells.push(line[start..boundary].trim().to_owned());
+        start = boundary + 1;
+    }
+    cells.push(line[start..].trim().to_owned());
+    if line.trim_start().starts_with('|') {
+        cells.remove(0);
+    }
+    if line.trim_end().ends_with('|') {
+        cells.pop();
+    }
+    (!cells.is_empty()).then_some(cells)
+}
+
+fn markdown_table_separator(line: &str) -> bool {
+    split_markdown_table_row(line).is_some_and(|cells| {
+        !cells.is_empty()
+            && cells.iter().all(|cell| {
+                let trimmed = cell.trim_matches(':');
+                trimmed.len() >= 3 && trimmed.chars().all(|character| character == '-')
+            })
+    })
 }
 
 fn editor_position_byte(lines: &[String], row: usize, column: usize) -> usize {
@@ -33912,6 +34076,12 @@ impl AppState {
                 })
                 .collect();
         }
+        if menu_index == TABLE_MENU_INDEX {
+            return MENU_COMMON_COMMANDS[menu_index]
+                .iter()
+                .filter_map(|id| commands.iter().find(|spec| spec.id == *id).copied())
+                .collect();
+        }
         if menu_index == PLUGIN_MENU_INDEX {
             return self
                 .available_plugin_command_choices("")
@@ -40393,6 +40563,11 @@ impl AppState {
             CommandAction::MarkIndexEntry => self.begin_semantic_index_entry(),
             CommandAction::ManageIndexEntries => self.open_semantic_index_entry_manager()?,
             CommandAction::InsertTable => self.start_table_insertion()?,
+            CommandAction::TableInsertRowBelow => self.edit_table(TableEdit::InsertRowBelow),
+            CommandAction::TableInsertColumnRight => self.edit_table(TableEdit::InsertColumnRight),
+            CommandAction::TableDeleteRow => self.edit_table(TableEdit::DeleteRow),
+            CommandAction::TableDeleteColumn => self.edit_table(TableEdit::DeleteColumn),
+            CommandAction::TableDelete => self.edit_table(TableEdit::DeleteTable),
             CommandAction::InsertFile => self.start_file_browser(FileBrowserPurpose::InsertFile)?,
             CommandAction::InsertPicture => {
                 self.start_file_browser(FileBrowserPurpose::InsertPicture)?
@@ -50779,6 +50954,224 @@ impl AppState {
         self.prompt_cursor = 0;
         self.message = "Insert table · rows × columns (default 2×2, max 50×12) · first row is headers · Enter inserts · Esc cancels".into();
         Ok(())
+    }
+
+    fn table_edit_context(&self) -> Option<TableEditContext> {
+        let pane = self.focused_registered_pane()?;
+        if pane.workspace != Workspace::Editor {
+            return None;
+        }
+        let buffer_id = self.focused_registered_buffer_identity()?.to_owned();
+        let buffer = self.editor.get_buffer(&buffer_id)?;
+        let source = buffer.lines().join("\n");
+        let caret = editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1);
+        let document = story_document::SemanticDocument::parse(source.clone());
+        let (cell_index, cell) = document.nodes.iter().enumerate().find(|(_, node)| {
+            matches!(node.kind, story_document::SemanticKind::TableCell)
+                && node.source.start <= caret
+                && caret <= node.source.end
+        })?;
+        let row_parent = cell.parent?;
+        let mut ancestor = Some(row_parent);
+        let mut table = None;
+        while let Some(index) = ancestor {
+            let node = document.nodes.get(index)?;
+            if matches!(node.kind, story_document::SemanticKind::Table) {
+                table = Some(node);
+                break;
+            }
+            ancestor = node.parent;
+        }
+        let table = table?;
+        let table_start = source[..table.source.start]
+            .rfind('\n')
+            .map_or(0, |newline| newline + 1);
+        let table_end = table.source.end
+            + source[table.source.end..]
+                .find('\n')
+                .unwrap_or(source.len().saturating_sub(table.source.end));
+        if table_start > table_end || table_end > source.len() {
+            return None;
+        }
+        let table_text = source.get(table_start..table_end)?;
+        let rows = table_text.split('\n').collect::<Vec<_>>();
+        if rows.len() < 2 {
+            return None;
+        }
+        let columns = split_markdown_table_row(rows.first().copied()?)?.len();
+        if columns == 0
+            || rows
+                .iter()
+                .any(|row| split_markdown_table_row(row).is_none_or(|cells| cells.len() != columns))
+        {
+            return None;
+        }
+        let row = source[table_start..cell.source.start]
+            .bytes()
+            .filter(|byte| *byte == b'\n')
+            .count();
+        let cells = document
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| {
+                matches!(node.kind, story_document::SemanticKind::TableCell)
+                    && node.parent == Some(row_parent)
+            })
+            .collect::<Vec<_>>();
+        let column = cells.iter().position(|(index, _)| *index == cell_index)?;
+        Some(TableEditContext {
+            buffer_id,
+            source,
+            range: table_start..table_end,
+            row,
+            column,
+            columns,
+        })
+    }
+
+    fn cursor_is_table_row(&self) -> bool {
+        let Some(buffer) = self
+            .focused_registered_pane()
+            .filter(|pane| pane.workspace == Workspace::Editor)
+            .and_then(|_| self.focused_registered_buffer_identity())
+            .and_then(|buffer_id| self.editor.get_buffer(buffer_id))
+        else {
+            return false;
+        };
+        let lines = buffer.lines();
+        let Some(current) = lines.get(self.cursor.0) else {
+            return false;
+        };
+        if split_markdown_table_row(current).is_none() {
+            return false;
+        }
+        let low = self.cursor.0.saturating_sub(50);
+        let high = (self.cursor.0 + 50).min(lines.len());
+        (low..high).any(|divider| {
+            markdown_table_separator(&lines[divider])
+                && (divider..=self.cursor.0).all(|row| !lines[row].trim().is_empty())
+        })
+    }
+
+    fn edit_table(&mut self, edit: TableEdit) {
+        let Some(context) = self.table_edit_context() else {
+            self.message = "Place the manuscript cursor inside a table cell first".into();
+            return;
+        };
+        let table_text = &context.source[context.range.clone()];
+        let mut rows = table_text
+            .split('\n')
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if context.row >= rows.len() {
+            self.message = "The table changed before the operation could be applied".into();
+            return;
+        }
+        let mut next_cursor_row = context.row;
+        match edit {
+            TableEdit::InsertRowBelow => {
+                let insertion = context.row.saturating_add(1).max(2).min(rows.len());
+                let blank = format!("| {} |", vec![String::new(); context.columns].join(" | "));
+                rows.insert(insertion, blank);
+                next_cursor_row = insertion;
+            }
+            TableEdit::InsertColumnRight => {
+                if context.columns >= 50 {
+                    self.message = "A table can contain at most 50 columns".into();
+                    return;
+                }
+                for (row_index, row) in rows.iter_mut().enumerate() {
+                    let Some(mut cells) = split_markdown_table_row(row) else {
+                        self.message =
+                            "This table row uses syntax WIDE cannot safely restructure".into();
+                        return;
+                    };
+                    let value = if row_index == 1 { "---" } else { "" };
+                    cells.insert((context.column + 1).min(cells.len()), value.to_owned());
+                    *row = format!("| {} |", cells.join(" | "));
+                }
+                self.message = "Inserted table column · Undo available".into();
+            }
+            TableEdit::DeleteRow => {
+                if context.row < 2 {
+                    self.message =
+                        "The header and divider rows cannot be deleted as body rows".into();
+                    return;
+                }
+                rows.remove(context.row);
+                next_cursor_row = context
+                    .row
+                    .saturating_sub(1)
+                    .max(2)
+                    .min(rows.len().saturating_sub(1));
+            }
+            TableEdit::DeleteColumn => {
+                if context.columns <= 1 {
+                    self.message = "A table must retain at least one column".into();
+                    return;
+                }
+                for row in &mut rows {
+                    let Some(mut cells) = split_markdown_table_row(row) else {
+                        self.message =
+                            "This table row uses syntax WIDE cannot safely restructure".into();
+                        return;
+                    };
+                    cells.remove(context.column);
+                    *row = format!("| {} |", cells.join(" | "));
+                }
+                self.message = "Deleted table column · Undo available".into();
+            }
+            TableEdit::DeleteTable => {
+                self.apply_table_replacement(&context, String::new(), context.range.start);
+                self.message = "Deleted table · Undo restores it".into();
+                return;
+            }
+        }
+        let replacement = rows.join("\n");
+        let cursor = context.range.start
+            + rows
+                .iter()
+                .take(next_cursor_row)
+                .map(|row| row.len() + 1)
+                .sum::<usize>()
+            + 2;
+        self.apply_table_replacement(&context, replacement, cursor);
+        self.message = match edit {
+            TableEdit::InsertRowBelow => "Inserted table row · Undo available".into(),
+            TableEdit::InsertColumnRight => "Inserted table column · Undo available".into(),
+            TableEdit::DeleteRow => "Deleted table row · Undo available".into(),
+            TableEdit::DeleteColumn => "Deleted table column · Undo available".into(),
+            TableEdit::DeleteTable => unreachable!(),
+        };
+    }
+
+    fn apply_table_replacement(
+        &mut self,
+        context: &TableEditContext,
+        replacement: String,
+        cursor: usize,
+    ) {
+        let before = context.source.clone();
+        let mut updated = before.clone();
+        updated.replace_range(context.range.clone(), &replacement);
+        self.push_undo_for_buffer(&context.buffer_id);
+        if let Some(buffer) = self.editor.get_buffer_mut(&context.buffer_id) {
+            buffer.replace_lines(updated.split('\n').map(str::to_owned).collect());
+            buffer.dirty = true;
+        } else {
+            self.message = "The table's manuscript buffer is no longer available".into();
+            return;
+        }
+        self.remap_pane_views_after_shared_text_change(&context.buffer_id, &before, &updated);
+        self.cursor =
+            editor_position_from_byte(&updated, cursor.min(updated.len())).unwrap_or((0, 0));
+        self.editor_selection = None;
+        let editor_cursor = self.cursor;
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.cursor = editor_cursor;
+            pane.editor_selection = None;
+        }
     }
 
     fn picture_alt_edit_target(&self) -> Option<(String, std::ops::Range<usize>)> {
@@ -117568,6 +117961,162 @@ reason = "Resolve the selected Character's primary plotline"
     }
 
     #[test]
+    fn table_menu_edits_rows_and_columns_atomically_with_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let original = "| Name | Value |\n| --- | --- |\n| Ada | 42 |\n| Bob | 51 |";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), original).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        let buffer_id = format!("scene:{scene}");
+        state.cursor = editor_position_from_byte(original, original.find("Ada").unwrap()).unwrap();
+        assert!(state.cursor_is_table_row());
+
+        state.menu = Some(MenuState {
+            top: TABLE_MENU_INDEX,
+            selected: 0,
+        });
+        let table_menu = state
+            .menu_commands()
+            .iter()
+            .map(|command| command.id)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            table_menu,
+            [
+                "table.insert-row-below",
+                "table.insert-column-right",
+                "table.delete-row",
+                "table.delete-column",
+                "table.delete",
+            ]
+        );
+        assert_eq!(
+            command_by_id("menu.table").unwrap().default_shortcuts,
+            &["Alt+A"],
+            "the contextual Table menu has a direct keyboard entry point"
+        );
+        state.menu = None;
+
+        state
+            .dispatch_registered_command_id("table.insert-row-below")
+            .unwrap();
+        let with_row = state
+            .editor
+            .get_buffer(&buffer_id)
+            .unwrap()
+            .lines()
+            .join("\n");
+        assert!(with_row.contains("| Ada | 42 |\n|  |  |\n| Bob | 51 |"));
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
+
+        state.cursor = editor_position_from_byte(original, original.find("Ada").unwrap()).unwrap();
+        state
+            .dispatch_registered_command_id("table.insert-column-right")
+            .unwrap();
+        let with_column = state
+            .editor
+            .get_buffer(&buffer_id)
+            .unwrap()
+            .lines()
+            .join("\n");
+        assert_eq!(
+            with_column,
+            "| Name |  | Value |\n| --- | --- | --- |\n| Ada |  | 42 |\n| Bob |  | 51 |"
+        );
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
+
+        state.cursor = editor_position_from_byte(original, original.find("Bob").unwrap()).unwrap();
+        state
+            .dispatch_registered_command_id("table.delete-row")
+            .unwrap();
+        let without_bob = state
+            .editor
+            .get_buffer(&buffer_id)
+            .unwrap()
+            .lines()
+            .join("\n");
+        assert!(!without_bob.contains("Bob"));
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
+
+        state.cursor = editor_position_from_byte(original, original.find("42").unwrap()).unwrap();
+        state
+            .dispatch_registered_command_id("table.delete-column")
+            .unwrap();
+        let without_value = state
+            .editor
+            .get_buffer(&buffer_id)
+            .unwrap()
+            .lines()
+            .join("\n");
+        assert_eq!(without_value, "| Name |\n| --- |\n| Ada |\n| Bob |");
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
+
+        state.cursor = editor_position_from_byte(original, original.find("Ada").unwrap()).unwrap();
+        state
+            .dispatch_registered_command_id("table.delete")
+            .unwrap();
+        assert!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n")
+                .is_empty()
+        );
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
+    }
+
+    #[test]
     fn picture_alternative_text_edit_preserves_target_and_undoes_as_one_edit() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
@@ -122430,7 +122979,7 @@ reason = "Resolve the selected Character's primary plotline"
             MENU_CATEGORIES,
             [
                 "File", "Edit", "Insert", "Format", "Navigate", "View", "Review", "Publish",
-                "Tools", "Help", "Outline", "Research", "Buffer", "Analysis", "Plugins",
+                "Tools", "Help", "Outline", "Research", "Buffer", "Analysis", "Plugins", "Table",
             ]
         );
         for category in MENU_CATEGORIES {

@@ -1522,7 +1522,7 @@ def main():
 
     menu_categories = (
         "File", "Edit", "Insert", "Format", "Navigate", "View", "Buffer",
-        "Review", "Analysis", "Publish", "Tools", "Help", "Outline", "Characters", "Research", "Plugins",
+        "Review", "Analysis", "Publish", "Tools", "Help", "Outline", "Characters", "Research", "Plugins", "Table",
     )
 
     def current_menu_category():
@@ -18116,6 +18116,28 @@ def main():
             os.write(master, b"\x1b[ZName")  # Shift+Tab returns to the previous cell
             if not wait_for_screen_fragments((b"Region", b"Name"), menu_start, timeout=3.0):
                 raise AssertionError("Tab/Shift+Tab did not move editing between table cells")
+            table_menu_start = len(output)
+            os.write(master, b"\x1ba")  # Alt+A opens the conditional Table menu.
+            select_visible_menu_item("Insert Row Below")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Inserted table row",), table_menu_start, timeout=3.0):
+                raise AssertionError("the contextual Table menu did not insert a row below the active cell")
+            table_menu_start = open_global_menu_category("Table")
+            select_visible_menu_item("Delete Current Row")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Deleted table row",), table_menu_start, timeout=3.0):
+                raise AssertionError("the contextual Table menu did not delete the active body row")
+            table_menu_start = open_global_menu_category("Table")
+            select_visible_menu_item("Insert Column Right")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Inserted table column",), table_menu_start, timeout=3.0):
+                raise AssertionError("the contextual Table menu did not insert a column")
+            os.write(master, b"\t")  # select the new blank column
+            table_menu_start = open_global_menu_category("Table")
+            select_visible_menu_item("Delete Current Column")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Deleted table column",), table_menu_start, timeout=3.0):
+                raise AssertionError("the contextual Table menu did not delete the active column")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=3.0):
                 raise AssertionError("the table and manuscript were not saved")
@@ -18128,7 +18150,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after table insertion")
-            print("PTY table workflow passed: Insert menu creates a table and Tab/Shift+Tab edit adjacent cells.")
+            print("PTY table workflow passed: Insert creates a table; Table menu inserts and deletes rows/columns; cell navigation and persistence work.")
             return
 
         if outline_grouping:
