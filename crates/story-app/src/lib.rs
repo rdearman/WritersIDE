@@ -6257,6 +6257,54 @@ impl WriterApp {
         policy: &story_document::DiagnosticPolicy,
     ) -> Result<Vec<story_document::CompileDiagnostic>> {
         let mut diagnostics = story_document::deterministic_diagnostics(ir, policy);
+        let included_scene_ids = ir
+            .units
+            .iter()
+            .filter(|unit| unit.kind == story_document::ContentUnitKind::Scene)
+            .map(|unit| unit.id.as_str())
+            .collect::<std::collections::BTreeSet<_>>();
+        let known_scene_ids = self
+            .list_scenes(false)?
+            .into_iter()
+            .map(|record| record.scene.id.to_string())
+            .collect::<std::collections::BTreeSet<_>>();
+        for entry in &ir.index_entries {
+            if included_scene_ids.contains(entry.scene_id.as_str()) {
+                continue;
+            }
+            let known = known_scene_ids.contains(entry.scene_id.as_str());
+            let (message, remediation_hint) = if known {
+                (
+                    format!(
+                        "subject index entry ‘{}’ is omitted because its Scene is not in this publication",
+                        entry.term
+                    ),
+                    "Include the Scene in this publication or move the index mark to an included Scene".into(),
+                )
+            } else {
+                (
+                    format!(
+                        "subject index entry ‘{}’ refers to a Scene that no longer exists",
+                        entry.term
+                    ),
+                    "Remove the stale index entry or recreate it on an existing Scene".into(),
+                )
+            };
+            diagnostics.push(story_document::CompileDiagnostic {
+                code: "index-entry-source-unavailable".into(),
+                category: "publication".into(),
+                severity: story_document::DiagnosticSeverity::Warning,
+                effective_level: None,
+                message,
+                remediation_hint: Some(remediation_hint),
+                source_entity_id: Some(entry.scene_id.clone()),
+                source_range: None,
+                generated_file: None,
+                generated_line: None,
+                suppressed_by: None,
+                suppressed: false,
+            });
+        }
         let project_language = ir.language_code.as_deref().unwrap_or("en-GB");
         for unit in &ir.units {
             let language = unit.language_code.as_deref().unwrap_or(project_language);
@@ -15419,6 +15467,41 @@ unexpected_prose = "must not be silently discarded"
         assert!(diagnostic.message.contains("Return to the first signal"));
         assert!(
             diagnostic
+                .remediation_hint
+                .as_deref()
+                .unwrap()
+                .contains("Include")
+        );
+    }
+
+    #[test]
+    fn compile_diagnostics_identify_index_marks_omitted_with_an_excluded_scene() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(dir.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Map Room", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), "Maps fill the table.")
+            .unwrap();
+        app.create_semantic_index_entry(
+            scene, 0, 4, "Maps", "", "", "Maps", None, None, None, None,
+        )
+        .unwrap();
+        app.set_scene_included(scene, false).unwrap();
+
+        let diagnostics = app.compile_diagnostics().unwrap();
+        let warning = diagnostics
+            .iter()
+            .find(|item| item.code == "index-entry-source-unavailable")
+            .expect("the omitted mark must be reported before the generated index drops it");
+        assert!(warning.message.contains("Maps"));
+        assert!(warning.message.contains("not in this publication"));
+        assert_eq!(
+            warning.source_entity_id.as_deref(),
+            Some(scene.to_string().as_str())
+        );
+        assert!(
+            warning
                 .remediation_hint
                 .as_deref()
                 .unwrap()
