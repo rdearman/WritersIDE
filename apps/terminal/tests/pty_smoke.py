@@ -21923,9 +21923,9 @@ def main():
                 )
             enter_story_link_filter("Opening", 2)
             enter_story_link_filter("Discovery", 3)
-            enter_story_link_filter("related", 4)
+            enter_story_link_filter("navigates", 4)
             os.write(master, b"\r")  # optional label may remain blank
-            if not wait_for_screen_fragments((b"Created related relationship", b"Scene", b"Opening", b"Discovery"), link_start, timeout=5.0):
+            if not wait_for_screen_fragments((b"Created navigates relationship", b"Scene", b"Opening", b"Discovery"), link_start, timeout=5.0):
                 raise AssertionError("searchable story-link selection did not create a named link; screen: " + repr(terminal_snapshot(output, 24, 80)))
             type_start = len(output)
             os.write(master, b"\x1b[21~")  # F10 > File

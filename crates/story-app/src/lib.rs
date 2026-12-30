@@ -6930,6 +6930,26 @@ impl WriterApp {
                 see_also: record.entry.see_also,
             })
             .collect();
+        let mut cross_references = Vec::new();
+        for record in self.store.list_scenes(false)? {
+            for link in self
+                .store
+                .outgoing_links(EntityRef::Scene(record.scene.id))?
+                .into_iter()
+                .filter(|link| link.kind == LinkKind::Navigates)
+            {
+                if let (EntityRef::Scene(source), EntityRef::Scene(target)) =
+                    (link.source, link.target)
+                {
+                    cross_references.push(story_document::CompileCrossReference {
+                        id: link.id.to_string(),
+                        source_scene_id: source.to_string(),
+                        target_scene_id: target.to_string(),
+                        label: link.label,
+                    });
+                }
+            }
+        }
         Ok(story_pipeline::PipelineInput {
             title: project.title,
             author: (!project.author.trim().is_empty()).then_some(project.author),
@@ -6944,6 +6964,7 @@ impl WriterApp {
             events,
             event_dependencies,
             index_entries,
+            cross_references,
             revision_summary: format!(
                 "{} scenes; {snapshots} stored snapshots",
                 self.store.list_scenes(false)?.len()

@@ -28,6 +28,26 @@ aware collation, or explicit diagnostics for broken and excluded marks.
 DOCX/EPUB output conversion of the generated section has not received a
 dedicated output inspection in this increment.
 
+## B51 generated cross-reference increment — 30 December 2026
+
+The existing typed `Navigates` Scene-to-Scene relationships now flow through
+the Compile IR. Compilation emits a generated Cross-references section with
+links from the source Scene title to the target Scene title; hidden target
+headings receive stable invisible destinations. The author-facing searchable
+Story Link dialogue remains the entry point, and the production PTY authoring
+journey now creates a `Navigates` relationship, reopens the project and
+inspects its generated Markdown. Existing manual manuscript order and prose
+are unchanged.
+
+Verification: the production PTY authoring/link/compile journey passes 1/1;
+the document semantic-index/link renderer test passes 1/1; formatting check
+passes. B51 remains partial: source passage anchors are not yet captured by
+the link dialogue; references do not yet render chapter/figure numbering,
+page references or format-specific fields; non-Scene targets, generated-list
+settings and diagnostics for broken/excluded targets remain outstanding.
+EPUB/DOCX cross-reference output has not been inspected, and no T4 or human
+acceptance is claimed.
+
 ## Current increment — B54 optional Typst print PDF
 
 The shared Compile IR can now target `typst`, which converts through Pandoc's

@@ -1275,6 +1275,10 @@ pub struct CompileIr {
     /// publication output can regenerate them without exposing marker syntax.
     #[serde(default)]
     pub index_entries: Vec<CompileIndexEntry>,
+    /// Stable Scene-to-Scene navigation relationships rendered as generated
+    /// publication references, without copying labels into manuscript prose.
+    #[serde(default)]
+    pub cross_references: Vec<CompileCrossReference>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1288,6 +1292,14 @@ pub struct CompileIndexEntry {
     pub see_also: Option<String>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CompileCrossReference {
+    pub id: String,
+    pub source_scene_id: String,
+    pub target_scene_id: String,
+    pub label: String,
+}
+
 impl CompileIr {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
@@ -1299,6 +1311,7 @@ impl CompileIr {
             groups: Vec::new(),
             units: Vec::new(),
             index_entries: Vec::new(),
+            cross_references: Vec::new(),
         }
     }
 
@@ -1504,7 +1517,8 @@ impl CompileIr {
             .collect::<std::collections::BTreeMap<_, _>>();
         let include_stable_heading_ids = include_stable_heading_ids
             || self.presentation.include_table_of_contents
-            || !self.index_entries.is_empty();
+            || !self.index_entries.is_empty()
+            || !self.cross_references.is_empty();
         if self.presentation.include_table_of_contents {
             let entries = self.contents_entries();
             if !entries.is_empty() {
@@ -1654,10 +1668,15 @@ impl CompileIr {
                 .index_entries
                 .iter()
                 .any(|entry| entry.scene_id == unit.id);
+            let needs_cross_reference_destination = self
+                .cross_references
+                .iter()
+                .any(|reference| reference.target_scene_id == unit.id);
             if !show_unit_title
                 && ((self.presentation.include_table_of_contents
                     && self.presentation.included_in_toc(&identity))
-                    || needs_index_destination)
+                    || needs_index_destination
+                    || needs_cross_reference_destination)
             {
                 append_compile_anchor(&mut output, &compile_heading_id("unit", &unit.id));
             }
@@ -1794,6 +1813,58 @@ impl CompileIr {
                 }
                 output.push('\n');
             }
+        }
+        let published_unit_ids = self
+            .units
+            .iter()
+            .map(|unit| unit.id.as_str())
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut references = self
+            .cross_references
+            .iter()
+            .filter(|reference| {
+                published_unit_ids.contains(reference.source_scene_id.as_str())
+                    && published_unit_ids.contains(reference.target_scene_id.as_str())
+            })
+            .collect::<Vec<_>>();
+        references.sort_by(|left, right| {
+            left.source_scene_id
+                .cmp(&right.source_scene_id)
+                .then_with(|| left.target_scene_id.cmp(&right.target_scene_id))
+                .then_with(|| left.label.cmp(&right.label))
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        if !references.is_empty() {
+            output.push_str("\n# Cross-references\n\n");
+            for reference in references {
+                let source_title = self
+                    .units
+                    .iter()
+                    .find(|unit| unit.id == reference.source_scene_id)
+                    .map(|unit| unit.title.as_str())
+                    .unwrap_or("Manuscript location");
+                let target_title = self
+                    .units
+                    .iter()
+                    .find(|unit| unit.id == reference.target_scene_id)
+                    .map(|unit| unit.title.as_str())
+                    .unwrap_or("Manuscript location");
+                output.push_str("- ");
+                output.push_str(&escape_toc_label(source_title));
+                output.push_str(" — ");
+                if reference.label.trim().is_empty() {
+                    output.push_str("See ");
+                } else {
+                    output.push_str(&escape_toc_label(&reference.label));
+                    output.push_str(": ");
+                }
+                output.push('[');
+                output.push_str(&escape_toc_label(target_title));
+                output.push_str("](#");
+                output.push_str(&compile_heading_id("unit", &reference.target_scene_id));
+                output.push_str(")\n");
+            }
+            output.push('\n');
         }
         (output, source_map)
     }

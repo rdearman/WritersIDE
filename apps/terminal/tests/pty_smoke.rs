@@ -19051,12 +19051,30 @@ fn production_menu_authoring_workflow_creates_edits_and_links_manuscript_documen
         reopened.load_scene_text(opening.scene.id).unwrap().0,
         "The map revealed a hidden pass."
     );
+    let links = reopened
+        .outgoing_links(story_core::EntityRef::Scene(opening.scene.id))
+        .unwrap();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].kind, story_core::LinkKind::Navigates);
     assert_eq!(
-        reopened
-            .outgoing_links(story_core::EntityRef::Scene(opening.scene.id))
-            .unwrap()[0]
-            .target,
+        links[0].target,
         story_core::EntityRef::Scene(discovery.scene.id)
+    );
+    let artifact = reopened
+        .compile_artifact_with_profile(
+            story_document::CompileFormat::Markdown,
+            false,
+            story_document::BookDesign::TradePaperback.profile(),
+        )
+        .unwrap();
+    let compiled = String::from_utf8(artifact.bytes).unwrap();
+    assert!(
+        compiled.contains("# Cross-references"),
+        "generated reference content is missing: {compiled}"
+    );
+    assert!(
+        compiled.contains("Opening — See [Discovery]"),
+        "generated reference does not resolve the source and target: {compiled}"
     );
 }
 
