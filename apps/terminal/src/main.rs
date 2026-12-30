@@ -130922,7 +130922,13 @@ reason = "Resolve the selected Character's primary plotline"
             "Default"
         );
         assert!(browser.name.contains("Imported Book - Default.docx"));
-        for _ in 0..6 {
+        for _ in 0..12 {
+            if matches!(
+                state.file_browser.as_ref().unwrap().purpose,
+                FileBrowserPurpose::Compile(story_document::CompileFormat::Markdown)
+            ) {
+                break;
+            }
             state
                 .handle_file_browser_key(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE))
                 .unwrap();
