@@ -2565,7 +2565,9 @@ const MENU_COMMON_COMMANDS: [&[&str]; 16] = [
     ],
     &["plugin.run-command"],
     &[
+        "table.insert-row-above",
         "table.insert-row-below",
+        "table.insert-column-left",
         "table.insert-column-right",
         "table.delete-row",
         "table.delete-column",
@@ -2601,7 +2603,9 @@ const TABLE_MENU_INDEX: usize = 15;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TableEdit {
+    InsertRowAbove,
     InsertRowBelow,
+    InsertColumnLeft,
     InsertColumnRight,
     DeleteRow,
     DeleteColumn,
@@ -4021,6 +4025,8 @@ enum CommandAction {
     InsertTime,
     InsertDateTime,
     InsertFootnote,
+    TableInsertRowAbove,
+    TableInsertColumnLeft,
     MarkIndexEntry,
     ManageIndexEntries,
     InsertTable,
@@ -5907,6 +5913,21 @@ fn command_registry() -> Vec<CommandSpec> {
             action: CommandAction::InsertTable,
         },
         CommandSpec {
+            id: "table.insert-row-above",
+            label: "Insert Row Above",
+            description: "Add a blank manuscript table row above the active cell",
+            category: "Table",
+            default_shortcuts: &[],
+            mnemonic: Some('a'),
+            palette_aliases: &["new row above", "insert row before"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Table Editing",
+            menu_priority: 1,
+            advanced: false,
+            action: CommandAction::TableInsertRowAbove,
+        },
+        CommandSpec {
             id: "table.insert-row-below",
             label: "Insert Row Below",
             description: "Add a blank manuscript table row below the active cell",
@@ -5917,9 +5938,24 @@ fn command_registry() -> Vec<CommandSpec> {
             palette_prefix: None,
             takes_arguments: false,
             task_group: "Table Editing",
-            menu_priority: 1,
+            menu_priority: 2,
             advanced: false,
             action: CommandAction::TableInsertRowBelow,
+        },
+        CommandSpec {
+            id: "table.insert-column-left",
+            label: "Insert Column Left",
+            description: "Add a blank manuscript table column to the left of the active cell",
+            category: "Table",
+            default_shortcuts: &[],
+            mnemonic: Some('l'),
+            palette_aliases: &["new column left", "insert column before"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Table Editing",
+            menu_priority: 3,
+            advanced: false,
+            action: CommandAction::TableInsertColumnLeft,
         },
         CommandSpec {
             id: "table.insert-column-right",
@@ -5932,7 +5968,7 @@ fn command_registry() -> Vec<CommandSpec> {
             palette_prefix: None,
             takes_arguments: false,
             task_group: "Table Editing",
-            menu_priority: 2,
+            menu_priority: 4,
             advanced: false,
             action: CommandAction::TableInsertColumnRight,
         },
@@ -5947,7 +5983,7 @@ fn command_registry() -> Vec<CommandSpec> {
             palette_prefix: None,
             takes_arguments: false,
             task_group: "Table Editing",
-            menu_priority: 3,
+            menu_priority: 5,
             advanced: false,
             action: CommandAction::TableDeleteRow,
         },
@@ -5962,7 +5998,7 @@ fn command_registry() -> Vec<CommandSpec> {
             palette_prefix: None,
             takes_arguments: false,
             task_group: "Table Editing",
-            menu_priority: 4,
+            menu_priority: 6,
             advanced: false,
             action: CommandAction::TableDeleteColumn,
         },
@@ -5977,7 +6013,7 @@ fn command_registry() -> Vec<CommandSpec> {
             palette_prefix: None,
             takes_arguments: false,
             task_group: "Table Editing",
-            menu_priority: 5,
+            menu_priority: 7,
             advanced: false,
             action: CommandAction::TableDelete,
         },
@@ -40585,6 +40621,8 @@ impl AppState {
             CommandAction::InsertTime => self.insert_current_time(),
             CommandAction::InsertDateTime => self.insert_current_datetime(),
             CommandAction::InsertFootnote => self.insert_footnote_at_cursor()?,
+            CommandAction::TableInsertRowAbove => self.edit_table(TableEdit::InsertRowAbove),
+            CommandAction::TableInsertColumnLeft => self.edit_table(TableEdit::InsertColumnLeft),
             CommandAction::MarkIndexEntry => self.begin_semantic_index_entry(),
             CommandAction::ManageIndexEntries => self.open_semantic_index_entry_manager()?,
             CommandAction::InsertTable => self.start_table_insertion()?,
@@ -51095,13 +51133,19 @@ impl AppState {
         }
         let mut next_cursor_row = context.row;
         match edit {
+            TableEdit::InsertRowAbove => {
+                let insertion = context.row.max(2).min(rows.len());
+                let blank = format!("| {} |", vec![String::new(); context.columns].join(" | "));
+                rows.insert(insertion, blank);
+                next_cursor_row = insertion;
+            }
             TableEdit::InsertRowBelow => {
                 let insertion = context.row.saturating_add(1).max(2).min(rows.len());
                 let blank = format!("| {} |", vec![String::new(); context.columns].join(" | "));
                 rows.insert(insertion, blank);
                 next_cursor_row = insertion;
             }
-            TableEdit::InsertColumnRight => {
+            TableEdit::InsertColumnLeft | TableEdit::InsertColumnRight => {
                 if context.columns >= 50 {
                     self.message = "A table can contain at most 50 columns".into();
                     return;
@@ -51113,7 +51157,12 @@ impl AppState {
                         return;
                     };
                     let value = if row_index == 1 { "---" } else { "" };
-                    cells.insert((context.column + 1).min(cells.len()), value.to_owned());
+                    let insertion = if edit == TableEdit::InsertColumnLeft {
+                        context.column.min(cells.len())
+                    } else {
+                        (context.column + 1).min(cells.len())
+                    };
+                    cells.insert(insertion, value.to_owned());
                     *row = format!("| {} |", cells.join(" | "));
                 }
                 self.message = "Inserted table column · Undo available".into();
@@ -51163,7 +51212,9 @@ impl AppState {
             + 2;
         self.apply_table_replacement(&context, replacement, cursor);
         self.message = match edit {
+            TableEdit::InsertRowAbove => "Inserted table row · Undo available".into(),
             TableEdit::InsertRowBelow => "Inserted table row · Undo available".into(),
+            TableEdit::InsertColumnLeft => "Inserted table column · Undo available".into(),
             TableEdit::InsertColumnRight => "Inserted table column · Undo available".into(),
             TableEdit::DeleteRow => "Deleted table row · Undo available".into(),
             TableEdit::DeleteColumn => "Deleted table column · Undo available".into(),
@@ -118014,7 +118065,9 @@ reason = "Resolve the selected Character's primary plotline"
         assert_eq!(
             table_menu,
             [
+                "table.insert-row-above",
                 "table.insert-row-below",
+                "table.insert-column-left",
                 "table.insert-column-right",
                 "table.delete-row",
                 "table.delete-column",
@@ -118049,6 +118102,28 @@ reason = "Resolve the selected Character's primary plotline"
             original
         );
 
+        state.cursor = editor_position_from_byte(original, original.find("Bob").unwrap()).unwrap();
+        state
+            .dispatch_registered_command_id("table.insert-row-above")
+            .unwrap();
+        let with_row_above = state
+            .editor
+            .get_buffer(&buffer_id)
+            .unwrap()
+            .lines()
+            .join("\n");
+        assert!(with_row_above.contains("| Ada | 42 |\n|  |  |\n| Bob | 51 |"));
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
+
         state.cursor = editor_position_from_byte(original, original.find("Ada").unwrap()).unwrap();
         state
             .dispatch_registered_command_id("table.insert-column-right")
@@ -118061,6 +118136,30 @@ reason = "Resolve the selected Character's primary plotline"
             .join("\n");
         assert_eq!(
             with_column,
+            "| Name |  | Value |\n| --- | --- | --- |\n| Ada |  | 42 |\n| Bob |  | 51 |"
+        );
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
+
+        state.cursor = editor_position_from_byte(original, original.find("42").unwrap()).unwrap();
+        state
+            .dispatch_registered_command_id("table.insert-column-left")
+            .unwrap();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
             "| Name |  | Value |\n| --- | --- | --- |\n| Ada |  | 42 |\n| Bob |  | 51 |"
         );
         state.undo_edit();

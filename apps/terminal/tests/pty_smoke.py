@@ -18159,6 +18159,16 @@ def main():
             if not wait_for_screen_fragments((b"Deleted table row",), table_menu_start, timeout=3.0):
                 raise AssertionError("the contextual Table menu did not delete the active body row")
             table_menu_start = open_global_menu_category("Table")
+            select_visible_menu_item("Insert Row Above")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Inserted table row",), table_menu_start, timeout=3.0):
+                raise AssertionError("the contextual Table menu did not insert a row above the active cell")
+            table_menu_start = open_global_menu_category("Table")
+            select_visible_menu_item("Delete Current Row")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Deleted table row",), table_menu_start, timeout=3.0):
+                raise AssertionError("the row inserted above the active cell could not be removed")
+            table_menu_start = open_global_menu_category("Table")
             select_visible_menu_item("Insert Column Right")
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Inserted table column",), table_menu_start, timeout=3.0):
@@ -18169,6 +18179,16 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Deleted table column",), table_menu_start, timeout=3.0):
                 raise AssertionError("the contextual Table menu did not delete the active column")
+            table_menu_start = open_global_menu_category("Table")
+            select_visible_menu_item("Insert Column Left")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Inserted table column",), table_menu_start, timeout=3.0):
+                raise AssertionError("the contextual Table menu did not insert a column to the left")
+            table_menu_start = open_global_menu_category("Table")
+            select_visible_menu_item("Delete Current Column")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Deleted table column",), table_menu_start, timeout=3.0):
+                raise AssertionError("the column inserted to the left could not be removed")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=3.0):
                 raise AssertionError("the table and manuscript were not saved")
