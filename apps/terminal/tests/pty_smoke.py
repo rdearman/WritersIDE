@@ -5961,10 +5961,13 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"enter a title",), timeout=3.0):
                 raise AssertionError("New Scene did not open its title prompt")
-            os.write(master, b"Inserted subscene")
+            type_text_and_wait_for_field("Inserted subscene", "")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Inserted subscene",), timeout=3.0):
-                raise AssertionError("new nested Scene was not shown after insertion")
+            if not wait_for_screen_fragments(
+                ("Created “Inserted subscene” beneath Scene “Subscene”".encode("utf-8"),),
+                timeout=3.0,
+            ):
+                raise AssertionError("new Scene was not committed after its title was entered")
             selected_row = next(
                 (row for row in terminal_snapshot(output, screen_rows, screen_columns)
                  if row.strip("│║ ").startswith("▸")),
@@ -5980,8 +5983,12 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"New chapter", b"Enter creates"), menu_start, timeout=3.0):
                 raise AssertionError("New Chapter did not open its title prompt for the selected Scene")
-            os.write(master, b"Scene Child Chapter\r")
-            if not wait_for_screen_fragments((b"Scene Child Chapter",), timeout=3.0):
+            type_text_and_wait_for_field("Scene Child Chapter", "")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                ("Created empty chapter “Scene Child Chapter”".encode("utf-8"),),
+                timeout=3.0,
+            ):
                 raise AssertionError("New Chapter was not inserted beneath the selected Scene")
             if not move_outline_selection_until_in_pane(
                 1, lambda row: "Inserted subscene" in row, "up", attempts=8
@@ -6002,7 +6009,11 @@ def main():
                     "New Section was not inserted beneath the selected Scene: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            if not wait_for_screen_fragments((b"Created section",), section_start, timeout=3.0):
+            if not wait_for_screen_fragments(
+                ("Created section ‘Scene Child Section’".encode("utf-8"),),
+                section_start,
+                timeout=3.0,
+            ):
                 raise AssertionError(
                     "New Section title appeared but creation did not complete: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
@@ -6010,7 +6021,10 @@ def main():
             if not move_outline_selection_until_in_pane(
                 1, lambda row: "Final Scene" in row, "down", attempts=12
             ):
-                raise AssertionError("the cross-parent Scene was not selectable")
+                raise AssertionError(
+                    "the cross-parent Scene was not selectable; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             action_start = open_outline_menu()
             select_visible_menu_item("Move To…")
             os.write(master, b"\r")
@@ -6032,7 +6046,10 @@ def main():
                 os.write(master, b"\x1b[B")
                 read_for(0.12)
             if not destination_selected:
-                raise AssertionError("Down did not select the Scene parent destination")
+                raise AssertionError(
+                    "Down did not select the Scene parent destination; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Moved scene to Scene: Opening",), timeout=3.0):
                 raise AssertionError("the cross-parent Scene move did not complete")
