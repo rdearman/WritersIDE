@@ -3050,9 +3050,14 @@ impl EditionRecipe {
             }
         }
         if self.presentation.endnotes
-            && !matches!(self.format, CompileFormat::Html | CompileFormat::Epub)
+            && !matches!(
+                self.format,
+                CompileFormat::Html | CompileFormat::Epub | CompileFormat::Docx
+            )
         {
-            return Err("endnote publication is currently supported only for HTML and EPUB".into());
+            return Err(
+                "endnote publication is currently supported for HTML, EPUB, and DOCX".into(),
+            );
         }
         self.presentation.validate()?;
         if self.spellcheck && self.language.as_deref().is_none_or(str::is_empty) {
@@ -3799,6 +3804,80 @@ fn typst_header_overrides(design: &BookDesignProfile) -> Vec<String> {
     typst_overrides
 }
 
+/// Convert Pandoc's DOCX footnote package parts to the corresponding OOXML
+/// endnote parts. Pandoc's HTML/EPUB writers honour `reference-location`, but
+/// its DOCX writer leaves note references in the footnote part regardless of
+/// that option. Keep the source semantics unchanged and translate only the
+/// package relationship, content type, reference and note markup.
+fn convert_docx_footnotes_to_endnotes(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    use std::io::{Cursor, Read};
+
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
+        .map_err(|error| format!("read Pandoc DOCX package for endnotes: {error}"))?;
+    if archive.by_name("word/footnotes.xml").is_err() {
+        return Ok(bytes.to_vec());
+    }
+    let output = Cursor::new(Vec::new());
+    let mut writer = zip::ZipWriter::new(output);
+    let options =
+        zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|error| format!("read DOCX package entry {index}: {error}"))?;
+        let name = entry.name().to_owned();
+        let target_name = match name.as_str() {
+            "word/footnotes.xml" => "word/endnotes.xml",
+            "word/_rels/footnotes.xml.rels" => "word/_rels/endnotes.xml.rels",
+            _ => &name,
+        };
+        let mut contents = Vec::new();
+        entry
+            .read_to_end(&mut contents)
+            .map_err(|error| format!("read DOCX package entry {name}: {error}"))?;
+        if name.ends_with(".xml") || name.ends_with(".rels") {
+            let xml = String::from_utf8(contents)
+                .map_err(|error| format!("DOCX XML entry {name} is not UTF-8: {error}"))?;
+            let xml = match name.as_str() {
+                "[Content_Types].xml" => xml
+                    .replace("/word/footnotes.xml", "/word/endnotes.xml")
+                    .replace(
+                        "wordprocessingml.footnotes+xml",
+                        "wordprocessingml.endnotes+xml",
+                    ),
+                "word/_rels/document.xml.rels" => xml
+                    .replace("/relationships/footnotes\"", "/relationships/endnotes\"")
+                    .replace("Target=\"footnotes.xml\"", "Target=\"endnotes.xml\""),
+                "word/document.xml" => xml
+                    .replace("<w:footnoteReference", "<w:endnoteReference")
+                    .replace("FootnoteReference", "EndnoteReference"),
+                "word/footnotes.xml" => xml
+                    .replace("w:footnotes", "w:endnotes")
+                    .replace("w:footnoteRef", "w:endnoteRef")
+                    .replace("<w:footnote", "<w:endnote")
+                    .replace("</w:footnote>", "</w:endnote>")
+                    .replace("FootnoteText", "EndnoteText")
+                    .replace("FootnoteReference", "EndnoteReference"),
+                "word/styles.xml" => xml
+                    .replace("FootnoteText", "EndnoteText")
+                    .replace("FootnoteReference", "EndnoteReference"),
+                _ => xml,
+            };
+            contents = xml.into_bytes();
+        }
+        writer
+            .start_file(target_name, options)
+            .map_err(|error| format!("write DOCX package entry {target_name}: {error}"))?;
+        writer
+            .write_all(&contents)
+            .map_err(|error| format!("write DOCX package entry {target_name}: {error}"))?;
+    }
+    writer
+        .finish()
+        .map(Cursor::into_inner)
+        .map_err(|error| format!("finish DOCX endnote package: {error}"))
+}
+
 impl PandocRenderer {
     pub fn with_program(program: impl Into<PathBuf>) -> Self {
         Self {
@@ -3885,9 +3964,15 @@ impl PandocRenderer {
         if !ir.validate() {
             return Err("refusing to render invalid Compile IR".into());
         }
-        if ir.presentation.endnotes && !matches!(format, CompileFormat::Html | CompileFormat::Epub)
+        if ir.presentation.endnotes
+            && !matches!(
+                format,
+                CompileFormat::Html | CompileFormat::Epub | CompileFormat::Docx
+            )
         {
-            return Err("endnote publication is currently supported only for HTML and EPUB".into());
+            return Err(
+                "endnote publication is currently supported for HTML, EPUB, and DOCX".into(),
+            );
         }
         design.validate()?;
         let mut resolved_ir = ir.clone();
@@ -4089,7 +4174,12 @@ impl PandocRenderer {
                     ));
                 }
             }
-            std::fs::read(&output_path).map_err(|e| format!("read rendered output: {e}"))?
+            let mut bytes =
+                std::fs::read(&output_path).map_err(|e| format!("read rendered output: {e}"))?;
+            if ir.presentation.endnotes && format == CompileFormat::Docx {
+                bytes = convert_docx_footnotes_to_endnotes(&bytes)?;
+            }
+            bytes
         };
         compile_variable_diagnostics.extend(renderer_diagnostics);
         Ok(CompileArtifact {
@@ -5846,7 +5936,7 @@ output = "exports/old.md"
     }
 
     #[test]
-    fn endnote_publication_is_rendered_in_html_and_epub_and_rejected_elsewhere() {
+    fn endnote_publication_is_rendered_in_html_epub_and_docx() {
         if Command::new("pandoc").arg("--version").output().is_err() {
             eprintln!("skipping endnote format test: pandoc is unavailable");
             return;
@@ -5885,7 +5975,44 @@ output = "exports/old.md"
                 && body.contains("Retrieved from a private archive.")
         });
         assert!(endnote_output, "EPUB has no generated endnote section");
-        assert!(renderer.render(&ir, CompileFormat::Docx, None).is_err());
+
+        let docx = renderer.render(&ir, CompileFormat::Docx, None).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(docx.bytes)).unwrap();
+        assert!(archive.by_name("word/footnotes.xml").is_err());
+        let mut endnotes = String::new();
+        archive
+            .by_name("word/endnotes.xml")
+            .unwrap()
+            .read_to_string(&mut endnotes)
+            .unwrap();
+        assert!(endnotes.contains("<w:endnotes"), "{endnotes}");
+        assert!(
+            endnotes.contains("Retrieved from a private archive."),
+            "{endnotes}"
+        );
+        let mut document = String::new();
+        archive
+            .by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut document)
+            .unwrap();
+        assert!(document.contains("<w:endnoteReference"), "{document}");
+        assert!(!document.contains("<w:footnoteReference"), "{document}");
+        let mut relationships = String::new();
+        archive
+            .by_name("word/_rels/document.xml.rels")
+            .unwrap()
+            .read_to_string(&mut relationships)
+            .unwrap();
+        assert!(relationships.contains("/endnotes\""), "{relationships}");
+        let mut types = String::new();
+        archive
+            .by_name("[Content_Types].xml")
+            .unwrap()
+            .read_to_string(&mut types)
+            .unwrap();
+        assert!(types.contains("/word/endnotes.xml"), "{types}");
+        assert!(types.contains("wordprocessingml.endnotes+xml"), "{types}");
     }
 
     #[test]
@@ -5923,12 +6050,12 @@ output = "exports/old.md"
         let encoded = recipe.to_toml().unwrap();
         assert_eq!(EditionRecipe::from_toml(&encoded).unwrap(), recipe);
         let mut unsupported_endnotes = recipe.clone();
-        unsupported_endnotes.format = CompileFormat::Docx;
+        unsupported_endnotes.format = CompileFormat::Rtf;
         assert!(
             unsupported_endnotes
                 .validate()
                 .unwrap_err()
-                .contains("only for HTML and EPUB")
+                .contains("HTML, EPUB, and DOCX")
         );
 
         let legacy = r#"version = 1

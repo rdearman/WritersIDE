@@ -4882,7 +4882,7 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "compile.publication-presentation",
             label: "Publication Headings and Contents…",
-            description: "Configure heading visibility, contents-page inclusion, and HTML/EPUB footnote or endnote placement for a named publication profile",
+            description: "Configure heading visibility, contents-page inclusion, and HTML, EPUB, or DOCX footnote or endnote placement for a named publication profile",
             category: "Publish",
             default_shortcuts: &[],
             mnemonic: None,

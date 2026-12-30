@@ -71,7 +71,7 @@ For an HTML or EPUB publication profile, **Publish → Publication Headings and
 Contents…** also switches semantic note references between normal footnotes
 and an end-of-publication endnote section. The choice belongs to that named
 profile and does not rewrite manuscript text. WIDE currently limits generated
-endnotes to HTML and EPUB; other output profiles retain footnotes.
+endnotes to HTML, EPUB and DOCX; other output profiles retain footnotes.
 Choose **Insert → Note** (mnemonic **N**) at the manuscript cursor to create
 the semantic note reference and edit its body. The selected publication
 profile determines whether that note is rendered as a footnote or endnote.
