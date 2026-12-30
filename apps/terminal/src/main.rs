@@ -2350,6 +2350,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 16] = [
         "edit.insert-time",
         "edit.insert-date-time",
         "edit.insert-footnote",
+        "edit.manage-notes",
         "edit.mark-index-entry",
         "xref.create",
         "edit.insert-table",
@@ -4025,6 +4026,7 @@ enum CommandAction {
     InsertTime,
     InsertDateTime,
     InsertFootnote,
+    ManageNotes,
     TableInsertRowAbove,
     TableInsertColumnLeft,
     MarkIndexEntry,
@@ -5866,6 +5868,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 13,
             advanced: false,
             action: CommandAction::InsertFootnote,
+        },
+        CommandSpec {
+            id: "edit.manage-notes",
+            label: "Manage Notes…",
+            description: "Review, navigate to, or remove semantic notes in the focused manuscript document",
+            category: "Insert",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["list footnotes", "manage footnotes", "endnote manager", "note list"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Editor Insertion",
+            menu_priority: 15,
+            advanced: false,
+            action: CommandAction::ManageNotes,
         },
         CommandSpec {
             id: "edit.mark-index-entry",
@@ -9848,6 +9865,78 @@ fn footnote_body_offset_at(source: &str, cursor: usize) -> Option<usize> {
 fn selected_note_reference_label(selected: &str) -> Option<&str> {
     let label = selected.strip_prefix("[^")?.strip_suffix(']')?;
     (!label.is_empty() && !label.chars().any(char::is_whitespace)).then_some(label)
+}
+
+fn semantic_note_definitions(source: &str) -> Vec<(String, usize, String)> {
+    let document = story_document::SemanticDocument::parse(source.to_owned());
+    document
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            let story_document::SemanticKind::FootnoteDefinition { label } = &node.kind else {
+                return None;
+            };
+            let line_start = source[..node.source.start]
+                .rfind('\n')
+                .map_or(0, |index| index + 1);
+            let line_end = source[node.source.start..]
+                .find('\n')
+                .map_or(source.len(), |index| node.source.start + index);
+            let line = &source[line_start..line_end];
+            let mut body_offset = line_start + line.find("]:")? + 2;
+            while body_offset < line_end && source.as_bytes()[body_offset] == b' ' {
+                body_offset += 1;
+            }
+            let body = source
+                .get(body_offset..node.source.end.min(source.len()))?
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            Some((label.clone(), body_offset, body))
+        })
+        .collect()
+}
+
+fn remove_note_and_references(source: &str, label: &str) -> Option<String> {
+    let document = story_document::SemanticDocument::parse(source.to_owned());
+    if !document.nodes.iter().any(|node| {
+        matches!(&node.kind, story_document::SemanticKind::FootnoteDefinition { label: found } if found == label)
+    }) {
+        return None;
+    }
+    let mut updated = source.to_owned();
+    let mut ranges = document
+        .nodes
+        .iter()
+        .filter_map(|node| {
+            matches!(&node.kind, story_document::SemanticKind::FootnoteReference { label: found } if found == label)
+                .then_some(node.source.start..node.source.end)
+        })
+        .collect::<Vec<_>>();
+    ranges.sort_by_key(|range| std::cmp::Reverse(range.start));
+    for range in ranges {
+        if range.end <= updated.len()
+            && updated.is_char_boundary(range.start)
+            && updated.is_char_boundary(range.end)
+        {
+            let left = updated[..range.start].char_indices().next_back();
+            let right = updated[range.end..].chars().next();
+            let remove_preceding_space = left.is_some_and(|(_, ch)| {
+                ch == ' '
+                    && (right.is_none_or(char::is_whitespace)
+                        || right.is_some_and(|ch| matches!(ch, '.' | ',' | ';' | ':' | '!' | '?')))
+            });
+            let start = if remove_preceding_space {
+                range.start - 1
+            } else {
+                range.start
+            };
+            updated.replace_range(start..range.end, "");
+        }
+    }
+    remove_unreferenced_note_definition(&updated, label)
 }
 
 fn remove_unreferenced_note_definition(source: &str, label: &str) -> Option<String> {
@@ -34381,6 +34470,7 @@ impl AppState {
                 | "edit.insert-time"
                 | "edit.insert-date-time"
                 | "edit.insert-footnote"
+                | "edit.manage-notes"
                 | "edit.insert-table"
                 | "edit.insert-file"
                 | "edit.insert-picture"
@@ -34416,6 +34506,7 @@ impl AppState {
                 | "edit.insert-time"
                 | "edit.insert-date-time"
                 | "edit.insert-footnote"
+                | "edit.manage-notes"
                 | "edit.insert-table"
                 | "edit.insert-file"
                 | "edit.insert-picture"
@@ -40621,6 +40712,7 @@ impl AppState {
             CommandAction::InsertTime => self.insert_current_time(),
             CommandAction::InsertDateTime => self.insert_current_datetime(),
             CommandAction::InsertFootnote => self.insert_footnote_at_cursor()?,
+            CommandAction::ManageNotes => self.open_manuscript_note_manager()?,
             CommandAction::TableInsertRowAbove => self.edit_table(TableEdit::InsertRowAbove),
             CommandAction::TableInsertColumnLeft => self.edit_table(TableEdit::InsertColumnLeft),
             CommandAction::MarkIndexEntry => self.begin_semantic_index_entry(),
@@ -50791,6 +50883,191 @@ impl AppState {
             scroll: 0,
         });
         self.message = "↑/↓ choose · Enter edits the subject and cross-references · Delete opens safe removal confirmation · Esc closes".into();
+        Ok(())
+    }
+
+    fn open_manuscript_note_manager(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self.narrowed_passage.is_some() {
+            self.message = "Finish the narrowed passage before managing manuscript notes".into();
+            return Ok(());
+        }
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "Focus a manuscript document before managing notes".into();
+            return Ok(());
+        };
+        self.open_manuscript_note_manager_for_buffer(&buffer_id)
+    }
+
+    fn open_manuscript_note_manager_for_buffer(
+        &mut self,
+        buffer_id: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(buffer) = self.editor.get_buffer(buffer_id) else {
+            self.message = "The manuscript document for this note list is no longer open".into();
+            return Ok(());
+        };
+        let source = buffer.lines().join("\n");
+        let notes = semantic_note_definitions(&source);
+        let lines = if notes.is_empty() {
+            vec!["No footnotes or endnotes are defined in this document".into()]
+        } else {
+            notes
+                .iter()
+                .map(|(label, _, body)| {
+                    let preview = if body.is_empty() {
+                        "(empty note)".into()
+                    } else {
+                        body.chars().take(72).collect::<String>()
+                    };
+                    format!("{label} · {preview}")
+                })
+                .collect()
+        };
+        self.help_panel = Some(HelpPanel {
+            title: format!("Manuscript Notes · {buffer_id}"),
+            lines,
+            scroll: 0,
+        });
+        self.message = "↑/↓ choose · Enter opens note text · Delete removes the note and its references · Esc closes".into();
+        Ok(())
+    }
+
+    fn handle_manuscript_note_manager_key(
+        &mut self,
+        key: KeyEvent,
+        title: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(buffer_id) = title.strip_prefix("Manuscript Notes · ") {
+            let Some(panel) = self.help_panel.as_ref() else {
+                return Ok(());
+            };
+            let selected = panel.scroll;
+            let Some(buffer) = self.editor.get_buffer(buffer_id) else {
+                self.help_panel = None;
+                self.message =
+                    "The manuscript document for this note list is no longer open".into();
+                return Ok(());
+            };
+            let source = buffer.lines().join("\n");
+            let notes = semantic_note_definitions(&source);
+            match key.code {
+                KeyCode::Esc => {
+                    self.help_panel = None;
+                    self.message = "Note list closed".into();
+                }
+                KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End => {
+                    if let Some(panel) = self.help_panel.as_mut() {
+                        panel.scroll = match key.code {
+                            KeyCode::Up => panel.scroll.saturating_sub(1),
+                            KeyCode::Down => panel
+                                .scroll
+                                .saturating_add(1)
+                                .min(notes.len().saturating_sub(1)),
+                            KeyCode::Home => 0,
+                            KeyCode::End => notes.len().saturating_sub(1),
+                            _ => unreachable!(),
+                        };
+                    }
+                }
+                KeyCode::Enter => {
+                    let Some((_, byte, _)) = notes.get(selected) else {
+                        return Ok(());
+                    };
+                    let position = editor_position_from_byte(&source, *byte).unwrap_or((0, 0));
+                    self.help_panel = None;
+                    self.cursor = position;
+                    self.editor_selection = None;
+                    if let Some(pane) = self.focused_registered_pane_mut() {
+                        pane.cursor = position;
+                        pane.editor_selection = None;
+                    }
+                    self.message = "Editing note text · Esc returns to manuscript prose".into();
+                }
+                KeyCode::Delete | KeyCode::Backspace => {
+                    let Some((label, _, body)) = notes.get(selected) else {
+                        return Ok(());
+                    };
+                    self.help_panel = Some(HelpPanel {
+                        title: format!("Confirm Note Removal · {buffer_id} · {label}"),
+                        lines: vec![
+                            format!("Remove note “{label}” and every reference to it?"),
+                            format!("Body: {}", body.chars().take(120).collect::<String>()),
+                            "Cancel".into(),
+                            "Remove note and references".into(),
+                        ],
+                        scroll: 2,
+                    });
+                    self.message =
+                        "↑/↓ choose · Enter confirms · Esc cancels · Undo restores the whole edit"
+                            .into();
+                }
+                _ => {}
+            }
+            return Ok(());
+        }
+        let Some(confirmation) = title.strip_prefix("Confirm Note Removal · ") else {
+            return Ok(());
+        };
+        let Some((buffer_id, label)) = confirmation.split_once(" · ") else {
+            self.help_panel = None;
+            self.message = "The note removal confirmation is invalid".into();
+            return Ok(());
+        };
+        match key.code {
+            KeyCode::Esc => self.open_manuscript_note_manager_for_buffer(buffer_id)?,
+            KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End => {
+                if let Some(panel) = self.help_panel.as_mut() {
+                    panel.scroll = match key.code {
+                        KeyCode::Up => panel.scroll.saturating_sub(1),
+                        KeyCode::Down => panel.scroll.saturating_add(1).min(3),
+                        KeyCode::Home => 0,
+                        KeyCode::End => 3,
+                        _ => unreachable!(),
+                    };
+                }
+            }
+            KeyCode::Enter => {
+                if self
+                    .help_panel
+                    .as_ref()
+                    .is_some_and(|panel| panel.scroll == 3)
+                {
+                    let Some(buffer) = self.editor.get_buffer(buffer_id) else {
+                        self.help_panel = None;
+                        self.message =
+                            "The manuscript document for this note list is no longer open".into();
+                        return Ok(());
+                    };
+                    let before = buffer.lines().join("\n");
+                    let Some(updated) = remove_note_and_references(&before, label) else {
+                        self.open_manuscript_note_manager_for_buffer(buffer_id)?;
+                        self.message = "The note changed or no longer has a definition; no manuscript text was removed".into();
+                        return Ok(());
+                    };
+                    self.push_undo_for_buffer(buffer_id);
+                    if let Some(buffer) = self.editor.get_buffer_mut(buffer_id) {
+                        buffer.replace_lines(updated.split('\n').map(str::to_owned).collect());
+                        buffer.dirty = true;
+                    }
+                    self.update_narrowed_passage_with_text(&before, &updated);
+                    self.remap_pane_views_after_shared_text_change(buffer_id, &before, &updated);
+                    let position =
+                        editor_position_from_byte(&updated, updated.len()).unwrap_or((0, 0));
+                    self.cursor = position;
+                    self.editor_selection = None;
+                    if let Some(pane) = self.focused_registered_pane_mut() {
+                        pane.cursor = position;
+                        pane.editor_selection = None;
+                    }
+                    self.open_manuscript_note_manager_for_buffer(buffer_id)?;
+                    self.message =
+                        format!("Note “{label}” and its references removed · Undo restores them");
+                } else {
+                    self.open_manuscript_note_manager_for_buffer(buffer_id)?;
+                }
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -83826,6 +84103,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         if let Some(title) = panel_title
             .filter(|title| {
+                title.starts_with("Manuscript Notes · ")
+                    || title.starts_with("Confirm Note Removal · ")
+            })
+            .map(str::to_owned)
+        {
+            s.handle_manuscript_note_manager_key(k, &title)?;
+            return Ok(false);
+        }
+        if let Some(title) = panel_title
+            .filter(|title| {
                 *title == "Publication Profiles"
                     || title.starts_with("Publication Profiles · Item ")
                     || title.starts_with("Edit Publication Profile · ")
@@ -115433,6 +115720,79 @@ reason = "Read the selected passage to count its words"
                 "wide-note-2"
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn manuscript_note_manager_navigates_and_removes_all_references_atomically() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let original = "First [^source] and second [^source].\n\n[^source]: Archive record.\n    Second paragraph.";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), original).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        state.open_manuscript_note_manager().unwrap();
+        let panel = state.help_panel.as_ref().unwrap();
+        let panel_title = panel.title.clone();
+        assert!(panel_title.starts_with("Manuscript Notes · scene:"));
+        assert_eq!(panel.lines, ["source · Archive record. Second paragraph."]);
+        state
+            .handle_manuscript_note_manager_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                &panel_title,
+            )
+            .unwrap();
+        assert_eq!(
+            state.cursor,
+            editor_position_from_byte(original, original.find("Archive record.").unwrap()).unwrap()
+        );
+        assert!(state.help_panel.is_none());
+
+        state.open_manuscript_note_manager().unwrap();
+        let title = state.help_panel.as_ref().unwrap().title.clone();
+        state
+            .handle_manuscript_note_manager_key(
+                KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
+                &title,
+            )
+            .unwrap();
+        let title = state.help_panel.as_ref().unwrap().title.clone();
+        assert!(title.starts_with("Confirm Note Removal · "));
+        state
+            .handle_manuscript_note_manager_key(
+                KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+                &title,
+            )
+            .unwrap();
+        state
+            .handle_manuscript_note_manager_key(
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                &title,
+            )
+            .unwrap();
+        let buffer_id = format!("scene:{scene}");
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "First and second."
+        );
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
         );
     }
 

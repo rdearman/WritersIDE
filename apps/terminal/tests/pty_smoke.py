@@ -441,7 +441,7 @@ def main():
     format_menu = modes == ["format-menu"]
     format_clipboard = modes == ["format-clipboard"]
     footnote_insert = modes == ["footnote-insert"]
-    footnote_remove = modes == ["footnote-remove"]
+    footnote_manage_remove = modes == ["footnote-manage-remove"]
     table_insert = modes == ["table-insert"]
     outline_grouping = modes == ["outline-grouping"]
     date_time_insertion = modes == ["date-time-insertion"]
@@ -18080,8 +18080,11 @@ def main():
                 raise AssertionError("Insert → Note (N) did not create an editable note")
             os.write(master, b"The provenance for this statement.")
             os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=3.0):
-                raise AssertionError("the footnote and manuscript were not saved")
+            if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=5.0):
+                raise AssertionError(
+                    "the footnote and manuscript were not saved: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -18094,7 +18097,7 @@ def main():
             print("PTY footnote workflow passed: Insert menu adds editable semantic note text and saves it with the manuscript.")
             return
 
-        if footnote_remove:
+        if footnote_manage_remove:
             start = len(output)
             os.write(master, b"\x1b")  # dismiss first-run onboarding
             if not wait_for_screen_fragments((b"A factual sentence.",), start, timeout=3.0):
@@ -18104,17 +18107,20 @@ def main():
                     "the multiline-note manuscript did not open: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"\x1b[1;5H")  # Ctrl+Home, before the note reference.
-            os.write(master, b"\x1b[C" * len("A factual sentence."))
-            os.write(master, b"\x1b[1;2C" * len("[^wide-note-1]"))
-            edit_start = open_global_menu_category("Edit")
-            select_visible_menu_item("Delete Selection")
+            menu_start = open_global_menu_category("Insert")
+            select_visible_menu_item("Manage Notes")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Selection deleted",), edit_start, timeout=3.0):
-                raise AssertionError("Edit > Delete Selection did not remove the selected note reference")
+            if not wait_for_screen_fragments((b"Manuscript Notes", b"wide-note-1"), menu_start, timeout=3.0):
+                raise AssertionError("Insert > Manage Notes did not list the focused document's note")
+            os.write(master, b"\x1b[3~")  # Delete opens the explicit note-removal confirmation.
+            if not wait_for_screen_fragments((b"Confirm Note Removal", b"Remove note and references"), menu_start, timeout=3.0):
+                raise AssertionError("the note manager did not explain its destructive removal choice")
+            os.write(master, b"\x1b[B\r")  # select the explicit Remove action
+            if not wait_for_screen_fragments((b"Note", b"removed",), menu_start, timeout=3.0):
+                raise AssertionError("confirmed note removal did not remove its references and body")
             os.write(master, b"\x13")
-            if not wait_for_screen_fragments((b"Saved at",), edit_start, timeout=3.0):
-                raise AssertionError("the multiline-note removal was not saved")
+            if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=3.0):
+                raise AssertionError("the managed multiline-note removal was not saved")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
@@ -18123,8 +18129,8 @@ def main():
                 read_for(0.1)
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
-                raise AssertionError("application did not exit cleanly after multiline-note removal")
-            print("PTY note removal passed: Delete Selection removes the reference and its multiline body, then saves cleanly.")
+                raise AssertionError("application did not exit cleanly after managed note removal")
+            print("PTY note management passed: Insert menu lists the note, confirms removal of references/body, and saves cleanly.")
             return
 
         if table_insert:

@@ -7067,9 +7067,11 @@ fn footnote_is_inserted_through_the_real_insert_menu_and_persists() {
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(root.path())
-        .arg("footnote-remove")
+        .arg("footnote-manage-remove")
         .output()
-        .expect("exercise Delete Selection for a multiline footnote in the production terminal");
+        .expect(
+            "exercise Insert → Manage Notes for a multiline footnote in the production terminal",
+        );
     assert!(
         result.status.success(),
         "multiline footnote removal PTY failed\nstdout:\n{}\nstderr:\n{}",

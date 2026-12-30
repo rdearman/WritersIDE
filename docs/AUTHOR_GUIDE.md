@@ -75,6 +75,9 @@ endnotes to HTML, EPUB and DOCX; other output profiles retain footnotes.
 Choose **Insert → Note** (mnemonic **N**) at the manuscript cursor to create
 the semantic note reference and edit its body. The selected publication
 profile determines whether that note is rendered as a footnote or endnote.
+Choose **Insert → Manage Notes…** to list notes in the focused manuscript;
+Enter jumps to a note body. Delete opens a confirmation to remove the note and
+all its references, and one Undo restores the complete operation.
 If you select a note reference and use **Edit → Delete Selection**, WIDE also
 removes that note's definition when no other reference uses it. Indented
 continuation lines and additional note paragraphs are removed with the body;
