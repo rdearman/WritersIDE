@@ -1,5 +1,20 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B24/B38 guided timed-event authoring — 30 December 2026
+
+Analysis now directly exposes guided creation and editing of timed Story
+Events. Event creation preserves the current workspace, so authors remain in
+Timeline when adding chronology while manuscript focus and pane identity stay
+untouched. The production PTY verifies the menu dialogues, 39h/11h/expired
+deadline display, chronological ordering, live Timeline beside unsaved prose,
+linked Scene Metadata edits, and persisted event and scene times after
+save/reopen. `cargo fmt --check` and
+`cargo test -p writers-ide-terminal
+production_pty_story_clock_edits_calendar_chronology_and_reopens --test
+pty_smoke -- --nocapture` pass (1/1, 68.33 s). This remains automated evidence;
+human acceptance and broader B24/B38 completion are outstanding. The complete
+T4 suite was not run.
+
 ## B53 publication-only replacement rules — 30 December 2026
 
 Named publication profiles now support ordered replacement rules. Authors can
