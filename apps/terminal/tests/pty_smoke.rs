@@ -6943,6 +6943,44 @@ fn footnote_is_inserted_through_the_real_insert_menu_and_persists() {
         reopened.load_scene_text(scene).unwrap().0,
         "A factual sentence.[^wide-note-1]\n\n[^wide-note-1]: The provenance for this statement."
     );
+
+    for format in [
+        story_document::CompileFormat::Epub,
+        story_document::CompileFormat::Docx,
+    ] {
+        let artifact = reopened
+            .compile_artifact(format, false)
+            .unwrap_or_else(|error| panic!("compile note to {}: {error}", format.extension()));
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(artifact.bytes))
+            .unwrap_or_else(|error| {
+                panic!("{} output is not a package: {error}", format.extension())
+            });
+        let note_text_found = (0..archive.len()).any(|index| {
+            let Ok(mut entry) = archive.by_index(index) else {
+                return false;
+            };
+            let name = entry.name().to_owned();
+            let is_note_part = match format {
+                story_document::CompileFormat::Epub => {
+                    (name.ends_with(".xhtml") || name.ends_with(".html"))
+                        && !name.to_ascii_lowercase().contains("nav")
+                }
+                story_document::CompileFormat::Docx => name == "word/footnotes.xml",
+                _ => false,
+            };
+            if !is_note_part {
+                return false;
+            }
+            let mut contents = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut contents).is_ok()
+                && contents.contains("The provenance for this statement.")
+        });
+        assert!(
+            note_text_found,
+            "{} output did not preserve note text",
+            format.extension()
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]
