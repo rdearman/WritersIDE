@@ -2536,6 +2536,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
     ],
     &[
         "writing.stats",
+        "view.analytics",
         "analysis.report-builder",
         "analysis.saved-reports",
         "analysis.export",
@@ -8208,7 +8209,21 @@ fn command_registry() -> Vec<CommandSpec> {
             }
             "view.analytics" => {
                 command.mnemonic = Some('a');
-                command.palette_aliases = &["analysis dashboard", "reports", "narrative analysis"];
+                command.palette_aliases = &[
+                    "analysis dashboard",
+                    "analysis reports",
+                    "reports",
+                    "narrative analysis",
+                    "plot distribution",
+                    "character participation",
+                    "point of view report",
+                    "structural balance",
+                    "word budget",
+                    "writing progress report",
+                    "continuity report",
+                    "linguistic analysis",
+                    "research coverage",
+                ];
             }
             "edit.macro-define" => {
                 command.mnemonic = Some('d');
@@ -9080,34 +9095,41 @@ fn keybinding_manager_commands(manager: &KeybindingManagerState) -> Vec<CommandS
 }
 
 fn command_menu_route(state: &AppState, command: CommandSpec) -> Option<String> {
-    let menu_index = MENU_COMMON_COMMANDS
+    let routes = MENU_COMMON_COMMANDS
         .iter()
-        .position(|ids| ids.contains(&command.id))?;
-    let menu_shortcut = command_by_id(MENU_CATEGORY_COMMAND_IDS[menu_index])
-        .and_then(|menu| effective_command_shortcuts(state, menu).into_iter().next());
-    let menu_shortcut = menu_shortcut
-        .map(|shortcut| format!("{shortcut}, "))
-        .unwrap_or_default();
-    let unique_mnemonic = command.mnemonic.filter(|mnemonic| {
-        MENU_COMMON_COMMANDS[menu_index]
-            .iter()
-            .filter_map(|id| command_by_id(id))
-            .filter(|sibling| {
-                sibling
-                    .mnemonic
-                    .is_some_and(|candidate| candidate.eq_ignore_ascii_case(mnemonic))
-            })
-            .count()
-            == 1
-    });
-    let suffix = unique_mnemonic.map_or_else(
-        || "select with arrows, then Enter".to_owned(),
-        |mnemonic| mnemonic.to_ascii_lowercase().to_string(),
-    );
-    Some(format!(
-        "Menu route: {} · {}{}",
-        MENU_CATEGORIES[menu_index], menu_shortcut, suffix
-    ))
+        .enumerate()
+        .filter(|(_, ids)| ids.contains(&command.id))
+        .map(|(menu_index, ids)| {
+            let menu_shortcut = command_by_id(MENU_CATEGORY_COMMAND_IDS[menu_index])
+                .and_then(|menu| effective_command_shortcuts(state, menu).into_iter().next())
+                .map(|shortcut| format!("{shortcut}, "))
+                .unwrap_or_default();
+            let unique_mnemonic = command.mnemonic.filter(|mnemonic| {
+                ids.iter()
+                    .filter_map(|id| command_by_id(id))
+                    .filter(|sibling| {
+                        sibling
+                            .mnemonic
+                            .is_some_and(|candidate| candidate.eq_ignore_ascii_case(mnemonic))
+                    })
+                    .count()
+                    == 1
+            });
+            let suffix = unique_mnemonic.map_or_else(
+                || "select with arrows, then Enter".to_owned(),
+                |mnemonic| mnemonic.to_ascii_lowercase().to_string(),
+            );
+            format!(
+                "{} · {}{}",
+                MENU_CATEGORIES[menu_index], menu_shortcut, suffix
+            )
+        })
+        .collect::<Vec<_>>();
+    match routes.as_slice() {
+        [] => None,
+        [route] => Some(format!("Menu route: {route}")),
+        _ => Some(format!("Menu routes: {}", routes.join(" / "))),
+    }
 }
 
 fn manuscript_editor_lines(text: &str) -> Vec<String> {
@@ -33652,7 +33674,11 @@ impl AppState {
             .filter_map(|id| {
                 commands
                     .iter()
-                    .find(|spec| spec.id == *id && menu_category(spec) == top)
+                    .find(|spec| {
+                        spec.id == *id
+                            && (menu_category(spec) == top
+                                || (spec.id == "view.analytics" && top == "Analysis"))
+                    })
                     .copied()
             })
             .collect::<Vec<_>>();
@@ -94551,6 +94577,11 @@ mod tests {
             command_menu_route(&state, compile_configuration).as_deref(),
             Some("Menu route: Publish · Alt+P, select with arrows, then Enter")
         );
+        let analytics = command_by_id("view.analytics").unwrap();
+        assert_eq!(
+            command_menu_route(&state, analytics).as_deref(),
+            Some("Menu routes: Navigate · Alt+N, a / Analysis · Alt+Y, a")
+        );
     }
 
     #[test]
@@ -122020,6 +122051,10 @@ reason = "Resolve the selected Character's primary plotline"
             ("cross-reference", "link.create"),
             ("chronology", "view.timeline"),
             ("analysis dashboard", "view.analytics"),
+            ("plot distribution", "view.analytics"),
+            ("character participation", "view.analytics"),
+            ("word budget", "view.analytics"),
+            ("continuity report", "view.analytics"),
             ("save bookmark", "edit.bookmark-save"),
             ("list bookmarks", "edit.bookmark-list"),
             ("jump to bookmark", "edit.bookmark-jump"),
@@ -122100,7 +122135,10 @@ reason = "Resolve the selected Character's primary plotline"
                     continue;
                 }
                 assert!(
-                    command_by_id(id).is_some_and(|command| menu_category(&command) == *category),
+                    command_by_id(id).is_some_and(|command| {
+                        menu_category(&command) == *category
+                            || (id == &"view.analytics" && *category == "Analysis")
+                    }),
                     "{category} curated action {id} is unregistered or miscategorized"
                 );
             }
@@ -122185,6 +122223,12 @@ reason = "Resolve the selected Character's primary plotline"
                 ] {
                     assert!(ids.contains(&id), "Review menu must expose {id}");
                 }
+            }
+            if *category == "Analysis" {
+                assert!(
+                    ids.contains(&"view.analytics"),
+                    "Analysis menu must open its reports workspace"
+                );
             }
             if *category == "Edit" {
                 assert!(!ids.contains(&"comment.create"));
@@ -128933,6 +128977,32 @@ reason = "Resolve the selected Character's primary plotline"
             rows.iter().any(|row| row.contains("word")),
             "the statistics dashboard should show manuscript counts: {rows:?}"
         );
+
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT),
+        )
+        .unwrap();
+        let analysis_commands = state.menu_commands();
+        let reports = analysis_commands
+            .iter()
+            .find(|command| command.id == "view.analytics")
+            .unwrap_or_else(|| {
+                panic!(
+                    "menu {} exposes report workspace; actual rows: {:?}",
+                    state.menu.unwrap().top,
+                    analysis_commands
+                        .iter()
+                        .map(|command| command.id)
+                        .collect::<Vec<_>>()
+                )
+            });
+        assert_eq!(reports.mnemonic, Some('a'));
+        state
+            .handle_menu_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE))
+            .unwrap();
+        assert_eq!(state.workspace, Workspace::Analytics);
+        assert!(state.menu.is_none());
     }
 
     #[test]

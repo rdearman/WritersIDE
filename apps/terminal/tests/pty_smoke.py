@@ -3702,6 +3702,17 @@ def main():
                     "Analysis category browser omitted an expected report category; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
+            if analytics_plot_coverage:
+                menu_start = open_global_menu_category("Analysis")
+                select_visible_menu_item("Analytics")
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Analytics", timeout=4.0) or not wait_for_screen_fragments(
+                    (b"Plots and subplots",), menu_start, timeout=4.0
+                ):
+                    raise AssertionError(
+                        "Analysis → Analytics did not reopen the navigable report workspace; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
 
             # Analysis now presents a category tree with explicit report
             # children and a separate result pane. Keep PTY journeys on that

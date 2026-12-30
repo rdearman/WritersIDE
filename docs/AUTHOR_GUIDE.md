@@ -53,7 +53,9 @@ Use the flat **Navigate** menu to open **Story Bible**, **Planning Boards**,
 **Timeline**, or **Analytics** in the focused pane. Their menu letters are
 **B**, **P**, **T**, and **A** respectively; the command palette also finds
 them with terms such as “worldbuilding”, “plot board”, “chronology”, and
-“analysis dashboard”. Use **Publish → Quick Compile** (menu letter **Q**) to
+“analysis dashboard”, “plot distribution”, “word budget”, and “continuity
+report”. **Analysis → Analytics** and **Navigate → Analytics** open the same
+report workspace. Use **Publish → Quick Compile** (menu letter **Q**) to
 compile with the Book's saved Quick Compile format and project output
 settings. It reports the verified output path and protects an unrecognised
 existing file.
