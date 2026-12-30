@@ -30,6 +30,21 @@ footnote_is_inserted_through_the_real_insert_menu_and_persists --test pty_smoke
 manager coverage remains. Human acceptance and broader B45 output-format
 coverage remain open; no T4 suite was run.
 
+## B51 passage-anchored source references — 30 December 2026
+
+Insert → Cross-Reference now captures a selected source passage as the link's
+revision-aware `source_anchor`. Compilation renders a stable source anchor and
+links the selected excerpt back to it in the generated cross-reference list;
+the list's destination link remains attached to the target Scene. A source
+buffer revision change while the dialogue is open aborts creation, and stale
+passage anchors produce a publication diagnostic instead of a broken source
+link. Verification: the document renderer test passes across HTML, EPUB and
+DOCX with both source and target links; stale-source and unavailable-target
+diagnostics pass; the real menu authoring PTY selects `hidden pass.`, saves,
+reopens and verifies the anchor and generated link (1/1, 48.89 s). Target
+passage anchors, numbering/display modes, non-Scene targets and PDF link
+inspection remain incomplete. No T4 or human acceptance is claimed.
+
 ## B53 publication-only replacement rules — 30 December 2026
 
 Named publication profiles now support ordered replacement rules. Authors can

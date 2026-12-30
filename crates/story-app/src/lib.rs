@@ -7077,11 +7077,33 @@ impl WriterApp {
                 if let (EntityRef::Scene(source), EntityRef::Scene(target)) =
                     (link.source, link.target)
                 {
+                    let source_anchor = if let Some(anchor_id) = link.source_anchor {
+                        self.store
+                            .list_scene_anchors(source)?
+                            .into_iter()
+                            .find(|anchor| anchor.id == anchor_id)
+                    } else {
+                        None
+                    };
+                    let source_anchor_stale = link.source_anchor.is_some()
+                        && source_anchor
+                            .as_ref()
+                            .is_none_or(|anchor| anchor.state != "current");
                     cross_references.push(story_document::CompileCrossReference {
                         id: link.id.to_string(),
                         source_scene_id: source.to_string(),
                         target_scene_id: target.to_string(),
                         label: link.label,
+                        source_anchor_id: link.source_anchor.map(|anchor_id| anchor_id.to_string()),
+                        source_anchor_start_byte: source_anchor
+                            .as_ref()
+                            .filter(|_| !source_anchor_stale)
+                            .map(|anchor| anchor.start_byte),
+                        source_anchor_quote: source_anchor
+                            .as_ref()
+                            .filter(|_| !source_anchor_stale)
+                            .map(|anchor| anchor.quote.clone()),
+                        source_anchor_stale,
                     });
                 }
             }

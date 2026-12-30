@@ -91,9 +91,12 @@ continuation lines and additional note paragraphs are removed with the body;
 Undo restores the reference and complete note together.
 To add a publication cross-reference from the current Scene, choose
 **Insert → Cross-Reference…**, select a destination Scene, and optionally enter
-a short label. WIDE stores it as a navigable Scene link; it does not insert
-markup into the prose. Use **Insert → Create Story Link** for other typed
-relationships between story entities.
+a short label. If you select source prose first, WIDE stores a revision-aware
+anchor to that passage. The generated cross-reference list links the selected
+excerpt back to its exact source passage and links the label to the destination
+Scene. The operation does not insert markup into canonical prose. Use
+**Insert → Create Story Link** for other typed relationships between story
+entities.
 
 Each named publication profile can independently include or omit its generated
 cross-reference list. Open **Publish → Publication Headings and Contents…**,

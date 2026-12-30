@@ -1305,6 +1305,15 @@ pub struct CompileCrossReference {
     pub source_scene_id: String,
     pub target_scene_id: String,
     pub label: String,
+    /// Optional revision-aware passage at which this reference originates.
+    #[serde(default)]
+    pub source_anchor_id: Option<String>,
+    #[serde(default)]
+    pub source_anchor_start_byte: Option<u64>,
+    #[serde(default)]
+    pub source_anchor_quote: Option<String>,
+    #[serde(default)]
+    pub source_anchor_stale: bool,
 }
 
 impl CompileIr {
@@ -1680,11 +1689,12 @@ impl CompileIr {
                     .cross_references
                     .iter()
                     .any(|reference| reference.target_scene_id == unit.id);
-            if !show_unit_title
+            if (!show_unit_title
                 && ((self.presentation.include_table_of_contents
                     && self.presentation.included_in_toc(&identity))
                     || needs_index_destination
-                    || needs_cross_reference_destination)
+                    || needs_cross_reference_destination))
+                || (needs_cross_reference_destination && !include_stable_heading_ids)
             {
                 append_compile_anchor(&mut output, &compile_heading_id("unit", &unit.id));
             }
@@ -1707,13 +1717,22 @@ impl CompileIr {
                     }
                     let source = &segment.document.source;
                     let anchors = if unit.kind == ContentUnitKind::Scene {
-                        index_anchor_positions(
+                        let mut anchors = index_anchor_positions(
                             source,
                             source_offset,
                             self.index_entries
                                 .iter()
                                 .filter(|entry| entry.scene_id == unit.id),
-                        )
+                        );
+                        anchors.extend(cross_reference_anchor_positions(
+                            source,
+                            source_offset,
+                            self.cross_references
+                                .iter()
+                                .filter(|reference| reference.source_scene_id == unit.id),
+                        ));
+                        anchors.sort_by_key(|(position, kind, id)| (*position, *kind, *id));
+                        anchors
                     } else {
                         Vec::new()
                     };
@@ -1881,6 +1900,14 @@ impl CompileIr {
                     .find(|unit| unit.id == reference.source_scene_id)
                     .map(|unit| unit.title.as_str())
                     .unwrap_or("Manuscript location");
+                let source_label = if !reference.source_anchor_stale {
+                    reference
+                        .source_anchor_quote
+                        .as_deref()
+                        .unwrap_or(source_title)
+                } else {
+                    source_title
+                };
                 let target_title = self
                     .units
                     .iter()
@@ -1888,7 +1915,19 @@ impl CompileIr {
                     .map(|unit| unit.title.as_str())
                     .unwrap_or("Manuscript location");
                 output.push_str("- ");
-                output.push_str(&escape_toc_label(source_title));
+                if let Some(anchor_id) = reference
+                    .source_anchor_id
+                    .as_deref()
+                    .filter(|_| !reference.source_anchor_stale)
+                {
+                    output.push('[');
+                    output.push_str(&escape_inline_link_label(source_label));
+                    output.push_str("](#");
+                    output.push_str(&compile_heading_id("xref", anchor_id));
+                    output.push(')');
+                } else {
+                    output.push_str(&escape_toc_label(source_label));
+                }
                 output.push_str(" — ");
                 if reference.label.trim().is_empty() {
                     output.push_str("See ");
@@ -2230,6 +2269,21 @@ fn escape_toc_label(title: &str) -> String {
     title.replace('\\', "\\\\").replace(']', "\\]")
 }
 
+fn escape_inline_link_label(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '[' | ']' => {
+                escaped.push('\\');
+                escaped.push(character);
+            }
+            '\n' | '\r' => escaped.push(' '),
+            _ => escaped.push(character),
+        }
+    }
+    escaped
+}
+
 fn append_compile_anchor(output: &mut String, anchor: &str) {
     if !output.is_empty() && !output.ends_with("\n\n") {
         output.push_str("\n\n");
@@ -2258,17 +2312,39 @@ fn index_anchor_positions<'a>(
     source: &str,
     source_offset: usize,
     entries: impl Iterator<Item = &'a CompileIndexEntry>,
-) -> Vec<(usize, &'a str)> {
+) -> Vec<(usize, &'static str, &'a str)> {
     let mut anchors = entries
         .filter(|entry| !entry.stale)
         .filter_map(|entry| {
             let absolute = usize::try_from(entry.start_byte).ok()?;
             let position = absolute.checked_sub(source_offset)?;
-            (position <= source.len() && source.is_char_boundary(position))
-                .then_some((position, entry.id.as_str()))
+            (position <= source.len() && source.is_char_boundary(position)).then_some((
+                position,
+                "index",
+                entry.id.as_str(),
+            ))
         })
         .collect::<Vec<_>>();
-    anchors.sort_unstable();
+    anchors.sort_by_key(|(position, _, id)| (*position, *id));
+    anchors
+}
+
+fn cross_reference_anchor_positions<'a>(
+    source: &str,
+    source_offset: usize,
+    references: impl Iterator<Item = &'a CompileCrossReference>,
+) -> Vec<(usize, &'static str, &'a str)> {
+    let mut anchors = references
+        .filter(|reference| !reference.source_anchor_stale)
+        .filter_map(|reference| {
+            let id = reference.source_anchor_id.as_deref()?;
+            let absolute = usize::try_from(reference.source_anchor_start_byte?).ok()?;
+            let position = absolute.checked_sub(source_offset)?;
+            (position <= source.len() && source.is_char_boundary(position))
+                .then_some((position, "xref", id))
+        })
+        .collect::<Vec<_>>();
+    anchors.sort_by_key(|(position, _, id)| (*position, *id));
     anchors
 }
 
@@ -2325,12 +2401,12 @@ fn append_index_anchored_segment(
     source_map: &mut Vec<CompileSourceMapEntry>,
     segment: &CompileSegment,
     source: &str,
-    anchors: &[(usize, &str)],
+    anchors: &[(usize, &str, &str)],
     language_spans: Option<&[CompileLanguageSpan]>,
     inherited_language: Option<&str>,
 ) {
     let mut copied = 0;
-    for (position, id) in anchors {
+    for (position, kind, id) in anchors {
         append_mapped_source_chunk(
             output,
             source_map,
@@ -2345,7 +2421,7 @@ fn append_index_anchored_segment(
         );
         let start = output.len();
         output.push_str("<span id=\"");
-        output.push_str(&compile_heading_id("index", id));
+        output.push_str(&compile_heading_id(kind, id));
         output.push_str("\"></span>");
         source_map.push(CompileSourceMapEntry {
             output: SourceRange {
@@ -3599,6 +3675,29 @@ pub fn deterministic_diagnostics(
         .iter()
         .filter(|_| ir.presentation.include_cross_references)
     {
+        if reference.source_anchor_stale
+            && included_scene_ids.contains(reference.source_scene_id.as_str())
+        {
+            diagnostics.push(CompileDiagnostic {
+                code: "xref-source-anchor-stale".into(),
+                category: "publication".into(),
+                severity: DiagnosticSeverity::Warning,
+                effective_level: None,
+                message: format!(
+                    "cross-reference ‘{}’ no longer points to its marked source passage",
+                    reference.label
+                ),
+                remediation_hint: Some(
+                    "Select the intended source passage and recreate the cross-reference".into(),
+                ),
+                source_entity_id: Some(reference.source_scene_id.clone()),
+                source_range: None,
+                generated_file: None,
+                generated_line: None,
+                suppressed_by: None,
+                suppressed: false,
+            });
+        }
         if included_scene_ids.contains(reference.source_scene_id.as_str())
             && !included_scene_ids.contains(reference.target_scene_id.as_str())
         {
@@ -4884,6 +4983,10 @@ output = "exports/old.md"
             source_scene_id: "source-scene".into(),
             target_scene_id: "excluded-scene".into(),
             label: "The report".into(),
+            source_anchor_id: Some("lost-passage".into()),
+            source_anchor_start_byte: None,
+            source_anchor_quote: None,
+            source_anchor_stale: true,
         });
 
         let diagnostics = deterministic_diagnostics(&ir, &DiagnosticPolicy::default());
@@ -4892,6 +4995,11 @@ output = "exports/old.md"
             .find(|item| item.code == "xref-target-unavailable")
             .expect("publication should report a missing cross-reference target");
         assert_eq!(diagnostic.category, "publication");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|item| item.code == "xref-source-anchor-stale")
+        );
         assert_eq!(diagnostic.severity, DiagnosticSeverity::Warning);
         assert_eq!(diagnostic.source_entity_id.as_deref(), Some("source-scene"));
         assert!(diagnostic.message.contains("The report"));
@@ -4937,6 +5045,10 @@ output = "exports/old.md"
             source_scene_id: "source".into(),
             target_scene_id: "target".into(),
             label: "Read the target".into(),
+            source_anchor_id: None,
+            source_anchor_start_byte: None,
+            source_anchor_quote: None,
+            source_anchor_stale: false,
         });
         ir.presentation.include_cross_references = false;
         let (output, _) = ir.render_markdown();
@@ -5939,13 +6051,26 @@ output = "exports/old.md"
             source_scene_id: "scene-source".into(),
             target_scene_id: "scene-target".into(),
             label: "Read the answer".into(),
+            source_anchor_id: Some("source-passage".into()),
+            source_anchor_start_byte: Some(2),
+            source_anchor_quote: Some("clue".into()),
+            source_anchor_stale: false,
         });
         let anchor = compile_heading_id("unit", "scene-target");
+        let source_anchor = compile_heading_id("xref", "source-passage");
         let renderer = PandocRenderer::default();
 
         let html = renderer.render(&ir, CompileFormat::Html, None).unwrap();
         let html = String::from_utf8(html.bytes).unwrap();
         assert!(html.contains(&format!("href=\"#{anchor}\"")), "{html}");
+        assert!(
+            html.contains(&format!("id=\"{source_anchor}\"")),
+            "compiled source passage has no stable cross-reference destination: {html}"
+        );
+        assert!(
+            html.contains(&format!("href=\"#{source_anchor}\"")) && html.contains(">clue</a>"),
+            "generated cross-reference did not link back to the marked source passage: {html}"
+        );
 
         let epub = renderer.render(&ir, CompileFormat::Epub, None).unwrap();
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(epub.bytes)).unwrap();

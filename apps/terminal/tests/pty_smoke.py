@@ -22231,13 +22231,13 @@ def main():
             os.write(master, b"\x13")  # Ctrl+S
             if not wait_for_screen_fragments((b"[SAVED]",), edit_start, timeout=3.0):
                 raise AssertionError("scene save did not provide visible success feedback")
-            show_outline_tree_presentation()
-            if not wait_for_workspace_title("Outline") or not wait_for_screen_fragments(
-                (b"Opening",), timeout=3.0
-            ):
-                raise AssertionError("View did not return to the active scene in the outline")
 
-            cross_reference_start = open_named_menu("Insert")
+            # Select the source passage so the cross-reference is anchored to
+            # the actual prose occurrence, not merely its containing Scene.
+            for _ in range(len("hidden pass.")):
+                os.write(master, b"\x1b[1;2D")
+                read_for(0.025)
+            cross_reference_start = open_global_menu_category("Insert")
             select_visible_menu_item("Cross-Reference")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
@@ -22268,6 +22268,12 @@ def main():
                 timeout=3.0,
             ):
                 raise AssertionError("Cross-Reference did not create a navigable scene link")
+
+            show_outline_tree_presentation()
+            if not wait_for_workspace_title("Outline") or not wait_for_screen_fragments(
+                (b"Opening",), timeout=3.0
+            ):
+                raise AssertionError("View did not return to the active scene in the outline")
 
             link_start = open_named_menu("Insert")
             select_visible_menu_item("Create Story Link")

@@ -1510,9 +1510,22 @@ struct SeriesActionForm {
     input: String,
     entity_choices: Vec<(String, story_core::EntityRef)>,
     selected_entities: Vec<story_core::EntityRef>,
+    source_passage: Option<PendingCrossReferencePassage>,
     event_choices: Vec<(String, story_core::EventId)>,
     selected_event: Option<story_core::EventId>,
     selected_choice: usize,
+}
+
+#[derive(Clone, Debug)]
+struct PendingCrossReferencePassage {
+    scene_id: story_core::SceneId,
+    buffer_id: String,
+    buffer_revision: u64,
+    start_byte: u64,
+    end_byte: u64,
+    quote: String,
+    prefix: String,
+    suffix: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19376,6 +19389,7 @@ impl AppState {
                     input: String::new(),
                     entity_choices: Vec::new(),
                     selected_entities: Vec::new(),
+                    source_passage: None,
                     event_choices: Vec::new(),
                     selected_event: None,
                     selected_choice: 0,
@@ -19425,6 +19439,40 @@ impl AppState {
         } else {
             None
         };
+        let source_passage = if let Some(scene_id) = cross_reference_source {
+            self.selection_bounds().and_then(|(start, end)| {
+                let buffer_id = self.focused_registered_buffer_identity()?.to_owned();
+                let buffer = self.editor.get_buffer(&buffer_id)?;
+                let source = buffer.lines().join("\n");
+                let start_byte = editor_position_byte(buffer.lines(), start.0, start.1);
+                let end_byte = editor_position_byte(buffer.lines(), end.0, end.1);
+                let quote = source.get(start_byte..end_byte)?;
+                if quote.trim().is_empty() {
+                    return None;
+                }
+                let prefix = source[..start_byte]
+                    .graphemes(true)
+                    .rev()
+                    .take(3)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                let suffix = source[end_byte..].graphemes(true).take(3).collect();
+                Some(PendingCrossReferencePassage {
+                    scene_id,
+                    buffer_id,
+                    buffer_revision: buffer.revision,
+                    start_byte: start_byte as u64,
+                    end_byte: end_byte as u64,
+                    quote: quote.to_owned(),
+                    prefix,
+                    suffix,
+                })
+            })
+        } else {
+            None
+        };
         self.series_form = Some(SeriesActionForm {
             kind,
             values: Vec::new(),
@@ -19449,6 +19497,7 @@ impl AppState {
             } else {
                 Vec::new()
             },
+            source_passage,
             event_choices: if kind == SeriesFormKind::EditStoryEventChronology {
                 self.app
                     .list_events()?
@@ -19581,6 +19630,7 @@ impl AppState {
                         form.kind,
                         &form.values,
                         &form.selected_entities,
+                        form.source_passage.as_ref(),
                         form.selected_event,
                         &form.entity_choices,
                     ) {
@@ -19639,6 +19689,7 @@ impl AppState {
         kind: SeriesFormKind,
         values: &[String],
         entities: &[story_core::EntityRef],
+        source_passage: Option<&PendingCrossReferencePassage>,
         selected_event: Option<story_core::EventId>,
         entity_choices: &[(String, story_core::EntityRef)],
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -19718,10 +19769,36 @@ impl AppState {
                 {
                     return Err("cross-references require source and target Scenes".into());
                 }
+                let source_anchor = if let Some(passage) = source_passage {
+                    let buffer = self.editor.get_buffer(&passage.buffer_id).ok_or(
+                        "the source manuscript buffer closed; no cross-reference was created",
+                    )?;
+                    if buffer.revision != passage.buffer_revision
+                        || self.focused_scene_id() != Some(passage.scene_id)
+                        || passage.scene_id
+                            != match source {
+                                story_core::EntityRef::Scene(id) => id,
+                                _ => unreachable!(),
+                            }
+                    {
+                        return Err("the selected source passage changed while the cross-reference form was open; select it again".into());
+                    }
+                    self.persist_manuscript_buffer(&passage.buffer_id)?;
+                    Some(self.app.create_passage_anchor(
+                        passage.scene_id,
+                        passage.start_byte,
+                        passage.end_byte,
+                        &passage.quote,
+                        &passage.prefix,
+                        &passage.suffix,
+                    )?)
+                } else {
+                    None
+                };
                 self.app.create_story_link(&story_core::StoryLink {
                     id: story_core::LinkId::new(),
                     source,
-                    source_anchor: None,
+                    source_anchor,
                     target,
                     target_anchor: None,
                     kind: story_core::LinkKind::Navigates,

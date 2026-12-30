@@ -19209,6 +19209,20 @@ fn production_menu_authoring_workflow_creates_edits_and_links_manuscript_documen
         .outgoing_links(story_core::EntityRef::Scene(opening.scene.id))
         .unwrap();
     assert_eq!(links.len(), 2);
+    let cross_reference = links
+        .iter()
+        .find(|link| link.label == "Read onward")
+        .expect("the Insert menu cross-reference persists as a Story Link");
+    let source_anchor_id = cross_reference
+        .source_anchor
+        .expect("selected source prose is retained as a passage anchor");
+    assert!(
+        reopened
+            .list_passage_anchors(opening.scene.id)
+            .unwrap()
+            .iter()
+            .any(|anchor| anchor.id == source_anchor_id && anchor.quote == "hidden pass.")
+    );
     assert!(links.iter().any(|link| {
         link.kind == story_core::LinkKind::Navigates
             && link.target == story_core::EntityRef::Scene(discovery.scene.id)
@@ -19227,7 +19241,8 @@ fn production_menu_authoring_workflow_creates_edits_and_links_manuscript_documen
         "generated reference content is missing: {compiled}"
     );
     assert!(
-        compiled.contains("Opening — Read onward: [Discovery]"),
+        compiled.contains("[hidden pass.](#wide-xref-")
+            && compiled.contains(" — Read onward: [Discovery]"),
         "generated reference does not resolve the source and target: {compiled}"
     );
 }
