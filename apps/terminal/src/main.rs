@@ -9349,6 +9349,53 @@ fn footnote_body_offset_at(source: &str, cursor: usize) -> Option<usize> {
     Some(body_offset)
 }
 
+fn selected_note_reference_label(selected: &str) -> Option<&str> {
+    let label = selected.strip_prefix("[^")?.strip_suffix(']')?;
+    (!label.is_empty() && !label.chars().any(char::is_whitespace)).then_some(label)
+}
+
+fn remove_unreferenced_single_line_note_definition(source: &str, label: &str) -> Option<String> {
+    let document = story_document::SemanticDocument::parse(source.to_owned());
+    if document.nodes.iter().any(|node| {
+        matches!(&node.kind, story_document::SemanticKind::FootnoteReference { label: found } if found == label)
+    }) {
+        return None;
+    }
+    let prefix = format!("[^{label}]:");
+    let (line_start, line_end) = source
+        .split_inclusive('\n')
+        .scan(0usize, |offset, line| {
+            let start = *offset;
+            *offset += line.len();
+            Some((start, *offset, line.trim_end_matches('\n')))
+        })
+        .find_map(|(start, end, line)| line.starts_with(&prefix).then_some((start, end)))?;
+    let following_line = source
+        .get(line_end..)?
+        .split('\n')
+        .next()
+        .unwrap_or_default();
+    if !following_line.is_empty()
+        && (following_line.starts_with(' ') || following_line.starts_with('\t'))
+    {
+        // Do not silently remove a note body with indented continuation text.
+        return None;
+    }
+    let mut remove_start = line_start;
+    if line_start > 0 {
+        let previous_line_end = line_start - 1;
+        let previous_start = source[..previous_line_end]
+            .rfind('\n')
+            .map_or(0, |index| index + 1);
+        if source[previous_start..previous_line_end].trim().is_empty() {
+            remove_start = previous_start.saturating_sub(1);
+        }
+    }
+    let mut updated = source.to_owned();
+    updated.replace_range(remove_start..line_end, "");
+    Some(updated)
+}
+
 fn editor_position_from_lines(lines: &[String], mut byte: usize) -> Option<(usize, usize)> {
     for (row, line) in lines.iter().enumerate() {
         if byte <= line.len() {
@@ -52835,6 +52882,10 @@ impl AppState {
             return false;
         }
         let original = buffer.lines().join("\n");
+        let selected_note_label = original
+            .get(range_start..range_end)
+            .and_then(selected_note_reference_label)
+            .map(str::to_owned);
         let prefix: String = buffer.lines()[start_row]
             .graphemes(true)
             .take(start_col)
@@ -52848,7 +52899,7 @@ impl AppState {
         // mutating it so Ctrl+Z restores the exact selection, and keep every
         // pane showing this shared buffer mapped to the new text.
         self.push_undo_for_buffer(&buffer_id);
-        let new_text = if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+        let mut new_text = if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
             let lines = buffer.lines_mut();
             lines[start_row] = format!("{prefix}{suffix}");
             if end_row > start_row {
@@ -52860,6 +52911,17 @@ impl AppState {
             self.message = "Focused document buffer is unavailable".into();
             return false;
         };
+        if let Some(label) = selected_note_label
+            && let Some(cleaned) =
+                remove_unreferenced_single_line_note_definition(&new_text, &label)
+        {
+            if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
+                let lines = cleaned.split('\n').map(str::to_owned).collect::<Vec<_>>();
+                buffer.replace_lines(lines);
+                buffer.dirty = true;
+                new_text = cleaned;
+            }
+        }
         self.cursor = (start_row, start_col);
         self.editor_selection = None;
         self.update_narrowed_passage_with_text(&original, &new_text);
@@ -112835,6 +112897,59 @@ reason = "Read the selected passage to count its words"
                 .lines()
                 .join("\n"),
             original
+        );
+    }
+
+    #[test]
+    fn deleting_last_note_reference_removes_only_a_safe_single_line_definition() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        let reference = "[^wide-note-1]";
+        let original = format!("A fact.{reference}\n\n{reference}: Source detail.");
+        app.save_scene_text(scene, Some(&hash), &original).unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.editor_selection = Some((0, grapheme_count("A fact.")));
+        state.cursor = (0, grapheme_count(&format!("A fact.{reference}")));
+        assert!(state.delete_selection());
+        let buffer_id = format!("scene:{scene}");
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "A fact."
+        );
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
+
+        assert!(
+            remove_unreferenced_single_line_note_definition(
+                "A [^wide-note-2].\n\n[^wide-note-2]: Keep this note.",
+                "wide-note-2"
+            )
+            .is_none()
+        );
+        assert!(
+            remove_unreferenced_single_line_note_definition(
+                "A fact.\n\n[^wide-note-3]: Keep this multiline note.\n    Continued text.",
+                "wide-note-3"
+            )
+            .is_none()
         );
     }
 
