@@ -22,6 +22,13 @@ save or conflict messages. Use **File → Save Project As** to make a separate
 project copy. Do not treat a successful command response as proof that a
 conflicted save was applied; follow the visible recovery instructions.
 
+For series projects, use the flat **File** menu to **Create Series**,
+**Select Series**, **Open Series Books**, add the current book, create a new
+series book, or browse read-only series references. Creation and selection use
+guided folder/title forms; book removal keeps its project and can be restored.
+The File menu letters are **C**, **L**, **B**, **A**, **W**, and **E** for
+Create, Select, Open, Add, New Book, and References, respectively.
+
 ## Plan and write
 
 The Outline shows the Book root and its Sections, Chapters, and Scenes. Select

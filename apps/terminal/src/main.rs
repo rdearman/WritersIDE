@@ -2275,6 +2275,12 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "file.import-scrivener",
         "file.import-scrivener-current",
         "series.import-scrivener",
+        "series.create",
+        "series.select",
+        "series.open",
+        "series.new-book",
+        "series.add-current",
+        "series.references",
         "file.open-text",
         "file.new-external-text",
         "file.export-current-scene",
@@ -8164,6 +8170,12 @@ fn command_registry() -> Vec<CommandSpec> {
                 command.mnemonic = Some('j');
                 command.palette_aliases = &["jump to bookmark", "go to passage bookmark"];
             }
+            "series.create" => command.mnemonic = Some('c'),
+            "series.select" => command.mnemonic = Some('l'),
+            "series.open" => command.mnemonic = Some('b'),
+            "series.new-book" => command.mnemonic = Some('w'),
+            "series.add-current" => command.mnemonic = Some('a'),
+            "series.references" => command.mnemonic = Some('e'),
             _ => {}
         }
         command.task_group = task_group_for_command(*command);
@@ -121624,6 +121636,12 @@ reason = "Resolve the selected Character's primary plotline"
                 "file.import-scrivener",
                 "file.import-scrivener-current",
                 "series.import-scrivener",
+                "series.create",
+                "series.select",
+                "series.open",
+                "series.new-book",
+                "series.add-current",
+                "series.references",
                 "file.open-text",
                 "file.new-external-text",
                 "file.export-current-scene",
@@ -121711,6 +121729,22 @@ reason = "Resolve the selected Character's primary plotline"
             command_by_id("edit.bookmark-jump").unwrap().mnemonic,
             Some('j')
         );
+        for (command_id, mnemonic) in [
+            ("series.create", 'c'),
+            ("series.select", 'l'),
+            ("series.open", 'b'),
+            ("series.new-book", 'w'),
+            ("series.add-current", 'a'),
+            ("series.references", 'e'),
+        ] {
+            let command = command_by_id(command_id).unwrap();
+            assert_eq!(command.mnemonic, Some(mnemonic));
+            assert!(MENU_COMMON_COMMANDS[0].contains(&command_id));
+            assert!(
+                command_menu_route(&state, command)
+                    .is_some_and(|route| route.ends_with(&mnemonic.to_string()))
+            );
+        }
 
         for (top, category) in MENU_CATEGORIES.iter().enumerate() {
             for id in MENU_COMMON_COMMANDS[top] {
