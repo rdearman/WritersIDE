@@ -1285,6 +1285,9 @@ pub struct CompileIr {
 pub struct CompileIndexEntry {
     pub id: String,
     pub scene_id: String,
+    /// UTF-8 byte offset of the marked passage in the saved Scene source.
+    #[serde(default)]
+    pub start_byte: u64,
     pub term: String,
     pub subentry: Option<String>,
     pub sort_as: Option<String>,
@@ -1692,39 +1695,65 @@ impl CompileIr {
                 );
             }
             if !self.presentation.suppress_body_unit_ids.contains(&unit.id) {
+                let mut source_offset = 0usize;
                 for (index, segment) in unit.segments.iter().enumerate() {
                     if index > 0 {
                         output.push_str("\n\n---\n\n");
                     }
-                    let start = output.len();
-                    if include_language_markup {
-                        let inherited_language = unit
-                            .language_code
-                            .as_deref()
-                            .or(self.language_code.as_deref());
-                        append_language_spans(
+                    let source = &segment.document.source;
+                    let anchors = if unit.kind == ContentUnitKind::Scene {
+                        index_anchor_positions(
+                            source,
+                            source_offset,
+                            self.index_entries
+                                .iter()
+                                .filter(|entry| entry.scene_id == unit.id),
+                        )
+                    } else {
+                        Vec::new()
+                    };
+                    source_offset = source_offset.saturating_add(segment.document.source.len());
+                    let inherited_language = unit
+                        .language_code
+                        .as_deref()
+                        .or(self.language_code.as_deref());
+                    if anchors.is_empty() {
+                        let start = output.len();
+                        if include_language_markup {
+                            append_language_spans(
+                                &mut output,
+                                source,
+                                &segment.language_spans,
+                                inherited_language,
+                            );
+                        } else {
+                            output.push_str(source);
+                        }
+                        source_map.push(CompileSourceMapEntry {
+                            output: SourceRange {
+                                start,
+                                end: output.len(),
+                            },
+                            source_entity_id: segment.source_entity_id.clone(),
+                            source_sha256: segment.document.source_sha256.clone(),
+                            source: SourceRange {
+                                start: 0,
+                                end: segment
+                                    .source_length
+                                    .unwrap_or(segment.document.source.len()),
+                            },
+                        });
+                    } else {
+                        append_index_anchored_segment(
                             &mut output,
-                            &segment.document.source,
-                            &segment.language_spans,
+                            &mut source_map,
+                            segment,
+                            source,
+                            &anchors,
+                            include_language_markup.then_some(segment.language_spans.as_slice()),
                             inherited_language,
                         );
-                    } else {
-                        output.push_str(&segment.document.source);
                     }
-                    source_map.push(CompileSourceMapEntry {
-                        output: SourceRange {
-                            start,
-                            end: output.len(),
-                        },
-                        source_entity_id: segment.source_entity_id.clone(),
-                        source_sha256: segment.document.source_sha256.clone(),
-                        source: SourceRange {
-                            start: 0,
-                            end: segment
-                                .source_length
-                                .unwrap_or(segment.document.source.len()),
-                        },
-                    });
                 }
             }
             output.push_str("\n\n");
@@ -1772,13 +1801,14 @@ impl CompileIr {
                         output.push_str(" — ");
                         output.push_str(&escape_toc_label(subentry));
                     }
-                    let mut destinations = occurrences
-                        .iter()
-                        .map(|entry| entry.scene_id.as_str())
-                        .collect::<Vec<_>>();
-                    destinations.sort_unstable();
-                    destinations.dedup();
-                    for (index, scene_id) in destinations.iter().enumerate() {
+                    let mut destinations = occurrences.clone();
+                    destinations.sort_by(|left, right| {
+                        left.scene_id
+                            .cmp(&right.scene_id)
+                            .then_with(|| left.start_byte.cmp(&right.start_byte))
+                            .then_with(|| left.id.cmp(&right.id))
+                    });
+                    for (index, entry) in destinations.iter().enumerate() {
                         if index == 0 {
                             output.push_str(" — ");
                         } else {
@@ -1788,12 +1818,12 @@ impl CompileIr {
                         output.push_str(&escape_toc_label(
                             self.units
                                 .iter()
-                                .find(|unit| unit.id == **scene_id)
+                                .find(|unit| unit.id == entry.scene_id)
                                 .map(|unit| unit.title.as_str())
                                 .unwrap_or("Manuscript location"),
                         ));
                         output.push_str("](#");
-                        output.push_str(&compile_heading_id("unit", scene_id));
+                        output.push_str(&compile_heading_id("index", &entry.id));
                         output.push(')');
                     }
                     if let Some(see) = occurrences.iter().find_map(|entry| entry.see.as_deref()) {
@@ -2206,6 +2236,126 @@ fn compile_heading_id(kind: &str, source_id: &str) -> String {
         write!(&mut result, "{byte:02x}").expect("writing into a String cannot fail");
     }
     result
+}
+
+fn index_anchor_positions<'a>(
+    source: &str,
+    source_offset: usize,
+    entries: impl Iterator<Item = &'a CompileIndexEntry>,
+) -> Vec<(usize, &'a str)> {
+    let mut anchors = entries
+        .filter_map(|entry| {
+            let absolute = usize::try_from(entry.start_byte).ok()?;
+            let position = absolute.checked_sub(source_offset)?;
+            (position <= source.len() && source.is_char_boundary(position))
+                .then_some((position, entry.id.as_str()))
+        })
+        .collect::<Vec<_>>();
+    anchors.sort_unstable();
+    anchors
+}
+
+fn append_mapped_source_chunk(
+    output: &mut String,
+    source_map: &mut Vec<CompileSourceMapEntry>,
+    segment: &CompileSegment,
+    source: &str,
+    range: SourceRange,
+    language_spans: Option<&[CompileLanguageSpan]>,
+    inherited_language: Option<&str>,
+) {
+    if range.start >= range.end {
+        return;
+    }
+    let start = output.len();
+    if let Some(spans) = language_spans {
+        let local_spans = spans
+            .iter()
+            .filter_map(|span| {
+                let span_start = usize::try_from(span.start_byte).ok()?;
+                let span_end = usize::try_from(span.end_byte).ok()?;
+                let start = span_start.max(range.start);
+                let end = span_end.min(range.end);
+                (start < end).then(|| CompileLanguageSpan {
+                    start_byte: (start - range.start) as u64,
+                    end_byte: (end - range.start) as u64,
+                    language_code: span.language_code.clone(),
+                })
+            })
+            .collect::<Vec<_>>();
+        append_language_spans(
+            output,
+            &source[range.start..range.end],
+            &local_spans,
+            inherited_language,
+        );
+    } else {
+        output.push_str(&source[range.start..range.end]);
+    }
+    source_map.push(CompileSourceMapEntry {
+        output: SourceRange {
+            start,
+            end: output.len(),
+        },
+        source_entity_id: segment.source_entity_id.clone(),
+        source_sha256: segment.document.source_sha256.clone(),
+        source: range,
+    });
+}
+
+fn append_index_anchored_segment(
+    output: &mut String,
+    source_map: &mut Vec<CompileSourceMapEntry>,
+    segment: &CompileSegment,
+    source: &str,
+    anchors: &[(usize, &str)],
+    language_spans: Option<&[CompileLanguageSpan]>,
+    inherited_language: Option<&str>,
+) {
+    let mut copied = 0;
+    for (position, id) in anchors {
+        append_mapped_source_chunk(
+            output,
+            source_map,
+            segment,
+            source,
+            SourceRange {
+                start: copied,
+                end: *position,
+            },
+            language_spans,
+            inherited_language,
+        );
+        let start = output.len();
+        output.push_str("<span id=\"");
+        output.push_str(&compile_heading_id("index", id));
+        output.push_str("\"></span>");
+        source_map.push(CompileSourceMapEntry {
+            output: SourceRange {
+                start,
+                end: output.len(),
+            },
+            source_entity_id: segment.source_entity_id.clone(),
+            source_sha256: segment.document.source_sha256.clone(),
+            source: SourceRange {
+                start: *position,
+                end: *position,
+            },
+        });
+        copied = *position;
+    }
+    append_mapped_source_chunk(
+        output,
+        source_map,
+        segment,
+        source,
+        SourceRange {
+            start: copied,
+            end: source.len(),
+        },
+        language_spans,
+        inherited_language,
+    );
 }
 
 fn escape_markdown_literal(value: &str) -> String {
@@ -5362,6 +5512,7 @@ output = "exports/old.md"
             CompileIndexEntry {
                 id: "two".into(),
                 scene_id: "scene-a".into(),
+                start_byte: 15,
                 term: "Maps".into(),
                 subentry: None,
                 sort_as: None,
@@ -5371,6 +5522,7 @@ output = "exports/old.md"
             CompileIndexEntry {
                 id: "three".into(),
                 scene_id: "scene-z".into(),
+                start_byte: 2,
                 term: "Maps".into(),
                 subentry: None,
                 sort_as: None,
@@ -5380,6 +5532,7 @@ output = "exports/old.md"
             CompileIndexEntry {
                 id: "one".into(),
                 scene_id: "scene-z".into(),
+                start_byte: 2,
                 term: "Navigation".into(),
                 subentry: Some("Compass".into()),
                 sort_as: None,
@@ -5401,11 +5554,106 @@ output = "exports/old.md"
         );
         assert!(output.contains(&format!(
             "[The Map Room](#{})",
-            compile_heading_id("unit", "scene-a")
+            compile_heading_id("index", "two")
+        )));
+        assert!(output.contains(&format!(
+            "<span id=\"{}\"></span>map.",
+            compile_heading_id("index", "two")
         )));
         assert!(output.contains(&format!("[]{{#{}}}", compile_heading_id("unit", "scene-a"))));
         assert!(output.contains("(see also Maps)"));
         assert!(!output.contains("index-entry"));
+    }
+
+    #[test]
+    fn generated_index_links_to_the_marked_passage_in_html_and_epub() {
+        if Command::new("pandoc").arg("--version").output().is_err() {
+            eprintln!("skipping semantic index output test: pandoc is unavailable");
+            return;
+        }
+        let mut ir = CompileIr::new("Passage index test");
+        ir.push(CompileUnit {
+            id: "scene-one".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "Arrival".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new(
+                "scene-one",
+                "She studied the compass, then hid it again.",
+            )],
+        });
+        let marked = "compass";
+        let start_byte = "She studied the ".len() as u64;
+        ir.index_entries.push(CompileIndexEntry {
+            id: "mark-compass".into(),
+            scene_id: "scene-one".into(),
+            start_byte,
+            term: "Compass".into(),
+            subentry: None,
+            sort_as: None,
+            see: None,
+            see_also: None,
+        });
+        let (_, source_map) = ir.render_markdown();
+        assert_eq!(source_map.len(), 3);
+        assert_eq!(
+            source_map[0].source,
+            SourceRange {
+                start: 0,
+                end: start_byte as usize
+            }
+        );
+        assert_eq!(
+            source_map[1].source,
+            SourceRange {
+                start: start_byte as usize,
+                end: start_byte as usize
+            }
+        );
+        assert_eq!(source_map[2].source.start, start_byte as usize);
+        let anchor = compile_heading_id("index", "mark-compass");
+        let renderer = PandocRenderer::default();
+        let html = renderer.render(&ir, CompileFormat::Html, None).unwrap();
+        let html = String::from_utf8(html.bytes).unwrap();
+        assert!(html.contains(&format!("href=\"#{anchor}\"")), "{html}");
+        let marked_occurrence = html.find(&format!("id=\"{anchor}\"")).unwrap();
+        let prose_occurrence = html.find(marked).unwrap();
+        assert!(marked_occurrence < prose_occurrence, "{html}");
+
+        let epub = renderer.render(&ir, CompileFormat::Epub, None).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(epub.bytes)).unwrap();
+        let (mut has_link, mut has_target) = (false, false);
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).unwrap();
+            if !entry.name().ends_with(".xhtml") {
+                continue;
+            }
+            let mut body = String::new();
+            entry.read_to_string(&mut body).unwrap();
+            has_link |= body.contains(&format!("#{anchor}\""));
+            has_target |= body.contains(&format!("id=\"{anchor}\""));
+        }
+        assert!(has_link, "EPUB index omitted the passage link");
+        assert!(has_target, "EPUB omitted the marked passage destination");
+
+        let docx = renderer.render(&ir, CompileFormat::Docx, None).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(docx.bytes)).unwrap();
+        let mut document = String::new();
+        archive
+            .by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut document)
+            .unwrap();
+        let linked_anchor = document
+            .split("<w:hyperlink w:anchor=\"")
+            .nth(1)
+            .and_then(|value| value.split('\"').next())
+            .expect("DOCX should link the generated index entry");
+        assert!(
+            document.contains(&format!("w:name=\"{linked_anchor}\"")),
+            "DOCX index hyperlink should target the marked passage bookmark: {document}"
+        );
     }
 
     #[test]

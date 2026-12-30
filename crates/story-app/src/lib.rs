@@ -7058,6 +7058,7 @@ impl WriterApp {
             .map(|record| story_document::CompileIndexEntry {
                 id: record.entry.id.to_string(),
                 scene_id: record.scene_id.to_string(),
+                start_byte: record.start_byte,
                 term: record.entry.term,
                 subentry: record.entry.subentry,
                 sort_as: record.entry.sort_as,
@@ -15487,6 +15488,8 @@ unexpected_prose = "must not be silently discarded"
             scene, 0, 4, "Maps", "", "", "Maps", None, None, None, None,
         )
         .unwrap();
+        let ir = story_pipeline::compile_ir(&app.processing_input().unwrap());
+        assert_eq!(ir.index_entries[0].start_byte, 0);
         app.set_scene_included(scene, false).unwrap();
 
         let diagnostics = app.compile_diagnostics().unwrap();

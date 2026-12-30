@@ -57,6 +57,13 @@ compile with the Book's saved Quick Compile format and project output
 settings. It reports the verified output path and protects an unrecognised
 existing file.
 
+To add a subject index locator, select the relevant passage in a Scene and
+choose **Insert → Mark Index Entry**. Set its term and optional subentry,
+sort-as value, and See/See Also references. **Insert → Manage Index Entries**
+lists, edits, and removes those marks. HTML and EPUB generated index entries
+link to the marked passage; print page-range locators and DOCX/PDF verification
+remain incomplete.
+
 For an HTML or EPUB publication profile, **Publish → Publication Headings and
 Contents…** also switches semantic note references between normal footnotes
 and an end-of-publication endnote section. The choice belongs to that named
