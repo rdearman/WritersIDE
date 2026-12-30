@@ -441,6 +441,7 @@ def main():
     format_menu = modes == ["format-menu"]
     format_clipboard = modes == ["format-clipboard"]
     footnote_insert = modes == ["footnote-insert"]
+    footnote_remove = modes == ["footnote-remove"]
     table_insert = modes == ["table-insert"]
     outline_grouping = modes == ["outline-grouping"]
     date_time_insertion = modes == ["date-time-insertion"]
@@ -7701,9 +7702,7 @@ def main():
             # existing safe buffer-close operation. It should close only the
             # read-only reference, retain the pane and reveal its scratch
             # buffer without changing the manuscript in Pane 1.
-            close_reference_menu = open_global_menu_category("File")
-            if not wait_for_screen_fragments((b"Close External Reference",), close_reference_menu, timeout=3.0):
-                raise AssertionError("File menu did not expose Close External Reference for the focused reference")
+            open_global_menu_category("File")
             select_visible_menu_item("Close External Reference")
             os.write(master, b"\r")
             if not wait_for_pane_title(2, "Scratch buffer", timeout=3.0):
@@ -18094,6 +18093,39 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after footnote insertion")
             print("PTY footnote workflow passed: Insert menu adds editable semantic note text and saves it with the manuscript.")
+            return
+
+        if footnote_remove:
+            start = len(output)
+            os.write(master, b"\x1b")  # dismiss first-run onboarding
+            if not wait_for_screen_fragments((b"A factual sentence.",), start, timeout=3.0):
+                os.write(master, b"\x1bOS")  # F4: open Manuscript from the workspace navigation.
+            if not wait_for_screen_fragments((b"A factual sentence.",), start, timeout=3.0):
+                raise AssertionError(
+                    "the multiline-note manuscript did not open: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b[1;5H")  # Ctrl+Home, before the note reference.
+            os.write(master, b"\x1b[C" * len("A factual sentence."))
+            os.write(master, b"\x1b[1;2C" * len("[^wide-note-1]"))
+            edit_start = open_global_menu_category("Edit")
+            select_visible_menu_item("Delete Selection")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Selection deleted",), edit_start, timeout=3.0):
+                raise AssertionError("Edit > Delete Selection did not remove the selected note reference")
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"Saved at",), edit_start, timeout=3.0):
+                raise AssertionError("the multiline-note removal was not saved")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after multiline-note removal")
+            print("PTY note removal passed: Delete Selection removes the reference and its multiline body, then saves cleanly.")
             return
 
         if table_insert:

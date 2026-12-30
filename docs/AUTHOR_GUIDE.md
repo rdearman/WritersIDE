@@ -72,6 +72,10 @@ Contents…** also switches semantic note references between normal footnotes
 and an end-of-publication endnote section. The choice belongs to that named
 profile and does not rewrite manuscript text. WIDE currently limits generated
 endnotes to HTML and EPUB; other output profiles retain footnotes.
+If you select a note reference and use **Edit → Delete Selection**, WIDE also
+removes that note's definition when no other reference uses it. Indented
+continuation lines and additional note paragraphs are removed with the body;
+Undo restores the reference and complete note together.
 To add a publication cross-reference from the current Scene, choose
 **Insert → Cross-Reference…**, select a destination Scene, and optionally enter
 a short label. WIDE stores it as a navigable Scene link; it does not insert

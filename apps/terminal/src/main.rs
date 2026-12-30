@@ -9814,45 +9814,70 @@ fn selected_note_reference_label(selected: &str) -> Option<&str> {
     (!label.is_empty() && !label.chars().any(char::is_whitespace)).then_some(label)
 }
 
-fn remove_unreferenced_single_line_note_definition(source: &str, label: &str) -> Option<String> {
+fn remove_unreferenced_note_definition(source: &str, label: &str) -> Option<String> {
     let document = story_document::SemanticDocument::parse(source.to_owned());
     if document.nodes.iter().any(|node| {
         matches!(&node.kind, story_document::SemanticKind::FootnoteReference { label: found } if found == label)
     }) {
         return None;
     }
-    let prefix = format!("[^{label}]:");
-    let (line_start, line_end) = source
-        .split_inclusive('\n')
-        .scan(0usize, |offset, line| {
-            let start = *offset;
-            *offset += line.len();
-            Some((start, *offset, line.trim_end_matches('\n')))
-        })
-        .find_map(|(start, end, line)| line.starts_with(&prefix).then_some((start, end)))?;
-    let following_line = source
-        .get(line_end..)?
-        .split('\n')
-        .next()
-        .unwrap_or_default();
-    if !following_line.is_empty()
-        && (following_line.starts_with(' ') || following_line.starts_with('\t'))
-    {
-        // Do not silently remove a note body with indented continuation text.
-        return None;
+    let definition = document.nodes.iter().find(|node| {
+        matches!(&node.kind, story_document::SemanticKind::FootnoteDefinition { label: found } if found == label)
+    })?;
+    let mut remove_start = source[..definition.source.start]
+        .rfind('\n')
+        .map_or(0, |index| index + 1);
+    let mut remove_end = source[definition.source.end..]
+        .find('\n')
+        .map_or(source.len(), |index| definition.source.end + index + 1);
+
+    // Markdown permits a note body to continue on indented lines, with blank
+    // lines between continuation paragraphs. Keep those lines in the same
+    // atomic removal as the reference; stopping at the first line would leave
+    // orphaned note prose in the manuscript.
+    loop {
+        if remove_end >= source.len() {
+            break;
+        }
+        let line_end = source[remove_end..]
+            .find('\n')
+            .map_or(source.len(), |index| remove_end + index);
+        let line = &source[remove_end..line_end];
+        if !line.starts_with(' ') && !line.starts_with('\t') {
+            if line.trim().is_empty() {
+                let next_start = (line_end + 1).min(source.len());
+                let next_end = source[next_start..]
+                    .find('\n')
+                    .map_or(source.len(), |index| next_start + index);
+                if source[next_start..next_end].starts_with(' ')
+                    || source[next_start..next_end].starts_with('\t')
+                {
+                    remove_end = (line_end + 1).min(source.len());
+                    continue;
+                }
+            }
+            break;
+        }
+        remove_end = (line_end + usize::from(line_end < source.len())).min(source.len());
     }
-    let mut remove_start = line_start;
-    if line_start > 0 {
-        let previous_line_end = line_start - 1;
-        let previous_start = source[..previous_line_end]
+    if remove_start > 0 {
+        let previous_end = remove_start - 1;
+        let previous_start = source[..previous_end]
             .rfind('\n')
             .map_or(0, |index| index + 1);
-        if source[previous_start..previous_line_end].trim().is_empty() {
-            remove_start = previous_start.saturating_sub(1);
+        if source[previous_start..previous_end].trim().is_empty() {
+            remove_start = previous_start;
         }
     }
+    if remove_end == source.len()
+        && !source.ends_with('\n')
+        && remove_start > 0
+        && source[..remove_start].ends_with('\n')
+    {
+        remove_start -= 1;
+    }
     let mut updated = source.to_owned();
-    updated.replace_range(remove_start..line_end, "");
+    updated.replace_range(remove_start..remove_end, "");
     Some(updated)
 }
 
@@ -54663,8 +54688,7 @@ impl AppState {
             return false;
         };
         if let Some(label) = selected_note_label
-            && let Some(cleaned) =
-                remove_unreferenced_single_line_note_definition(&new_text, &label)
+            && let Some(cleaned) = remove_unreferenced_note_definition(&new_text, &label)
         {
             if let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
                 let lines = cleaned.split('\n').map(str::to_owned).collect::<Vec<_>>();
@@ -115306,14 +115330,16 @@ reason = "Read the selected passage to count its words"
     }
 
     #[test]
-    fn deleting_last_note_reference_removes_only_a_safe_single_line_definition() {
+    fn deleting_last_note_reference_removes_complete_multiline_definition_and_undoes() {
         let directory = tempfile::tempdir().unwrap();
         let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let scene = app.create_scene(chapter, "Scene", 0).unwrap();
         let (_, hash) = app.load_scene_text(scene).unwrap();
         let reference = "[^wide-note-1]";
-        let original = format!("A fact.{reference}\n\n{reference}: Source detail.");
+        let original = format!(
+            "A fact.{reference}\n\n{reference}: Source detail.\n    Continued source detail.\n\n    A second paragraph."
+        );
         app.save_scene_text(scene, Some(&hash), &original).unwrap();
 
         let mut state = AppState::new(app, default_bindings());
@@ -115342,17 +115368,18 @@ reason = "Read the selected passage to count its words"
             original
         );
 
-        assert!(
-            remove_unreferenced_single_line_note_definition(
-                "A [^wide-note-2].\n\n[^wide-note-2]: Keep this note.",
-                "wide-note-2"
+        assert_eq!(
+            remove_unreferenced_note_definition(
+                "A fact.\n\n[^wide-note-3]: Remove this note.\n    Continued text.\n\n    A second paragraph.\n\nAnother paragraph.",
+                "wide-note-3"
             )
-            .is_none()
+            .as_deref(),
+            Some("A fact.\n\nAnother paragraph.")
         );
         assert!(
-            remove_unreferenced_single_line_note_definition(
-                "A fact.\n\n[^wide-note-3]: Keep this multiline note.\n    Continued text.",
-                "wide-note-3"
+            remove_unreferenced_note_definition(
+                "A [^wide-note-2].\n\n[^wide-note-2]: Keep this note.",
+                "wide-note-2"
             )
             .is_none()
         );

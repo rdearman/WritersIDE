@@ -7046,6 +7046,42 @@ fn footnote_is_inserted_through_the_real_insert_menu_and_persists() {
             format.extension()
         );
     }
+
+    drop(reopened);
+    let mut app = WriterApp::open_project(&project).unwrap();
+    let (text, hash) = app.load_scene_text(scene).unwrap();
+    assert_eq!(
+        text,
+        "A factual sentence.[^wide-note-1]\n\n[^wide-note-1]: The provenance for this statement."
+    );
+    app.save_scene_text(
+        scene,
+        Some(&hash),
+        "A factual sentence.[^wide-note-1]\n\n[^wide-note-1]: The provenance for this statement.\n    A supporting source detail.\n\n    A second note paragraph.",
+    )
+    .unwrap();
+    drop(app);
+
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("footnote-remove")
+        .output()
+        .expect("exercise Delete Selection for a multiline footnote in the production terminal");
+    assert!(
+        result.status.success(),
+        "multiline footnote removal PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "A factual sentence.",
+        "removing the final reference must remove its whole multiline note definition"
+    );
 }
 
 #[cfg(target_os = "linux")]
