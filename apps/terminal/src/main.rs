@@ -1453,6 +1453,9 @@ enum SeriesFormKind {
     CreateStoryLink,
     CreateCrossReference,
     DeleteStoryLink,
+    SetStoryStart,
+    SetStoryDeadline,
+    SetActiveStoryDeadline,
 }
 
 impl SeriesFormKind {
@@ -1476,6 +1479,12 @@ impl SeriesFormKind {
                 "Target entity name",
                 "Relationship type",
             ],
+            Self::SetStoryStart => &["Fictional start date and time (YYYY-MM-DD HH:MM)"],
+            Self::SetStoryDeadline => &[
+                "Deadline name",
+                "Fictional deadline date and time (YYYY-MM-DD HH:MM)",
+            ],
+            Self::SetActiveStoryDeadline => &["Active deadline name"],
         }
     }
 }
@@ -6847,26 +6856,26 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command(
             "chronology.story-start",
             "Set Story Start Date and Time",
-            "Set the fictional calendar origin as YYYY-MM-DD HH:MM",
+            "Choose the fictional calendar origin in a guided date-and-time dialogue",
             "Analysis",
             "story-clock-origin",
-            true,
+            false,
         ),
         legacy_command(
             "chronology.deadline",
             "Add or Edit Story Deadline",
-            "Set a named fictional deadline as NAME | YYYY-MM-DD HH:MM",
+            "Name a fictional deadline and set its date and time in guided fields",
             "Analysis",
             "story-clock-deadline",
-            true,
+            false,
         ),
         legacy_command(
             "chronology.active-deadline",
             "Set Active Story Deadline",
-            "Choose the named deadline used by the Timeline story clock",
+            "Choose which named deadline the Timeline story clock displays",
             "Analysis",
             "story-clock-active",
-            true,
+            false,
         ),
         legacy_command(
             "scene.edit-time",
@@ -19365,6 +19374,9 @@ impl AppState {
             "link.create" => SeriesFormKind::CreateStoryLink,
             "xref.create" => SeriesFormKind::CreateCrossReference,
             "link.delete" => SeriesFormKind::DeleteStoryLink,
+            "chronology.story-start" => SeriesFormKind::SetStoryStart,
+            "chronology.deadline" => SeriesFormKind::SetStoryDeadline,
+            "chronology.active-deadline" => SeriesFormKind::SetActiveStoryDeadline,
             _ => return Err("unknown Series form action".into()),
         };
         if !matches!(
@@ -19374,6 +19386,9 @@ impl AppState {
                 | SeriesFormKind::CreateStoryLink
                 | SeriesFormKind::CreateCrossReference
                 | SeriesFormKind::DeleteStoryLink
+                | SeriesFormKind::SetStoryStart
+                | SeriesFormKind::SetStoryDeadline
+                | SeriesFormKind::SetActiveStoryDeadline
         ) {
             self.series_root()?;
         }
@@ -19423,6 +19438,13 @@ impl AppState {
                 | SeriesFormKind::DeleteStoryLink
         ) {
             "Filter existing entities by typing · ↑/↓ choose · Enter selects · Esc cancels".into()
+        } else if matches!(
+            kind,
+            SeriesFormKind::SetStoryStart
+                | SeriesFormKind::SetStoryDeadline
+                | SeriesFormKind::SetActiveStoryDeadline
+        ) {
+            "Enter the fictional date/time or deadline name · Enter continues · Esc cancels".into()
         } else {
             "Enter a value · Enter continues · Esc cancels".into()
         };
@@ -19649,6 +19671,62 @@ impl AppState {
                 };
                 self.app.delete_story_link(link.id)?;
                 self.message = format!("Removed {} relationship", kind.as_str());
+            }
+            SeriesFormKind::SetStoryStart => {
+                let fields = values[0].split_whitespace().collect::<Vec<_>>();
+                if fields.len() != 2 {
+                    return Err("use YYYY-MM-DD HH:MM for the fictional start date and time".into());
+                }
+                let date = fields[0].split('-').collect::<Vec<_>>();
+                let clock = fields[1].split(':').collect::<Vec<_>>();
+                if date.len() != 3 || clock.len() != 2 {
+                    return Err("use YYYY-MM-DD HH:MM for the fictional start date and time".into());
+                }
+                let origin = story_core::StoryCalendarOrigin::new(
+                    date[0].parse()?,
+                    date[1].parse()?,
+                    date[2].parse()?,
+                    clock[0].parse()?,
+                    clock[1].parse()?,
+                )?;
+                self.app.set_story_calendar_origin(origin)?;
+                self.message = format!(
+                    "Story calendar starts at {}",
+                    origin.format_time(story_core::StoryTime::exact(0))
+                );
+            }
+            SeriesFormKind::SetStoryDeadline => {
+                let name = values[0].trim();
+                let calendar_time = values[1].trim();
+                if name.is_empty() {
+                    return Err("deadline name cannot be empty".into());
+                }
+                let preferences = self.app.chronology_preferences()?;
+                let origin = preferences
+                    .calendar_origin
+                    .ok_or("set the story start date/time first")?;
+                if origin.parse_time(calendar_time)?.precision != story_core::TimePrecision::Exact {
+                    return Err("deadlines require an exact YYYY-MM-DD HH:MM value".into());
+                }
+                self.app.set_story_deadline(story_app::StoryDeadline {
+                    name: name.into(),
+                    calendar_time: calendar_time.into(),
+                })?;
+                self.message = format!("Saved story deadline “{name}” at {calendar_time}");
+            }
+            SeriesFormKind::SetActiveStoryDeadline => {
+                let name = values[0].trim();
+                let mut preferences = self.app.chronology_preferences()?;
+                if !preferences
+                    .deadlines
+                    .iter()
+                    .any(|deadline| deadline.name == name)
+                {
+                    return Err(format!("no configured story deadline named {name:?}").into());
+                }
+                preferences.active_deadline = Some(name.to_owned());
+                self.app.set_chronology_preferences(preferences)?;
+                self.message = format!("Active story deadline: {name}");
             }
         }
         Ok(())
@@ -35751,6 +35829,15 @@ impl AppState {
         }
         if command_id == "plugin.run-command" {
             self.open_plugin_command_picker();
+            self.record_recent_command(command_id);
+            return Ok(());
+        }
+        if matches!(
+            command_id,
+            "chronology.story-start" | "chronology.deadline" | "chronology.active-deadline"
+        ) && arguments.is_none()
+        {
+            self.start_series_form(command_id)?;
             self.record_recent_command(command_id);
             return Ok(());
         }
@@ -70605,6 +70692,9 @@ fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         SeriesFormKind::CreateStoryLink => " Create Story Relationship ",
         SeriesFormKind::CreateCrossReference => " Insert Cross-Reference ",
         SeriesFormKind::DeleteStoryLink => " Remove Story Relationship ",
+        SeriesFormKind::SetStoryStart
+        | SeriesFormKind::SetStoryDeadline
+        | SeriesFormKind::SetActiveStoryDeadline => " Story Chronology ",
         _ => " Series setup ",
     };
     f.render_widget(Clear, popup);

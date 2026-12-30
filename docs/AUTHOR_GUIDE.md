@@ -99,6 +99,18 @@ Bookmarks**, and **Jump to Passage Bookmark**. Saving and jumping use a guided
 name prompt; they preserve a stable scene-and-passage reference across later
 scene movement.
 
+### Fictional chronology and story deadlines
+
+Choose **Analysis → Set Story Start Date and Time** and enter the book's
+fictional calendar origin as `YYYY-MM-DD HH:MM`. Choose **Analysis → Add or
+Edit Story Deadline** to enter a deadline name and its exact fictional date
+and time. **Analysis → Set Active Story Deadline** chooses which named
+deadline the Timeline displays. These guided fields use fictional story time;
+they do not use the computer clock or the author's writing-session duration.
+Scene dates and times are edited separately through Scene Metadata. Open
+**Navigate → Timeline** to inspect scenes in chronological order without
+changing manuscript order.
+
 ### Macros and command sequences
 
 The flat **Tools** menu exposes both editor macros and command sequences. Use

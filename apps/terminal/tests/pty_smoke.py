@@ -21787,11 +21787,29 @@ def main():
                 if not wait_for_screen_fragments((expected.encode("utf-8"),), timeout=4.0):
                     raise AssertionError(f"{label} failed: " + repr(terminal_snapshot(output, 24, 80)))
 
-            run_plot_command("Set Story Start Date and Time", "1960-07-11 09:00", "Story calendar starts")
-            run_plot_command(
+            def run_guided_chronology_command(label, values, expected):
+                open_global_menu_category("Analysis")
+                select_visible_menu_item(label)
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((b"Story Chronology", b"Filter / value:"), timeout=3.0):
+                    raise AssertionError(f"{label} did not open its guided field dialogue: " + repr(terminal_snapshot(output, 24, 80)))
+                for index, value in enumerate(values):
+                    os.write(master, value.encode("utf-8") + b"\r")
+                    if index + 1 < len(values) and not wait_for_screen_fragments((b"Step",), timeout=2.0):
+                        raise AssertionError(f"{label} did not advance to its next field: " + repr(terminal_snapshot(output, 24, 80)))
+                if not wait_for_screen_fragments((expected.encode("utf-8"),), timeout=4.0):
+                    raise AssertionError(f"{label} failed: " + repr(terminal_snapshot(output, 24, 80)))
+
+            run_guided_chronology_command(
+                "Set Story Start Date and Time", ["1960-07-11 09:00"], "Story calendar starts"
+            )
+            run_guided_chronology_command(
                 "Add or Edit Story Deadline",
-                "Deadline | 1960-07-15 09:00",
+                ["Deadline", "1960-07-15 09:00"],
                 "Saved story deadline",
+            )
+            run_guided_chronology_command(
+                "Set Active Story Deadline", ["Deadline"], "Active story deadline"
             )
             run_plot_command(
                 "Edit Scene Chronology",
