@@ -21609,7 +21609,13 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments(("Edit Publication Profile · notes".encode("utf-8"), b"Notes: Footnotes"), timeout=3.0):
                 raise AssertionError("the named EPUB profile did not show its footnote default")
-            for _ in range(7):
+            for _ in range(4):
+                os.write(master, b"\x1b[B")
+                read_for(0.12)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Generated cross-references: Omit",), timeout=3.0):
+                raise AssertionError("the EPUB profile could not omit its generated cross-reference list")
+            for _ in range(4):
                 os.write(master, b"\x1b[B")
                 read_for(0.12)
             if not wait_for_screen_fragments((b"Notes: Footnotes",), timeout=3.0):

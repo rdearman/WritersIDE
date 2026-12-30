@@ -1521,7 +1521,7 @@ impl CompileIr {
         let include_stable_heading_ids = include_stable_heading_ids
             || self.presentation.include_table_of_contents
             || !self.index_entries.is_empty()
-            || !self.cross_references.is_empty();
+            || (self.presentation.include_cross_references && !self.cross_references.is_empty());
         if self.presentation.include_table_of_contents {
             let entries = self.contents_entries();
             if !entries.is_empty() {
@@ -1671,10 +1671,11 @@ impl CompileIr {
                 .index_entries
                 .iter()
                 .any(|entry| entry.scene_id == unit.id);
-            let needs_cross_reference_destination = self
-                .cross_references
-                .iter()
-                .any(|reference| reference.target_scene_id == unit.id);
+            let needs_cross_reference_destination = self.presentation.include_cross_references
+                && self
+                    .cross_references
+                    .iter()
+                    .any(|reference| reference.target_scene_id == unit.id);
             if !show_unit_title
                 && ((self.presentation.include_table_of_contents
                     && self.presentation.included_in_toc(&identity))
@@ -1849,14 +1850,17 @@ impl CompileIr {
             .iter()
             .map(|unit| unit.id.as_str())
             .collect::<std::collections::BTreeSet<_>>();
-        let mut references = self
-            .cross_references
-            .iter()
-            .filter(|reference| {
-                published_unit_ids.contains(reference.source_scene_id.as_str())
-                    && published_unit_ids.contains(reference.target_scene_id.as_str())
-            })
-            .collect::<Vec<_>>();
+        let mut references = if self.presentation.include_cross_references {
+            self.cross_references
+                .iter()
+                .filter(|reference| {
+                    published_unit_ids.contains(reference.source_scene_id.as_str())
+                        && published_unit_ids.contains(reference.target_scene_id.as_str())
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         references.sort_by(|left, right| {
             left.source_scene_id
                 .cmp(&right.source_scene_id)
@@ -1915,6 +1919,9 @@ pub struct CompilePresentation {
     /// publication formats. Markdown source remains unchanged.
     #[serde(default)]
     pub endnotes: bool,
+    /// Generate a navigable cross-reference list from Story Links.
+    #[serde(default = "default_include_cross_references")]
+    pub include_cross_references: bool,
     /// Stable compile identity (`group:<id>` or `unit:<id>`) to heading override.
     #[serde(default)]
     pub heading_overrides: std::collections::BTreeMap<String, HeadingVisibility>,
@@ -1959,6 +1966,7 @@ impl Default for CompilePresentation {
             include_matter_titles: true,
             include_table_of_contents: false,
             endnotes: false,
+            include_cross_references: true,
             heading_overrides: std::collections::BTreeMap::new(),
             toc_overrides: std::collections::BTreeMap::new(),
             item_inclusion_overrides: std::collections::BTreeMap::new(),
@@ -1968,6 +1976,10 @@ impl Default for CompilePresentation {
             suppress_body_unit_ids: std::collections::BTreeSet::new(),
         }
     }
+}
+
+fn default_include_cross_references() -> bool {
+    true
 }
 
 /// Profile-specific per-item heading behavior. `Inherit` uses the matching
@@ -3543,7 +3555,11 @@ pub fn deterministic_diagnostics(
         .filter(|unit| unit.kind == ContentUnitKind::Scene)
         .map(|unit| unit.id.as_str())
         .collect::<std::collections::BTreeSet<_>>();
-    for reference in &ir.cross_references {
+    for reference in ir
+        .cross_references
+        .iter()
+        .filter(|_| ir.presentation.include_cross_references)
+    {
         if included_scene_ids.contains(reference.source_scene_id.as_str())
             && !included_scene_ids.contains(reference.target_scene_id.as_str())
         {
@@ -4736,6 +4752,35 @@ output = "exports/old.md"
             "a present target should not produce the missing-target warning"
         );
     }
+
+    #[test]
+    fn publication_profile_can_omit_generated_cross_references() {
+        let mut ir = CompileIr::new("Cross-reference profile");
+        for (id, title) in [("source", "Source"), ("target", "Target")] {
+            ir.push(CompileUnit {
+                id: id.into(),
+                parent_id: None,
+                kind: ContentUnitKind::Scene,
+                title: title.into(),
+                language_code: None,
+                segments: vec![CompileSegment::new(id, "Manuscript prose.")],
+            });
+        }
+        ir.cross_references.push(CompileCrossReference {
+            id: "link".into(),
+            source_scene_id: "source".into(),
+            target_scene_id: "target".into(),
+            label: "Read the target".into(),
+        });
+        ir.presentation.include_cross_references = false;
+        let (output, _) = ir.render_markdown();
+        assert!(!output.contains("# Cross-references"), "{output}");
+        assert!(
+            deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
+                .iter()
+                .all(|diagnostic| diagnostic.code != "xref-target-unavailable")
+        );
+    }
     use std::io::Read;
 
     #[test]
@@ -5771,6 +5816,7 @@ output = "exports/old.md"
             include_section_titles: false,
             include_table_of_contents: true,
             endnotes: true,
+            include_cross_references: false,
             heading_overrides: std::collections::BTreeMap::from([(
                 "group:section-42".into(),
                 HeadingVisibility::Show,
@@ -5815,6 +5861,7 @@ output = "exports/old.md"
         let parsed = EditionRecipe::from_toml(legacy).unwrap();
         assert!(!parsed.presentation.include_table_of_contents);
         assert!(!parsed.presentation.endnotes);
+        assert!(parsed.presentation.include_cross_references);
         assert!(parsed.presentation.heading_overrides.is_empty());
         assert!(parsed.presentation.toc_overrides.is_empty());
     }

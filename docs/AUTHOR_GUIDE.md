@@ -74,6 +74,12 @@ To create a typed link between story entities, choose **Insert → Create Story
 Link**; searching for “cross-reference” in **Search All Commands** finds the
 same guided selection form.
 
+Each named publication profile can independently include or omit its generated
+cross-reference list. Open **Publish → Publication Headings and Contents…**,
+edit the profile, and toggle **Generated cross-references**. This affects the
+generated list and its destination anchors, not manuscript inclusion or the
+underlying story links.
+
 The **Navigate** menu also exposes **Save Passage Bookmark**, **List Passage
 Bookmarks**, and **Jump to Passage Bookmark**. Saving and jumping use a guided
 name prompt; they preserve a stable scene-and-passage reference across later

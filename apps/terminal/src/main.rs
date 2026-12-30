@@ -41275,18 +41275,22 @@ impl AppState {
                                 !recipe.presentation.include_table_of_contents
                         }
                         4 => {
+                            recipe.presentation.include_cross_references =
+                                !recipe.presentation.include_cross_references
+                        }
+                        5 => {
                             recipe.presentation.include_group_titles =
                                 !recipe.presentation.include_group_titles
                         }
-                        5 => {
+                        6 => {
                             recipe.presentation.include_matter_titles =
                                 !recipe.presentation.include_matter_titles
                         }
-                        6 => {
+                        7 => {
                             self.open_publication_replacement_manager(name)?;
                             return Ok(true);
                         }
-                        7 => {
+                        8 => {
                             if !matches!(
                                 recipe.format,
                                 story_document::CompileFormat::Html
@@ -65966,6 +65970,14 @@ fn publication_profile_presentation_lines(recipe: &story_document::EditionRecipe
         format!(
             "Contents page: {}",
             if recipe.presentation.include_table_of_contents {
+                "Include"
+            } else {
+                "Omit"
+            }
+        ),
+        format!(
+            "Generated cross-references: {}",
+            if recipe.presentation.include_cross_references {
                 "Include"
             } else {
                 "Omit"
@@ -97231,6 +97243,14 @@ reason = "Read the selected passage to count its words"
         recipe = state.app.get_compile_configuration("review").unwrap();
         assert!(recipe.presentation.include_table_of_contents);
         assert!(!recipe.presentation.include_section_titles);
+        handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        recipe = state.app.get_compile_configuration("review").unwrap();
+        assert!(!recipe.presentation.include_cross_references);
         for _ in 0..4 {
             handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
         }
