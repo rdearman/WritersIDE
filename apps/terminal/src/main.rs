@@ -50998,11 +50998,11 @@ impl AppState {
             );
             anchor.min(cursor)..anchor.max(cursor)
         });
-        let replacement_range = selection.unwrap_or(cursor..cursor);
-        if replacement_range.end > original.len()
-            || !original.is_char_boundary(replacement_range.start)
-            || !original.is_char_boundary(replacement_range.end)
-        {
+        // A selected passage is the prose the note refers to, not text to
+        // replace. Place the reference at the selection's trailing edge and
+        // retain the complete source passage.
+        let insertion_position = selection.as_ref().map_or(cursor, |range| range.end);
+        if insertion_position > original.len() || !original.is_char_boundary(insertion_position) {
             return Err("selected manuscript range is no longer a UTF-8 boundary".into());
         }
         let mut number = 1u64;
@@ -51020,9 +51020,9 @@ impl AppState {
         let reference = format!("[^{label}]");
         let mut updated =
             String::with_capacity(original.len() + reference.len() + label.len() + 16);
-        updated.push_str(&original[..replacement_range.start]);
+        updated.push_str(&original[..insertion_position]);
         updated.push_str(&reference);
-        updated.push_str(&original[replacement_range.end..]);
+        updated.push_str(&original[insertion_position..]);
         let separator = if updated.is_empty() || updated.ends_with("\n\n") {
             ""
         } else if updated.ends_with('\n') {
@@ -118538,6 +118538,7 @@ reason = "Resolve the selected Character's primary plotline"
         let mut state = AppState::new(app, default_bindings());
         state.open_scene(scene).unwrap();
         state.cursor = (0, "A fact.".chars().count());
+        state.editor_selection = Some((0, 2));
 
         state
             .dispatch_registered_command_id("edit.insert-footnote")
@@ -118548,7 +118549,10 @@ reason = "Resolve the selected Character's primary plotline"
             .unwrap()
             .lines()
             .join("\n");
-        assert_eq!(inserted, "A fact.[^wide-note-1]\n\n[^wide-note-1]: ");
+        assert_eq!(
+            inserted, "A fact.[^wide-note-1]\n\n[^wide-note-1]: ",
+            "inserting a note on selected prose must preserve the selected passage"
+        );
         state
             .insert_text_at_cursor("The first source note.")
             .unwrap();

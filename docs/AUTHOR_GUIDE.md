@@ -80,6 +80,8 @@ retain footnotes.
 Choose **Insert → Note** (mnemonic **N**) at the manuscript cursor to create
 the semantic note reference and edit its body. The selected publication
 profile determines whether that note is rendered as a footnote or endnote.
+When prose is selected, the reference is inserted at the selection's trailing
+edge and the selected manuscript text is preserved.
 Choose **Insert → Manage Notes…** to list notes in the focused manuscript;
 Enter jumps to a note body. Delete opens a confirmation to remove the note and
 all its references, and one Undo restores the complete operation.

@@ -18074,6 +18074,9 @@ def main():
             if not wait_for_screen_fragments((b"A factual sentence.",), start, timeout=3.0):
                 raise AssertionError("the footnote manuscript did not open")
             os.write(master, b"\x1b[1;5F")  # Ctrl+End, append after the prose.
+            for _ in range(len("sentence.")):
+                os.write(master, b"\x1b[1;2D")  # Select the final prose phrase.
+                read_for(0.025)
             menu_start = open_global_menu_category("Insert")
             os.write(master, b"n")  # approved Insert → Note mnemonic
             if not wait_for_screen_fragments((b"Footnote inserted",), menu_start, timeout=3.0):

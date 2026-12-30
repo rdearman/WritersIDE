@@ -15,6 +15,21 @@ pty_smoke -- --nocapture` pass (1/1, 68.33 s). This remains automated evidence;
 human acceptance and broader B24/B38 completion are outstanding. The complete
 T4 suite was not run.
 
+## B45 selected-text footnote safety — 30 December 2026
+
+Insert → Note previously replaced a selection with the footnote reference,
+discarding the selected prose from the working buffer. It now inserts the
+reference at the selected range's trailing edge and preserves the original
+selection content. Automated coverage now selects actual prose in both a
+focused terminal unit workflow and the production Insert-menu PTY, then checks
+the persisted source after Save/reopen. `cargo fmt --check`, the focused
+footnote command unit (1/1), and
+`cargo test -p writers-ide-terminal
+footnote_is_inserted_through_the_real_insert_menu_and_persists --test pty_smoke
+-- --nocapture` (1/1, 9.50 s) pass. Existing footnote/endnote output and note
+manager coverage remains. Human acceptance and broader B45 output-format
+coverage remain open; no T4 suite was run.
+
 ## B53 publication-only replacement rules — 30 December 2026
 
 Named publication profiles now support ordered replacement rules. Authors can
