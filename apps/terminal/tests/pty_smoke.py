@@ -301,6 +301,7 @@ def main():
     removal_dialogs = modes == ["removal-dialogs"]
     chapter_creation = modes == ["chapter-creation"]
     story_clock = modes == ["story-clock"]
+    semantic_index_entry = modes == ["semantic-index-entry"]
     split_document = modes == ["split-document"]
     merge_scenes = modes == ["merge-scenes"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
@@ -21378,6 +21379,43 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after outline insertion shortcuts")
             print("PTY outline shortcuts passed: chapter/section creation and a scene nested under the selected section.")
+            return
+
+        if semantic_index_entry:
+            set_size(master, 30, 120)
+            screen_rows, screen_columns = 30, 120
+            wait_for_application_ready_for_navigation()
+            if not wait_for_workspace_title("Editor", timeout=10.0):
+                raise AssertionError("index fixture did not open its manuscript editor")
+            os.write(master, b"\x01")  # Select actual manuscript text.
+            palette_start = len(output)
+            os.write(master, b"\x10")  # Ctrl+P: use the production command palette.
+            if not wait_for_screen_fragments((b"Search commands",), palette_start, timeout=5.0):
+                raise AssertionError("command palette did not open for semantic index marking")
+            os.write(master, b"Mark Index Entry")
+            if not wait_for_screen_fragments((b"Mark Index Entry",), palette_start, timeout=3.0):
+                raise AssertionError("command palette did not find Mark Index Entry")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Index term",), timeout=3.0):
+                raise AssertionError("Mark Index Entry did not open its subject-term field")
+            os.write(master, b"\x01Compass\r")  # Replace the selected-text default.
+            if not wait_for_screen_fragments((b"Subentry", b"optional"), timeout=3.0):
+                raise AssertionError("index marking did not offer its optional subentry field")
+            for _ in range(4):  # Skip subentry, sort-as, see and see-also.
+                os.write(master, b"\r")
+                read_for(0.15)
+            if not wait_for_screen_fragments((b"Index entry", b"saved"), timeout=4.0):
+                raise AssertionError("semantic index mark was not saved through the terminal UI")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not save and exit after semantic index marking")
+            print("PTY semantic index workflow passed: selected text was marked through the command palette and saved.")
             return
 
         if story_clock:

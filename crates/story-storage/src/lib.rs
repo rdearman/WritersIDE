@@ -103,13 +103,14 @@ const MIGRATION_75: &str = include_str!("../migrations/0075_structural_conversio
 const MIGRATION_76: &str = include_str!("../migrations/0076_direct_conversion_history.sql");
 const MIGRATION_77: &str = include_str!("../migrations/0077_reading_original_sources.sql");
 const MIGRATION_78: &str = include_str!("../migrations/0078_outline_group_history.sql");
+const MIGRATION_79: &str = include_str!("../migrations/0079_semantic_index_entries.sql");
 
 // New projects have no historical state to protect between migrations. Apply
 // their schema bootstrap as one SQLite transaction so the author does not pay
 // for dozens of separate durable commits when creating or closing into a clean
 // start screen. Existing projects still use the versioned migration path in
 // `open`, where each upgrade retains its backup and recovery guarantees.
-const FRESH_SCHEMA_MIGRATIONS: [&str; 78] = [
+const FRESH_SCHEMA_MIGRATIONS: [&str; 79] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -188,6 +189,7 @@ const FRESH_SCHEMA_MIGRATIONS: [&str; 78] = [
     MIGRATION_76,
     MIGRATION_77,
     MIGRATION_78,
+    MIGRATION_79,
 ];
 
 fn initialize_fresh_schema(conn: &mut Connection) -> Result<()> {
@@ -1007,6 +1009,15 @@ pub struct PassageAnchorRecord {
     pub quote: String,
     pub state: String,
     pub source_hash: String,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SemanticIndexEntryRecord {
+    pub entry: SemanticIndexEntry,
+    pub scene_id: SceneId,
+    pub start_byte: u64,
+    pub end_byte: u64,
+    pub quote: String,
+    pub anchor_state: String,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PassageLanguageRecord {
@@ -2764,7 +2775,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..78).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..79).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -2849,7 +2860,7 @@ impl ProjectStore {
             .optional()?
             .unwrap_or(0);
         let migrated = version == 1;
-        if version > 78 {
+        if version > 79 {
             return Err(StorageError::UnsupportedSchema(version));
         }
         if version < 1 {
@@ -3162,6 +3173,10 @@ impl ProjectStore {
         }
         if current_version == 77 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_78}\nINSERT INTO schema_migrations(version,applied_at) VALUES(78,'{}');\nCOMMIT;", now()))?;
+            current_version = 78;
+        }
+        if current_version == 78 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_79}\nINSERT INTO schema_migrations(version,applied_at) VALUES(79,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -15499,6 +15514,132 @@ impl ProjectStore {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?)
     }
+    pub fn create_semantic_index_entry(
+        &mut self,
+        scene: SceneId,
+        start_byte: u64,
+        end_byte: u64,
+        quote: &str,
+        prefix: &str,
+        suffix: &str,
+        term: &str,
+        subentry: Option<&str>,
+        sort_as: Option<&str>,
+        see: Option<&str>,
+        see_also: Option<&str>,
+    ) -> Result<IndexEntryId> {
+        let term = term.trim();
+        if term.is_empty() {
+            return Err(StorageError::Invalid("index term cannot be empty".into()));
+        }
+        fn clean_optional(value: Option<&str>) -> Option<&str> {
+            value.map(str::trim).filter(|value| !value.is_empty())
+        }
+        let (source, hash) = self.load_text(scene)?;
+        let start = usize::try_from(start_byte)
+            .map_err(|_| StorageError::Invalid("index passage offset overflow".into()))?;
+        let end = usize::try_from(end_byte)
+            .map_err(|_| StorageError::Invalid("index passage offset overflow".into()))?;
+        if start >= end
+            || end > source.len()
+            || !source.is_char_boundary(start)
+            || !source.is_char_boundary(end)
+            || source.get(start..end) != Some(quote)
+        {
+            return Err(StorageError::Invalid(
+                "index passage must match the current saved UTF-8 manuscript range".into(),
+            ));
+        }
+        let id = IndexEntryId::new();
+        let anchor = AnchorId::new();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO passage_anchor(id,scene_id,start_byte,end_byte,quote,prefix_context,suffix_context,source_sha256,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'current',?9,?9)",
+            params![anchor.to_string(),scene.to_string(),start_byte,end_byte,quote,prefix,suffix,hash,now()],
+        )?;
+        tx.execute(
+            "INSERT INTO semantic_index_entry(id,anchor_id,term,subentry,sort_as,see,see_also,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?8)",
+            params![id.to_string(),anchor.to_string(),term,clean_optional(subentry),clean_optional(sort_as),clean_optional(see),clean_optional(see_also),now()],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+    pub fn list_semantic_index_entries(&self) -> Result<Vec<SemanticIndexEntryRecord>> {
+        let mut query = self.conn.prepare(
+            "SELECT i.id,i.anchor_id,i.term,i.subentry,i.sort_as,i.see,i.see_also,a.scene_id,a.start_byte,a.end_byte,a.quote,a.state FROM semantic_index_entry i JOIN passage_anchor a ON a.id=i.anchor_id ORDER BY i.term COLLATE NOCASE,i.subentry COLLATE NOCASE,a.scene_id,a.start_byte,i.id",
+        )?;
+        query
+            .query_map([], |row| {
+                let id: String = row.get(0)?;
+                let anchor_id: String = row.get(1)?;
+                let scene_id: String = row.get(7)?;
+                Ok((
+                    id,
+                    anchor_id,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    scene_id,
+                    row.get::<_, u64>(8)?,
+                    row.get::<_, u64>(9)?,
+                    row.get::<_, String>(10)?,
+                    row.get::<_, String>(11)?,
+                ))
+            })?
+            .map(|row| {
+                let (
+                    id,
+                    anchor_id,
+                    term,
+                    subentry,
+                    sort_as,
+                    see,
+                    see_also,
+                    scene_id,
+                    start_byte,
+                    end_byte,
+                    quote,
+                    anchor_state,
+                ) = row?;
+                let parse_id = |value: String| {
+                    Uuid::parse_str(&value)
+                        .map_err(|error| StorageError::Invalid(error.to_string()))
+                };
+                Ok(SemanticIndexEntryRecord {
+                    entry: SemanticIndexEntry {
+                        id: IndexEntryId(parse_id(id)?),
+                        anchor_id: AnchorId(parse_id(anchor_id)?),
+                        term,
+                        subentry,
+                        sort_as,
+                        see,
+                        see_also,
+                    },
+                    scene_id: SceneId(parse_id(scene_id)?),
+                    start_byte,
+                    end_byte,
+                    quote,
+                    anchor_state,
+                })
+            })
+            .collect()
+    }
+    pub fn delete_semantic_index_entry(&mut self, id: IndexEntryId) -> Result<()> {
+        let deleted = self.conn.execute(
+            "DELETE FROM semantic_index_entry WHERE id=?1",
+            [id.to_string()],
+        )?;
+        if deleted == 0 {
+            return Err(StorageError::Invalid(format!(
+                "unknown semantic index entry {id}"
+            )));
+        }
+        Ok(())
+    }
     pub fn tag_passage_language(
         &mut self,
         scene: SceneId,
@@ -22042,7 +22183,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            78
+            79
         );
     }
 
@@ -22661,7 +22802,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 78);
+        assert_eq!(version, 79);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -22720,7 +22861,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 78);
+        assert_eq!(schema_version, 79);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -24137,7 +24278,7 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
                    WHERE parent_id IS NULL AND parent_scene_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74,75,76,77,78);",
+                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74,75,76,77,78,79);",
             )
             .unwrap();
         drop(database);
@@ -24165,7 +24306,7 @@ mod tests {
                     0
                 ))
                 .unwrap(),
-            78
+            79
         );
     }
 
@@ -24179,7 +24320,7 @@ mod tests {
         remove_reorder_history_schema_for_legacy_fixture(&database);
         database
             .execute(
-                "DELETE FROM schema_migrations WHERE version IN (72,73,74,75,76,77,78)",
+                "DELETE FROM schema_migrations WHERE version IN (72,73,74,75,76,77,78,79)",
                 [],
             )
             .unwrap();
@@ -24202,7 +24343,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 78);
+        assert_eq!(upgraded_version, 79);
     }
 
     #[test]
@@ -24219,7 +24360,7 @@ mod tests {
                  DROP TABLE structural_conversion_outline_item;
                  DROP TABLE structural_conversion_preserved_scene;
                  DROP TABLE structural_conversion_operation;
-                 DELETE FROM schema_migrations WHERE version IN (73,74,75,76,77,78);",
+                 DELETE FROM schema_migrations WHERE version IN (73,74,75,76,77,78,79);",
             )
             .unwrap();
         drop(database);
@@ -24241,7 +24382,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 78);
+        assert_eq!(upgraded_version, 79);
         let table_exists: bool = upgraded
             .conn
             .query_row(
@@ -24269,7 +24410,7 @@ mod tests {
                  DROP TABLE structural_conversion_outline_item;
                  DROP TABLE structural_conversion_preserved_scene;
                  DROP TABLE structural_conversion_operation;
-                 DELETE FROM schema_migrations WHERE version IN (75,76,77,78);",
+                 DELETE FROM schema_migrations WHERE version IN (75,76,77,78,79);",
             )
             .unwrap();
         drop(database);
@@ -24291,7 +24432,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 78);
+        assert_eq!(upgraded_version, 79);
         assert!(
             upgraded
                 .conn
@@ -24382,7 +24523,7 @@ mod tests {
                  INSERT INTO custom_field_owner_value SELECT owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value_v70;
                  DROP TABLE custom_field_owner_value_v70;
                  DROP TABLE custom_field_applicability_v70;
-                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74,75,76,77,78);
+                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74,75,76,77,78,79);
                  COMMIT;
                  PRAGMA foreign_keys=ON;",
             )
@@ -25191,7 +25332,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 78);
+        assert_eq!(version, 79);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -25549,7 +25690,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 78);
+        assert_eq!(schema_version, 79);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -25617,7 +25758,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 78);
+        assert_eq!(schema_version, 79);
         let tables: i64 = store
             .conn
             .query_row(
@@ -26110,6 +26251,50 @@ mod tests {
         assert_eq!(record.source_hash, final_hash);
         assert!(store.reanchor_passage(anchor, 0, 5).is_err());
         let _ = text;
+    }
+
+    #[test]
+    fn semantic_index_entries_persist_with_stable_reanchored_passages() {
+        let d = tempdir().unwrap();
+        let mut store = ProjectStore::create(d.path().join("IndexNovel"), "Index").unwrap();
+        let chapter = store
+            .create_node(None, NodeKind::Chapter, "Chapter", 0)
+            .unwrap();
+        let scene = store.create_scene(chapter, 0, "Scene").unwrap();
+        let (_, hash) = store.load_text(scene).unwrap();
+        let hash = store
+            .save_text(scene, Some(&hash), "Before compass after")
+            .unwrap();
+        let entry = store
+            .create_semantic_index_entry(
+                scene,
+                7,
+                14,
+                "compass",
+                "Before ",
+                " after",
+                "Navigation",
+                Some("Compass"),
+                Some("compass"),
+                None,
+                Some("Maps"),
+            )
+            .unwrap();
+        let record = store.list_semantic_index_entries().unwrap().remove(0);
+        assert_eq!(record.entry.id, entry);
+        assert_eq!(record.entry.term, "Navigation");
+        assert_eq!(record.entry.subentry.as_deref(), Some("Compass"));
+        assert_eq!(record.anchor_state, "current");
+        let hash = store
+            .save_text(scene, Some(&hash), "A preface. Before compass after")
+            .unwrap();
+        let record = store.list_semantic_index_entries().unwrap().remove(0);
+        assert_eq!(record.entry.id, entry);
+        assert_eq!(record.start_byte, 18);
+        assert_eq!(record.anchor_state, "current");
+        store.delete_semantic_index_entry(entry).unwrap();
+        assert!(store.list_semantic_index_entries().unwrap().is_empty());
+        let _ = hash;
     }
 
     #[test]
@@ -27935,7 +28120,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 78))
+            .map(|version| assert_eq!(version, 79))
             .unwrap();
     }
 
@@ -28357,7 +28542,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 78);
+        assert_eq!(version, 79);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -31522,7 +31707,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 78);
+        assert_eq!(version, 79);
     }
 
     #[test]
@@ -33084,7 +33269,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 78);
+        assert_eq!(version, 79);
     }
 
     #[test]
@@ -33992,7 +34177,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 78);
+        assert_eq!(version, 79);
     }
 
     #[test]

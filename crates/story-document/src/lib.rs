@@ -1271,6 +1271,21 @@ pub struct CompileIr {
     pub presentation: CompilePresentation,
     pub groups: Vec<CompileGroup>,
     pub units: Vec<CompileUnit>,
+    /// Semantic subject-index marks, kept separate from manuscript source so
+    /// publication output can regenerate them without exposing marker syntax.
+    #[serde(default)]
+    pub index_entries: Vec<CompileIndexEntry>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CompileIndexEntry {
+    pub id: String,
+    pub scene_id: String,
+    pub term: String,
+    pub subentry: Option<String>,
+    pub sort_as: Option<String>,
+    pub see: Option<String>,
+    pub see_also: Option<String>,
 }
 
 impl CompileIr {
@@ -1283,6 +1298,7 @@ impl CompileIr {
             presentation: CompilePresentation::default(),
             groups: Vec::new(),
             units: Vec::new(),
+            index_entries: Vec::new(),
         }
     }
 
@@ -1486,8 +1502,9 @@ impl CompileIr {
             .iter()
             .map(|group| (group.id.as_str(), group))
             .collect::<std::collections::BTreeMap<_, _>>();
-        let include_stable_heading_ids =
-            include_stable_heading_ids || self.presentation.include_table_of_contents;
+        let include_stable_heading_ids = include_stable_heading_ids
+            || self.presentation.include_table_of_contents
+            || !self.index_entries.is_empty();
         if self.presentation.include_table_of_contents {
             let entries = self.contents_entries();
             if !entries.is_empty() {
@@ -1633,9 +1650,14 @@ impl CompileIr {
             let show_unit_title = self
                 .presentation
                 .heading_visible(&identity, include_unit_title);
+            let needs_index_destination = self
+                .index_entries
+                .iter()
+                .any(|entry| entry.scene_id == unit.id);
             if !show_unit_title
-                && self.presentation.include_table_of_contents
-                && self.presentation.included_in_toc(&identity)
+                && ((self.presentation.include_table_of_contents
+                    && self.presentation.included_in_toc(&identity))
+                    || needs_index_destination)
             {
                 append_compile_anchor(&mut output, &compile_heading_id("unit", &unit.id));
             }
@@ -1693,6 +1715,85 @@ impl CompileIr {
             previous_scene_parent = (unit.kind == ContentUnitKind::Scene)
                 .then_some(unit.parent_id.as_deref())
                 .flatten();
+        }
+        if !self.index_entries.is_empty() {
+            let published_units = self
+                .units
+                .iter()
+                .map(|unit| unit.id.as_str())
+                .collect::<std::collections::BTreeSet<_>>();
+            let mut grouped = std::collections::BTreeMap::<
+                (String, String, Option<String>),
+                Vec<&CompileIndexEntry>,
+            >::new();
+            for entry in self
+                .index_entries
+                .iter()
+                .filter(|entry| published_units.contains(entry.scene_id.as_str()))
+            {
+                grouped
+                    .entry((
+                        entry
+                            .sort_as
+                            .as_deref()
+                            .unwrap_or(&entry.term)
+                            .to_lowercase(),
+                        entry.term.clone(),
+                        entry.subentry.clone(),
+                    ))
+                    .or_default()
+                    .push(entry);
+            }
+            if !grouped.is_empty() {
+                output.push_str("\n# Index\n\n");
+                for ((_sort_key, term, subentry), occurrences) in grouped {
+                    output.push_str("- ");
+                    output.push_str(&escape_toc_label(&term));
+                    if let Some(subentry) = subentry.as_deref() {
+                        output.push_str(" — ");
+                        output.push_str(&escape_toc_label(subentry));
+                    }
+                    let mut destinations = occurrences
+                        .iter()
+                        .map(|entry| entry.scene_id.as_str())
+                        .collect::<Vec<_>>();
+                    destinations.sort_unstable();
+                    destinations.dedup();
+                    for (index, scene_id) in destinations.iter().enumerate() {
+                        if index == 0 {
+                            output.push_str(" — ");
+                        } else {
+                            output.push_str(", ");
+                        }
+                        output.push('[');
+                        output.push_str(&escape_toc_label(
+                            self.units
+                                .iter()
+                                .find(|unit| unit.id == **scene_id)
+                                .map(|unit| unit.title.as_str())
+                                .unwrap_or("Manuscript location"),
+                        ));
+                        output.push_str("](#");
+                        output.push_str(&compile_heading_id("unit", scene_id));
+                        output.push(')');
+                    }
+                    if let Some(see) = occurrences.iter().find_map(|entry| entry.see.as_deref()) {
+                        output.push_str(" (see ");
+                        output.push_str(&escape_toc_label(see));
+                        output.push(')');
+                    }
+                    if let Some(see_also) = occurrences
+                        .iter()
+                        .find_map(|entry| entry.see_also.as_deref())
+                    {
+                        output.push_str(" (see also ");
+                        output.push_str(&escape_toc_label(see_also));
+                        output.push(')');
+                    }
+                    output.push('\n');
+                }
+                output.push('\n');
+            }
         }
         (output, source_map)
     }
@@ -4916,6 +5017,75 @@ output = "exports/old.md"
         assert!(contents.contains("  - [Parent Scene]"), "{contents}");
         assert!(contents.contains("    - [Nested Section]"), "{contents}");
         assert!(contents.contains("      - [Child Scene]"), "{contents}");
+    }
+
+    #[test]
+    fn semantic_index_is_generated_alphabetically_with_stable_scene_links() {
+        let mut ir = CompileIr::new("Novel");
+        ir.push(CompileUnit {
+            id: "scene-z".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "The Harbour".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("scene-z", "A compass turned.")],
+        });
+        ir.push(CompileUnit {
+            id: "scene-a".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "The Map Room".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("scene-a", "She unfolded a map.")],
+        });
+        ir.index_entries = vec![
+            CompileIndexEntry {
+                id: "two".into(),
+                scene_id: "scene-a".into(),
+                term: "Maps".into(),
+                subentry: None,
+                sort_as: None,
+                see: None,
+                see_also: None,
+            },
+            CompileIndexEntry {
+                id: "three".into(),
+                scene_id: "scene-z".into(),
+                term: "Maps".into(),
+                subentry: None,
+                sort_as: None,
+                see: None,
+                see_also: None,
+            },
+            CompileIndexEntry {
+                id: "one".into(),
+                scene_id: "scene-z".into(),
+                term: "Navigation".into(),
+                subentry: Some("Compass".into()),
+                sort_as: None,
+                see: None,
+                see_also: Some("Maps".into()),
+            },
+        ];
+        let (output, _) = ir.render_markdown();
+        let maps = output.find("- Maps —").unwrap();
+        let navigation = output.find("- Navigation — Compass").unwrap();
+        assert!(maps < navigation, "{output}");
+        assert_eq!(
+            output
+                .lines()
+                .filter(|line| line.starts_with("- Maps —"))
+                .count(),
+            1,
+            "repeated subject marks should group into one generated row: {output}"
+        );
+        assert!(output.contains(&format!(
+            "[The Map Room](#{})",
+            compile_heading_id("unit", "scene-a")
+        )));
+        assert!(output.contains(&format!("[]{{#{}}}", compile_heading_id("unit", "scene-a"))));
+        assert!(output.contains("(see also Maps)"));
+        assert!(!output.contains("index-entry"));
     }
 
     #[test]

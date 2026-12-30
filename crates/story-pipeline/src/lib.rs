@@ -119,6 +119,7 @@ pub struct PipelineInput {
     pub scenes: Vec<PipelineScene>,
     pub events: Vec<PipelineEvent>,
     pub event_dependencies: Vec<PipelineEventDependency>,
+    pub index_entries: Vec<story_document::CompileIndexEntry>,
     pub revision_summary: String,
 }
 
@@ -987,6 +988,7 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
     let mut ir = story_document::CompileIr::new(input.title.clone());
     ir.author = input.author.clone();
     ir.language_code = input.language_code.clone();
+    ir.index_entries = input.index_entries.clone();
     for group in &input.groups {
         ir.push_group(story_document::CompileGroup {
             id: group.id.clone(),
@@ -1319,6 +1321,7 @@ mod tests {
             }],
             events: vec![],
             event_dependencies: vec![],
+            index_entries: vec![],
             revision_summary: "one snapshot".into(),
         }
     }

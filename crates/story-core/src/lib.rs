@@ -1135,6 +1135,7 @@ id_type!(ProvenanceId);
 id_type!(ResearchId);
 id_type!(LinkId);
 id_type!(AnchorId);
+id_type!(IndexEntryId);
 id_type!(QueryId);
 id_type!(IssueId);
 id_type!(ReadingId);
@@ -1357,6 +1358,20 @@ pub struct PassageAnchor {
     pub prefix_context: String,
     pub suffix_context: String,
     pub source_hash: String,
+}
+
+/// A semantic subject index mark attached to a revision-aware manuscript
+/// passage. The stored anchor, rather than the term text or byte offset, is
+/// the stable identity of the occurrence.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SemanticIndexEntry {
+    pub id: IndexEntryId,
+    pub anchor_id: AnchorId,
+    pub term: String,
+    pub subentry: Option<String>,
+    pub sort_as: Option<String>,
+    pub see: Option<String>,
+    pub see_also: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

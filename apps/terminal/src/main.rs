@@ -740,6 +740,24 @@ struct PendingSceneSplit {
     suffix: String,
 }
 
+#[derive(Clone, Debug)]
+struct PendingSemanticIndexEntry {
+    scene_id: SceneId,
+    buffer_id: String,
+    buffer_revision: u64,
+    start_byte: u64,
+    end_byte: u64,
+    quote: String,
+    prefix: String,
+    suffix: String,
+    stage: u8,
+    term: String,
+    subentry: Option<String>,
+    sort_as: Option<String>,
+    see: Option<String>,
+    see_also: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BulkSceneAssociationField {
     PovCharacter,
@@ -811,6 +829,7 @@ struct AppState {
     help_panel: Option<HelpPanel>,
     pending_scene_custom_field: Option<(SceneId, story_core::FieldId)>,
     pending_scene_split: Option<PendingSceneSplit>,
+    pending_semantic_index_entry: Option<PendingSemanticIndexEntry>,
     pending_scene_custom_field_targets: Vec<SceneId>,
     pending_owner_custom_field: Option<(story_core::CustomFieldOwner, story_core::FieldId)>,
     pending_owner_custom_field_management:
@@ -3901,6 +3920,7 @@ enum CommandAction {
     InsertTime,
     InsertDateTime,
     InsertFootnote,
+    MarkIndexEntry,
     InsertTable,
     InsertFile,
     InsertPicture,
@@ -5714,6 +5734,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 13,
             advanced: false,
             action: CommandAction::InsertFootnote,
+        },
+        CommandSpec {
+            id: "edit.mark-index-entry",
+            label: "Mark Index Entry…",
+            description: "Mark the selected manuscript passage for the generated alphabetical subject index",
+            category: "Insert",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["index entry", "mark index", "subject index"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Editor Insertion",
+            menu_priority: 16,
+            advanced: false,
+            action: CommandAction::MarkIndexEntry,
         },
         CommandSpec {
             id: "edit.insert-table",
@@ -12801,6 +12836,7 @@ impl AppState {
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -39722,6 +39758,7 @@ impl AppState {
             CommandAction::InsertTime => self.insert_current_time(),
             CommandAction::InsertDateTime => self.insert_current_datetime(),
             CommandAction::InsertFootnote => self.insert_footnote_at_cursor()?,
+            CommandAction::MarkIndexEntry => self.begin_semantic_index_entry(),
             CommandAction::InsertTable => self.start_table_insertion()?,
             CommandAction::InsertFile => self.start_file_browser(FileBrowserPurpose::InsertFile)?,
             CommandAction::InsertPicture => {
@@ -41452,6 +41489,9 @@ impl AppState {
             return self.handle_scene_custom_field_definition_input(&cmd);
         }
         if mode == Some('E') {
+            if self.pending_semantic_index_entry.is_some() {
+                return self.save_semantic_index_entry(&cmd);
+            }
             if self.pending_scene_association_creation.is_some() {
                 return self.finish_scene_association_creation(&cmd);
             }
@@ -49607,6 +49647,141 @@ impl AppState {
             pane.editor_selection = None;
         }
         self.message = "Footnote inserted · type note text here · Undo available".into();
+        Ok(())
+    }
+
+    fn begin_semantic_index_entry(&mut self) {
+        if self.workspace != Workspace::Editor
+            || !self
+                .focused_registered_pane()
+                .is_some_and(|pane| pane.workspace == Workspace::Editor)
+        {
+            self.message = "Mark Index Entry is available from a focused manuscript editor".into();
+            return;
+        }
+        let Some(scene_id) = self.focused_scene_id() else {
+            self.message = "Select manuscript text in a Scene before marking an index entry".into();
+            return;
+        };
+        let Some(((start_row, start_col), (end_row, end_col))) = self.selection_bounds() else {
+            self.message =
+                "Select the passage to index, then choose Insert → Mark Index Entry".into();
+            return;
+        };
+        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
+            self.message = "The focused manuscript buffer is unavailable".into();
+            return;
+        };
+        let Some(buffer) = self.editor.get_buffer(&buffer_id) else {
+            self.message = "The focused manuscript buffer is unavailable".into();
+            return;
+        };
+        let source = buffer.lines().join("\n");
+        let start = editor_position_byte(buffer.lines(), start_row, start_col);
+        let end = editor_position_byte(buffer.lines(), end_row, end_col);
+        let Some(quote) = source
+            .get(start..end)
+            .filter(|quote| !quote.trim().is_empty())
+        else {
+            self.message = "Select non-empty manuscript text to mark for the index".into();
+            return;
+        };
+        let prefix = source[..start]
+            .graphemes(true)
+            .rev()
+            .take(3)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<String>();
+        let suffix = source[end..].graphemes(true).take(3).collect::<String>();
+        self.pending_semantic_index_entry = Some(PendingSemanticIndexEntry {
+            scene_id,
+            buffer_id,
+            buffer_revision: buffer.revision,
+            start_byte: start as u64,
+            end_byte: end as u64,
+            quote: quote.to_owned(),
+            prefix,
+            suffix,
+            stage: 0,
+            term: String::new(),
+            subentry: None,
+            sort_as: None,
+            see: None,
+            see_also: None,
+        });
+        self.mode = Some('E');
+        self.prompt = quote.split_whitespace().collect::<Vec<_>>().join(" ");
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
+        self.message = "Index term · selected text is prefilled · edit the subject label and press Enter · Esc cancels".into();
+    }
+
+    fn save_semantic_index_entry(&mut self, term: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(mut pending) = self.pending_semantic_index_entry.take() else {
+            self.message = "Index entry form expired · no index mark was created".into();
+            return Ok(());
+        };
+        if pending.stage == 0 && term.trim().is_empty() {
+            self.pending_semantic_index_entry = Some(pending);
+            self.mode = Some('E');
+            self.message = "Index term cannot be empty · enter a subject or press Esc".into();
+            return Ok(());
+        }
+        if pending.stage == 0 {
+            pending.term = term.trim().to_owned();
+            pending.stage = 1;
+        } else {
+            let value = (!term.trim().is_empty()).then(|| term.trim().to_owned());
+            match pending.stage {
+                1 => pending.subentry = value,
+                2 => pending.sort_as = value,
+                3 => pending.see = value,
+                4 => pending.see_also = value,
+                _ => unreachable!("index form stage is bounded"),
+            }
+            pending.stage += 1;
+        }
+        if pending.stage <= 4 {
+            let (label, hint) = match pending.stage {
+                1 => ("Subentry", "optional; use this for a nested subject"),
+                2 => ("Sort as", "optional; leave blank for the visible term"),
+                3 => ("See", "optional; enter a replacement term"),
+                4 => ("See also", "optional; enter a related term"),
+                _ => unreachable!("index form stage is bounded"),
+            };
+            self.pending_semantic_index_entry = Some(pending);
+            self.mode = Some('E');
+            self.prompt.clear();
+            self.prompt_cursor = 0;
+            self.prompt_selection_anchor = None;
+            self.message = format!("{label} · {hint} · Enter continues · Esc cancels");
+            return Ok(());
+        }
+        let Some(buffer) = self.editor.get_buffer(&pending.buffer_id) else {
+            self.message = "The source manuscript buffer closed · no index mark was created".into();
+            return Ok(());
+        };
+        if buffer.revision != pending.buffer_revision {
+            self.message = "The selected manuscript changed while the index form was open · select the passage again".into();
+            return Ok(());
+        }
+        self.persist_manuscript_buffer(&pending.buffer_id)?;
+        let id = self.app.create_semantic_index_entry(
+            pending.scene_id,
+            pending.start_byte,
+            pending.end_byte,
+            &pending.quote,
+            &pending.prefix,
+            &pending.suffix,
+            &pending.term,
+            pending.subentry.as_deref(),
+            pending.sort_as.as_deref(),
+            pending.see.as_deref(),
+            pending.see_also.as_deref(),
+        )?;
+        self.message = format!("Index entry “{}” saved · {}", pending.term, id);
         Ok(())
     }
 
@@ -83615,6 +83790,30 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         handle_find_panel_key(s, k)?;
         return Ok(false);
     }
+    if s.pending_semantic_index_entry.is_some() && s.mode == Some('E') {
+        match k.code {
+            KeyCode::Esc => {
+                s.pending_semantic_index_entry = None;
+                s.mode = None;
+                s.prompt.clear();
+                s.prompt_selection_anchor = None;
+                s.message = "Index entry cancelled · manuscript unchanged".into();
+            }
+            KeyCode::Enter => s.command()?,
+            _ => match edit_single_line(
+                &mut s.prompt,
+                &mut s.prompt_cursor,
+                &mut s.prompt_selection_anchor,
+                k,
+                &mut s.clipboard,
+            ) {
+                SingleLineEditResult::Copied => s.message = "Index term copied".into(),
+                SingleLineEditResult::Cut => s.message = "Index term cut".into(),
+                SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
+            },
+        }
+        return Ok(false);
+    }
     if s.pending_book_publication_field.is_some() && s.mode == Some('E') {
         match k.code {
             KeyCode::Esc => {
@@ -103664,6 +103863,7 @@ reason = "Read the selected passage to count its words"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -118436,6 +118636,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -118618,6 +118819,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -118920,6 +119122,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -119106,6 +119309,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -119447,6 +119651,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -119633,6 +119838,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -121995,6 +122201,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -122398,6 +122605,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -127973,6 +128181,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -128169,6 +128378,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,
@@ -128417,6 +128627,7 @@ reason = "Resolve the selected Character's primary plotline"
             help_panel: None,
             pending_scene_custom_field: None,
             pending_scene_split: None,
+            pending_semantic_index_entry: None,
             pending_scene_custom_field_targets: Vec::new(),
             pending_owner_custom_field: None,
             pending_owner_custom_field_management: None,

@@ -6915,6 +6915,21 @@ impl WriterApp {
                 kind: dependency.kind,
             })
             .collect();
+        let index_entries = self
+            .store
+            .list_semantic_index_entries()?
+            .into_iter()
+            .filter(|record| record.anchor_state == "current")
+            .map(|record| story_document::CompileIndexEntry {
+                id: record.entry.id.to_string(),
+                scene_id: record.scene_id.to_string(),
+                term: record.entry.term,
+                subentry: record.entry.subentry,
+                sort_as: record.entry.sort_as,
+                see: record.entry.see,
+                see_also: record.entry.see_also,
+            })
+            .collect();
         Ok(story_pipeline::PipelineInput {
             title: project.title,
             author: (!project.author.trim().is_empty()).then_some(project.author),
@@ -6928,6 +6943,7 @@ impl WriterApp {
             scenes,
             events,
             event_dependencies,
+            index_entries,
             revision_summary: format!(
                 "{} scenes; {snapshots} stored snapshots",
                 self.store.list_scenes(false)?.len()
@@ -8244,6 +8260,32 @@ impl WriterApp {
         scene: SceneId,
     ) -> Result<Vec<story_storage::PassageAnchorRecord>> {
         Ok(self.store.list_scene_anchors(scene)?)
+    }
+    pub fn create_semantic_index_entry(
+        &mut self,
+        scene: SceneId,
+        start: u64,
+        end: u64,
+        quote: &str,
+        prefix: &str,
+        suffix: &str,
+        term: &str,
+        subentry: Option<&str>,
+        sort_as: Option<&str>,
+        see: Option<&str>,
+        see_also: Option<&str>,
+    ) -> Result<IndexEntryId> {
+        Ok(self.store.create_semantic_index_entry(
+            scene, start, end, quote, prefix, suffix, term, subentry, sort_as, see, see_also,
+        )?)
+    }
+    pub fn list_semantic_index_entries(
+        &self,
+    ) -> Result<Vec<story_storage::SemanticIndexEntryRecord>> {
+        Ok(self.store.list_semantic_index_entries()?)
+    }
+    pub fn delete_semantic_index_entry(&mut self, id: IndexEntryId) -> Result<()> {
+        Ok(self.store.delete_semantic_index_entry(id)?)
     }
     pub fn reanchor_passage(
         &mut self,

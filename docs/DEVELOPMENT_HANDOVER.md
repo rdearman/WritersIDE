@@ -1,5 +1,33 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B50 semantic index increment — 30 December 2026
+
+The Insert menu and command palette now expose **Mark Index Entry…**. From a
+selected Scene passage, the author enters a subject plus optional subentry,
+sort-as key, See and See also values. The mark uses the existing revision-aware
+passage anchor, survives unique-context edits, and is generated into an
+alphabetically ordered Index at compile time. Repeated terms/subentries group
+their included Scene destinations into one row; hidden Scene titles receive a
+stable invisible destination so links remain valid. Manuscript source remains
+free of index marker syntax. New projects and existing projects migrate to
+schema 79.
+
+Verification: storage index persistence/reanchoring, renderer sorting/link
+generation and production PTY mark/save/reopen/compile tests pass. The first
+complete `cargo test --locked -p story-storage` run reported 211 passed and 15
+failed migration-fixture tests because those fixtures still retained the new
+schema-79 marker; after updating fixture rollback markers and making the
+additive migration idempotent, all 15 previously failing migration cases pass
+individually. The complete storage crate was not rerun after that correction.
+`cargo fmt --all -- --check` passed before the final grouped-index adjustment;
+focused tests were rerun after it. No T4 or human acceptance is claimed.
+
+B50 remains partial: there is not yet an author-facing entry manager for
+editing/removing marks, exact passage-level references/page ranges, locale
+aware collation, or explicit diagnostics for broken and excluded marks.
+DOCX/EPUB output conversion of the generated section has not received a
+dedicated output inspection in this increment.
+
 ## Current increment — B54 optional Typst print PDF
 
 The shared Compile IR can now target `typst`, which converts through Pandoc's

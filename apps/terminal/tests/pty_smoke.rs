@@ -18831,6 +18831,66 @@ fn production_pty_story_clock_edits_calendar_chronology_and_reopens() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_marks_semantic_index_entry_and_compiles_generated_index() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Semantic Index Novel");
+    let mut app = WriterApp::create_project(&project, "Semantic Index Novel").unwrap();
+    let chapter = app.create_chapter(None, "Maps and Bearings", 0).unwrap();
+    let scene = app.create_scene(chapter, "The Harbour", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "Mara studied the compass before dawn.")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("semantic-index-entry")
+        .output()
+        .expect("run the semantic index workflow in the production terminal");
+    assert!(
+        result.status.success(),
+        "semantic index PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let entries = reopened.list_semantic_index_entries().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].entry.term, "Compass");
+    assert_eq!(entries[0].scene_id, scene);
+    let artifact = reopened
+        .compile_artifact_with_profile(
+            story_document::CompileFormat::Markdown,
+            false,
+            story_document::BookDesign::TradePaperback.profile(),
+        )
+        .unwrap();
+    let output = String::from_utf8(artifact.bytes).unwrap();
+    assert!(
+        output.contains("# Index"),
+        "compiled manuscript omitted generated index: {output}"
+    );
+    assert!(
+        output.contains("Compass"),
+        "compiled manuscript omitted semantic subject: {output}"
+    );
+    assert!(
+        output.contains("The Harbour"),
+        "generated index omitted its manuscript destination: {output}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn structural_synopsis_paragraphs_remain_visible_in_the_outline_inspector() {
     let _guard = lock_pty_test();
     use std::process::Command;
