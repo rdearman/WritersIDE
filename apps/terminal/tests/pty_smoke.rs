@@ -7035,6 +7035,43 @@ fn table_is_inserted_and_edited_through_the_real_insert_menu() {
             .iter()
             .any(|node| matches!(node.kind, story_document::SemanticKind::Table))
     );
+    for format in [
+        story_document::CompileFormat::Epub,
+        story_document::CompileFormat::Docx,
+    ] {
+        let artifact = reopened
+            .compile_artifact(format, false)
+            .unwrap_or_else(|error| panic!("compile table to {}: {error}", format.extension()));
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(artifact.bytes))
+            .unwrap_or_else(|error| {
+                panic!("{} output is not a package: {error}", format.extension())
+            });
+        let table_content_found = (0..archive.len()).any(|index| {
+            let Ok(mut entry) = archive.by_index(index) else {
+                return false;
+            };
+            let name = entry.name().to_owned();
+            let is_document = match format {
+                story_document::CompileFormat::Epub => {
+                    (name.ends_with(".xhtml") || name.ends_with(".html"))
+                        && !name.to_ascii_lowercase().contains("nav")
+                }
+                story_document::CompileFormat::Docx => name == "word/document.xml",
+                _ => false,
+            };
+            if !is_document {
+                return false;
+            }
+            let mut contents = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut contents).is_ok()
+                && contents.contains("Cell 2.3")
+        });
+        assert!(
+            table_content_found,
+            "{} output did not preserve the final table cell",
+            format.extension()
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]
