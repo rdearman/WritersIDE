@@ -18195,6 +18195,16 @@ def main():
             os.write(master, b"\r")
             if not wait_for_screen_fragments((b"Deleted table column",), table_menu_start, timeout=3.0):
                 raise AssertionError("the column inserted to the left could not be removed")
+            for label, message in (
+                ("Align Current Column Left", b"Aligned current table column left"),
+                ("Align Current Column Centre", b"Aligned current table column centre"),
+                ("Align Current Column Right", b"Aligned current table column right"),
+            ):
+                table_menu_start = open_global_menu_category("Table")
+                select_visible_menu_item(label)
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments((message,), table_menu_start, timeout=3.0):
+                    raise AssertionError(f"Table menu did not apply {label.lower()}")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=3.0):
                 raise AssertionError("the table and manuscript were not saved")
@@ -18207,7 +18217,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after table insertion")
-            print("PTY table workflow passed: Insert creates a table; Table menu inserts and deletes rows/columns; cell navigation and persistence work.")
+            print("PTY table workflow passed: Insert creates a table; Table menu inserts/deletes rows and columns and changes column alignment; cell navigation and persistence work.")
             return
 
         if outline_grouping:

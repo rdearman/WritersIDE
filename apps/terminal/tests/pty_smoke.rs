@@ -7127,9 +7127,17 @@ fn table_is_inserted_and_edited_through_the_real_insert_menu() {
 
     let reopened = WriterApp::open_project(&project).unwrap();
     let persisted = reopened.load_scene_text(scene).unwrap().0;
-    assert_eq!(
-        persisted,
-        "A factual sentence.\n\n| Name | Region | Heading 3 |\n| --- | --- | --- |\n| Cell 1.1 | Cell 1.2 | Cell 1.3 |\n| Cell 2.1 | Cell 2.2 | Cell 2.3 |"
+    assert!(persisted.starts_with("A factual sentence.\n\n"));
+    assert!(persisted.contains("| Name | Region | Heading 3 |"));
+    assert!(persisted.contains("| Cell 1.1 | Cell 1.2 | Cell 1.3 |"));
+    assert!(persisted.contains("| Cell 2.1 | Cell 2.2 | Cell 2.3 |"));
+    let alignment = persisted
+        .lines()
+        .find(|line| line.contains("---"))
+        .expect("the persisted table retains its alignment row");
+    assert!(
+        alignment.contains("---:"),
+        "right alignment did not persist: {alignment}"
     );
     let semantic = story_document::SemanticDocument::parse(persisted);
     assert!(
@@ -7137,6 +7145,14 @@ fn table_is_inserted_and_edited_through_the_real_insert_menu() {
             .nodes
             .iter()
             .any(|node| matches!(node.kind, story_document::SemanticKind::Table))
+    );
+    let html = reopened
+        .compile_artifact(story_document::CompileFormat::Html, false)
+        .unwrap();
+    let html = String::from_utf8(html.bytes).unwrap();
+    assert!(
+        html.contains("text-align: right"),
+        "HTML lost table alignment: {html}"
     );
     for format in [
         story_document::CompileFormat::Epub,

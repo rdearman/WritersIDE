@@ -248,10 +248,10 @@ To add a table, use **Insert → Insert Table**, enter `rows x columns`, and
 edit its cells with Tab and Shift+Tab. While the cursor is in a table row,
 **Table** appears as a contextual flat menu (Alt+A). It can add a row above or
 below, add a column to the left or right, delete the current body row or
-column, or delete the whole table. Each structural table edit supports Undo.
-The current table model
-uses the manuscript's semantic Markdown source; the full grid editor and
-properties, alignment, merge and split controls are still outstanding.
+column, align the current column left/centre/right, or delete the whole table.
+Each table operation supports Undo and stores column alignment in the
+manuscript's semantic Markdown source. The full grid editor, table properties,
+cell merge and split controls are still outstanding.
 
 ## Learn commands and report problems
 

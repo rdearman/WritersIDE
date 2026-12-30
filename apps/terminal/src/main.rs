@@ -2573,6 +2573,9 @@ const MENU_COMMON_COMMANDS: [&[&str]; 16] = [
         "table.delete-row",
         "table.delete-column",
         "table.delete",
+        "table.align-column-left",
+        "table.align-column-center",
+        "table.align-column-right",
     ],
 ];
 
@@ -2611,6 +2614,9 @@ enum TableEdit {
     DeleteRow,
     DeleteColumn,
     DeleteTable,
+    AlignColumnLeft,
+    AlignColumnCenter,
+    AlignColumnRight,
 }
 
 #[derive(Clone, Debug)]
@@ -4037,6 +4043,9 @@ enum CommandAction {
     TableDeleteRow,
     TableDeleteColumn,
     TableDelete,
+    TableAlignColumnLeft,
+    TableAlignColumnCenter,
+    TableAlignColumnRight,
     InsertFile,
     InsertPicture,
     ReplacePicture,
@@ -6033,6 +6042,51 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 7,
             advanced: false,
             action: CommandAction::TableDelete,
+        },
+        CommandSpec {
+            id: "table.align-column-left",
+            label: "Align Current Column Left",
+            description: "Set the Markdown table alignment for the active column to left",
+            category: "Table",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["left align table column", "align column left"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Table Editing",
+            menu_priority: 8,
+            advanced: false,
+            action: CommandAction::TableAlignColumnLeft,
+        },
+        CommandSpec {
+            id: "table.align-column-center",
+            label: "Align Current Column Centre",
+            description: "Set the Markdown table alignment for the active column to centre",
+            category: "Table",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["center align table column", "centre align table column", "align column center"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Table Editing",
+            menu_priority: 9,
+            advanced: false,
+            action: CommandAction::TableAlignColumnCenter,
+        },
+        CommandSpec {
+            id: "table.align-column-right",
+            label: "Align Current Column Right",
+            description: "Set the Markdown table alignment for the active column to right",
+            category: "Table",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["right align table column", "align column right"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Table Editing",
+            menu_priority: 10,
+            advanced: false,
+            action: CommandAction::TableAlignColumnRight,
         },
         CommandSpec {
             id: "edit.insert-special-character",
@@ -34372,6 +34426,9 @@ impl AppState {
         self.menu_commands()
     }
     fn command_disabled_reason(&self, spec: CommandSpec) -> Option<&'static str> {
+        if spec.category == "Table" && !self.cursor_is_table_row() {
+            return Some("Place the manuscript cursor inside a table row first");
+        }
         if spec.id == "xref.create"
             && self
                 .focused_scene_id()
@@ -40723,6 +40780,9 @@ impl AppState {
             CommandAction::TableDeleteRow => self.edit_table(TableEdit::DeleteRow),
             CommandAction::TableDeleteColumn => self.edit_table(TableEdit::DeleteColumn),
             CommandAction::TableDelete => self.edit_table(TableEdit::DeleteTable),
+            CommandAction::TableAlignColumnLeft => self.edit_table(TableEdit::AlignColumnLeft),
+            CommandAction::TableAlignColumnCenter => self.edit_table(TableEdit::AlignColumnCenter),
+            CommandAction::TableAlignColumnRight => self.edit_table(TableEdit::AlignColumnRight),
             CommandAction::InsertFile => self.start_file_browser(FileBrowserPurpose::InsertFile)?,
             CommandAction::InsertPicture => {
                 self.start_file_browser(FileBrowserPurpose::InsertPicture)?
@@ -51480,6 +51540,30 @@ impl AppState {
                 self.message = "Deleted table · Undo restores it".into();
                 return;
             }
+            TableEdit::AlignColumnLeft
+            | TableEdit::AlignColumnCenter
+            | TableEdit::AlignColumnRight => {
+                let Some(separator) = rows.get_mut(1) else {
+                    self.message = "This table has no alignment row to update".into();
+                    return;
+                };
+                let Some(mut cells) = split_markdown_table_row(separator) else {
+                    self.message = "This table's alignment row cannot be safely edited".into();
+                    return;
+                };
+                if cells.len() != context.columns || context.column >= cells.len() {
+                    self.message =
+                        "This table changed before its alignment could be applied".into();
+                    return;
+                }
+                cells[context.column] = match edit {
+                    TableEdit::AlignColumnLeft => ":---".into(),
+                    TableEdit::AlignColumnCenter => ":---:".into(),
+                    TableEdit::AlignColumnRight => "---:".into(),
+                    _ => unreachable!(),
+                };
+                *separator = format!("| {} |", cells.join(" | "));
+            }
         }
         let replacement = rows.join("\n");
         let cursor = context.range.start
@@ -51497,6 +51581,15 @@ impl AppState {
             TableEdit::InsertColumnRight => "Inserted table column · Undo available".into(),
             TableEdit::DeleteRow => "Deleted table row · Undo available".into(),
             TableEdit::DeleteColumn => "Deleted table column · Undo available".into(),
+            TableEdit::AlignColumnLeft => {
+                "Aligned current table column left · Undo available".into()
+            }
+            TableEdit::AlignColumnCenter => {
+                "Aligned current table column centre · Undo available".into()
+            }
+            TableEdit::AlignColumnRight => {
+                "Aligned current table column right · Undo available".into()
+            }
             TableEdit::DeleteTable => unreachable!(),
         };
     }
@@ -118438,6 +118531,9 @@ reason = "Resolve the selected Character's primary plotline"
                 "table.delete-row",
                 "table.delete-column",
                 "table.delete",
+                "table.align-column-left",
+                "table.align-column-center",
+                "table.align-column-right",
             ]
         );
         assert_eq!(
@@ -118446,6 +118542,58 @@ reason = "Resolve the selected Character's primary plotline"
             "the contextual Table menu has a direct keyboard entry point"
         );
         state.menu = None;
+
+        state.cursor = editor_position_from_byte(original, original.find("42").unwrap()).unwrap();
+        state
+            .dispatch_registered_command_id("table.align-column-center")
+            .unwrap();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            "| Name | Value |\n| --- | :---: |\n| Ada | 42 |\n| Bob | 51 |"
+        );
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
+        state
+            .dispatch_registered_command_id("table.align-column-right")
+            .unwrap();
+        let right_aligned = state
+            .editor
+            .get_buffer(&buffer_id)
+            .unwrap()
+            .lines()
+            .join("\n");
+        assert!(
+            right_aligned.contains("---:"),
+            "right alignment marker was not stored: {right_aligned}"
+        );
+        state.undo_edit();
+        state
+            .dispatch_registered_command_id("table.align-column-left")
+            .unwrap();
+        let left_aligned = state
+            .editor
+            .get_buffer(&buffer_id)
+            .unwrap()
+            .lines()
+            .join("\n");
+        assert!(
+            left_aligned.contains(":---"),
+            "left alignment marker was not stored: {left_aligned}"
+        );
+        state.undo_edit();
 
         state
             .dispatch_registered_command_id("table.insert-row-below")
