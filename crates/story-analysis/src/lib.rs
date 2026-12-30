@@ -627,10 +627,27 @@ impl GrammarProvider for LanguageToolGrammarProvider {
         language: &str,
         config: &GrammarProofreadingConfig,
     ) -> Result<Vec<ProofreadingFinding>, String> {
+        let mut parameters = vec![("text", text.to_owned()), ("language", language.to_owned())];
+        let enabled_rules = config
+            .rule_overrides
+            .iter()
+            .filter_map(|(rule, enabled)| enabled.then_some(rule.as_str()))
+            .collect::<Vec<_>>();
+        let disabled_rules = config
+            .rule_overrides
+            .iter()
+            .filter_map(|(rule, enabled)| (!enabled).then_some(rule.as_str()))
+            .collect::<Vec<_>>();
+        if !enabled_rules.is_empty() {
+            parameters.push(("enabledRules", enabled_rules.join(",")));
+        }
+        if !disabled_rules.is_empty() {
+            parameters.push(("disabledRules", disabled_rules.join(",")));
+        }
         let response = self
             .client
             .post(self.check_url.clone())
-            .form(&[("text", text), ("language", language)])
+            .form(&parameters)
             .send()
             .map_err(|error| format!("local LanguageTool request failed: {error}"))?
             .error_for_status()
@@ -1321,6 +1338,77 @@ mod proofread_tests {
         assert!(LanguageToolGrammarProvider::new("https://api.languagetool.org").is_err());
         assert!(LanguageToolGrammarProvider::new("http://example.com:8081").is_err());
         assert!(LanguageToolGrammarProvider::new("http://127.0.0.1:8081").is_ok());
+    }
+
+    #[test]
+    fn local_languagetool_provider_sends_enabled_and_disabled_rule_overrides() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            let header_end = loop {
+                let count = stream.read(&mut chunk).unwrap();
+                assert!(count > 0, "client closed before sending the request");
+                request.extend_from_slice(&chunk[..count]);
+                if let Some(index) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                    break index + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&request[..header_end]);
+            let content_length = headers
+                .lines()
+                .find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .and_then(|value| value.trim().parse::<usize>().ok())
+                })
+                .unwrap();
+            while request.len() < header_end + content_length {
+                let count = stream.read(&mut chunk).unwrap();
+                assert!(
+                    count > 0,
+                    "client closed before sending the full request body"
+                );
+                request.extend_from_slice(&chunk[..count]);
+            }
+            let body = String::from_utf8_lossy(&request[header_end..header_end + content_length]);
+            let response = r#"{"matches":[]}"#;
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                response.len(),
+                response
+            )
+            .unwrap();
+            body.into_owned()
+        });
+
+        let provider = LanguageToolGrammarProvider::new(&format!("http://{address}")).unwrap();
+        let mut config = GrammarProofreadingConfig::default();
+        config
+            .rule_overrides
+            .insert("ALWAYS_ENABLE_TEST_RULE".into(), true);
+        config
+            .rule_overrides
+            .insert("ALWAYS_DISABLE_TEST_RULE".into(), false);
+        provider
+            .check("A synthetic sentence.", "en-GB", &config)
+            .unwrap();
+        let body = server.join().unwrap();
+        assert!(
+            body.contains("enabledRules=ALWAYS_ENABLE_TEST_RULE"),
+            "{body}"
+        );
+        assert!(
+            body.contains("disabledRules=ALWAYS_DISABLE_TEST_RULE"),
+            "{body}"
+        );
+        assert!(body.contains("language=en-GB"), "{body}");
     }
 
     #[test]

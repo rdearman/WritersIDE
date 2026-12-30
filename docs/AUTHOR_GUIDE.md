@@ -224,7 +224,9 @@ dialogue lists available Harper rules or rule IDs already configured for the
 selected provider. Use the arrow keys to move, Space or Enter to enable or
 disable a rule, and Ctrl+S to save. With LanguageTool selected, Ctrl+N lets you
 add a rule ID supported by your local LanguageTool installation; the ID is
-stored as enabled. Press Esc to leave without saving. Search the command
+sent as an enabled rule to that local server. Disabled and enabled rule IDs
+are passed through LanguageTool's local check request. Press Esc to leave
+without saving. Search the command
 palette for “grammar rules” or “proofreading rules” to find this dialogue.
 
 Use the **Publish** menu to configure or run a supported compile. Select an

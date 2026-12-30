@@ -48,6 +48,19 @@ aware collation, or explicit diagnostics for broken and excluded marks.
 DOCX/EPUB output conversion of the generated section has not received a
 dedicated output inspection in this increment.
 
+## Grammar rule provider parity — 30 December 2026
+
+The Review → Grammar Rule Settings dialogue now applies individual rule
+overrides to the provider itself. Harper receives the existing rule map in its
+native configuration; the local LanguageTool adapter sends true/false IDs as
+`enabledRules` and `disabledRules` in its `/v2/check` request. A loopback fake
+server test verifies both request fields. A non-sandboxed focused run passed;
+the default sandbox denied the test's temporary listener creation. This does
+not validate a live LanguageTool installation. Human acceptance remains open.
+
+The provider parameter names follow LanguageTool's documented HTTP API:
+https://languagetool.org/http-api/swagger-ui/
+
 ## B51 generated cross-reference increment — 30 December 2026
 
 The existing typed `Navigates` Scene-to-Scene relationships now flow through
