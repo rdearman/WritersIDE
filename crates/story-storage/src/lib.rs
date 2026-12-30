@@ -15640,6 +15640,33 @@ impl ProjectStore {
         }
         Ok(())
     }
+    pub fn update_semantic_index_entry(
+        &mut self,
+        id: IndexEntryId,
+        term: &str,
+        subentry: Option<&str>,
+        sort_as: Option<&str>,
+        see: Option<&str>,
+        see_also: Option<&str>,
+    ) -> Result<()> {
+        let term = term.trim();
+        if term.is_empty() {
+            return Err(StorageError::Invalid("index term cannot be empty".into()));
+        }
+        fn clean_optional(value: Option<&str>) -> Option<&str> {
+            value.map(str::trim).filter(|value| !value.is_empty())
+        }
+        let updated = self.conn.execute(
+            "UPDATE semantic_index_entry SET term=?2,subentry=?3,sort_as=?4,see=?5,see_also=?6,updated_at=?7 WHERE id=?1",
+            params![id.to_string(), term, clean_optional(subentry), clean_optional(sort_as), clean_optional(see), clean_optional(see_also), now()],
+        )?;
+        if updated == 0 {
+            return Err(StorageError::Invalid(format!(
+                "unknown semantic index entry {id}"
+            )));
+        }
+        Ok(())
+    }
     pub fn tag_passage_language(
         &mut self,
         scene: SceneId,
@@ -26285,6 +26312,21 @@ mod tests {
         assert_eq!(record.entry.term, "Navigation");
         assert_eq!(record.entry.subentry.as_deref(), Some("Compass"));
         assert_eq!(record.anchor_state, "current");
+        store
+            .update_semantic_index_entry(
+                entry,
+                "Navigation tools",
+                Some("Compass rose"),
+                Some("navigation"),
+                Some("Compass"),
+                None,
+            )
+            .unwrap();
+        let record = store.list_semantic_index_entries().unwrap().remove(0);
+        assert_eq!(record.entry.id, entry);
+        assert_eq!(record.entry.term, "Navigation tools");
+        assert_eq!(record.entry.subentry.as_deref(), Some("Compass rose"));
+        assert_eq!(record.entry.sort_as.as_deref(), Some("navigation"));
         let hash = store
             .save_text(scene, Some(&hash), "A preface. Before compass after")
             .unwrap();

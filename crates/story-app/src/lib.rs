@@ -8343,6 +8343,19 @@ impl WriterApp {
     pub fn delete_semantic_index_entry(&mut self, id: IndexEntryId) -> Result<()> {
         Ok(self.store.delete_semantic_index_entry(id)?)
     }
+    pub fn update_semantic_index_entry(
+        &mut self,
+        id: IndexEntryId,
+        term: &str,
+        subentry: Option<&str>,
+        sort_as: Option<&str>,
+        see: Option<&str>,
+        see_also: Option<&str>,
+    ) -> Result<()> {
+        Ok(self
+            .store
+            .update_semantic_index_entry(id, term, subentry, sort_as, see, see_also)?)
+    }
     pub fn reanchor_passage(
         &mut self,
         anchor: story_core::AnchorId,

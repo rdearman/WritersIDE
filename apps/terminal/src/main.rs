@@ -742,6 +742,7 @@ struct PendingSceneSplit {
 
 #[derive(Clone, Debug)]
 struct PendingSemanticIndexEntry {
+    entry_id: Option<story_core::IndexEntryId>,
     scene_id: SceneId,
     buffer_id: String,
     buffer_revision: u64,
@@ -3921,6 +3922,7 @@ enum CommandAction {
     InsertDateTime,
     InsertFootnote,
     MarkIndexEntry,
+    ManageIndexEntries,
     InsertTable,
     InsertFile,
     InsertPicture,
@@ -5749,6 +5751,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 16,
             advanced: false,
             action: CommandAction::MarkIndexEntry,
+        },
+        CommandSpec {
+            id: "edit.manage-index-entries",
+            label: "Manage Index Entries…",
+            description: "Review, edit or remove the semantic entries used by the generated subject index",
+            category: "Insert",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["index entries", "edit index entries", "manage subject index"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Publication",
+            menu_priority: 17,
+            advanced: false,
+            action: CommandAction::ManageIndexEntries,
         },
         CommandSpec {
             id: "edit.insert-table",
@@ -39759,6 +39776,7 @@ impl AppState {
             CommandAction::InsertDateTime => self.insert_current_datetime(),
             CommandAction::InsertFootnote => self.insert_footnote_at_cursor()?,
             CommandAction::MarkIndexEntry => self.begin_semantic_index_entry(),
+            CommandAction::ManageIndexEntries => self.open_semantic_index_entry_manager()?,
             CommandAction::InsertTable => self.start_table_insertion()?,
             CommandAction::InsertFile => self.start_file_browser(FileBrowserPurpose::InsertFile)?,
             CommandAction::InsertPicture => {
@@ -49726,6 +49744,7 @@ impl AppState {
             .collect::<String>();
         let suffix = source[end..].graphemes(true).take(3).collect::<String>();
         self.pending_semantic_index_entry = Some(PendingSemanticIndexEntry {
+            entry_id: None,
             scene_id,
             buffer_id,
             buffer_revision: buffer.revision,
@@ -49746,6 +49765,159 @@ impl AppState {
         self.prompt_cursor = grapheme_count(&self.prompt);
         self.prompt_selection_anchor = None;
         self.message = "Index term · selected text is prefilled · edit the subject label and press Enter · Esc cancels".into();
+    }
+
+    fn open_semantic_index_entry_manager(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let entries = self.app.list_semantic_index_entries()?;
+        let lines = if entries.is_empty() {
+            vec!["No semantic index entries have been marked yet".into()]
+        } else {
+            entries
+                .iter()
+                .map(|record| {
+                    let subentry = record
+                        .entry
+                        .subentry
+                        .as_deref()
+                        .map(|value| format!(" → {value}"))
+                        .unwrap_or_default();
+                    let stale = if record.anchor_state == "current" {
+                        ""
+                    } else {
+                        " · passage needs review"
+                    };
+                    format!(
+                        "{}{} · “{}”{}",
+                        record.entry.term, subentry, record.quote, stale
+                    )
+                })
+                .collect()
+        };
+        self.help_panel = Some(HelpPanel {
+            title: "Semantic Index Entries".into(),
+            lines,
+            scroll: 0,
+        });
+        self.message = "↑/↓ choose · Enter edits the subject and cross-references · Delete opens safe removal confirmation · Esc closes".into();
+        Ok(())
+    }
+
+    fn handle_semantic_index_manager_key(
+        &mut self,
+        key: KeyEvent,
+        title: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        if title == "Semantic Index Entries" {
+            let Some(panel) = self.help_panel.as_ref() else {
+                return Ok(true);
+            };
+            let selected = panel.scroll;
+            let entries = self.app.list_semantic_index_entries()?;
+            match key.code {
+                KeyCode::Esc => {
+                    self.help_panel = None;
+                    self.message = "Semantic index entry manager closed".into();
+                }
+                KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End => {
+                    if let Some(panel) = self.help_panel.as_mut() {
+                        panel.scroll = match key.code {
+                            KeyCode::Up => panel.scroll.saturating_sub(1),
+                            KeyCode::Down => panel
+                                .scroll
+                                .saturating_add(1)
+                                .min(entries.len().saturating_sub(1)),
+                            KeyCode::Home => 0,
+                            KeyCode::End => entries.len().saturating_sub(1),
+                            _ => unreachable!(),
+                        };
+                    }
+                }
+                KeyCode::Enter => {
+                    let Some(record) = entries.get(selected) else {
+                        return Ok(true);
+                    };
+                    let entry = &record.entry;
+                    self.help_panel = None;
+                    self.pending_semantic_index_entry = Some(PendingSemanticIndexEntry {
+                        entry_id: Some(entry.id),
+                        scene_id: record.scene_id,
+                        buffer_id: String::new(),
+                        buffer_revision: 0,
+                        start_byte: record.start_byte,
+                        end_byte: record.end_byte,
+                        quote: record.quote.clone(),
+                        prefix: String::new(),
+                        suffix: String::new(),
+                        stage: 0,
+                        term: entry.term.clone(),
+                        subentry: entry.subentry.clone(),
+                        sort_as: entry.sort_as.clone(),
+                        see: entry.see.clone(),
+                        see_also: entry.see_also.clone(),
+                    });
+                    self.mode = Some('E');
+                    self.prompt = entry.term.clone();
+                    self.prompt_cursor = grapheme_count(&self.prompt);
+                    self.prompt_selection_anchor = None;
+                    self.message = "Edit index term · Enter moves through the existing optional fields · Esc cancels without changes".into();
+                }
+                KeyCode::Delete | KeyCode::Backspace => {
+                    let Some(record) = entries.get(selected) else {
+                        return Ok(true);
+                    };
+                    self.help_panel = Some(HelpPanel {
+                        title: format!("Confirm Index Entry Removal · {}", record.entry.id),
+                        lines: vec![
+                            format!("Remove “{}” from generated indexes?", record.entry.term),
+                            "Cancel".into(),
+                            "Remove index entry".into(),
+                        ],
+                        scroll: 1,
+                    });
+                    self.message =
+                        "↑/↓ choose · Enter confirms · Esc cancels · manuscript text is unchanged"
+                            .into();
+                }
+                _ => {}
+            }
+            return Ok(true);
+        }
+        let Some(id_text) = title.strip_prefix("Confirm Index Entry Removal · ") else {
+            return Ok(false);
+        };
+        match key.code {
+            KeyCode::Esc => self.open_semantic_index_entry_manager()?,
+            KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End => {
+                if let Some(panel) = self.help_panel.as_mut() {
+                    panel.scroll = match key.code {
+                        KeyCode::Up => panel.scroll.saturating_sub(1),
+                        KeyCode::Down => panel.scroll.saturating_add(1).min(2),
+                        KeyCode::Home => 0,
+                        KeyCode::End => 2,
+                        _ => unreachable!(),
+                    };
+                }
+            }
+            KeyCode::Enter => {
+                if self
+                    .help_panel
+                    .as_ref()
+                    .is_some_and(|panel| panel.scroll == 2)
+                {
+                    let id = story_core::IndexEntryId(
+                        uuid::Uuid::parse_str(id_text)
+                            .map_err(|error| format!("invalid index entry identity: {error}"))?,
+                    );
+                    self.app.delete_semantic_index_entry(id)?;
+                    self.open_semantic_index_entry_manager()?;
+                    self.message = "Index entry removed · source manuscript is unchanged".into();
+                } else {
+                    self.open_semantic_index_entry_manager()?;
+                }
+            }
+            _ => {}
+        }
+        Ok(true)
     }
 
     fn save_semantic_index_entry(&mut self, term: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -49781,37 +49953,62 @@ impl AppState {
                 4 => ("See also", "optional; enter a related term"),
                 _ => unreachable!("index form stage is bounded"),
             };
-            self.pending_semantic_index_entry = Some(pending);
             self.mode = Some('E');
-            self.prompt.clear();
-            self.prompt_cursor = 0;
+            self.prompt = match pending.stage {
+                1 => pending.subentry.clone().unwrap_or_default(),
+                2 => pending.sort_as.clone().unwrap_or_default(),
+                3 => pending.see.clone().unwrap_or_default(),
+                4 => pending.see_also.clone().unwrap_or_default(),
+                _ => String::new(),
+            };
+            self.prompt_cursor = grapheme_count(&self.prompt);
             self.prompt_selection_anchor = None;
             self.message = format!("{label} · {hint} · Enter continues · Esc cancels");
+            self.pending_semantic_index_entry = Some(pending);
             return Ok(());
         }
-        let Some(buffer) = self.editor.get_buffer(&pending.buffer_id) else {
-            self.message = "The source manuscript buffer closed · no index mark was created".into();
-            return Ok(());
+        let was_edit = pending.entry_id.is_some();
+        let id = if let Some(id) = pending.entry_id {
+            self.app.update_semantic_index_entry(
+                id,
+                &pending.term,
+                pending.subentry.as_deref(),
+                pending.sort_as.as_deref(),
+                pending.see.as_deref(),
+                pending.see_also.as_deref(),
+            )?;
+            id
+        } else {
+            let Some(buffer) = self.editor.get_buffer(&pending.buffer_id) else {
+                self.message =
+                    "The source manuscript buffer closed · no index mark was created".into();
+                return Ok(());
+            };
+            if buffer.revision != pending.buffer_revision {
+                self.message = "The selected manuscript changed while the index form was open · select the passage again".into();
+                return Ok(());
+            }
+            self.persist_manuscript_buffer(&pending.buffer_id)?;
+            self.app.create_semantic_index_entry(
+                pending.scene_id,
+                pending.start_byte,
+                pending.end_byte,
+                &pending.quote,
+                &pending.prefix,
+                &pending.suffix,
+                &pending.term,
+                pending.subentry.as_deref(),
+                pending.sort_as.as_deref(),
+                pending.see.as_deref(),
+                pending.see_also.as_deref(),
+            )?
         };
-        if buffer.revision != pending.buffer_revision {
-            self.message = "The selected manuscript changed while the index form was open · select the passage again".into();
-            return Ok(());
+        if was_edit {
+            self.open_semantic_index_entry_manager()?;
+            self.message = format!("Index entry “{}” updated · {}", pending.term, id);
+        } else {
+            self.message = format!("Index entry “{}” saved · {}", pending.term, id);
         }
-        self.persist_manuscript_buffer(&pending.buffer_id)?;
-        let id = self.app.create_semantic_index_entry(
-            pending.scene_id,
-            pending.start_byte,
-            pending.end_byte,
-            &pending.quote,
-            &pending.prefix,
-            &pending.suffix,
-            &pending.term,
-            pending.subentry.as_deref(),
-            pending.sort_as.as_deref(),
-            pending.see.as_deref(),
-            pending.see_also.as_deref(),
-        )?;
-        self.message = format!("Index entry “{}” saved · {}", pending.term, id);
         Ok(())
     }
 
@@ -82132,6 +82329,16 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 || title.starts_with("Plugin Configuration · ")
         }) {
             s.handle_plugin_parameter_dialog_key(k)?;
+            return Ok(false);
+        }
+        if let Some(title) = panel_title
+            .filter(|title| {
+                *title == "Semantic Index Entries"
+                    || title.starts_with("Confirm Index Entry Removal · ")
+            })
+            .map(str::to_owned)
+        {
+            s.handle_semantic_index_manager_key(k, &title)?;
             return Ok(false);
         }
         if let Some(title) = panel_title

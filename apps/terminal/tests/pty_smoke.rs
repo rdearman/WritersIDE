@@ -100,7 +100,7 @@ reason = "Summarise the author's active project outline"
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")
-        .arg(harness)
+        .arg(&harness)
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(&home)
@@ -219,7 +219,7 @@ fn production_pty_plugin_ai_requires_consent_and_can_be_cancelled() {
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")
-        .arg(harness)
+        .arg(&harness)
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(&home)
@@ -1488,7 +1488,7 @@ fn character_custom_category_grouping_is_discoverable_and_collapsible_through_pt
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")
-        .arg(harness)
+        .arg(&harness)
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(root.path().join("isolated-home"))
@@ -18852,7 +18852,7 @@ fn production_pty_marks_semantic_index_entry_and_compiles_generated_index() {
 
     let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
     let result = Command::new("python3")
-        .arg(harness)
+        .arg(&harness)
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(root.path().join("isolated-home"))
@@ -18869,7 +18869,7 @@ fn production_pty_marks_semantic_index_entry_and_compiles_generated_index() {
     let reopened = WriterApp::open_project(&project).unwrap();
     let entries = reopened.list_semantic_index_entries().unwrap();
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].entry.term, "Compass");
+    assert_eq!(entries[0].entry.term, "Navigation");
     assert_eq!(entries[0].scene_id, scene);
     let artifact = reopened
         .compile_artifact_with_profile(
@@ -18884,12 +18884,33 @@ fn production_pty_marks_semantic_index_entry_and_compiles_generated_index() {
         "compiled manuscript omitted generated index: {output}"
     );
     assert!(
-        output.contains("Compass"),
+        output.contains("Navigation"),
         "compiled manuscript omitted semantic subject: {output}"
     );
     assert!(
         output.contains("The Harbour"),
         "generated index omitted its manuscript destination: {output}"
+    );
+    drop(reopened);
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home-delete"))
+        .arg("semantic-index-delete")
+        .output()
+        .expect("run confirmed index entry removal through the production terminal");
+    assert!(
+        result.status.success(),
+        "index deletion PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reopened = WriterApp::open_project(&project).unwrap();
+    assert!(reopened.list_semantic_index_entries().unwrap().is_empty());
+    assert_eq!(
+        reopened.load_scene_text(scene).unwrap().0,
+        "Mara studied the compass before dawn."
     );
 }
 

@@ -13433,3 +13433,23 @@ and production PTY `production_pty_publication_heading_and_toc_controls_compile_
 (1 passed). The PTY verifies actual menu navigation, profile persistence,
 independent global inclusion, and omitted prose/headings in Markdown and EPUB.
 No T4 or human acceptance is claimed.
+
+## B50 semantic index entry management — 30 December 2026
+
+Added a shared storage/application update operation for semantic index subject
+fields and a flat Insert → Manage Index Entries command. The manager lists
+current and stale passage marks, edits the term, subentry, sort-as, See and
+See Also fields, and requires an explicit confirmation before removing an
+entry. Edits and removals affect index metadata only; marked manuscript prose
+and passage anchors are retained. The existing generated alphabetical index
+and stable scene links remain in use.
+
+`cargo test --locked -p story-storage
+semantic_index_entries_persist_with_stable_reanchored_passages` passes. The
+production PTY `production_pty_marks_semantic_index_entry_and_compiles_generated_index`
+now marks a passage, edits the entry through the manager, compiles and checks
+the generated index, confirms deletion in a second terminal session, and
+reopens to verify the entry is gone while the source prose is byte-for-byte
+unchanged. No T4 or human acceptance is claimed. Pagination/page-number
+references, format-specific link inspection and stale/broken-anchor diagnostics
+remain open for B50.

@@ -302,6 +302,7 @@ def main():
     chapter_creation = modes == ["chapter-creation"]
     story_clock = modes == ["story-clock"]
     semantic_index_entry = modes == ["semantic-index-entry"]
+    semantic_index_delete = modes == ["semantic-index-delete"]
     split_document = modes == ["split-document"]
     merge_scenes = modes == ["merge-scenes"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
@@ -21389,6 +21390,32 @@ def main():
             print("PTY outline shortcuts passed: chapter/section creation and a scene nested under the selected section.")
             return
 
+        if semantic_index_delete:
+            set_size(master, 30, 120)
+            screen_rows, screen_columns = 30, 120
+            wait_for_application_ready_for_navigation()
+            palette_start = len(output)
+            os.write(master, b"\x10Manage Index Entries")
+            if not wait_for_screen_fragments((b"Manage Index Entries",), palette_start, timeout=4.0):
+                raise AssertionError("command palette did not expose index entry removal")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Semantic Index Entries", b"Navigation"), timeout=4.0):
+                raise AssertionError("index manager did not show the subject selected for removal")
+            os.write(master, b"\x1b[3~")
+            if not wait_for_screen_fragments((b"Confirm Index Entry Removal", b"Remove index entry"), timeout=3.0):
+                raise AssertionError("index removal did not request confirmation")
+            os.write(master, b"\x1b[B")
+            read_for(0.1)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"No semantic index entries",), timeout=3.0):
+                raise AssertionError("confirmed index removal did not update the manager")
+            request_saved_quit()
+            finished_pid, status = os.waitpid(child_pid, 0)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after index removal")
+            print("PTY index removal passed: author confirmed deletion in the manager and source text was preserved.")
+            return
+
         if semantic_index_entry:
             set_size(master, 30, 120)
             screen_rows, screen_columns = 30, 120
@@ -21414,6 +21441,29 @@ def main():
                 read_for(0.15)
             if not wait_for_screen_fragments((b"Index entry", b"saved"), timeout=4.0):
                 raise AssertionError("semantic index mark was not saved through the terminal UI")
+            palette_start = len(output)
+            os.write(master, b"\x10Manage Index Entries")
+            if not wait_for_screen_fragments((b"Manage Index Entries",), palette_start, timeout=4.0):
+                raise AssertionError("command palette did not expose the index entry manager")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Semantic Index Entries", b"Compass"), timeout=4.0):
+                raise AssertionError("the index entry manager did not list the saved subject")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Edit index term", b"Compass"), timeout=3.0):
+                raise AssertionError("the manager did not open the selected entry for editing: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            os.write(master, b"\x01")
+            read_for(0.1)
+            for character in "Navigation":
+                os.write(master, character.encode("utf-8"))
+                read_for(0.02)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Subentry",), timeout=3.0):
+                raise AssertionError("editing an index term did not advance to its subentry field: " + repr(terminal_snapshot(output, screen_rows, screen_columns)))
+            for _ in range(4):
+                os.write(master, b"\r")
+                read_for(0.15)
+            if not wait_for_screen_fragments((b"Navigation", b"updated"), timeout=4.0):
+                raise AssertionError("the index manager did not save the edited subject")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0
