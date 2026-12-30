@@ -72,6 +72,9 @@ Contents…** also switches semantic note references between normal footnotes
 and an end-of-publication endnote section. The choice belongs to that named
 profile and does not rewrite manuscript text. WIDE currently limits generated
 endnotes to HTML and EPUB; other output profiles retain footnotes.
+Choose **Insert → Note** (mnemonic **N**) at the manuscript cursor to create
+the semantic note reference and edit its body. The selected publication
+profile determines whether that note is rendered as a footnote or endnote.
 If you select a note reference and use **Edit → Delete Selection**, WIDE also
 removes that note's definition when no other reference uses it. Indented
 continuation lines and additional note paragraphs are removed with the body;

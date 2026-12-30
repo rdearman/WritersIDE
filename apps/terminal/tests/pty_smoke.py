@@ -18075,10 +18075,9 @@ def main():
                 raise AssertionError("the footnote manuscript did not open")
             os.write(master, b"\x1b[1;5F")  # Ctrl+End, append after the prose.
             menu_start = open_global_menu_category("Insert")
-            select_visible_menu_item("Insert Footnote")
-            os.write(master, b"\r")
+            os.write(master, b"n")  # approved Insert → Note mnemonic
             if not wait_for_screen_fragments((b"Footnote inserted",), menu_start, timeout=3.0):
-                raise AssertionError("Insert > Footnote did not create an editable note")
+                raise AssertionError("Insert → Note (N) did not create an editable note")
             os.write(master, b"The provenance for this statement.")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=3.0):

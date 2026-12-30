@@ -5848,11 +5848,11 @@ fn command_registry() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "edit.insert-footnote",
-            label: "Insert Footnote",
+            label: "Insert Note",
             description: "Insert a semantic footnote reference and move the cursor to its editable note text",
             category: "Insert",
             default_shortcuts: &[],
-            mnemonic: None,
+            mnemonic: Some('n'),
             palette_aliases: &["insert note", "edit footnote", "new footnote"],
             palette_prefix: None,
             takes_arguments: false,
