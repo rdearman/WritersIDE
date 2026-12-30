@@ -5392,6 +5392,72 @@ output = "exports/old.md"
     }
 
     #[test]
+    fn generated_cross_references_keep_stable_links_in_html_epub_and_docx() {
+        if Command::new("pandoc").arg("--version").output().is_err() {
+            eprintln!("skipping generated cross-reference format test: pandoc is unavailable");
+            return;
+        }
+        let mut ir = CompileIr::new("Cross-reference test");
+        for (id, title, prose) in [
+            ("scene-source", "The clue", "A clue points ahead."),
+            ("scene-target", "The answer", "The answer is here."),
+        ] {
+            ir.push(CompileUnit {
+                id: id.into(),
+                parent_id: None,
+                kind: ContentUnitKind::Scene,
+                title: title.into(),
+                language_code: None,
+                segments: vec![CompileSegment::new(id, prose)],
+            });
+        }
+        ir.cross_references.push(CompileCrossReference {
+            id: "link-1".into(),
+            source_scene_id: "scene-source".into(),
+            target_scene_id: "scene-target".into(),
+            label: "Read the answer".into(),
+        });
+        let anchor = compile_heading_id("unit", "scene-target");
+        let renderer = PandocRenderer::default();
+
+        let html = renderer.render(&ir, CompileFormat::Html, None).unwrap();
+        let html = String::from_utf8(html.bytes).unwrap();
+        assert!(html.contains(&format!("href=\"#{anchor}\"")), "{html}");
+
+        let epub = renderer.render(&ir, CompileFormat::Epub, None).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(epub.bytes)).unwrap();
+        let epub_has_reference = (0..archive.len()).any(|index| {
+            let mut entry = archive.by_index(index).unwrap();
+            if !entry.name().ends_with(".xhtml") {
+                return false;
+            }
+            let mut body = String::new();
+            entry.read_to_string(&mut body).unwrap();
+            body.contains(&format!("#{anchor}\""))
+        });
+        assert!(epub_has_reference, "EPUB omitted the generated target link");
+
+        let docx = renderer.render(&ir, CompileFormat::Docx, None).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(docx.bytes)).unwrap();
+        let mut document = String::new();
+        archive
+            .by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut document)
+            .unwrap();
+        let linked_anchor = document
+            .split("<w:hyperlink w:anchor=\"")
+            .nth(1)
+            .and_then(|value| value.split('"').next())
+            .expect("DOCX should contain a generated hyperlink anchor");
+        assert!(
+            document.contains(&format!("w:name=\"{linked_anchor}\"")),
+            "DOCX hyperlink must target the generated Scene bookmark: {document}"
+        );
+        assert!(document.contains("The answer"), "{document}");
+    }
+
+    #[test]
     fn compile_presentation_round_trips_heading_and_toc_controls_and_defaults_legacy_profiles() {
         let presentation = CompilePresentation {
             include_section_titles: false,
