@@ -2348,6 +2348,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "view.outline",
         "view.reading",
         "view.characters",
+        "view.story-bible",
+        "view.planning-boards",
         "scene.open",
         "search.return-position",
         "search.next-position",
@@ -2361,8 +2363,6 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "view.follow-scene-card",
         "view.pin-reference",
         "view.character-reference",
-        "view.story-bible",
-        "view.planning-boards",
         "view.reference-outline",
         "view.reference-scene-metadata",
         "view.reference-timeline",
@@ -8827,8 +8827,6 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
     } else if id == "search.save-query"
         || id == "view.cards"
         || id == "view.character-reference"
-        || id == "view.story-bible"
-        || id == "view.planning-boards"
         || matches!(id, "view.formatting-marks" | "view.rendered-markdown")
         || id.starts_with("view.reference-")
         || matches!(id, "view.follow-scene-card" | "view.pin-reference")
@@ -121729,8 +121727,6 @@ reason = "Resolve the selected Character's primary plotline"
                             | "view.rendered-markdown"
                             | "view.follow-scene-card"
                             | "view.character-reference"
-                            | "view.story-bible"
-                            | "view.planning-boards"
                             | "view.reference-outline"
                             | "view.reference-scene-metadata"
                             | "view.reference-timeline"

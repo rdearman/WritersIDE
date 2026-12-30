@@ -14263,12 +14263,12 @@ def main():
         if outline_view:
             os.write(master, b"\x1b")  # dismiss first-run welcome
             read_for(0.25)
-            open_global_menu_category("View")
+            open_global_menu_category("Navigate")
             select_visible_menu_item("Story Bible")
             os.write(master, b"\r")
             if not wait_for_pane_title(1, "Story Bible", timeout=3.0):
                 raise AssertionError("View menu did not open the Story Bible workspace")
-            open_global_menu_category("View")
+            open_global_menu_category("Navigate")
             select_visible_menu_item("Planning Boards")
             os.write(master, b"\r")
             if not wait_for_pane_title(1, "Planning Boards", timeout=3.0):

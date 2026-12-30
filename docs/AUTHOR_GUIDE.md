@@ -39,8 +39,8 @@ author-facing operations; shortcuts provide additional routes.
 
 ### Find the main workspaces and compile quickly
 
-Use the flat **View** menu to open **Story Bible** or **Planning Boards** in
-the focused pane. Their menu letters are **B** and **P** after opening View;
+Use the flat **Navigate** menu to open **Story Bible** or **Planning Boards** in
+the focused pane. Their menu letters are **B** and **P** after opening Navigate;
 the command palette also finds them with terms such as “worldbuilding” and
 “plot board”. Use **Publish → Quick Compile** (menu letter **Q**) to compile
 with the Book's saved Quick Compile format and project output settings. It
