@@ -17154,6 +17154,45 @@ fn review_menu_exposes_spellcheck_and_grammar_actions_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn grammar_provider_settings_are_discoverable_and_editable_through_review_menu_pty() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Grammar Provider Settings");
+    let app = WriterApp::create_project(&project, "Grammar Provider Settings").unwrap();
+    app.save_proofreading_config(&story_analysis::ProofreadingConfig::default())
+        .unwrap();
+    drop(app);
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("grammar-settings")
+        .output()
+        .expect("run Grammar Engine Settings through the production Linux PTY");
+    assert!(
+        result.status.success(),
+        "grammar settings PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        WriterApp::open_project(&project)
+            .unwrap()
+            .proofreading_config()
+            .unwrap()
+            .grammar
+            .provider,
+        story_analysis::GrammarProviderKind::LanguageTool
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn spell_check_from_review_can_correct_and_reopen_the_open_document() {
     let _guard = lock_pty_test();
     use std::os::unix::fs::PermissionsExt;

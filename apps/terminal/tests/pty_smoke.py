@@ -304,6 +304,7 @@ def main():
     semantic_index_entry = modes == ["semantic-index-entry"]
     semantic_index_delete = modes == ["semantic-index-delete"]
     macro_menu = modes == ["macro-menu"]
+    grammar_settings = modes == ["grammar-settings"]
     split_document = modes == ["split-document"]
     merge_scenes = modes == ["merge-scenes"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
@@ -755,6 +756,7 @@ def main():
         or desktop_paste
         or empty_scene_associations
         or macro_menu
+        or grammar_settings
         or publication_endnotes
         or backup_close_failure
         or backup_preflight_exit
@@ -21515,6 +21517,27 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not save and exit after the Tools macro menu workflow")
             print("PTY macro discovery passed: Tools exposed macro actions and launched List Command Sequences.")
+            return
+
+        if grammar_settings:
+            set_size(master, 30, 120)
+            screen_rows, screen_columns = 30, 120
+            wait_for_application_ready_for_navigation()
+            menu_start = open_global_menu_category("Review")
+            select_visible_menu_item("Grammar Engine Settings")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Grammar Engine Settings", b"Grammar provider", b"Local LanguageTool address"), menu_start, timeout=4.0):
+                raise AssertionError("Review menu did not open the grammar provider settings dialogue")
+            os.write(master, b"\x1b[C")
+            read_for(0.1)
+            os.write(master, b"\x13")  # Ctrl+S saves the selected provider.
+            if not wait_for_screen_fragments((b"Grammar settings saved", b"LanguageTool (local)"), timeout=4.0):
+                raise AssertionError("grammar engine selection did not save through the settings dialogue")
+            request_saved_quit()
+            finished_pid, status = os.waitpid(child_pid, 0)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after grammar settings")
+            print("PTY grammar settings passed: Review menu opened the provider dialogue and saved LanguageTool using keyboard controls.")
             return
 
         if semantic_index_entry:

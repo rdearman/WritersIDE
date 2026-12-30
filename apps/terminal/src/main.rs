@@ -579,6 +579,15 @@ struct EditorPreferencesDialog {
     backup_destination_cursor: usize,
 }
 
+#[derive(Clone, Debug)]
+struct GrammarProviderDialog {
+    provider: story_analysis::GrammarProviderKind,
+    endpoint: String,
+    selected: usize,
+    endpoint_cursor: usize,
+    editing_endpoint: bool,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PendingBackupTransition {
     CloseProject,
@@ -889,6 +898,7 @@ struct AppState {
     unicode_scope_picker: Option<UnicodeScopePicker>,
     unicode_policy_dialog: Option<UnicodePolicyDialog>,
     editor_preferences_dialog: Option<EditorPreferencesDialog>,
+    grammar_provider_dialog: Option<GrammarProviderDialog>,
     unicode_paste_review: Option<UnicodePasteReview>,
     manuscript_status_settings: Option<ManuscriptStatusSettings>,
     function_bindings: Vec<(u8, Workspace)>,
@@ -6954,7 +6964,7 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command("analysis.unicode-policy", "Unicode Input Policy…", "Choose how this project handles unusual characters pasted into manuscript text", "Tools", "unicode-policy", false),
         legacy_command("analysis.thesaurus", "Thesaurus", "Look up synonyms in an installed offline thesaurus", "Review", "thesaurus", true),
         legacy_command("proofread.grammar-check", "Grammar Check", "Check the current scene or manuscript using the offline grammar engine", "Review", "grammar-check", false),
-        legacy_command("proofread.grammar-settings", "Grammar Settings", "Enable or disable proofreading categories, change severity, or exclude terms", "Review", "grammar-settings", false),
+        legacy_command("proofread.grammar-settings", "Grammar Engine Settings…", "Choose the grammar provider and configure its local LanguageTool address", "Review", "grammar-settings", false),
         legacy_command(
             "link.create",
             "Create Story Link",
@@ -8389,7 +8399,15 @@ fn legacy_command(
         category,
         default_shortcuts,
         mnemonic: None,
-        palette_aliases: &[],
+        palette_aliases: if alias == "grammar-settings" {
+            &[
+                "grammar engine",
+                "proofreading language",
+                "language settings",
+            ]
+        } else {
+            &[]
+        },
         palette_prefix: Some(alias),
         takes_arguments,
         task_group: "",
@@ -13107,6 +13125,7 @@ impl AppState {
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -22849,6 +22868,145 @@ impl AppState {
         self.menu = None;
         self.message =
             "Editor Preferences · arrows change a choice · Enter saves · Esc cancels".into();
+    }
+    fn open_grammar_provider_dialog(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let config = self.app.proofreading_config()?;
+        let endpoint_cursor = grapheme_count(&config.grammar.language_tool_endpoint);
+        self.grammar_provider_dialog = Some(GrammarProviderDialog {
+            provider: config.grammar.provider,
+            endpoint: config.grammar.language_tool_endpoint,
+            selected: 0,
+            endpoint_cursor,
+            editing_endpoint: false,
+        });
+        self.menu = None;
+        self.message = "Grammar Engine Settings · ↑/↓ choose · ←/→ change engine · Enter edits endpoint · Ctrl+S saves · Esc cancels".into();
+        Ok(())
+    }
+
+    fn handle_grammar_provider_dialog_key(
+        &mut self,
+        key: KeyEvent,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(mut dialog) = self.grammar_provider_dialog.take() else {
+            return Ok(());
+        };
+        if dialog.editing_endpoint {
+            match key.code {
+                KeyCode::Esc => dialog.editing_endpoint = false,
+                KeyCode::Enter => {
+                    match story_analysis::LanguageToolGrammarProvider::new(&dialog.endpoint) {
+                        Ok(_) => dialog.editing_endpoint = false,
+                        Err(error) => {
+                            self.message = format!("LanguageTool endpoint is invalid: {error}")
+                        }
+                    }
+                }
+                KeyCode::Left => dialog.endpoint_cursor = dialog.endpoint_cursor.saturating_sub(1),
+                KeyCode::Right => {
+                    dialog.endpoint_cursor =
+                        (dialog.endpoint_cursor + 1).min(grapheme_count(&dialog.endpoint))
+                }
+                KeyCode::Home => dialog.endpoint_cursor = 0,
+                KeyCode::End => dialog.endpoint_cursor = grapheme_count(&dialog.endpoint),
+                KeyCode::Backspace if dialog.endpoint_cursor > 0 => {
+                    let index = dialog.endpoint_cursor - 1;
+                    let start = dialog
+                        .endpoint
+                        .grapheme_indices(true)
+                        .nth(index)
+                        .map(|(byte, _)| byte);
+                    if let Some(start) = start {
+                        let end = dialog
+                            .endpoint
+                            .grapheme_indices(true)
+                            .nth(index + 1)
+                            .map(|(byte, _)| byte)
+                            .unwrap_or(dialog.endpoint.len());
+                        dialog.endpoint.replace_range(start..end, "");
+                        dialog.endpoint_cursor -= 1;
+                    }
+                }
+                KeyCode::Delete => {
+                    if let Some((start, _)) = dialog
+                        .endpoint
+                        .grapheme_indices(true)
+                        .nth(dialog.endpoint_cursor)
+                    {
+                        let end = dialog
+                            .endpoint
+                            .grapheme_indices(true)
+                            .nth(dialog.endpoint_cursor + 1)
+                            .map(|(byte, _)| byte)
+                            .unwrap_or(dialog.endpoint.len());
+                        dialog.endpoint.replace_range(start..end, "");
+                    }
+                }
+                KeyCode::Char(ch)
+                    if !ch.is_control()
+                        && !key
+                            .modifiers
+                            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    let byte = dialog
+                        .endpoint
+                        .grapheme_indices(true)
+                        .nth(dialog.endpoint_cursor)
+                        .map(|(byte, _)| byte)
+                        .unwrap_or(dialog.endpoint.len());
+                    dialog.endpoint.insert(byte, ch);
+                    dialog.endpoint_cursor += 1;
+                }
+                _ => {}
+            }
+            self.grammar_provider_dialog = Some(dialog);
+            return Ok(());
+        }
+        match key.code {
+            KeyCode::Esc => self.message = "Grammar settings unchanged".into(),
+            KeyCode::Up | KeyCode::BackTab => dialog.selected = dialog.selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Tab => dialog.selected = (dialog.selected + 1).min(1),
+            KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') if dialog.selected == 0 => {
+                dialog.provider = match dialog.provider {
+                    story_analysis::GrammarProviderKind::Harper => {
+                        story_analysis::GrammarProviderKind::LanguageTool
+                    }
+                    story_analysis::GrammarProviderKind::LanguageTool => {
+                        story_analysis::GrammarProviderKind::Harper
+                    }
+                };
+            }
+            KeyCode::Enter if dialog.selected == 0 => {
+                dialog.provider = match dialog.provider {
+                    story_analysis::GrammarProviderKind::Harper => {
+                        story_analysis::GrammarProviderKind::LanguageTool
+                    }
+                    story_analysis::GrammarProviderKind::LanguageTool => {
+                        story_analysis::GrammarProviderKind::Harper
+                    }
+                };
+            }
+            KeyCode::Enter if dialog.selected == 1 => dialog.editing_endpoint = true,
+            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                story_analysis::LanguageToolGrammarProvider::new(&dialog.endpoint)?;
+                let mut config = self.app.proofreading_config()?;
+                config.grammar.provider = dialog.provider;
+                config.grammar.language_tool_endpoint = dialog.endpoint.clone();
+                self.app.save_proofreading_config(&config)?;
+                self.message = format!(
+                    "Grammar settings saved · {} · {}",
+                    match dialog.provider {
+                        story_analysis::GrammarProviderKind::Harper => "Harper (offline)",
+                        story_analysis::GrammarProviderKind::LanguageTool => "LanguageTool (local)",
+                    },
+                    dialog.endpoint
+                );
+                return Ok(());
+            }
+            _ => {}
+        }
+        self.grammar_provider_dialog = Some(dialog);
+        Ok(())
     }
     fn open_backup_preferences_dialog(&mut self) {
         self.open_editor_preferences_dialog();
@@ -47551,96 +47709,7 @@ impl AppState {
             let mut config = self.app.proofreading_config()?;
             let mut parts = cmd.split_whitespace().skip(1);
             let Some(category) = parts.next() else {
-                let content = config
-                    .grammar
-                    .categories
-                    .iter()
-                    .map(|(name, setting)| {
-                        format!(
-                            "{name:<18} {:<5} {}",
-                            if setting.enabled { "on" } else { "off" },
-                            setting.severity
-                        )
-                    })
-                    .chain(std::iter::once(String::new()))
-                    .chain(std::iter::once(
-                        "Individual Harper rules (default uses Harper's setting):".into(),
-                    ))
-                    .chain(story_analysis::harper_rule_names().into_iter().map(|name| {
-                        let state = config
-                            .grammar
-                            .rule_overrides
-                            .get(&name)
-                            .map_or("default", |enabled| if *enabled { "on" } else { "off" });
-                        format!("Rule {name}: {state}")
-                    }))
-                    .chain(std::iter::once(String::new()))
-                    .chain(
-                        config
-                            .grammar
-                            .excluded_terms
-                            .iter()
-                            .map(|term| format!("Excluded: {term}")),
-                    )
-                    .chain(std::iter::once(format!(
-                        "Grammar provider: {}",
-                        match config.grammar.provider {
-                            story_analysis::GrammarProviderKind::Harper =>
-                                "Harper (embedded)".to_owned(),
-                            story_analysis::GrammarProviderKind::LanguageTool => format!(
-                                "LanguageTool (local) · {}",
-                                config.grammar.language_tool_endpoint
-                            ),
-                        }
-                    )))
-                    .chain(std::iter::once(format!(
-                        "Background checks: {}",
-                        if config.grammar.background_enabled {
-                            "on"
-                        } else {
-                            "off"
-                        }
-                    )))
-                    .chain(std::iter::once(format!(
-                        "Compile grammar checks: {}",
-                        if config.grammar.compile_enabled {
-                            "on"
-                        } else {
-                            "off"
-                        }
-                    )))
-                    .chain(std::iter::once(String::new()))
-                    .chain(std::iter::once(
-                        "Usage: grammar-settings CATEGORY on|off|severity LEVEL".into(),
-                    ))
-                    .chain(std::iter::once(
-                        "       grammar-settings engine harper|languagetool".into(),
-                    ))
-                    .chain(std::iter::once(
-                        "       grammar-settings endpoint http://127.0.0.1:8081".into(),
-                    ))
-                    .chain(std::iter::once(
-                        "       grammar-settings rule RULE_ID on|off".into(),
-                    ))
-                    .chain(std::iter::once(
-                        "       grammar-settings background on|off".into(),
-                    ))
-                    .chain(std::iter::once(
-                        "       grammar-settings compile on|off".into(),
-                    ))
-                    .chain(std::iter::once(
-                        "       grammar-settings exclude add|remove TERM".into(),
-                    ))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                self.open_temporary_activity_buffer(
-                    "review-language-tools",
-                    "proofreading-settings".into(),
-                    None,
-                    "Grammar Settings".into(),
-                    content,
-                );
-                self.focus_other_pane();
+                self.open_grammar_provider_dialog()?;
                 return Ok(());
             };
             let category = category.to_owned();
@@ -63837,6 +63906,9 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     if s.editor_preferences_dialog.is_some() {
         draw_editor_preferences_dialog_overlay(f, s);
     }
+    if s.grammar_provider_dialog.is_some() {
+        draw_grammar_provider_dialog_overlay(f, s);
+    }
     draw_spelling_suggestions_overlay(f, s);
     if s.manuscript_status_settings.is_some() {
         draw_manuscript_status_settings_overlay(f, s);
@@ -65329,6 +65401,69 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
         "↑/↓ select · ←/→ or Space change · Enter edit/save · Esc cancel"
     }));
     f.render_widget(Paragraph::new(lines), inner);
+}
+
+fn draw_grammar_provider_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
+    let Some(dialog) = &s.grammar_provider_dialog else {
+        return;
+    };
+    let area = diagnostics::workspace_area(f.area());
+    let width = area.width.saturating_sub(4).min(78);
+    let height = 10.min(area.height.saturating_sub(2));
+    if width < 40 || height < 8 {
+        return;
+    }
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    f.render_widget(Clear, popup);
+    let block = Block::default()
+        .title(" Grammar Engine Settings ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+    let inner = block.inner(popup);
+    f.render_widget(block, popup);
+    let provider = match dialog.provider {
+        story_analysis::GrammarProviderKind::Harper => "Harper · embedded and offline",
+        story_analysis::GrammarProviderKind::LanguageTool => "LanguageTool · local server",
+    };
+    let endpoint = if dialog.editing_endpoint {
+        let byte = dialog
+            .endpoint
+            .grapheme_indices(true)
+            .nth(dialog.endpoint_cursor)
+            .map(|(byte, _)| byte)
+            .unwrap_or(dialog.endpoint.len());
+        format!("{}│{}", &dialog.endpoint[..byte], &dialog.endpoint[byte..])
+    } else {
+        dialog.endpoint.clone()
+    };
+    let values = [
+        Line::from(format!(
+            "{} Grammar provider: {provider}",
+            if dialog.selected == 0 { "›" } else { " " }
+        )),
+        Line::from(format!(
+            "{} Local LanguageTool address: {}",
+            if dialog.selected == 1 { "›" } else { " " },
+            endpoint
+        )),
+        Line::from(
+            "Harper works without a service. LanguageTool sends text only to the address above.",
+        ),
+        Line::from(if dialog.editing_endpoint {
+            "Edit address · Enter accepts · Esc cancels address edit"
+        } else {
+            "↑/↓ or Tab select · ←/→ or Enter change/edit · Ctrl+S saves · Esc cancels"
+        }),
+    ];
+    f.render_widget(
+        Paragraph::new(values.to_vec()).wrap(Wrap { trim: false }),
+        inner,
+    );
 }
 
 fn draw_spelling_suggestions_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
@@ -81370,6 +81505,11 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if s.editor_preferences_dialog.is_some() {
         diagnostics::handler("modal", "handle_editor_preferences_dialog_key");
         s.handle_editor_preferences_dialog_key(k)?;
+        return Ok(false);
+    }
+    if s.grammar_provider_dialog.is_some() {
+        diagnostics::handler("modal", "handle_grammar_provider_dialog_key");
+        s.handle_grammar_provider_dialog_key(k)?;
         return Ok(false);
     }
     if s.analytics_export_picker.is_some() {
@@ -104831,6 +104971,7 @@ reason = "Read the selected passage to count its words"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -119605,6 +119746,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -119789,6 +119931,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -120093,6 +120236,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -120281,6 +120425,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -120624,6 +120769,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -120812,6 +120958,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -121805,6 +121952,8 @@ reason = "Resolve the selected Character's primary plotline"
             ("automation", "edit.macro-define"),
             ("record keystrokes", "edit.macro-record"),
             ("replay command sequence", "command-macro.run"),
+            ("grammar engine", "proofread.grammar-settings"),
+            ("proofreading language", "proofread.grammar-settings"),
         ] {
             assert!(
                 command_palette_candidates(query)
@@ -123259,6 +123408,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -123664,6 +123814,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -129241,6 +129392,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -129439,6 +129591,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -129689,6 +129842,7 @@ reason = "Resolve the selected Character's primary plotline"
             unicode_scope_picker: None,
             unicode_policy_dialog: None,
             editor_preferences_dialog: None,
+            grammar_provider_dialog: None,
             unicode_paste_review: None,
             manuscript_status_settings: None,
             pending_replace: None,
@@ -131288,16 +131442,10 @@ reason = "Resolve the selected Character's primary plotline"
         state
             .execute_legacy_palette_command("grammar-settings")
             .unwrap();
-        assert!(state.pane_states.focused_id() != 1);
-        assert!(state.focused_registered_pane().is_some_and(|pane| matches!(
-            pane.ownership,
-            PaneOwnership::ApplicationTemporary { .. }
-        )));
-        assert!(
-            state.pane_states.additional()[0]
-                .content
-                .contains("Agreement")
-        );
+        assert!(state.grammar_provider_dialog.is_some());
+        state
+            .handle_grammar_provider_dialog_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
+            .unwrap();
 
         state
             .execute_legacy_palette_command("grammar-settings Agreement off")
@@ -131346,6 +131494,31 @@ reason = "Resolve the selected Character's primary plotline"
             state
                 .execute_legacy_palette_command("grammar-settings endpoint https://example.com")
                 .is_err()
+        );
+        state
+            .execute_legacy_palette_command("grammar-settings")
+            .unwrap();
+        assert!(
+            state
+                .grammar_provider_dialog
+                .as_ref()
+                .is_some_and(|dialog| {
+                    dialog.provider == story_analysis::GrammarProviderKind::LanguageTool
+                        && dialog.endpoint == "http://127.0.0.1:8090"
+                })
+        );
+        state
+            .handle_grammar_provider_dialog_key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE))
+            .unwrap();
+        state
+            .handle_grammar_provider_dialog_key(KeyEvent::new(
+                KeyCode::Char('s'),
+                KeyModifiers::CONTROL,
+            ))
+            .unwrap();
+        assert_eq!(
+            state.app.proofreading_config().unwrap().grammar.provider,
+            story_analysis::GrammarProviderKind::Harper
         );
     }
 

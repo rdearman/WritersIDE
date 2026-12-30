@@ -186,12 +186,12 @@ remain focused while the manuscript follows the current finding. Verify each
 suggestion before replacing text.
 
 English Grammar Check uses the embedded, offline Harper provider by default.
-An optional LanguageTool installation can be used through its local HTTP
-server; WIDE never sends manuscript text to the public LanguageTool service.
-With a local server running on `127.0.0.1:8081`, open **Ctrl+P → Grammar
-Settings**, then use `grammar-settings engine languagetool`. To choose another
-local port, use `grammar-settings endpoint http://127.0.0.1:PORT` before
-selecting the engine. Return to Harper with `grammar-settings engine harper`.
+To select an optional LanguageTool installation, open **Review → Grammar
+Engine Settings…** (also searchable as “grammar engine”, “proofreading
+language”, or “language settings”). Choose the provider and, when using
+LanguageTool, edit its local server address in the same dialogue, then press
+Ctrl+S to save. WIDE never sends manuscript text to the public LanguageTool
+service. Return to Harper from the same dialogue at any time.
 LanguageTool is an optional external Java dependency and its installed language
 modules determine which language tags it accepts. Its result offsets are mapped
 back to WIDE UTF-8 text and spelling findings remain in Spell Check. This
