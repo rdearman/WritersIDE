@@ -1288,6 +1288,10 @@ pub struct CompileIndexEntry {
     /// UTF-8 byte offset of the marked passage in the saved Scene source.
     #[serde(default)]
     pub start_byte: u64,
+    /// The source edit invalidated this stored passage anchor. Keep the record
+    /// for diagnostics but never emit a locator at its old offset.
+    #[serde(default)]
+    pub stale: bool,
     pub term: String,
     pub subentry: Option<String>,
     pub sort_as: Option<String>,
@@ -1520,7 +1524,7 @@ impl CompileIr {
             .collect::<std::collections::BTreeMap<_, _>>();
         let include_stable_heading_ids = include_stable_heading_ids
             || self.presentation.include_table_of_contents
-            || !self.index_entries.is_empty()
+            || self.index_entries.iter().any(|entry| !entry.stale)
             || (self.presentation.include_cross_references && !self.cross_references.is_empty());
         if self.presentation.include_table_of_contents {
             let entries = self.contents_entries();
@@ -1778,7 +1782,7 @@ impl CompileIr {
             for entry in self
                 .index_entries
                 .iter()
-                .filter(|entry| published_units.contains(entry.scene_id.as_str()))
+                .filter(|entry| !entry.stale && published_units.contains(entry.scene_id.as_str()))
             {
                 grouped
                     .entry((
@@ -2256,6 +2260,7 @@ fn index_anchor_positions<'a>(
     entries: impl Iterator<Item = &'a CompileIndexEntry>,
 ) -> Vec<(usize, &'a str)> {
     let mut anchors = entries
+        .filter(|entry| !entry.stale)
         .filter_map(|entry| {
             let absolute = usize::try_from(entry.start_byte).ok()?;
             let position = absolute.checked_sub(source_offset)?;
@@ -3555,6 +3560,32 @@ pub fn deterministic_diagnostics(
         .filter(|unit| unit.kind == ContentUnitKind::Scene)
         .map(|unit| unit.id.as_str())
         .collect::<std::collections::BTreeSet<_>>();
+    for entry in ir
+        .index_entries
+        .iter()
+        .filter(|entry| entry.stale && included_scene_ids.contains(entry.scene_id.as_str()))
+    {
+        diagnostics.push(CompileDiagnostic {
+            code: "index-entry-anchor-stale".into(),
+            category: "publication".into(),
+            severity: DiagnosticSeverity::Warning,
+            effective_level: None,
+            message: format!(
+                "subject index entry ‘{}’ no longer points to its marked passage",
+                entry.term
+            ),
+            remediation_hint: Some(
+                "Select the intended passage and create or update the index mark before compiling"
+                    .into(),
+            ),
+            source_entity_id: Some(entry.scene_id.clone()),
+            source_range: None,
+            generated_file: None,
+            generated_line: None,
+            suppressed_by: None,
+            suppressed: false,
+        });
+    }
     for reference in ir
         .cross_references
         .iter()
@@ -4781,6 +4812,49 @@ output = "exports/old.md"
                 .all(|diagnostic| diagnostic.code != "xref-target-unavailable")
         );
     }
+
+    #[test]
+    fn stale_index_marks_are_diagnosed_and_never_generate_a_locator() {
+        let mut ir = CompileIr::new("Stale index mark");
+        ir.push(CompileUnit {
+            id: "scene-one".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "Arrival".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new(
+                "scene-one",
+                "The old passage has been replaced.",
+            )],
+        });
+        ir.index_entries.push(CompileIndexEntry {
+            id: "mark-old".into(),
+            scene_id: "scene-one".into(),
+            start_byte: 8,
+            stale: true,
+            term: "old clue".into(),
+            subentry: None,
+            sort_as: None,
+            see: None,
+            see_also: None,
+        });
+
+        let (output, _) = ir.render_markdown();
+        assert!(!output.contains("# Index"), "{output}");
+        assert!(!output.contains("wide-index-mark-old"), "{output}");
+        let diagnostic = deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
+            .into_iter()
+            .find(|diagnostic| diagnostic.code == "index-entry-anchor-stale")
+            .expect("a stale passage locator must be visible before publication");
+        assert!(diagnostic.message.contains("old clue"));
+        assert_eq!(diagnostic.source_entity_id.as_deref(), Some("scene-one"));
+        assert!(
+            diagnostic
+                .remediation_hint
+                .unwrap()
+                .contains("create or update")
+        );
+    }
     use std::io::Read;
 
     #[test]
@@ -5558,6 +5632,7 @@ output = "exports/old.md"
                 id: "two".into(),
                 scene_id: "scene-a".into(),
                 start_byte: 15,
+                stale: false,
                 term: "Maps".into(),
                 subentry: None,
                 sort_as: None,
@@ -5568,6 +5643,7 @@ output = "exports/old.md"
                 id: "three".into(),
                 scene_id: "scene-z".into(),
                 start_byte: 2,
+                stale: false,
                 term: "Maps".into(),
                 subentry: None,
                 sort_as: None,
@@ -5578,6 +5654,7 @@ output = "exports/old.md"
                 id: "one".into(),
                 scene_id: "scene-z".into(),
                 start_byte: 2,
+                stale: false,
                 term: "Navigation".into(),
                 subentry: Some("Compass".into()),
                 sort_as: None,
@@ -5634,6 +5711,7 @@ output = "exports/old.md"
             id: "mark-compass".into(),
             scene_id: "scene-one".into(),
             start_byte,
+            stale: false,
             term: "Compass".into(),
             subentry: None,
             sort_as: None,

@@ -7054,11 +7054,11 @@ impl WriterApp {
             .store
             .list_semantic_index_entries()?
             .into_iter()
-            .filter(|record| record.anchor_state == "current")
             .map(|record| story_document::CompileIndexEntry {
                 id: record.entry.id.to_string(),
                 scene_id: record.scene_id.to_string(),
                 start_byte: record.start_byte,
+                stale: record.anchor_state != "current",
                 term: record.entry.term,
                 subentry: record.entry.subentry,
                 sort_as: record.entry.sort_as,
@@ -15510,6 +15510,70 @@ unexpected_prose = "must not be silently discarded"
                 .unwrap()
                 .contains("Include")
         );
+    }
+
+    #[test]
+    fn compile_diagnostics_report_stale_index_anchors_without_publishing_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(dir.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Map Room", 0).unwrap();
+        let (_, initial_hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&initial_hash), "The old passage is here.")
+            .unwrap();
+        app.create_semantic_index_entry(
+            scene,
+            4,
+            7,
+            "old",
+            "The ",
+            " passage is",
+            "Old clue",
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let (_, marked_hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(
+            scene,
+            Some(&marked_hash),
+            "The replacement passage is here.",
+        )
+        .unwrap();
+
+        let marks = app.list_semantic_index_entries().unwrap();
+        assert_eq!(marks.len(), 1);
+        assert_ne!(marks[0].anchor_state, "current");
+        let ir = story_pipeline::compile_ir(&app.processing_input().unwrap());
+        assert_eq!(
+            ir.index_entries.len(),
+            1,
+            "retain the stale mark for diagnostics"
+        );
+        assert!(ir.index_entries[0].stale);
+        let diagnostic = app
+            .compile_diagnostics()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.code == "index-entry-anchor-stale")
+            .expect("Compile Diagnostics should disclose an invalidated passage mark");
+        assert!(diagnostic.message.contains("Old clue"));
+        assert_eq!(
+            diagnostic.source_entity_id.as_deref(),
+            Some(scene.to_string().as_str())
+        );
+
+        let compiled = String::from_utf8(
+            app.compile_artifact(story_document::CompileFormat::Markdown, false)
+                .unwrap()
+                .bytes,
+        )
+        .unwrap();
+        assert!(compiled.contains("The replacement passage is here."));
+        assert!(!compiled.contains("# Index"), "{compiled}");
+        assert!(!compiled.contains("Old clue"), "{compiled}");
     }
 
     #[test]
