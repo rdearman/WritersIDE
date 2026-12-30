@@ -21460,16 +21460,13 @@ def main():
             if not wait_for_workspace_title("Editor", timeout=10.0):
                 raise AssertionError("index fixture did not open its manuscript editor")
             os.write(master, b"\x01")  # Select actual manuscript text.
-            palette_start = len(output)
-            os.write(master, b"\x10")  # Ctrl+P: use the production command palette.
-            if not wait_for_screen_fragments((b"Search commands",), palette_start, timeout=5.0):
-                raise AssertionError("command palette did not open for semantic index marking")
-            os.write(master, b"Mark Index Entry")
-            if not wait_for_screen_fragments((b"Mark Index Entry",), palette_start, timeout=3.0):
-                raise AssertionError("command palette did not find Mark Index Entry")
-            os.write(master, b"\r")
+            menu_start = len(output)
+            open_global_menu_category("Insert")
+            if not wait_for_screen_fragments((b"Mark Index Entry",), menu_start, timeout=4.0):
+                raise AssertionError("Insert menu did not visibly expose Mark Index Entry")
+            os.write(master, b"m")  # Approved Insert-menu mnemonic.
             if not wait_for_screen_fragments((b"Index term",), timeout=3.0):
-                raise AssertionError("Mark Index Entry did not open its subject-term field")
+                raise AssertionError("Insert → Mark Index Entry (M) did not open its subject-term field")
             os.write(master, b"\x01Compass\r")  # Replace the selected-text default.
             if not wait_for_screen_fragments((b"Subentry", b"optional"), timeout=3.0):
                 raise AssertionError("index marking did not offer its optional subentry field")
@@ -21510,7 +21507,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not save and exit after semantic index marking")
-            print("PTY semantic index workflow passed: selected text was marked through the command palette and saved.")
+            print("PTY semantic index workflow passed: Insert-menu mnemonic marked selected text and the entry was saved.")
             return
 
         if story_clock:
