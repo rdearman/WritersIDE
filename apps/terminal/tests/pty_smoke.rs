@@ -1669,7 +1669,7 @@ fn production_pty_picture_insert_imports_and_compiles_managed_image() {
 
     let reopened = story_app::WriterApp::open_project(&project).unwrap();
     let source = reopened.load_scene_text(scene).unwrap().0;
-    assert!(source.contains("![A red sail against the dawn](attachments/illustration-"));
+    assert!(source.contains("![A red sail under storm clouds](attachments/illustration-"));
     let attachment = std::fs::read_dir(project.join("attachments"))
         .unwrap()
         .map(|entry| entry.unwrap().path())

@@ -134,23 +134,36 @@ try:
     send(b"A red sail against the dawn")
     send(b"\r")
     wait("[Image: A red sail against the dawn]")
+    send(b"\x10")  # Search All Commands.
+    wait("Command Palette")
+    send(b"Edit Picture Alternative Text")
+    send(b"\r")
+    wait("Picture alternative text")
+    send(b"\x01")  # Ctrl+A in the focused description field.
+    send(b"A red sail under storm clouds")
+    send(b"\r")
+    wait("[Image: A red sail under storm clouds]")
+    send(b"\x1a")  # Undo changes only the semantic alternative text.
+    wait("[Image: A red sail against the dawn]")
+    send(b"\x19")  # Redo.
+    wait("[Image: A red sail under storm clouds]")
     # Select the rendered image placeholder through ordinary keyboard
     # navigation, remove the semantic object, then verify Undo restores it.
     send(b"\x1b[1;5H")  # Ctrl+Home
-    send(b"\x1b[1;2C" * len("[Image: A red sail against the dawn]"), pause=0.4)
+    send(b"\x1b[1;2C" * len("[Image: A red sail under storm clouds]"), pause=0.4)
     send(b"\x1b[3~")  # Delete the selected object.
-    wait_absent("[Image: A red sail against the dawn]")
+    wait_absent("[Image: A red sail under storm clouds]")
     send(b"\x13")  # Save the deletion through the normal manuscript command.
     wait("[SAVED]")
     send(b"\x1a")  # Undo removes the deletion and restores the image.
-    wait("[Image: A red sail against the dawn]")
+    wait("[Image: A red sail under storm clouds]")
     send(b"\x1b[1;5H")  # Ctrl+Home
     send(b"\x1b[3~")  # Delete immediately before the semantic object.
-    wait_absent("[Image: A red sail against the dawn]")
+    wait_absent("[Image: A red sail under storm clouds]")
     send(b"\x13")
     wait("[SAVED]")
     send(b"\x1a")
-    wait("[Image: A red sail against the dawn]")
+    wait("[Image: A red sail under storm clouds]")
     send(b"\x13")  # Ctrl+S
     read_for(0.4)
     send(b"\x11")  # Ctrl+Q

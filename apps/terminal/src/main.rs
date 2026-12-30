@@ -3443,6 +3443,52 @@ fn parse_table_dimensions(input: &str) -> Result<(usize, usize), &'static str> {
     Ok((rows, columns))
 }
 
+fn markdown_image_alt_range(
+    source: &str,
+    image: &story_document::SemanticNode,
+) -> Option<std::ops::Range<usize>> {
+    if !matches!(image.kind, story_document::SemanticKind::Image { .. })
+        || image.source.end > source.len()
+        || !source.is_char_boundary(image.source.start)
+        || !source.is_char_boundary(image.source.end)
+    {
+        return None;
+    }
+    let markdown = &source[image.source.start..image.source.end];
+    if !markdown.starts_with("![") {
+        return None;
+    }
+    let bytes = markdown.as_bytes();
+    let mut cursor = 2;
+    let mut nested_brackets = 0usize;
+    let mut escaped = false;
+    while cursor < bytes.len() {
+        let byte = bytes[cursor];
+        if escaped {
+            escaped = false;
+            cursor += 1;
+            continue;
+        }
+        match byte {
+            b'\\' => escaped = true,
+            b'[' => nested_brackets += 1,
+            b']' if nested_brackets > 0 => nested_brackets -= 1,
+            b']' if bytes.get(cursor + 1) == Some(&b'(') => {
+                return Some(image.source.start + 2..image.source.start + cursor);
+            }
+            _ => {}
+        }
+        cursor += 1;
+    }
+    None
+}
+
+fn escape_markdown_image_alt_text(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('[', "\\[")
+        .replace(']', "\\]")
+}
+
 fn inline_format_label(format: pane_registry::InlineFormatState) -> String {
     let mut labels = Vec::new();
     if format.bold {
@@ -3848,6 +3894,7 @@ enum CommandAction {
     InsertTable,
     InsertFile,
     InsertPicture,
+    EditPictureAltText,
     OpenSpecialCharacterPicker,
     UndoEdit,
     RedoEdit,
@@ -5716,6 +5763,21 @@ fn command_registry() -> Vec<CommandSpec> {
             menu_priority: 13,
             advanced: false,
             action: CommandAction::InsertPicture,
+        },
+        CommandSpec {
+            id: "edit.picture-alt-text",
+            label: "Edit Picture Alternative Text…",
+            description: "Change the alternative text of the image at the manuscript cursor",
+            category: "Insert",
+            default_shortcuts: &[],
+            mnemonic: None,
+            palette_aliases: &["edit picture description", "edit image alt text"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Editor Insertion",
+            menu_priority: 14,
+            advanced: false,
+            action: CommandAction::EditPictureAltText,
         },
         CommandSpec {
             id: "structure.section",
@@ -33337,6 +33399,7 @@ impl AppState {
                 | "edit.insert-table"
                 | "edit.insert-file"
                 | "edit.insert-picture"
+                | "edit.picture-alt-text"
                 | "edit.insert-special-character"
                 | "edit.indent"
                 | "edit.unindent"
@@ -33371,6 +33434,7 @@ impl AppState {
                 | "edit.insert-table"
                 | "edit.insert-file"
                 | "edit.insert-picture"
+                | "edit.picture-alt-text"
                 | "edit.insert-special-character"
                 | "edit.indent"
                 | "edit.unindent"
@@ -39577,6 +39641,7 @@ impl AppState {
             CommandAction::InsertPicture => {
                 self.start_file_browser(FileBrowserPurpose::InsertPicture)?
             }
+            CommandAction::EditPictureAltText => self.start_picture_alt_text_edit(),
             CommandAction::OpenSpecialCharacterPicker => self.open_special_character_picker(),
             CommandAction::UndoEdit => {
                 let focused_outline_has_structural_undo = self
@@ -40793,6 +40858,10 @@ impl AppState {
                 self.message = "New chapter · enter a title · Enter creates it at the selected outline location · Esc cancels".into();
                 return Ok(());
             }
+            CommandAction::EditPictureAltText => {
+                self.start_picture_alt_text_edit();
+                return Ok(());
+            }
             _ => {}
         }
         if command.id == "scene.subchapter" {
@@ -40828,6 +40897,10 @@ impl AppState {
             prompt.trim().to_owned()
         };
         self.hidden_command_prefix_len = None;
+        if mode == Some('i') {
+            self.set_picture_alt_text(&cmd);
+            return Ok(());
+        }
         if mode == Some('t') {
             match parse_table_dimensions(&cmd) {
                 Ok((rows, columns)) => self.insert_table_with_dimensions(rows, columns)?,
@@ -49459,6 +49532,69 @@ impl AppState {
         self.prompt_cursor = 0;
         self.message = "Insert table · rows × columns (default 2×2, max 50×12) · first row is headers · Enter inserts · Esc cancels".into();
         Ok(())
+    }
+
+    fn picture_alt_edit_target(&self) -> Option<(String, std::ops::Range<usize>)> {
+        let buffer = self.focused_registered_buffer()?;
+        let source = buffer.lines().join("\n");
+        let source_offset = if self.renders_manuscript_markdown() {
+            let projection =
+                story_document::SemanticDocument::parse(source.clone()).editable_projection();
+            self.rendered_source_offset_for_cursor(&projection, self.cursor)?
+        } else {
+            editor_position_byte(buffer.lines(), self.cursor.0, self.cursor.1)
+        };
+        let document = story_document::SemanticDocument::parse(source.clone());
+        let range = document.nodes.iter().find_map(|node| {
+            (matches!(node.kind, story_document::SemanticKind::Image { .. })
+                && node.source.start <= source_offset
+                && source_offset <= node.source.end)
+                .then(|| markdown_image_alt_range(&source, node))
+                .flatten()
+        })?;
+        Some((source, range))
+    }
+
+    fn start_picture_alt_text_edit(&mut self) {
+        if self.workspace != Workspace::Editor
+            || self.focused_registered_buffer_identity().is_none()
+        {
+            self.message =
+                "Focus a manuscript editor before editing picture alternative text".into();
+            return;
+        }
+        let Some((source, range)) = self.picture_alt_edit_target() else {
+            self.message = "Place the manuscript cursor on an inserted picture first".into();
+            return;
+        };
+        self.mode = Some('i');
+        self.prompt = source[range]
+            .replace("\\[", "[")
+            .replace("\\]", "]")
+            .replace("\\\\", "\\");
+        self.prompt_cursor = grapheme_count(&self.prompt);
+        self.prompt_selection_anchor = None;
+        self.message =
+            "Picture alternative text · edit description · Enter applies · Esc cancels".into();
+    }
+
+    fn set_picture_alt_text(&mut self, text: &str) {
+        let Some((source, range)) = self.picture_alt_edit_target() else {
+            self.message =
+                "The picture is no longer at the cursor · alternative text unchanged".into();
+            return;
+        };
+        let replacement = escape_markdown_image_alt_text(text);
+        if source.get(range.clone()) == Some(replacement.as_str()) {
+            self.message = "Picture alternative text is unchanged".into();
+            return;
+        }
+        self.replace_editor_range(
+            range.start,
+            range.end,
+            &replacement,
+            "Picture alternative text updated",
+        );
     }
 
     fn insert_table_with_dimensions(
@@ -83266,6 +83402,33 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
+    if s.mode == Some('i') {
+        match k.code {
+            KeyCode::Esc => {
+                s.mode = None;
+                s.prompt.clear();
+                s.prompt_selection_anchor = None;
+                s.message = "Picture alternative text edit cancelled · unchanged".into();
+            }
+            KeyCode::Enter => s.command()?,
+            _ => match edit_single_line(
+                &mut s.prompt,
+                &mut s.prompt_cursor,
+                &mut s.prompt_selection_anchor,
+                k,
+                &mut s.clipboard,
+            ) {
+                SingleLineEditResult::Copied => {
+                    s.message = "Selected picture description copied to WIDE's clipboard".into()
+                }
+                SingleLineEditResult::Cut => {
+                    s.message = "Selected picture description cut to WIDE's clipboard".into()
+                }
+                SingleLineEditResult::Handled | SingleLineEditResult::Unhandled => {}
+            },
+        }
+        return Ok(false);
+    }
     if s.mode.is_some() {
         if s.mode == Some('Y') {
             s.prompt_history.begin_if_needed(&s.prompt);
@@ -115223,6 +115386,48 @@ reason = "Resolve the selected Character's primary plotline"
         assert!(parse_table_dimensions("51x2").is_err());
         assert!(parse_table_dimensions("2x13").is_err());
         assert!(parse_table_dimensions("2x2x2").is_err());
+    }
+
+    #[test]
+    fn picture_alternative_text_edit_preserves_target_and_undoes_as_one_edit() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        let original = r#"Before ![Old \[view\]](attachments/map.png "Map title") after"#;
+        app.save_scene_text(scene, Some(&hash), original).unwrap();
+
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        state.cursor =
+            editor_position_from_byte(original, original.find(" after").unwrap()).unwrap();
+        state
+            .dispatch_registered_command_id("edit.picture-alt-text")
+            .unwrap();
+        assert_eq!(state.mode, Some('i'));
+        state.prompt = "A [revised] map".into();
+        state.command().unwrap();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines()
+                .join("\n"),
+            r#"Before ![A \[revised\] map](attachments/map.png "Map title") after"#
+        );
+
+        state.undo_edit();
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines()
+                .join("\n"),
+            original
+        );
     }
 
     #[test]
