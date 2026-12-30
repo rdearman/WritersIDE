@@ -72,9 +72,11 @@ Contents…** also switches semantic note references between normal footnotes
 and an end-of-publication endnote section. The choice belongs to that named
 profile and does not rewrite manuscript text. WIDE currently limits generated
 endnotes to HTML and EPUB; other output profiles retain footnotes.
-To create a typed link between story entities, choose **Insert → Create Story
-Link**; searching for “cross-reference” in **Search All Commands** finds the
-same guided selection form.
+To add a publication cross-reference from the current Scene, choose
+**Insert → Cross-Reference…**, select a destination Scene, and optionally enter
+a short label. WIDE stores it as a navigable Scene link; it does not insert
+markup into the prose. Use **Insert → Create Story Link** for other typed
+relationships between story entities.
 
 Each named publication profile can independently include or omit its generated
 cross-reference list. Open **Publish → Publication Headings and Contents…**,

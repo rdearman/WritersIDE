@@ -1440,6 +1440,7 @@ enum SeriesFormKind {
     AddCurrentBook,
     NewBook,
     CreateStoryLink,
+    CreateCrossReference,
     DeleteStoryLink,
 }
 
@@ -1458,6 +1459,7 @@ impl SeriesFormKind {
                 "Relationship type",
                 "Label (optional)",
             ],
+            Self::CreateCrossReference => &["Target scene", "Label (optional)"],
             Self::DeleteStoryLink => &[
                 "Source entity name",
                 "Target entity name",
@@ -2336,6 +2338,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "edit.insert-date-time",
         "edit.insert-footnote",
         "edit.mark-index-entry",
+        "xref.create",
         "edit.insert-table",
         "edit.insert-file",
         "edit.insert-picture",
@@ -6975,6 +6978,14 @@ fn command_registry() -> Vec<CommandSpec> {
             true,
         ),
         legacy_command(
+            "xref.create",
+            "Cross-Reference…",
+            "Add a navigable reference from the current scene to another scene for generated publication content",
+            "Insert",
+            "cross-reference",
+            true,
+        ),
+        legacy_command(
             "link.delete",
             "Remove Story Link",
             "Remove a typed connection by selecting its endpoints and type",
@@ -8178,10 +8189,14 @@ fn command_registry() -> Vec<CommandSpec> {
             _ => command.default_shortcuts,
         };
         if command.id == "link.create" {
+            command.palette_aliases = &["link story entities"];
+        }
+        if command.id == "xref.create" {
+            command.mnemonic = Some('o');
             command.palette_aliases = &[
-                "cross-reference",
                 "insert cross-reference",
-                "link story entities",
+                "reference another scene",
+                "link scenes in publication",
             ];
         }
         match command.id {
@@ -18956,6 +18971,7 @@ impl AppState {
             "series.add-current" => SeriesFormKind::AddCurrentBook,
             "series.new-book" => SeriesFormKind::NewBook,
             "link.create" => SeriesFormKind::CreateStoryLink,
+            "xref.create" => SeriesFormKind::CreateCrossReference,
             "link.delete" => SeriesFormKind::DeleteStoryLink,
             _ => return Err("unknown Series form action".into()),
         };
@@ -18964,15 +18980,30 @@ impl AppState {
             SeriesFormKind::CreateSeries
                 | SeriesFormKind::SelectSeries
                 | SeriesFormKind::CreateStoryLink
+                | SeriesFormKind::CreateCrossReference
                 | SeriesFormKind::DeleteStoryLink
         ) {
             self.series_root()?;
         }
+        let cross_reference_source = if kind == SeriesFormKind::CreateCrossReference {
+            Some(
+                self.focused_scene_id()
+                    .or_else(|| selected_scene_for_workspace(self))
+                    .ok_or("open or select a manuscript Scene first")?,
+            )
+        } else {
+            None
+        };
         self.series_form = Some(SeriesActionForm {
             kind,
             values: Vec::new(),
             input: String::new(),
-            entity_choices: if matches!(
+            entity_choices: if kind == SeriesFormKind::CreateCrossReference {
+                story_link_scene_choices(
+                    &self.app,
+                    cross_reference_source.expect("cross-reference source was resolved"),
+                )?
+            } else if matches!(
                 kind,
                 SeriesFormKind::CreateStoryLink | SeriesFormKind::DeleteStoryLink
             ) {
@@ -18980,13 +19011,24 @@ impl AppState {
             } else {
                 Vec::new()
             },
-            selected_entities: Vec::new(),
+            selected_entities: if kind == SeriesFormKind::CreateCrossReference {
+                vec![story_core::EntityRef::Scene(
+                    cross_reference_source.expect("cross-reference source was resolved"),
+                )]
+            } else {
+                Vec::new()
+            },
             selected_choice: 0,
         });
         self.menu = None;
-        self.message = if matches!(
+        self.message = if kind == SeriesFormKind::CreateCrossReference {
+            "Choose a target Scene · type to filter · ↑/↓ choose · Enter selects · Esc cancels"
+                .into()
+        } else if matches!(
             kind,
-            SeriesFormKind::CreateStoryLink | SeriesFormKind::DeleteStoryLink
+            SeriesFormKind::CreateStoryLink
+                | SeriesFormKind::CreateCrossReference
+                | SeriesFormKind::DeleteStoryLink
         ) {
             "Filter existing entities by typing · ↑/↓ choose · Enter selects · Esc cancels".into()
         } else {
@@ -19001,7 +19043,9 @@ impl AppState {
         };
         let entity_picker = matches!(
             form.kind,
-            SeriesFormKind::CreateStoryLink | SeriesFormKind::DeleteStoryLink
+            SeriesFormKind::CreateStoryLink
+                | SeriesFormKind::CreateCrossReference
+                | SeriesFormKind::DeleteStoryLink
         ) && form.selected_entities.len() < 2;
         match key.code {
             KeyCode::Esc => {
@@ -19019,7 +19063,9 @@ impl AppState {
                     form.selected_entities.push(options[selected].1);
                     form.selected_choice = 0;
                     form.input.clear();
-                    self.message = if form.selected_entities.len() < 2 {
+                    self.message = if form.kind == SeriesFormKind::CreateCrossReference {
+                        "Target Scene selected · enter an optional label · Enter creates the reference · Esc cancels".into()
+                    } else if form.selected_entities.len() < 2 {
                         "Choose the target entity · type to filter · ↑/↓ choose · Enter selects"
                             .into()
                     } else {
@@ -19028,9 +19074,15 @@ impl AppState {
                     self.series_form = Some(form);
                     return Ok(());
                 }
-                let optional_label = form.kind == SeriesFormKind::CreateStoryLink
-                    && form.selected_entities.len() + form.values.len() + 1
-                        == form.kind.fields().len();
+                let optional_label = match form.kind {
+                    SeriesFormKind::CreateStoryLink => {
+                        form.selected_entities.len() == 2 && form.values.len() == 1
+                    }
+                    SeriesFormKind::CreateCrossReference => {
+                        form.selected_entities.len() == 2 && form.values.is_empty()
+                    }
+                    _ => false,
+                };
                 if form.input.trim().is_empty() && !optional_label {
                     self.message = "This field is required".into();
                     self.series_form = Some(form);
@@ -19038,7 +19090,13 @@ impl AppState {
                 }
                 form.values.push(form.input.trim().to_owned());
                 form.input.clear();
-                if form.selected_entities.len() + form.values.len() == form.kind.fields().len() {
+                let complete = if form.kind == SeriesFormKind::CreateCrossReference {
+                    form.selected_entities.len().saturating_sub(1) + form.values.len()
+                        == form.kind.fields().len()
+                } else {
+                    form.selected_entities.len() + form.values.len() == form.kind.fields().len()
+                };
+                if complete {
                     if let Err(error) = self.complete_series_form(
                         form.kind,
                         &form.values,
@@ -19155,6 +19213,30 @@ impl AppState {
                     source_name,
                     target_name
                 );
+            }
+            SeriesFormKind::CreateCrossReference => {
+                let source = *entities.first().ok_or("open a source Scene")?;
+                let target = *entities.get(1).ok_or("choose a target Scene")?;
+                if !matches!(source, story_core::EntityRef::Scene(_))
+                    || !matches!(target, story_core::EntityRef::Scene(_))
+                {
+                    return Err("cross-references require source and target Scenes".into());
+                }
+                self.app.create_story_link(&story_core::StoryLink {
+                    id: story_core::LinkId::new(),
+                    source,
+                    source_anchor: None,
+                    target,
+                    target_anchor: None,
+                    kind: story_core::LinkKind::Navigates,
+                    label: values.first().cloned().unwrap_or_default(),
+                })?;
+                let target_name = entity_choices
+                    .iter()
+                    .find(|(_, candidate)| *candidate == target)
+                    .map(|(name, _)| name.as_str())
+                    .unwrap_or("selected Scene");
+                self.message = format!("Created publication cross-reference to {target_name}");
             }
             SeriesFormKind::DeleteStoryLink => {
                 let source = *entities.first().ok_or("choose a source entity")?;
@@ -34945,7 +35027,7 @@ impl AppState {
                             return Ok(());
                         }
                         if spec.category == "Series"
-                            || matches!(spec.id, "link.create" | "link.delete")
+                            || matches!(spec.id, "link.create" | "link.delete" | "xref.create")
                         {
                             self.start_series_form(spec.id)?;
                             return Ok(());
@@ -35017,7 +35099,7 @@ impl AppState {
                             return Ok(());
                         }
                         if spec.category == "Series"
-                            || matches!(spec.id, "link.create" | "link.delete")
+                            || matches!(spec.id, "link.create" | "link.delete" | "xref.create")
                         {
                             self.start_series_form(spec.id)?;
                             return Ok(());
@@ -69374,7 +69456,9 @@ fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
     let width = area.width.min(76);
     let link_picker = matches!(
         form.kind,
-        SeriesFormKind::CreateStoryLink | SeriesFormKind::DeleteStoryLink
+        SeriesFormKind::CreateStoryLink
+            | SeriesFormKind::CreateCrossReference
+            | SeriesFormKind::DeleteStoryLink
     ) && form.selected_entities.len() < 2;
     let height = if link_picker { 13 } else { 8 }.min(area.height);
     let popup = Rect {
@@ -69384,10 +69468,15 @@ fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         height,
     };
     let fields = form.kind.fields();
-    let step = form.selected_entities.len() + form.values.len();
+    let step = if form.kind == SeriesFormKind::CreateCrossReference {
+        form.selected_entities.len().saturating_sub(1) + form.values.len()
+    } else {
+        form.selected_entities.len() + form.values.len()
+    };
     let field = fields.get(step).copied().unwrap_or("Value");
     let title = match form.kind {
         SeriesFormKind::CreateStoryLink => " Create Story Relationship ",
+        SeriesFormKind::CreateCrossReference => " Insert Cross-Reference ",
         SeriesFormKind::DeleteStoryLink => " Remove Story Relationship ",
         _ => " Series setup ",
     };
@@ -80565,6 +80654,23 @@ fn story_link_entity_choices(
     Ok(choices)
 }
 
+fn story_link_scene_choices(
+    app: &WriterApp,
+    source: story_core::SceneId,
+) -> Result<Vec<(String, story_core::EntityRef)>, Box<dyn std::error::Error>> {
+    Ok(app
+        .list_scenes(false)?
+        .into_iter()
+        .filter(|item| item.scene.id != source)
+        .map(|item| {
+            (
+                format!("Scene · {}", item.scene.title),
+                story_core::EntityRef::Scene(item.scene.id),
+            )
+        })
+        .collect())
+}
+
 fn filtered_story_link_choices(form: &SeriesActionForm) -> Vec<&(String, story_core::EntityRef)> {
     let filter = form.input.trim().to_lowercase();
     form.entity_choices
@@ -81079,7 +81185,9 @@ fn begin_command_arguments(
         s.open_snippet_chooser();
         return Ok(());
     }
-    if command.category == "Series" || matches!(command.id, "link.create" | "link.delete") {
+    if command.category == "Series"
+        || matches!(command.id, "link.create" | "link.delete" | "xref.create")
+    {
         s.command_palette = None;
         return s.start_series_form(command.id);
     }
@@ -93513,6 +93621,82 @@ mod tests {
                 .is_empty()
         );
         assert!(state.message.contains("Removed related relationship"));
+    }
+
+    #[test]
+    fn insert_cross_reference_uses_the_current_scene_and_a_guided_target_picker() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let source = app.create_scene(chapter, "Opening", 0).unwrap();
+        let target = app.create_scene(chapter, "Discovery", 1).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.set_focused_scene_identity(source);
+        let insert = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "Insert")
+            .unwrap();
+        state.menu = Some(MenuState {
+            top: insert,
+            selected: 0,
+        });
+        let selected = state
+            .menu_commands()
+            .iter()
+            .position(|command| command.id == "xref.create")
+            .expect("Cross-Reference is directly available from Insert");
+        state.menu = Some(MenuState {
+            top: insert,
+            selected,
+        });
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let form = state.series_form.as_ref().unwrap();
+        assert_eq!(form.kind, SeriesFormKind::CreateCrossReference);
+        assert_eq!(
+            form.selected_entities,
+            [story_core::EntityRef::Scene(source)]
+        );
+        assert_eq!(
+            form.entity_choices,
+            [(
+                "Scene · Discovery".to_owned(),
+                story_core::EntityRef::Scene(target)
+            )]
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        for character in "See the discovery".chars() {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        let links = state
+            .app
+            .outgoing_links(story_core::EntityRef::Scene(source))
+            .unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].target, story_core::EntityRef::Scene(target));
+        assert_eq!(links[0].kind, story_core::LinkKind::Navigates);
+        assert_eq!(links[0].label, "See the discovery");
+        assert!(
+            state
+                .message
+                .contains("Created publication cross-reference")
+        );
     }
 
     fn select_series_menu_action(
@@ -122048,7 +122232,7 @@ reason = "Resolve the selected Character's primary plotline"
             ("worldbuilding", "view.story-bible"),
             ("plot board", "view.planning-boards"),
             ("compile review copy", "compile.quick"),
-            ("cross-reference", "link.create"),
+            ("cross-reference", "xref.create"),
             ("chronology", "view.timeline"),
             ("analysis dashboard", "view.analytics"),
             ("plot distribution", "view.analytics"),

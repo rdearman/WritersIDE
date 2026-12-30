@@ -22096,6 +22096,38 @@ def main():
             ):
                 raise AssertionError("View did not return to the active scene in the outline")
 
+            cross_reference_start = open_named_menu("Insert")
+            select_visible_menu_item("Cross-Reference")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Insert Cross-Reference", b"Target scene"),
+                cross_reference_start,
+                timeout=3.0,
+            ):
+                raise AssertionError(
+                    "Insert → Cross-Reference did not open its target-scene dialogue"
+                )
+            for character in "Discovery":
+                os.write(master, character.encode("utf-8"))
+                read_for(0.04)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Target Scene selected", b"optional label"),
+                cross_reference_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("cross-reference target selection did not advance")
+            for character in "Read onward":
+                os.write(master, character.encode("utf-8"))
+                read_for(0.04)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Created publication cross-reference", b"Discovery"),
+                cross_reference_start,
+                timeout=3.0,
+            ):
+                raise AssertionError("Cross-Reference did not create a navigable scene link")
+
             link_start = open_named_menu("Insert")
             select_visible_menu_item("Create Story Link")
             # The highlighted row can be rendered in the same PTY read that
