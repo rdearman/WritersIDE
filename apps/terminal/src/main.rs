@@ -41924,8 +41924,10 @@ impl AppState {
                                 recipe.format,
                                 story_document::CompileFormat::Html
                                     | story_document::CompileFormat::Epub
+                                    | story_document::CompileFormat::Docx
+                                    | story_document::CompileFormat::Latex
                             ) {
-                                self.message = "Endnotes are currently available for HTML and EPUB publication profiles; this profile remains unchanged".into();
+                                self.message = "Endnotes are available for HTML, EPUB, DOCX, and LaTeX publication profiles; this profile remains unchanged".into();
                                 return Ok(true);
                             }
                             recipe.presentation.endnotes = !recipe.presentation.endnotes;
@@ -98396,6 +98398,10 @@ reason = "Read the selected passage to count its words"
         app.save_scene_text(scene, Some(&hash), "The train arrived.")
             .unwrap();
         app.create_builtin_compile_configuration("review", "ebook")
+            .unwrap();
+        let mut docx_recipe = app.get_compile_configuration("review").unwrap();
+        docx_recipe.format = story_document::CompileFormat::Docx;
+        app.update_compile_configuration("review", &docx_recipe)
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.switch(Workspace::Outline);

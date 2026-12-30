@@ -3052,11 +3052,14 @@ impl EditionRecipe {
         if self.presentation.endnotes
             && !matches!(
                 self.format,
-                CompileFormat::Html | CompileFormat::Epub | CompileFormat::Docx
+                CompileFormat::Html
+                    | CompileFormat::Epub
+                    | CompileFormat::Docx
+                    | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for HTML, EPUB, and DOCX".into(),
+                "endnote publication is currently supported for HTML, EPUB, DOCX, and LaTeX".into(),
             );
         }
         self.presentation.validate()?;
@@ -3878,6 +3881,43 @@ fn convert_docx_footnotes_to_endnotes(bytes: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|error| format!("finish DOCX endnote package: {error}"))
 }
 
+/// Convert Pandoc's LaTeX footnotes to endnotes using the standard `endnotes`
+/// package. This changes only generated output; the semantic manuscript source
+/// continues to store ordinary note definitions and references.
+fn convert_latex_footnotes_to_endnotes(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut latex = String::from_utf8(bytes.to_vec())
+        .map_err(|error| format!("Pandoc LaTeX output is not UTF-8: {error}"))?;
+    if !latex.contains(r"\footnote{") {
+        return Ok(latex.into_bytes());
+    }
+    let document_start = latex
+        .find(r"\begin{document}")
+        .ok_or("Pandoc LaTeX output has no document start for endnotes")?;
+    let document_end = latex
+        .rfind(r"\end{document}")
+        .ok_or("Pandoc LaTeX output has no document end for endnotes")?;
+    if document_end < document_start {
+        return Err("Pandoc LaTeX document boundaries are out of order".into());
+    }
+    if !latex[..document_start].contains(r"\usepackage{endnotes}") {
+        latex.insert_str(document_start, "\\usepackage{endnotes}\n");
+    }
+    // Re-find the closing marker after the preamble insertion. Do this as an
+    // explicit check so malformed/custom templates fail with an actionable
+    // diagnostic instead of silently dropping the endnote list.
+    let document_end = latex
+        .rfind(r"\end{document}")
+        .ok_or("Pandoc LaTeX output has no document end for endnotes")?;
+    latex = format!(
+        "{}{}{}",
+        &latex[..document_end],
+        "\\theendnotes\n",
+        &latex[document_end..]
+    );
+    latex = latex.replace(r"\footnote{", r"\endnote{");
+    Ok(latex.into_bytes())
+}
+
 impl PandocRenderer {
     pub fn with_program(program: impl Into<PathBuf>) -> Self {
         Self {
@@ -3967,11 +4007,14 @@ impl PandocRenderer {
         if ir.presentation.endnotes
             && !matches!(
                 format,
-                CompileFormat::Html | CompileFormat::Epub | CompileFormat::Docx
+                CompileFormat::Html
+                    | CompileFormat::Epub
+                    | CompileFormat::Docx
+                    | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for HTML, EPUB, and DOCX".into(),
+                "endnote publication is currently supported for HTML, EPUB, DOCX, and LaTeX".into(),
             );
         }
         design.validate()?;
@@ -4178,6 +4221,8 @@ impl PandocRenderer {
                 std::fs::read(&output_path).map_err(|e| format!("read rendered output: {e}"))?;
             if ir.presentation.endnotes && format == CompileFormat::Docx {
                 bytes = convert_docx_footnotes_to_endnotes(&bytes)?;
+            } else if ir.presentation.endnotes && format == CompileFormat::Latex {
+                bytes = convert_latex_footnotes_to_endnotes(&bytes)?;
             }
             bytes
         };
@@ -5936,7 +5981,7 @@ output = "exports/old.md"
     }
 
     #[test]
-    fn endnote_publication_is_rendered_in_html_epub_and_docx() {
+    fn endnote_publication_is_rendered_in_html_epub_docx_and_latex() {
         if Command::new("pandoc").arg("--version").output().is_err() {
             eprintln!("skipping endnote format test: pandoc is unavailable");
             return;
@@ -5955,6 +6000,16 @@ output = "exports/old.md"
             )],
         });
         let renderer = PandocRenderer::default();
+
+        let latex = renderer.render(&ir, CompileFormat::Latex, None).unwrap();
+        let latex = String::from_utf8(latex.bytes).unwrap();
+        assert!(latex.contains(r"\usepackage{endnotes}"), "{latex}");
+        assert!(
+            latex.contains(r"\endnote{Retrieved from a private archive.}"),
+            "{latex}"
+        );
+        assert!(latex.contains(r"\theendnotes"), "{latex}");
+        assert!(!latex.contains(r"\footnote{"), "{latex}");
 
         let html = renderer.render(&ir, CompileFormat::Html, None).unwrap();
         let html = String::from_utf8(html.bytes).unwrap();
