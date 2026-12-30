@@ -51550,26 +51550,12 @@ impl AppState {
             self.message = "Select manuscript text before cutting".into();
             return Ok(());
         };
-        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
-            self.message = "Focused document buffer is unavailable".into();
-            return Ok(());
-        };
-        let continuous_selection = self
-            .focused_registered_pane()
-            .and_then(|pane| pane.continuous_edit.as_ref())
-            .is_some_and(|context| context.selection_anchor.is_some());
         self.remember_kill(text.clone())?;
         self.clipboard = text.clone();
         self.pending_terminal_clipboard = Some(text);
-        if !continuous_selection {
-            self.push_undo();
-        }
         if self.delete_selection() {
             self.message = "Selection cut · Undo restores it".into();
         } else {
-            if !continuous_selection && let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
-                buffer.undo_stack.pop();
-            }
             self.message = "Selection is outside the active editing range".into();
         }
         Ok(())
@@ -52156,23 +52142,9 @@ impl AppState {
             self.message = "Select manuscript text before deleting".into();
             return;
         }
-        let Some(buffer_id) = self.focused_registered_buffer_identity().map(str::to_owned) else {
-            self.message = "Focused document buffer is unavailable".into();
-            return;
-        };
-        let continuous_selection = self
-            .focused_registered_pane()
-            .and_then(|pane| pane.continuous_edit.as_ref())
-            .is_some_and(|context| context.selection_anchor.is_some());
-        if !continuous_selection {
-            self.push_undo();
-        }
         if self.delete_selection() {
             self.message = "Selection deleted · Undo restores it".into();
         } else {
-            if !continuous_selection && let Some(buffer) = self.editor.get_buffer_mut(&buffer_id) {
-                buffer.undo_stack.pop();
-            }
             self.message = "Selection is outside the active editing range".into();
         }
     }
@@ -85614,7 +85586,13 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         if mutating {
             s.search_locations.clear();
             s.search_result_rows.clear();
-            s.push_undo();
+            let selection_is_owned_by_edit = s.selection_bounds().is_some()
+                || s.focused_registered_pane()
+                    .and_then(|pane| pane.continuous_edit.as_ref())
+                    .is_some_and(|context| context.selection_anchor.is_some());
+            if !selection_is_owned_by_edit {
+                s.push_undo();
+            }
             s.normalize_rendered_cursor();
         }
         if k.modifiers.contains(KeyModifiers::CONTROL) {
@@ -112868,7 +112846,11 @@ reason = "Read the selected passage to count its words"
         state.editor_selection = Some((0, 8));
         state.cursor = (2, 0);
 
-        assert!(state.delete_selection());
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
+        )
+        .unwrap();
         assert_eq!(
             state
                 .editor
