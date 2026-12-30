@@ -18007,6 +18007,10 @@ def main():
             if not wait_for_screen_fragments((b"Inserted 3-row, 3-column table",), menu_start, timeout=3.0):
                 raise AssertionError("Insert Table did not create the requested dimensions")
             os.write(master, b"Character")  # replaces the selected first header cell
+            os.write(master, b"\tRegion")  # Tab advances to the next semantic cell
+            os.write(master, b"\x1b[ZName")  # Shift+Tab returns to the previous cell
+            if not wait_for_screen_fragments((b"Region", b"Name"), menu_start, timeout=3.0):
+                raise AssertionError("Tab/Shift+Tab did not move editing between table cells")
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=3.0):
                 raise AssertionError("the table and manuscript were not saved")
@@ -18019,7 +18023,7 @@ def main():
                 finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after table insertion")
-            print("PTY table workflow passed: Insert menu creates a table, selects its first header, and saves the edit.")
+            print("PTY table workflow passed: Insert menu creates a table and Tab/Shift+Tab edit adjacent cells.")
             return
 
         if outline_grouping:

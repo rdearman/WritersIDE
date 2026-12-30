@@ -49740,6 +49740,72 @@ impl AppState {
         Ok(())
     }
 
+    /// Move between semantic table cells without inserting a tab into the
+    /// manuscript. Outside a table cell the normal editor Tab behavior is
+    /// retained, so this is safe for existing prose and formatting workflows.
+    fn move_table_cell(&mut self, forward: bool) -> bool {
+        let Some(buffer_id) = self.focused_registered_buffer_identity() else {
+            return false;
+        };
+        let Some(buffer) = self.editor.get_buffer(buffer_id) else {
+            return false;
+        };
+        let lines = buffer.lines();
+        let source = lines.join("\n");
+        let caret = editor_position_byte(lines, self.cursor.0, self.cursor.1);
+        let semantic = story_document::SemanticDocument::parse(source);
+        let cells = semantic
+            .nodes
+            .iter()
+            .filter(|node| matches!(node.kind, story_document::SemanticKind::TableCell))
+            .map(|node| node.source)
+            .collect::<Vec<_>>();
+        let Some(current) = cells
+            .iter()
+            .position(|range| range.start <= caret && caret <= range.end)
+        else {
+            return false;
+        };
+        let target = if forward {
+            cells.get(current + 1)
+        } else {
+            current.checked_sub(1).and_then(|index| cells.get(index))
+        };
+        let Some(target) = target else {
+            self.message = if forward {
+                "Last table cell · Tab did not change the manuscript".into()
+            } else {
+                "First table cell · Shift+Tab did not change the manuscript".into()
+            };
+            return true;
+        };
+        let Some(cell_source) = semantic.source.get(target.start..target.end) else {
+            return false;
+        };
+        let value = cell_source.trim();
+        let start = target.start + cell_source.len() - cell_source.trim_start().len();
+        let end = start + value.len();
+        let (Some(anchor), Some(cursor)) = (
+            editor_position_from_byte(&semantic.source, start),
+            editor_position_from_byte(&semantic.source, end),
+        ) else {
+            return false;
+        };
+        let selection = (anchor != cursor).then_some(anchor);
+        self.cursor = cursor;
+        self.editor_selection = selection;
+        if let Some(pane) = self.focused_registered_pane_mut() {
+            pane.cursor = cursor;
+            pane.editor_selection = selection;
+        }
+        self.message = if forward {
+            "Moved to next table cell · Shift+Tab moves to previous cell".into()
+        } else {
+            "Moved to previous table cell · Tab moves to next cell".into()
+        };
+        true
+    }
+
     fn apply_insertion_format_to_range(
         &mut self,
         format: pane_registry::InlineFormatState,
@@ -85570,6 +85636,14 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
             s.redo_edit();
             return Ok(false);
         }
+        let table_navigation_key = match k.code {
+            KeyCode::Tab => k.modifiers.is_empty(),
+            KeyCode::BackTab => k.modifiers.is_empty() || k.modifiers == KeyModifiers::SHIFT,
+            _ => false,
+        };
+        if table_navigation_key && s.move_table_cell(k.code == KeyCode::Tab) {
+            return Ok(false);
+        }
         let mutating = matches!(
             k.code,
             KeyCode::Enter | KeyCode::Backspace | KeyCode::Delete | KeyCode::Tab
@@ -115449,6 +115523,58 @@ reason = "Resolve the selected Character's primary plotline"
                 .filter(|node| matches!(node.kind, story_document::SemanticKind::TableCell))
                 .count(),
             9
+        );
+        let cells = semantic
+            .nodes
+            .iter()
+            .filter(|node| matches!(node.kind, story_document::SemanticKind::TableCell))
+            .map(|node| node.source)
+            .collect::<Vec<_>>();
+        state.editor_selection = None;
+        state.cursor = editor_position_from_byte(&inserted, cells[0].end).unwrap();
+        assert!(state.move_table_cell(true));
+        let second_value = &inserted[cells[1].start..cells[1].end];
+        let second_start = cells[1].start + second_value.len() - second_value.trim_start().len();
+        let second_end = second_start + second_value.trim().len();
+        assert_eq!(
+            state.editor_selection.map(|position| editor_position_byte(
+                state.editor.get_buffer(&buffer_id).unwrap().lines(),
+                position.0,
+                position.1
+            )),
+            Some(second_start),
+            "Tab selects the following cell for replacement"
+        );
+        assert_eq!(
+            editor_position_byte(
+                state.editor.get_buffer(&buffer_id).unwrap().lines(),
+                state.cursor.0,
+                state.cursor.1
+            ),
+            second_end
+        );
+        assert!(state.move_table_cell(false));
+        assert!(
+            state.editor_selection.is_some(),
+            "Shift+Tab selects the prior cell"
+        );
+        assert!(
+            state.move_table_cell(false),
+            "boundary navigation is consumed"
+        );
+        assert!(
+            state.message.contains("First table cell"),
+            "the first-cell boundary is explained without inserting a tab"
+        );
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&buffer_id)
+                .unwrap()
+                .lines()
+                .join("\n"),
+            inserted,
+            "navigation is not a manuscript edit"
         );
         state.undo_edit();
         assert_eq!(
