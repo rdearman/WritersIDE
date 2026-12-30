@@ -54,6 +54,12 @@ them with terms such as “worldbuilding”, “plot board”, “chronology”,
 compile with the Book's saved Quick Compile format and project output
 settings. It reports the verified output path and protects an unrecognised
 existing file.
+
+For an HTML or EPUB publication profile, **Publish → Publication Headings and
+Contents…** also switches semantic note references between normal footnotes
+and an end-of-publication endnote section. The choice belongs to that named
+profile and does not rewrite manuscript text. WIDE currently limits generated
+endnotes to HTML and EPUB; other output profiles retain footnotes.
 To create a typed link between story entities, choose **Insert → Create Story
 Link**; searching for “cross-reference” in **Search All Commands** finds the
 same guided selection form.

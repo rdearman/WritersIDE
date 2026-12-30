@@ -543,6 +543,7 @@ def main():
     analytics_conflict_profile = modes == ["analysis-conflict-profile"]
     word_budget_workflow = modes == ["word-budget-workflow"]
     publication_heading_toc = modes == ["publication-heading-toc"]
+    publication_endnotes = modes == ["publication-endnotes"]
     structural_custom_metadata = modes == ["structural-custom-metadata"]
     structural_metadata_filter = modes == ["structural-metadata-filter"]
     book_root_workflow = modes == ["book-root-workflow"]
@@ -754,6 +755,7 @@ def main():
         or desktop_paste
         or empty_scene_associations
         or macro_menu
+        or publication_endnotes
         or backup_close_failure
         or backup_preflight_exit
         or backup_close_cancel_pending
@@ -21570,6 +21572,36 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not save and exit after semantic index marking")
             print("PTY semantic index workflow passed: Insert-menu mnemonic marked selected text and the entry was saved.")
+            return
+
+        if publication_endnotes:
+            set_size(master, 40, 120)
+            screen_rows, screen_columns = 40, 120
+            wait_for_application_ready_for_navigation()
+            start = open_global_menu_category("Publish")
+            select_visible_menu_item("Publication Headings and Contents")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Publication Profiles", b"Edit "), start, timeout=3.0):
+                raise AssertionError("Publish menu did not open Publication Profiles")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(("Edit Publication Profile · notes".encode("utf-8"), b"Notes: Footnotes"), timeout=3.0):
+                raise AssertionError("the named EPUB profile did not show its footnote default")
+            for _ in range(7):
+                os.write(master, b"\x1b[B")
+                read_for(0.12)
+            if not wait_for_screen_fragments((b"Notes: Footnotes",), timeout=3.0):
+                raise AssertionError("the EPUB profile's note-placement control was not discoverable")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Notes: Endnotes",), timeout=3.0):
+                raise AssertionError("the EPUB profile could not switch from footnotes to endnotes")
+            os.write(master, b"\x1b\x1b")
+            if not wait_for_screen_absence(b"Publication Profiles", timeout=3.0):
+                raise AssertionError("the publication profile dialogue did not close with Escape")
+            request_saved_quit()
+            finished_pid, status = os.waitpid(child_pid, 0)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not save and exit after endnote configuration")
+            print("PTY endnote workflow passed: Publish profile controls switched note placement and saved on exit.")
             return
 
         if story_clock:

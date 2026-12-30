@@ -1881,6 +1881,10 @@ pub struct CompilePresentation {
     /// Generate a contents page from the profile and per-item TOC choices.
     #[serde(default)]
     pub include_table_of_contents: bool,
+    /// Render semantic Markdown note references as endnotes in Pandoc-backed
+    /// publication formats. Markdown source remains unchanged.
+    #[serde(default)]
+    pub endnotes: bool,
     /// Stable compile identity (`group:<id>` or `unit:<id>`) to heading override.
     #[serde(default)]
     pub heading_overrides: std::collections::BTreeMap<String, HeadingVisibility>,
@@ -1924,6 +1928,7 @@ impl Default for CompilePresentation {
             include_scene_titles: false,
             include_matter_titles: true,
             include_table_of_contents: false,
+            endnotes: false,
             heading_overrides: std::collections::BTreeMap::new(),
             toc_overrides: std::collections::BTreeMap::new(),
             item_inclusion_overrides: std::collections::BTreeMap::new(),
@@ -2877,6 +2882,11 @@ impl EditionRecipe {
                 );
             }
         }
+        if self.presentation.endnotes
+            && !matches!(self.format, CompileFormat::Html | CompileFormat::Epub)
+        {
+            return Err("endnote publication is currently supported only for HTML and EPUB".into());
+        }
         self.presentation.validate()?;
         if self.spellcheck && self.language.as_deref().is_none_or(str::is_empty) {
             return Err("spellcheck editions require a language tag".into());
@@ -3678,6 +3688,10 @@ impl PandocRenderer {
         if !ir.validate() {
             return Err("refusing to render invalid Compile IR".into());
         }
+        if ir.presentation.endnotes && !matches!(format, CompileFormat::Html | CompileFormat::Epub)
+        {
+            return Err("endnote publication is currently supported only for HTML and EPUB".into());
+        }
         design.validate()?;
         let mut resolved_ir = ir.clone();
         let mut compile_variable_diagnostics =
@@ -3807,6 +3821,9 @@ impl PandocRenderer {
                 .stderr(Stdio::piped());
             if let Some(language) = ir.language_code.as_deref() {
                 command.arg("--metadata").arg(format!("lang={language}"));
+            }
+            if ir.presentation.endnotes {
+                command.arg("--reference-location=document");
             }
             if let Some(author) = metadata.author.as_deref().or(ir.author.as_deref()) {
                 command.arg("--metadata").arg(format!("author={author}"));
@@ -5458,10 +5475,54 @@ output = "exports/old.md"
     }
 
     #[test]
+    fn endnote_publication_is_rendered_in_html_and_epub_and_rejected_elsewhere() {
+        if Command::new("pandoc").arg("--version").output().is_err() {
+            eprintln!("skipping endnote format test: pandoc is unavailable");
+            return;
+        }
+        let mut ir = CompileIr::new("Endnote test");
+        ir.presentation.endnotes = true;
+        ir.push(CompileUnit {
+            id: "scene-notes".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "The letter".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new(
+                "scene-notes",
+                "The clue was a letter.[^source]\n\n[^source]: Retrieved from a private archive.",
+            )],
+        });
+        let renderer = PandocRenderer::default();
+
+        let html = renderer.render(&ir, CompileFormat::Html, None).unwrap();
+        let html = String::from_utf8(html.bytes).unwrap();
+        assert!(html.contains("footnotes-end-of-document"), "{html}");
+        assert!(html.contains("role=\"doc-endnotes\""), "{html}");
+        assert!(html.contains("Retrieved from a private archive."), "{html}");
+
+        let epub = renderer.render(&ir, CompileFormat::Epub, None).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(epub.bytes)).unwrap();
+        let endnote_output = (0..archive.len()).any(|index| {
+            let mut file = archive.by_index(index).unwrap();
+            if !file.name().ends_with(".xhtml") {
+                return false;
+            }
+            let mut body = String::new();
+            file.read_to_string(&mut body).unwrap();
+            body.contains("footnotes-end-of-document")
+                && body.contains("Retrieved from a private archive.")
+        });
+        assert!(endnote_output, "EPUB has no generated endnote section");
+        assert!(renderer.render(&ir, CompileFormat::Docx, None).is_err());
+    }
+
+    #[test]
     fn compile_presentation_round_trips_heading_and_toc_controls_and_defaults_legacy_profiles() {
         let presentation = CompilePresentation {
             include_section_titles: false,
             include_table_of_contents: true,
+            endnotes: true,
             heading_overrides: std::collections::BTreeMap::from([(
                 "group:section-42".into(),
                 HeadingVisibility::Show,
@@ -5489,6 +5550,14 @@ output = "exports/old.md"
         };
         let encoded = recipe.to_toml().unwrap();
         assert_eq!(EditionRecipe::from_toml(&encoded).unwrap(), recipe);
+        let mut unsupported_endnotes = recipe.clone();
+        unsupported_endnotes.format = CompileFormat::Docx;
+        assert!(
+            unsupported_endnotes
+                .validate()
+                .unwrap_err()
+                .contains("only for HTML and EPUB")
+        );
 
         let legacy = r#"version = 1
 name = "Old recipe"
@@ -5497,6 +5566,7 @@ output = "exports/old.md"
 "#;
         let parsed = EditionRecipe::from_toml(legacy).unwrap();
         assert!(!parsed.presentation.include_table_of_contents);
+        assert!(!parsed.presentation.endnotes);
         assert!(parsed.presentation.heading_overrides.is_empty());
         assert!(parsed.presentation.toc_overrides.is_empty());
     }

@@ -4814,11 +4814,15 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "compile.publication-presentation",
             label: "Publication Headings and Contents…",
-            description: "Configure heading visibility by structural type and independent contents-page inclusion for a named publication profile",
+            description: "Configure heading visibility, contents-page inclusion, and HTML/EPUB footnote or endnote placement for a named publication profile",
             category: "Publish",
             default_shortcuts: &[],
             mnemonic: None,
-            palette_aliases: &["publication headings", "table of contents settings"],
+            palette_aliases: &[
+                "publication headings",
+                "table of contents settings",
+                "footnotes endnotes",
+            ],
             palette_prefix: None,
             takes_arguments: false,
             action: CommandAction::EditPublicationPresentation,
@@ -41124,6 +41128,17 @@ impl AppState {
                             self.open_publication_replacement_manager(name)?;
                             return Ok(true);
                         }
+                        7 => {
+                            if !matches!(
+                                recipe.format,
+                                story_document::CompileFormat::Html
+                                    | story_document::CompileFormat::Epub
+                            ) {
+                                self.message = "Endnotes are currently available for HTML and EPUB publication profiles; this profile remains unchanged".into();
+                                return Ok(true);
+                            }
+                            recipe.presentation.endnotes = !recipe.presentation.endnotes;
+                        }
                         _ => return Ok(true),
                     }
                     self.app.update_compile_configuration(name, &recipe)?;
@@ -65840,6 +65855,14 @@ fn publication_profile_presentation_lines(recipe: &story_document::EditionRecipe
         format!(
             "Publication replacement rules: {} · Enter to manage",
             recipe.presentation.replacement_rules.len()
+        ),
+        format!(
+            "Notes: {}",
+            if recipe.presentation.endnotes {
+                "Endnotes"
+            } else {
+                "Footnotes"
+            }
         ),
     ]
 }
@@ -96891,7 +96914,7 @@ reason = "Read the selected passage to count its words"
     }
 
     #[test]
-    fn publication_heading_and_toc_controls_are_menu_accessible_and_persisted() {
+    fn publication_heading_toc_and_endnote_controls_are_menu_accessible_and_persisted() {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("Presentation");
         let mut app = WriterApp::create_project(&project, "Presentation").unwrap();
@@ -96901,7 +96924,7 @@ reason = "Read the selected passage to count its words"
         let (_, hash) = app.load_scene_text(scene).unwrap();
         app.save_scene_text(scene, Some(&hash), "The train arrived.")
             .unwrap();
-        app.create_builtin_compile_configuration("review", "markdown")
+        app.create_builtin_compile_configuration("review", "ebook")
             .unwrap();
         let mut state = AppState::new(app, default_bindings());
         state.switch(Workspace::Outline);
@@ -97014,6 +97037,16 @@ reason = "Read the selected passage to count its words"
         recipe = state.app.get_compile_configuration("review").unwrap();
         assert!(recipe.presentation.include_table_of_contents);
         assert!(!recipe.presentation.include_section_titles);
+        for _ in 0..4 {
+            handle(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)).unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        recipe = state.app.get_compile_configuration("review").unwrap();
+        assert!(recipe.presentation.endnotes);
         drop(state);
 
         let reopened = WriterApp::open_project(&project).unwrap();

@@ -19784,3 +19784,71 @@ fn macro_actions_are_discoverable_and_invokable_from_the_tools_menu_through_prod
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn publication_endnotes_are_configurable_and_rendered_from_the_publish_menu() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    if !Command::new("pandoc")
+        .arg("--version")
+        .output()
+        .is_ok_and(|result| result.status.success())
+    {
+        eprintln!("skipping endnote PTY output inspection: pandoc is unavailable");
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Publication Endnotes Project");
+    let mut app = WriterApp::create_project(&project, "Publication Endnotes").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let scene = app.create_scene(chapter, "The letter", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(
+        scene,
+        Some(&hash),
+        "The clue was a letter.[^source]\n\n[^source]: Retrieved from the town archive.",
+    )
+    .unwrap();
+    app.create_builtin_compile_configuration("notes", "ebook")
+        .unwrap();
+    drop(app);
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path().join("isolated-home"))
+        .arg("publication-endnotes")
+        .output()
+        .expect("configure the note layout through the production Publish menu");
+    assert!(
+        result.status.success(),
+        "publication endnote PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let reopened = WriterApp::open_project(&project).unwrap();
+    let recipe = reopened.get_compile_configuration("notes").unwrap();
+    assert!(recipe.presentation.endnotes);
+    let output = reopened.compile_configuration("notes", false).unwrap();
+    assert_eq!(output.status, "success");
+    let bytes = std::fs::read(project.join(&recipe.output)).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let endnote = (0..archive.len()).any(|index| {
+        let mut file = archive.by_index(index).unwrap();
+        if !file.name().ends_with(".xhtml") {
+            return false;
+        }
+        let mut body = String::new();
+        std::io::Read::read_to_string(&mut file, &mut body).unwrap();
+        body.contains("footnotes-end-of-document")
+            && body.contains("Retrieved from the town archive.")
+    });
+    assert!(endnote, "compiled EPUB omitted the saved endnote section");
+}
