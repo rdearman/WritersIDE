@@ -2353,6 +2353,9 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "scene.open",
         "search.return-position",
         "search.next-position",
+        "edit.bookmark-save",
+        "edit.bookmark-list",
+        "edit.bookmark-jump",
     ],
     &[
         "view.cards",
@@ -8147,6 +8150,21 @@ fn command_registry() -> Vec<CommandSpec> {
                 "insert cross-reference",
                 "link story entities",
             ];
+        }
+        match command.id {
+            "edit.bookmark-save" => {
+                command.mnemonic = Some('s');
+                command.palette_aliases = &["save bookmark", "bookmark passage"];
+            }
+            "edit.bookmark-list" => {
+                command.mnemonic = Some('l');
+                command.palette_aliases = &["list bookmarks", "show bookmarks"];
+            }
+            "edit.bookmark-jump" => {
+                command.mnemonic = Some('j');
+                command.palette_aliases = &["jump to bookmark", "go to passage bookmark"];
+            }
+            _ => {}
         }
         command.task_group = task_group_for_command(*command);
         command.menu_priority = MENU_CATEGORIES
@@ -121661,6 +121679,9 @@ reason = "Resolve the selected Character's primary plotline"
             ("plot board", "view.planning-boards"),
             ("compile review copy", "compile.quick"),
             ("cross-reference", "link.create"),
+            ("save bookmark", "edit.bookmark-save"),
+            ("list bookmarks", "edit.bookmark-list"),
+            ("jump to bookmark", "edit.bookmark-jump"),
         ] {
             assert!(
                 command_palette_candidates(query)
@@ -121678,6 +121699,18 @@ reason = "Resolve the selected Character's primary plotline"
             Some('p')
         );
         assert_eq!(command_by_id("compile.quick").unwrap().mnemonic, Some('q'));
+        assert_eq!(
+            command_by_id("edit.bookmark-save").unwrap().mnemonic,
+            Some('s')
+        );
+        assert_eq!(
+            command_by_id("edit.bookmark-list").unwrap().mnemonic,
+            Some('l')
+        );
+        assert_eq!(
+            command_by_id("edit.bookmark-jump").unwrap().mnemonic,
+            Some('j')
+        );
 
         for (top, category) in MENU_CATEGORIES.iter().enumerate() {
             for id in MENU_COMMON_COMMANDS[top] {

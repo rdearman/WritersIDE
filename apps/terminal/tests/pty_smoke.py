@@ -14264,6 +14264,27 @@ def main():
             os.write(master, b"\x1b")  # dismiss first-run welcome
             read_for(0.25)
             open_global_menu_category("Navigate")
+            select_visible_menu_item("Save Passage Bookmark")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Save a named stable-ID bookmark",), timeout=3.0):
+                raise AssertionError("Navigate menu did not open the guided bookmark prompt")
+            os.write(master, b"arrival-place\r")
+            if not wait_for_screen_fragments((b"Saved manuscript bookmark arrival-place",), timeout=3.0):
+                raise AssertionError("Navigate menu did not save the named passage bookmark")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("List Passage Bookmarks")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"arrival-place",), timeout=3.0):
+                raise AssertionError("Navigate menu did not list the saved passage bookmark")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Jump to Passage Bookmark")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Navigate to a saved passage",), timeout=3.0):
+                raise AssertionError("Navigate menu did not open the guided bookmark destination prompt")
+            os.write(master, b"arrival-place\r")
+            if not wait_for_screen_fragments((b"Jumped to manuscript bookmark arrival-place",), timeout=3.0):
+                raise AssertionError("Navigate menu did not jump to the saved passage bookmark")
+            open_global_menu_category("Navigate")
             select_visible_menu_item("Story Bible")
             os.write(master, b"\r")
             if not wait_for_pane_title(1, "Story Bible", timeout=3.0):

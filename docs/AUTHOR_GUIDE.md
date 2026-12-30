@@ -49,6 +49,11 @@ To create a typed link between story entities, choose **Insert → Create Story
 Link**; searching for “cross-reference” in **Search All Commands** finds the
 same guided selection form.
 
+The **Navigate** menu also exposes **Save Passage Bookmark**, **List Passage
+Bookmarks**, and **Jump to Passage Bookmark**. Saving and jumping use a guided
+name prompt; they preserve a stable scene-and-passage reference across later
+scene movement.
+
 ## Use independent panes
 
 Choose **View → Split side-by-side** or **View → Split top-to-bottom** to add a
