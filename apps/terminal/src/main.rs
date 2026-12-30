@@ -33869,6 +33869,14 @@ impl AppState {
         self.menu_commands()
     }
     fn command_disabled_reason(&self, spec: CommandSpec) -> Option<&'static str> {
+        if spec.id == "xref.create"
+            && self
+                .focused_scene_id()
+                .or_else(|| selected_scene_for_workspace(self))
+                .is_none()
+        {
+            return Some("Open or select a manuscript Scene first");
+        }
         if matches!(spec.id, "outline.group" | "outline.ungroup") {
             if self.workspace != Workspace::Outline {
                 return Some("Open Outline first");
@@ -93631,7 +93639,15 @@ mod tests {
         let source = app.create_scene(chapter, "Opening", 0).unwrap();
         let target = app.create_scene(chapter, "Discovery", 1).unwrap();
         let mut state = AppState::new(app, default_bindings());
+        assert_eq!(
+            state.command_disabled_reason(command_by_id("xref.create").unwrap()),
+            Some("Open or select a manuscript Scene first")
+        );
         state.set_focused_scene_identity(source);
+        assert_eq!(
+            state.command_disabled_reason(command_by_id("xref.create").unwrap()),
+            None
+        );
         let insert = MENU_CATEGORIES
             .iter()
             .position(|category| *category == "Insert")
