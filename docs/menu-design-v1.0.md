@@ -327,6 +327,12 @@ Consolidate passage bookmarks and temporary marks into one author-facing system.
 Previous/next document follows outline order within the focused pane, not
 buffer order. Preserve standard cursor navigation and configurable user profiles.
 
+Current production additions place Story Bible, Planning Boards, Timeline and
+Analytics directly in the flat Navigate menu. Story Bible and Planning Boards
+are also mnemonic-accessible; Timeline and Analytics retain F8/F9 and have
+T/A menu mnemonics. A production PTY verifies navigation through both newer
+workspace rows and the Outline presentation switches.
+
 ## View — Alt+V
 
 Source: [View approval](https://github.com/rdearman/WritersIDE/issues/31#issuecomment-7416368873).

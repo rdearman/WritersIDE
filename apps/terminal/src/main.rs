@@ -2356,6 +2356,8 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "view.characters",
         "view.story-bible",
         "view.planning-boards",
+        "view.timeline",
+        "view.analytics",
         "scene.open",
         "search.return-position",
         "search.next-position",
@@ -8186,6 +8188,14 @@ fn command_registry() -> Vec<CommandSpec> {
             "series.new-book" => command.mnemonic = Some('w'),
             "series.add-current" => command.mnemonic = Some('a'),
             "series.references" => command.mnemonic = Some('e'),
+            "view.timeline" => {
+                command.mnemonic = Some('t');
+                command.palette_aliases = &["story timeline", "chronology", "chronological order"];
+            }
+            "view.analytics" => {
+                command.mnemonic = Some('a');
+                command.palette_aliases = &["analysis dashboard", "reports", "narrative analysis"];
+            }
             "edit.macro-define" => {
                 command.mnemonic = Some('d');
                 command.palette_aliases = &["automation", "create reusable edit macro"];
@@ -8907,6 +8917,8 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
         )
     {
         "Buffer"
+    } else if matches!(id, "view.timeline" | "view.analytics") {
+        "Navigate"
     } else if id == "search.save-query"
         || id == "view.cards"
         || id == "view.character-reference"
@@ -121752,6 +121764,8 @@ reason = "Resolve the selected Character's primary plotline"
             ("plot board", "view.planning-boards"),
             ("compile review copy", "compile.quick"),
             ("cross-reference", "link.create"),
+            ("chronology", "view.timeline"),
+            ("analysis dashboard", "view.analytics"),
             ("save bookmark", "edit.bookmark-save"),
             ("list bookmarks", "edit.bookmark-list"),
             ("jump to bookmark", "edit.bookmark-jump"),
@@ -121794,6 +121808,8 @@ reason = "Resolve the selected Character's primary plotline"
             ("series.new-book", 'w'),
             ("series.add-current", 'a'),
             ("series.references", 'e'),
+            ("view.timeline", 't'),
+            ("view.analytics", 'a'),
             ("edit.macro-define", 'd'),
             ("edit.macro-run", 'r'),
             ("edit.macro-preview", 'v'),

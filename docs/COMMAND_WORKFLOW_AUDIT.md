@@ -364,7 +364,7 @@ Unique command/audit entries: **384**; statically declared registry entries: **3
 | `story-template-list` | Story Bible |  | List Story Bible Templates: Inspect reusable profile templates | Command search; any menu placement is listed in menu-audit.md | Registered; not individually exercised by the #76 PTY batch |
 | `structure.chapter` | Insert | — | New Chapter: Create a chapter at the selected outline location | Menu/registry command | PTY exercised in this audit |
 | `structure.section` | Insert | — | New Section: Create a section in the manuscript outline | Menu/registry command | PTY exercised in this audit |
-| `view.analytics` | View workspace | F9 | Analytics | Search All Commands (flat command palette) | Dynamically generated workspace command; individual workflow not exercised by this audit |
+| `view.analytics` | Navigate | F9, A | Analytics | Navigate menu; command search terms “analysis dashboard”, “reports”, and “narrative analysis” | Production PTY opens Analytics from Navigate; broader reports remain independently tracked |
 | `view.assemblies` | View workspace | — | Manuscript Assemblies | Search All Commands (flat command palette) | Dynamically generated workspace command; individual workflow not exercised by this audit |
 | `view.cards` | View workspace | F3 | Scene Cards | Search All Commands (flat command palette) | Dynamically generated workspace command; individual workflow not exercised by this audit |
 | `view.characters` | View workspace | F6 | Characters | Search All Commands (flat command palette) | Dynamically generated workspace command; individual workflow not exercised by this audit |
@@ -389,7 +389,7 @@ Unique command/audit entries: **384**; statically declared registry entries: **3
 | `view.search` | View workspace | F12 | Search | Search All Commands (flat command palette) | Dynamically generated workspace command; individual workflow not exercised by this audit |
 | `view.series` | View workspace | — | Series Books | Search All Commands (flat command palette) | Dynamically generated workspace command; individual workflow not exercised by this audit |
 | `view.story-bible` | View workspace | F7 | Story Bible | Search All Commands (flat command palette) | Dynamically generated workspace command; individual workflow not exercised by this audit |
-| `view.timeline` | View workspace | F8 | Timeline | Search All Commands (flat command palette) | Dynamically generated workspace command; individual workflow not exercised by this audit |
+| `view.timeline` | Navigate | F8, T | Timeline | Navigate menu; command search terms “story timeline”, “chronology”, and “chronological order” | Production PTY opens Timeline from Navigate; chronology workflows remain independently tracked |
 | `view.toggle-references` | View |  | Hide or Show Reference Panes: Temporarily hide reference panes without closing their buffers | Command search; any menu placement is listed in menu-audit.md | Registered; not individually exercised by the #76 PTY batch |
 | `window.close` | View / panes | — | Close Reference Window | Search All Commands (flat command palette) | Dynamically registered window command; individual workflow not exercised by this audit |
 | `window.load-layout` | View |  | Load Layout…: Restore a named window arrangement for currently open views | Command search; any menu placement is listed in menu-audit.md | Registered; not individually exercised by the #76 PTY batch |

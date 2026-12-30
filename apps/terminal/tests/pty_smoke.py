@@ -14296,6 +14296,16 @@ def main():
             os.write(master, b"\r")
             if not wait_for_pane_title(1, "Planning Boards", timeout=3.0):
                 raise AssertionError("View menu did not open the Planning Boards workspace")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Timeline")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(1, "Timeline", timeout=3.0):
+                raise AssertionError("Navigate menu did not open the Timeline workspace")
+            open_global_menu_category("Navigate")
+            select_visible_menu_item("Analytics")
+            os.write(master, b"\r")
+            if not wait_for_pane_title(1, "Analytics", timeout=3.0):
+                raise AssertionError("Navigate menu did not open the Analytics workspace")
             open_global_menu_category("View")
             active_view = wait_for_any_screen_fragment(
                 (b"Show Scene Cards", b"Show Outline Tree"), timeout=3.0

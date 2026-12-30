@@ -12,8 +12,11 @@ the existing edit-macro and command-sequence actions. Their registry aliases
 include ordinary terms such as “automation” and “repeat edit macro”; the
 author guide explains the difference between text-edit macros and command
 sequences. A production PTY opens Tools and invokes List Command Sequences.
-This is a discoverability improvement only; it does not mark either macro
-workflow functionally complete or human-accepted.
+The same checkpoint now adds Timeline and Analytics as direct Navigate menu
+workspaces while retaining their F8/F9 shortcuts; the production PTY drives
+both menu transitions. These are discoverability improvements only; they do
+not mark the macro or analytics requirements functionally complete or
+human-accepted.
 
 The repository does not contain the original numbered B01–B66 catalogue as a
 single normative file. The short names below are a traceability crosswalk from

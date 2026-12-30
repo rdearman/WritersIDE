@@ -46,12 +46,14 @@ author-facing operations; shortcuts provide additional routes.
 
 ### Find the main workspaces and compile quickly
 
-Use the flat **Navigate** menu to open **Story Bible** or **Planning Boards** in
-the focused pane. Their menu letters are **B** and **P** after opening Navigate;
-the command palette also finds them with terms such as “worldbuilding” and
-“plot board”. Use **Publish → Quick Compile** (menu letter **Q**) to compile
-with the Book's saved Quick Compile format and project output settings. It
-reports the verified output path and protects an unrecognised existing file.
+Use the flat **Navigate** menu to open **Story Bible**, **Planning Boards**,
+**Timeline**, or **Analytics** in the focused pane. Their menu letters are
+**B**, **P**, **T**, and **A** respectively; the command palette also finds
+them with terms such as “worldbuilding”, “plot board”, “chronology”, and
+“analysis dashboard”. Use **Publish → Quick Compile** (menu letter **Q**) to
+compile with the Book's saved Quick Compile format and project output
+settings. It reports the verified output path and protects an unrecognised
+existing file.
 To create a typed link between story entities, choose **Insert → Create Story
 Link**; searching for “cross-reference” in **Search All Commands** finds the
 same guided selection form.
