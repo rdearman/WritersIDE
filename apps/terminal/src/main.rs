@@ -16020,14 +16020,30 @@ impl AppState {
                 .iter()
                 .find(|node| node.id == selected_chapter)
                 .ok_or("selected Chapter is no longer present")?;
-            let parent = selected.parent_id;
-            let destination =
-                parent.map_or(OutlineDestination::Book, OutlineDestination::Structural);
+            let destination = selected
+                .parent_scene_id
+                .map(OutlineDestination::Scene)
+                .or_else(|| selected.parent_id.map(OutlineDestination::Structural))
+                .unwrap_or(OutlineDestination::Book);
             let insertion = self.mixed_outline_position_after(
                 destination,
                 MixedOutlineSibling::Structural(selected_chapter),
             )?;
-            self.app.create_chapter(parent, title.trim(), insertion)?
+            match destination {
+                OutlineDestination::Book => {
+                    self.app.create_chapter(None, title.trim(), insertion)?
+                }
+                OutlineDestination::Structural(parent) => {
+                    self.app
+                        .create_chapter(Some(parent), title.trim(), insertion)?
+                }
+                OutlineDestination::Scene(parent) => self.app.create_structural_node_under_scene(
+                    parent,
+                    story_core::NodeKind::Chapter,
+                    title.trim(),
+                    insertion,
+                )?,
+            }
         } else {
             let parent = anchor.map(|node| node.id);
             let destination =
@@ -16106,8 +16122,10 @@ impl AppState {
                 .ok_or("selected outline item is no longer present")?;
             if node.kind == "chapter" {
                 let parent = node
-                    .parent_id
-                    .map_or(OutlineDestination::Book, OutlineDestination::Structural);
+                    .parent_scene_id
+                    .map(OutlineDestination::Scene)
+                    .or_else(|| node.parent_id.map(OutlineDestination::Structural))
+                    .unwrap_or(OutlineDestination::Book);
                 (
                     parent,
                     self.mixed_outline_position_after(

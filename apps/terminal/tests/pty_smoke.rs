@@ -18662,7 +18662,7 @@ fn nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree() {
     let project = root.path().join("Outline Shortcut Project");
     let mut app = WriterApp::create_project(&project, "Outline Shortcut Project").unwrap();
     let chapter = app.create_chapter(None, "Original Chapter", 0).unwrap();
-    app.create_scene(chapter, "Original", 0).unwrap();
+    let original_scene = app.create_scene(chapter, "Original", 0).unwrap();
     std::fs::write(
         project.join(".writers-ide/editor-preferences.toml"),
         "[editor]\ncontextual_help = false\n",
@@ -18702,18 +18702,25 @@ fn nonprimary_outline_insert_shortcuts_mutate_and_reopen_the_tree() {
         .iter()
         .find(|node| node.kind == "chapter" && node.title == "Following Chapter")
         .expect("Shift+Insert creates the following Chapter");
-    // Sections cannot be children of Chapters in the approved hierarchy;
-    // creating one from a selected Chapter inserts it after that Chapter at
-    // the Chapter's parent level (Book root in this fixture).
-    assert_eq!(inserted_section.parent_id, following_chapter.parent_id);
-    assert!(inserted_section.position > following_chapter.position);
     let scenes = reopened.list_scenes(false).unwrap();
-    let scene = scenes
+    let inserted_scene = scenes
         .iter()
         .find(|scene| scene.scene.title == "Inserted Scene")
         .unwrap();
-    assert_eq!(scene.chapter_id, Some(chapter));
-    assert_eq!(scene.position, Some(1));
+    // Recursive B34 authoring allows these structural items beneath the
+    // selected Scene. Repeated insertion must retain that Scene parent and
+    // allocate each sibling after the selected item.
+    assert_eq!(
+        inserted_section.parent_scene_id,
+        Some(inserted_scene.scene.id)
+    );
+    assert_eq!(
+        following_chapter.parent_scene_id,
+        Some(inserted_scene.scene.id)
+    );
+    assert!(inserted_section.position > following_chapter.position);
+    assert_eq!(inserted_scene.parent_scene_id, Some(original_scene));
+    assert_eq!(inserted_scene.position, Some(0));
 }
 
 #[cfg(target_os = "linux")]
