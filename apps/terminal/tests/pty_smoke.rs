@@ -7026,7 +7026,7 @@ fn table_is_inserted_and_edited_through_the_real_insert_menu() {
     let persisted = reopened.load_scene_text(scene).unwrap().0;
     assert_eq!(
         persisted,
-        "A factual sentence.\n\n| Character | Heading 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |"
+        "A factual sentence.\n\n| Character | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Cell 1.1 | Cell 1.2 | Cell 1.3 |\n| Cell 2.1 | Cell 2.2 | Cell 2.3 |"
     );
     let semantic = story_document::SemanticDocument::parse(persisted);
     assert!(

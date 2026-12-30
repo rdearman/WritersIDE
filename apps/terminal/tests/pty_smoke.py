@@ -17960,8 +17960,12 @@ def main():
             menu_start = open_global_menu_category("Insert")
             select_visible_menu_item("Insert Table")
             os.write(master, b"\r")
-            if not wait_for_screen_fragments((b"Two-column table inserted",), menu_start, timeout=3.0):
-                raise AssertionError("Insert > Insert Table did not create an editable table")
+            if not wait_for_screen_fragments(("rows × columns".encode("utf-8"),), menu_start, timeout=3.0):
+                raise AssertionError("Insert > Insert Table did not open its dimension prompt")
+            type_text_and_wait_for_field("3x3", "")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"Inserted 3-row, 3-column table",), menu_start, timeout=3.0):
+                raise AssertionError("Insert Table did not create the requested dimensions")
             os.write(master, b"Character")  # replaces the selected first header cell
             os.write(master, b"\x13")
             if not wait_for_screen_fragments((b"Saved at",), menu_start, timeout=3.0):

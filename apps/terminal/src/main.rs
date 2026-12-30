@@ -3423,6 +3423,26 @@ fn find_format_filter_label(format: Option<story_document::InlineFormatting>) ->
     }
 }
 
+fn parse_table_dimensions(input: &str) -> Result<(usize, usize), &'static str> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Ok((2, 2));
+    }
+    let mut dimensions = input.split(['x', 'X', '×']).map(str::trim);
+    let rows = dimensions
+        .next()
+        .and_then(|value| value.parse::<usize>().ok())
+        .ok_or("enter table dimensions as rows × columns, for example 3 × 4")?;
+    let columns = dimensions
+        .next()
+        .and_then(|value| value.parse::<usize>().ok())
+        .ok_or("enter table dimensions as rows × columns, for example 3 × 4")?;
+    if dimensions.next().is_some() || !(1..=50).contains(&rows) || !(1..=12).contains(&columns) {
+        return Err("table dimensions must be 1–50 rows by 1–12 columns");
+    }
+    Ok((rows, columns))
+}
+
 fn inline_format_label(format: pane_registry::InlineFormatState) -> String {
     let mut labels = Vec::new();
     if format.bold {
@@ -5640,7 +5660,7 @@ fn command_registry() -> Vec<CommandSpec> {
         CommandSpec {
             id: "edit.insert-table",
             label: "Insert Table",
-            description: "Insert an editable two-column Markdown table with a header and one body row",
+            description: "Insert a Markdown table with configurable rows and columns",
             category: "Insert",
             default_shortcuts: &[],
             mnemonic: None,
@@ -39552,7 +39572,7 @@ impl AppState {
             CommandAction::InsertTime => self.insert_current_time(),
             CommandAction::InsertDateTime => self.insert_current_datetime(),
             CommandAction::InsertFootnote => self.insert_footnote_at_cursor()?,
-            CommandAction::InsertTable => self.insert_table_template()?,
+            CommandAction::InsertTable => self.start_table_insertion()?,
             CommandAction::InsertFile => self.start_file_browser(FileBrowserPurpose::InsertFile)?,
             CommandAction::InsertPicture => {
                 self.start_file_browser(FileBrowserPurpose::InsertPicture)?
@@ -40808,6 +40828,18 @@ impl AppState {
             prompt.trim().to_owned()
         };
         self.hidden_command_prefix_len = None;
+        if mode == Some('t') {
+            match parse_table_dimensions(&cmd) {
+                Ok((rows, columns)) => self.insert_table_with_dimensions(rows, columns)?,
+                Err(error) => {
+                    self.mode = Some('t');
+                    self.prompt = cmd;
+                    self.prompt_cursor = grapheme_count(&self.prompt);
+                    self.message = format!("{error} · table unchanged");
+                }
+            }
+            return Ok(());
+        }
         if mode == Some('G') {
             self.finish_group_outline_items(&cmd)?;
             return Ok(());
@@ -49414,7 +49446,26 @@ impl AppState {
         Ok(())
     }
 
-    fn insert_table_template(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+    fn start_table_insertion(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        if self
+            .focused_registered_pane()
+            .is_none_or(|pane| pane.workspace != Workspace::Editor)
+        {
+            self.message = "Tables can be inserted from a focused manuscript editor".into();
+            return Ok(());
+        }
+        self.mode = Some('t');
+        self.prompt.clear();
+        self.prompt_cursor = 0;
+        self.message = "Insert table · rows × columns (default 2×2, max 50×12) · first row is headers · Enter inserts · Esc cancels".into();
+        Ok(())
+    }
+
+    fn insert_table_with_dimensions(
+        &mut self,
+        rows: usize,
+        columns: usize,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let Some(pane) = self
             .focused_registered_pane()
             .filter(|pane| pane.workspace == Workspace::Editor)
@@ -49464,7 +49515,19 @@ impl AppState {
         } else {
             "\n\n"
         };
-        let table = "| Heading 1 | Heading 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |";
+        let header = (1..=columns)
+            .map(|column| format!("Heading {column}"))
+            .collect::<Vec<_>>();
+        let separator = vec!["---"; columns];
+        let mut table_rows = vec![format!("| {} |", header.join(" | "))];
+        table_rows.push(format!("| {} |", separator.join(" | ")));
+        for row in 1..rows {
+            let cells = (1..=columns)
+                .map(|column| format!("Cell {row}.{column}"))
+                .collect::<Vec<_>>();
+            table_rows.push(format!("| {} |", cells.join(" | ")));
+        }
+        let table = table_rows.join("\n");
         let table_start = insertion_at + before_separator.len();
         let updated = format!("{prefix}{before_separator}{table}{after_separator}{suffix}");
         self.push_undo_for_buffer(&buffer_id);
@@ -49488,8 +49551,9 @@ impl AppState {
             pane.editor_selection = Some(anchor);
             pane.cursor = cursor;
         }
-        self.message =
-            "Two-column table inserted · edit the selected header; standard Undo available".into();
+        self.message = format!(
+            "Inserted {rows}-row, {columns}-column table · edit the selected header; standard Undo available"
+        );
         Ok(())
     }
 
@@ -115033,8 +115097,23 @@ reason = "Resolve the selected Character's primary plotline"
         state
             .dispatch_registered_command_id("edit.insert-table")
             .unwrap();
+        assert_eq!(state.mode, Some('t'));
+        state.prompt = "51x3".into();
+        state.command().unwrap();
+        assert_eq!(state.mode, Some('t'));
+        assert_eq!(
+            state
+                .editor
+                .get_buffer(&format!("scene:{scene}"))
+                .unwrap()
+                .lines(),
+            ["A fact."],
+            "invalid dimensions must not modify manuscript content"
+        );
+        state.prompt = "3x3".into();
+        state.command().unwrap();
         let buffer_id = format!("scene:{scene}");
-        let expected = "A fact.\n\n| Heading 1 | Heading 2 |\n| --- | --- |\n| Cell 1 | Cell 2 |";
+        let expected = "A fact.\n\n| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n| Cell 1.1 | Cell 1.2 | Cell 1.3 |\n| Cell 2.1 | Cell 2.2 | Cell 2.3 |";
         let inserted = state
             .editor
             .get_buffer(&buffer_id)
@@ -115056,7 +115135,7 @@ reason = "Resolve the selected Character's primary plotline"
                 .iter()
                 .filter(|node| matches!(node.kind, story_document::SemanticKind::TableCell))
                 .count(),
-            4
+            9
         );
         state.undo_edit();
         assert_eq!(
@@ -115081,6 +115160,16 @@ reason = "Resolve the selected Character's primary plotline"
         state.save_buffer(false).unwrap();
         let reopened = WriterApp::open_project(&project_path).unwrap();
         assert_eq!(reopened.load_scene_text(scene).unwrap().0, expected);
+    }
+
+    #[test]
+    fn table_dimension_prompt_validates_bounds_and_keeps_two_by_two_default() {
+        assert_eq!(parse_table_dimensions("").unwrap(), (2, 2));
+        assert_eq!(parse_table_dimensions("3x4").unwrap(), (3, 4));
+        assert_eq!(parse_table_dimensions(" 5 × 2 ").unwrap(), (5, 2));
+        assert!(parse_table_dimensions("51x2").is_err());
+        assert!(parse_table_dimensions("2x13").is_err());
+        assert!(parse_table_dimensions("2x2x2").is_err());
     }
 
     #[test]
