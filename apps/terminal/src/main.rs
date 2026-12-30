@@ -68713,10 +68713,17 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         candidates
             .get(palette.selected)
             .map_or_else(String::new, |command| {
-                if s.editor_preferences.contextual_help {
-                    command.description.to_owned()
-                } else {
-                    String::new()
+                match s.command_disabled_reason(*command) {
+                    Some(reason) => format!(
+                        "Unavailable: {reason}{}",
+                        if s.editor_preferences.contextual_help {
+                            format!(" · {}", command.description)
+                        } else {
+                            String::new()
+                        }
+                    ),
+                    None if s.editor_preferences.contextual_help => command.description.to_owned(),
+                    None => String::new(),
                 }
             })
     } else if let Some(choice) = plugin_candidates.get(palette.selected - candidates.len()) {
@@ -96006,6 +96013,41 @@ reason = "Read the selected passage to count its words"
         handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
         assert_eq!(state.mode, None);
         assert!(state.prompt.is_empty());
+    }
+
+    #[test]
+    fn command_palette_explains_why_a_contextual_action_is_unavailable() {
+        let root = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        let mut palette = CommandPaletteState {
+            query: "group outline".into(),
+            selected: 0,
+            recent_commands: Vec::new(),
+            exclude_command_id: None,
+            view_only: false,
+            buffer_only: false,
+            buffer_choices: Vec::new(),
+        };
+        palette.selected = scoped_palette_candidates(&palette)
+            .iter()
+            .position(|command| command.id == "outline.group")
+            .expect("ordinary grouping search should expose the contextual action");
+        state.command_palette = Some(palette);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+        let screen = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect::<String>();
+        assert!(
+            screen.contains("Unavailable: Open Outline first"),
+            "{screen:?}"
+        );
     }
 
     #[test]

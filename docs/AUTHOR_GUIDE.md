@@ -44,7 +44,8 @@ memorising a shortcut, open **Search All Commands** with **Ctrl+P**, type part
 of its name, and choose the matching command. The menus remain the source of
 author-facing operations; shortcuts provide additional routes. Search results
 show each command's menu location and its effective keyboard shortcut when
-one is configured.
+one is configured. Contextual commands remain visible when unavailable and
+show the prerequisite needed to use them.
 
 ### Find the main workspaces and compile quickly
 
