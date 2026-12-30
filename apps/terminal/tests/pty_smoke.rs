@@ -19256,6 +19256,16 @@ fn production_menu_authoring_workflow_creates_edits_and_links_manuscript_documen
             .iter()
             .any(|anchor| anchor.id == source_anchor_id && anchor.quote == "hidden pass.")
     );
+    let target_anchor_id = cross_reference
+        .target_anchor
+        .expect("the destination phrase is retained as a passage anchor");
+    assert!(
+        reopened
+            .list_passage_anchors(discovery.scene.id)
+            .unwrap()
+            .iter()
+            .any(|anchor| anchor.id == target_anchor_id && anchor.quote == "sealed letter")
+    );
     assert!(links.iter().any(|link| {
         link.kind == story_core::LinkKind::Navigates
             && link.target == story_core::EntityRef::Scene(discovery.scene.id)
@@ -19275,7 +19285,7 @@ fn production_menu_authoring_workflow_creates_edits_and_links_manuscript_documen
     );
     assert!(
         compiled.contains("[hidden pass.](#wide-xref-")
-            && compiled.contains(" — Read onward: [Discovery]"),
+            && compiled.contains(" — Read onward: [Discovery](#wide-xref-target-"),
         "generated reference does not resolve the source and target: {compiled}"
     );
 }

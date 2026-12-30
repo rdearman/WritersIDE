@@ -1314,6 +1314,15 @@ pub struct CompileCrossReference {
     pub source_anchor_quote: Option<String>,
     #[serde(default)]
     pub source_anchor_stale: bool,
+    /// Optional revision-aware passage at the destination of this reference.
+    #[serde(default)]
+    pub target_anchor_id: Option<String>,
+    #[serde(default)]
+    pub target_anchor_start_byte: Option<u64>,
+    #[serde(default)]
+    pub target_anchor_quote: Option<String>,
+    #[serde(default)]
+    pub target_anchor_stale: bool,
 }
 
 impl CompileIr {
@@ -1727,9 +1736,11 @@ impl CompileIr {
                         anchors.extend(cross_reference_anchor_positions(
                             source,
                             source_offset,
-                            self.cross_references
-                                .iter()
-                                .filter(|reference| reference.source_scene_id == unit.id),
+                            &unit.id,
+                            self.cross_references.iter().filter(|reference| {
+                                reference.source_scene_id == unit.id
+                                    || reference.target_scene_id == unit.id
+                            }),
                         ));
                         anchors.sort_by_key(|(position, kind, id)| (*position, *kind, *id));
                         anchors
@@ -1938,7 +1949,15 @@ impl CompileIr {
                 output.push('[');
                 output.push_str(&escape_toc_label(target_title));
                 output.push_str("](#");
-                output.push_str(&compile_heading_id("unit", &reference.target_scene_id));
+                if let Some(anchor_id) = reference
+                    .target_anchor_id
+                    .as_deref()
+                    .filter(|_| !reference.target_anchor_stale)
+                {
+                    output.push_str(&compile_heading_id("xref-target", anchor_id));
+                } else {
+                    output.push_str(&compile_heading_id("unit", &reference.target_scene_id));
+                }
                 output.push_str(")\n");
             }
             output.push('\n');
@@ -2332,18 +2351,42 @@ fn index_anchor_positions<'a>(
 fn cross_reference_anchor_positions<'a>(
     source: &str,
     source_offset: usize,
+    scene_id: &str,
     references: impl Iterator<Item = &'a CompileCrossReference>,
 ) -> Vec<(usize, &'static str, &'a str)> {
-    let mut anchors = references
-        .filter(|reference| !reference.source_anchor_stale)
-        .filter_map(|reference| {
-            let id = reference.source_anchor_id.as_deref()?;
-            let absolute = usize::try_from(reference.source_anchor_start_byte?).ok()?;
-            let position = absolute.checked_sub(source_offset)?;
-            (position <= source.len() && source.is_char_boundary(position))
-                .then_some((position, "xref", id))
-        })
-        .collect::<Vec<_>>();
+    let mut anchors = Vec::new();
+    for reference in references {
+        for (matches_scene, stale, id, absolute, kind) in [
+            (
+                reference.source_scene_id == scene_id,
+                reference.source_anchor_stale,
+                reference.source_anchor_id.as_deref(),
+                reference.source_anchor_start_byte,
+                "xref",
+            ),
+            (
+                reference.target_scene_id == scene_id,
+                reference.target_anchor_stale,
+                reference.target_anchor_id.as_deref(),
+                reference.target_anchor_start_byte,
+                "xref-target",
+            ),
+        ] {
+            if !matches_scene || stale {
+                continue;
+            }
+            let Some(id) = id else { continue };
+            let Some(absolute) = absolute.and_then(|value| usize::try_from(value).ok()) else {
+                continue;
+            };
+            let Some(position) = absolute.checked_sub(source_offset) else {
+                continue;
+            };
+            if position <= source.len() && source.is_char_boundary(position) {
+                anchors.push((position, kind, id));
+            }
+        }
+    }
     anchors.sort_by_key(|(position, _, id)| (*position, *id));
     anchors
 }
@@ -3698,6 +3741,29 @@ pub fn deterministic_diagnostics(
                 suppressed: false,
             });
         }
+        if reference.target_anchor_stale
+            && included_scene_ids.contains(reference.target_scene_id.as_str())
+        {
+            diagnostics.push(CompileDiagnostic {
+                code: "xref-target-anchor-stale".into(),
+                category: "publication".into(),
+                severity: DiagnosticSeverity::Warning,
+                effective_level: None,
+                message: format!(
+                    "cross-reference ‘{}’ no longer points to its marked destination passage",
+                    reference.label
+                ),
+                remediation_hint: Some(
+                    "Select a distinctive exact passage in the destination Scene and recreate the cross-reference".into(),
+                ),
+                source_entity_id: Some(reference.target_scene_id.clone()),
+                source_range: None,
+                generated_file: None,
+                generated_line: None,
+                suppressed_by: None,
+                suppressed: false,
+            });
+        }
         if included_scene_ids.contains(reference.source_scene_id.as_str())
             && !included_scene_ids.contains(reference.target_scene_id.as_str())
         {
@@ -4987,6 +5053,10 @@ output = "exports/old.md"
             source_anchor_start_byte: None,
             source_anchor_quote: None,
             source_anchor_stale: true,
+            target_anchor_id: None,
+            target_anchor_start_byte: None,
+            target_anchor_quote: None,
+            target_anchor_stale: true,
         });
 
         let diagnostics = deterministic_diagnostics(&ir, &DiagnosticPolicy::default());
@@ -5025,6 +5095,26 @@ output = "exports/old.md"
                 .all(|item| item.code != "xref-target-unavailable"),
             "a present target should not produce the missing-target warning"
         );
+        ir.cross_references.push(CompileCrossReference {
+            id: "stale-target-link".into(),
+            source_scene_id: "source-scene".into(),
+            target_scene_id: "excluded-scene".into(),
+            label: "The passage".into(),
+            source_anchor_id: None,
+            source_anchor_start_byte: None,
+            source_anchor_quote: None,
+            source_anchor_stale: false,
+            target_anchor_id: Some("lost-target-passage".into()),
+            target_anchor_start_byte: None,
+            target_anchor_quote: None,
+            target_anchor_stale: true,
+        });
+        assert!(
+            deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
+                .iter()
+                .any(|item| item.code == "xref-target-anchor-stale"),
+            "a stale destination passage should produce a clear warning"
+        );
     }
 
     #[test]
@@ -5049,6 +5139,10 @@ output = "exports/old.md"
             source_anchor_start_byte: None,
             source_anchor_quote: None,
             source_anchor_stale: false,
+            target_anchor_id: None,
+            target_anchor_start_byte: None,
+            target_anchor_quote: None,
+            target_anchor_stale: false,
         });
         ir.presentation.include_cross_references = false;
         let (output, _) = ir.render_markdown();
@@ -6055,14 +6149,19 @@ output = "exports/old.md"
             source_anchor_start_byte: Some(2),
             source_anchor_quote: Some("clue".into()),
             source_anchor_stale: false,
+            target_anchor_id: Some("target-passage".into()),
+            target_anchor_start_byte: Some(4),
+            target_anchor_quote: Some("answer".into()),
+            target_anchor_stale: false,
         });
         let anchor = compile_heading_id("unit", "scene-target");
         let source_anchor = compile_heading_id("xref", "source-passage");
+        let target_anchor = compile_heading_id("xref-target", "target-passage");
         let renderer = PandocRenderer::default();
 
         let html = renderer.render(&ir, CompileFormat::Html, None).unwrap();
         let html = String::from_utf8(html.bytes).unwrap();
-        assert!(html.contains(&format!("href=\"#{anchor}\"")), "{html}");
+        assert!(html.contains(&format!("id=\"{anchor}\"")), "{html}");
         assert!(
             html.contains(&format!("id=\"{source_anchor}\"")),
             "compiled source passage has no stable cross-reference destination: {html}"
@@ -6070,6 +6169,14 @@ output = "exports/old.md"
         assert!(
             html.contains(&format!("href=\"#{source_anchor}\"")) && html.contains(">clue</a>"),
             "generated cross-reference did not link back to the marked source passage: {html}"
+        );
+        assert!(
+            html.contains(&format!("id=\"{target_anchor}\"")),
+            "compiled target passage has no stable cross-reference destination: {html}"
+        );
+        assert!(
+            html.contains(&format!("href=\"#{target_anchor}\"")),
+            "generated cross-reference did not link to the marked target passage: {html}"
         );
 
         let epub = renderer.render(&ir, CompileFormat::Epub, None).unwrap();
@@ -6081,7 +6188,7 @@ output = "exports/old.md"
             }
             let mut body = String::new();
             entry.read_to_string(&mut body).unwrap();
-            body.contains(&format!("#{anchor}\""))
+            body.contains(&format!("#{target_anchor}\""))
         });
         assert!(epub_has_reference, "EPUB omitted the generated target link");
 
@@ -6101,6 +6208,15 @@ output = "exports/old.md"
         assert!(
             document.contains(&format!("w:name=\"{linked_anchor}\"")),
             "DOCX hyperlink must target the generated Scene bookmark: {document}"
+        );
+        let linked_target_anchor = document
+            .split("<w:hyperlink w:anchor=\"")
+            .nth(2)
+            .and_then(|value| value.split('"').next())
+            .expect("DOCX should contain a destination-passage hyperlink");
+        assert!(
+            document.contains(&format!("w:name=\"{linked_target_anchor}\"")),
+            "DOCX target-passage hyperlink must resolve to a generated bookmark: {document}"
         );
         assert!(document.contains("The answer"), "{document}");
     }

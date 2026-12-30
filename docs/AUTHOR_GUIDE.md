@@ -80,6 +80,15 @@ lists, edits, and removes those marks. HTML and EPUB generated index entries
 link to the marked passage; print page-range locators and DOCX/PDF verification
 remain incomplete.
 
+To create a passage-to-passage cross-reference, select the source text and
+choose **Insert → Cross-Reference**. Choose a destination Scene, then enter an
+exact distinctive phrase from that Scene (optional) and a display label. The
+phrase must occur only once in the destination text; WIDE reports an absent or
+ambiguous phrase and does not create the reference. Generated cross-reference
+content links to both passage anchors when they remain current; otherwise
+compilation reports a stale-anchor warning and falls back to the containing
+Scene.
+
 For an HTML, EPUB, DOCX, or LaTeX publication profile, **Publish → Publication
 Headings and Contents…** also switches semantic note references between normal
 footnotes and an end-of-publication endnote section. The choice belongs to that

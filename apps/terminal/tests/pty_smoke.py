@@ -22216,6 +22216,19 @@ def main():
                 raise AssertionError("restored scene still appears excluded in the outline")
             outline_command("New Scene", "Discovery")
 
+            # Give the destination Scene a distinctive phrase so the
+            # cross-reference can target prose rather than only its heading.
+            os.write(master, b"\r")
+            if not wait_for_workspace_title("Editor", timeout=3.0):
+                raise AssertionError("Enter did not open the destination Scene")
+            for character in "A sealed letter waited here.":
+                os.write(master, character.encode("utf-8"))
+                read_for(0.04)
+            os.write(master, b"\x13")
+            if not wait_for_screen_fragments((b"[SAVED]",), timeout=3.0):
+                raise AssertionError("destination passage did not save")
+            show_outline_tree_presentation()
+
             os.write(master, b"\x1b[A")  # select Opening
             edit_start = len(output)
             os.write(master, b"\r")
@@ -22254,11 +22267,15 @@ def main():
                 read_for(0.04)
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                (b"Target Scene selected", b"optional label"),
+                (b"Target Scene selected", b"exact destination phrase"),
                 cross_reference_start,
                 timeout=3.0,
             ):
                 raise AssertionError("cross-reference target selection did not advance")
+            for character in "sealed letter":
+                os.write(master, character.encode("utf-8"))
+                read_for(0.04)
+            os.write(master, b"\r")
             for character in "Read onward":
                 os.write(master, character.encode("utf-8"))
                 read_for(0.04)

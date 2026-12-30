@@ -1475,7 +1475,11 @@ impl SeriesFormKind {
                 "Relationship type",
                 "Label (optional)",
             ],
-            Self::CreateCrossReference => &["Target scene", "Label (optional)"],
+            Self::CreateCrossReference => &[
+                "Target scene",
+                "Target passage (exact text, optional)",
+                "Label (optional)",
+            ],
             Self::DeleteStoryLink => &[
                 "Source entity name",
                 "Target entity name",
@@ -19586,7 +19590,7 @@ impl AppState {
                     form.selected_choice = 0;
                     form.input.clear();
                     self.message = if form.kind == SeriesFormKind::CreateCrossReference {
-                        "Target Scene selected · enter an optional label · Enter creates the reference · Esc cancels".into()
+                        "Target Scene selected · enter an exact destination phrase (optional), then a label · Enter saves · Esc cancels".into()
                     } else if form.kind == SeriesFormKind::EditStoryEventChronology {
                         "Event selected · enter start, end, and source-time description · Enter saves"
                             .into()
@@ -19622,7 +19626,7 @@ impl AppState {
                         form.selected_entities.len() == 2 && form.values.len() == 1
                     }
                     SeriesFormKind::CreateCrossReference => {
-                        form.selected_entities.len() == 2 && form.values.is_empty()
+                        form.selected_entities.len() == 2 && form.values.len() < 2
                     }
                     _ => false,
                 };
@@ -19786,7 +19790,7 @@ impl AppState {
                 {
                     return Err("cross-references require source and target Scenes".into());
                 }
-                let source_anchor = if let Some(passage) = source_passage {
+                let source_passage_data = if let Some(passage) = source_passage {
                     let buffer = self.editor.get_buffer(&passage.buffer_id).ok_or(
                         "the source manuscript buffer closed; no cross-reference was created",
                     )?;
@@ -19801,6 +19805,58 @@ impl AppState {
                         return Err("the selected source passage changed while the cross-reference form was open; select it again".into());
                     }
                     self.persist_manuscript_buffer(&passage.buffer_id)?;
+                    Some(passage.clone())
+                } else {
+                    None
+                };
+                let target_passage = if let Some(quote) =
+                    values.first().filter(|quote| !quote.is_empty())
+                {
+                    let story_core::EntityRef::Scene(target_scene) = target else {
+                        unreachable!("cross-reference target was validated above")
+                    };
+                    let target_buffer_id = format!("scene:{target_scene}");
+                    let target_text = if self.editor.get_buffer(&target_buffer_id).is_some() {
+                        self.persist_manuscript_buffer(&target_buffer_id)?;
+                        self.editor
+                            .get_buffer(&target_buffer_id)
+                            .ok_or("the target manuscript buffer closed before its passage could be anchored")?
+                            .lines()
+                            .join("\n")
+                    } else {
+                        self.app.load_scene_text(target_scene)?.0
+                    };
+                    let mut matches = target_text.match_indices(quote);
+                    let Some((start, _)) = matches.next() else {
+                        return Err(
+                            "the exact target passage was not found in the destination Scene"
+                                .into(),
+                        );
+                    };
+                    if matches.next().is_some() {
+                        return Err("the target passage occurs more than once; enter a longer distinctive phrase".into());
+                    }
+                    let end = start + quote.len();
+                    let prefix = target_text[..start]
+                        .graphemes(true)
+                        .rev()
+                        .take(3)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect::<String>();
+                    let suffix = target_text[end..]
+                        .graphemes(true)
+                        .take(3)
+                        .collect::<String>();
+                    Some((target_scene, start, end, quote.clone(), prefix, suffix))
+                } else {
+                    None
+                };
+                // Validate both manuscript locations before creating either
+                // durable passage anchor. A stale source or ambiguous target
+                // must leave the project's link and anchor data untouched.
+                let source_anchor = if let Some(passage) = source_passage_data {
                     Some(self.app.create_passage_anchor(
                         passage.scene_id,
                         passage.start_byte,
@@ -19812,14 +19868,27 @@ impl AppState {
                 } else {
                     None
                 };
+                let target_anchor =
+                    if let Some((scene, start, end, quote, prefix, suffix)) = target_passage {
+                        Some(self.app.create_passage_anchor(
+                            scene,
+                            start as u64,
+                            end as u64,
+                            &quote,
+                            &prefix,
+                            &suffix,
+                        )?)
+                    } else {
+                        None
+                    };
                 self.app.create_story_link(&story_core::StoryLink {
                     id: story_core::LinkId::new(),
                     source,
                     source_anchor,
                     target,
-                    target_anchor: None,
+                    target_anchor,
                     kind: story_core::LinkKind::Navigates,
-                    label: values.first().cloned().unwrap_or_default(),
+                    label: values.get(1).cloned().unwrap_or_default(),
                 })?;
                 let target_name = entity_choices
                     .iter()
@@ -95118,6 +95187,13 @@ mod tests {
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let source = app.create_scene(chapter, "Opening", 0).unwrap();
         let target = app.create_scene(chapter, "Discovery", 1).unwrap();
+        let (_, target_hash) = app.load_scene_text(target).unwrap();
+        app.save_scene_text(
+            target,
+            Some(&target_hash),
+            "They found the sealed letter in the desk.",
+        )
+        .unwrap();
         let mut state = AppState::new(app, default_bindings());
         assert_eq!(
             state.command_disabled_reason(command_by_id("xref.create").unwrap()),
@@ -95169,6 +95245,21 @@ mod tests {
         )
         .unwrap();
         for character in "See the discovery".chars() {
+            if character == 'S' {
+                // Enter the exact destination phrase before its display label.
+                for passage_character in "sealed letter".chars() {
+                    handle(
+                        &mut state,
+                        KeyEvent::new(KeyCode::Char(passage_character), KeyModifiers::NONE),
+                    )
+                    .unwrap();
+                }
+                handle(
+                    &mut state,
+                    KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                )
+                .unwrap();
+            }
             handle(
                 &mut state,
                 KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
@@ -95188,10 +95279,79 @@ mod tests {
         assert_eq!(links[0].target, story_core::EntityRef::Scene(target));
         assert_eq!(links[0].kind, story_core::LinkKind::Navigates);
         assert_eq!(links[0].label, "See the discovery");
+        let target_anchor = links[0].target_anchor.expect("destination passage anchor");
+        assert!(
+            state
+                .app
+                .list_passage_anchors(target)
+                .unwrap()
+                .iter()
+                .any(|anchor| anchor.id == target_anchor && anchor.quote == "sealed letter")
+        );
         assert!(
             state
                 .message
                 .contains("Created publication cross-reference")
+        );
+    }
+
+    #[test]
+    fn ambiguous_cross_reference_target_phrase_creates_no_link_or_anchor() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let source = app.create_scene(chapter, "Opening", 0).unwrap();
+        let target = app.create_scene(chapter, "Discovery", 1).unwrap();
+        let (_, hash) = app.load_scene_text(target).unwrap();
+        app.save_scene_text(
+            target,
+            Some(&hash),
+            "The letter was sealed. The letter was hidden.",
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.set_focused_scene_identity(source);
+        state.start_series_form("xref.create").unwrap();
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        for character in "letter".chars() {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        for character in "Read onward".chars() {
+            handle(
+                &mut state,
+                KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE),
+            )
+            .unwrap();
+        }
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert!(state.message.contains("occurs more than once"));
+        assert!(
+            state
+                .app
+                .outgoing_links(story_core::EntityRef::Scene(source))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            state.app.list_passage_anchors(target).unwrap().is_empty(),
+            "ambiguous target selection must not leave an orphan anchor"
         );
     }
 

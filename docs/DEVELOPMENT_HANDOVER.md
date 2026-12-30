@@ -13548,3 +13548,26 @@ scope selection (selection/current document/continuous view/entire manuscript)
 or direct printer dispatch. Typst itself is absent from this development host,
 so the existing Typst-backed PDF path remains tested with its fake CLI rather
 than a real rendered print artifact. Human acceptance remains pending.
+
+## B51 destination-passage cross-references — 30 December 2026
+
+Extended Insert → Cross-Reference with an optional exact destination phrase.
+WIDE resolves only a unique phrase in the chosen target Scene and stores it as
+a normal revision-aware passage anchor; absent or repeated text is rejected.
+Compilation injects stable target anchors into the target prose and links the
+generated entry to that passage in HTML, EPUB and DOCX. Stale target anchors
+produce a publication diagnostic and fall back to the Scene heading. Both
+source and target identities are validated before either anchor is created.
+
+Focused renderer tests verify HTML/EPUB/DOCX anchors and stale-target
+diagnostics. Terminal test
+`insert_cross_reference_uses_the_current_scene_and_a_guided_target_picker`
+verifies unique target phrase creation and storage;
+`ambiguous_cross_reference_target_phrase_creates_no_link_or_anchor` verifies
+that repeated destination text leaves no link or orphan anchor. Production PTY
+`production_menu_authoring_workflow_creates_edits_and_links_manuscript_documents`
+passes (52.26 s), creating and saving source and destination prose, selecting a
+source phrase, adding a target phrase, then reopening and verifying both
+anchors and generated links. Numbering/display modes, non-Scene structural
+targets, full generated-content configuration and PDF link inspection remain
+open; human acceptance remains pending.

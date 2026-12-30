@@ -7089,6 +7089,18 @@ impl WriterApp {
                         && source_anchor
                             .as_ref()
                             .is_none_or(|anchor| anchor.state != "current");
+                    let target_anchor = if let Some(anchor_id) = link.target_anchor {
+                        self.store
+                            .list_scene_anchors(target)?
+                            .into_iter()
+                            .find(|anchor| anchor.id == anchor_id)
+                    } else {
+                        None
+                    };
+                    let target_anchor_stale = link.target_anchor.is_some()
+                        && target_anchor
+                            .as_ref()
+                            .is_none_or(|anchor| anchor.state != "current");
                     cross_references.push(story_document::CompileCrossReference {
                         id: link.id.to_string(),
                         source_scene_id: source.to_string(),
@@ -7104,6 +7116,16 @@ impl WriterApp {
                             .filter(|_| !source_anchor_stale)
                             .map(|anchor| anchor.quote.clone()),
                         source_anchor_stale,
+                        target_anchor_id: link.target_anchor.map(|anchor_id| anchor_id.to_string()),
+                        target_anchor_start_byte: target_anchor
+                            .as_ref()
+                            .filter(|_| !target_anchor_stale)
+                            .map(|anchor| anchor.start_byte),
+                        target_anchor_quote: target_anchor
+                            .as_ref()
+                            .filter(|_| !target_anchor_stale)
+                            .map(|anchor| anchor.quote.clone()),
+                        target_anchor_stale,
                     });
                 }
             }
