@@ -41080,8 +41080,8 @@ impl AppState {
                         return Ok(true);
                     }
                     let offset = selected.saturating_sub(1);
-                    let rule_index = offset / 5;
-                    let field = offset % 5;
+                    let rule_index = offset / 6;
+                    let field = offset % 6;
                     let Some(mut rule) = recipe
                         .presentation
                         .replacement_rules
@@ -41094,7 +41094,7 @@ impl AppState {
                         self.begin_publication_replacement_edit(name, Some(rule_index))?;
                         return Ok(true);
                     }
-                    if field == 4 {
+                    if field == 5 {
                         self.help_panel = Some(HelpPanel {
                             title: format!(
                                 "Confirm Publication Replacement Removal · {name} · {rule_index}"
@@ -41113,6 +41113,30 @@ impl AppState {
                         1 => rule.regular_expression = !rule.regular_expression,
                         2 => rule.case_sensitive = !rule.case_sensitive,
                         3 => rule.whole_word = !rule.whole_word,
+                        4 => {
+                            const FORMATS: [story_document::CompileFormat; 12] = [
+                                story_document::CompileFormat::PlainText,
+                                story_document::CompileFormat::Markdown,
+                                story_document::CompileFormat::Latex,
+                                story_document::CompileFormat::Html,
+                                story_document::CompileFormat::Epub,
+                                story_document::CompileFormat::Docx,
+                                story_document::CompileFormat::Pdf,
+                                story_document::CompileFormat::TypstPdf,
+                                story_document::CompileFormat::Odt,
+                                story_document::CompileFormat::Rtf,
+                                story_document::CompileFormat::Azw3,
+                                story_document::CompileFormat::Mobi,
+                            ];
+                            rule.target_format =
+                                rule.target_format.map_or(Some(FORMATS[0]), |current| {
+                                    let next = FORMATS
+                                        .iter()
+                                        .position(|format| *format == current)
+                                        .map_or(0, |index| index + 1);
+                                    FORMATS.get(next).copied()
+                                });
+                        }
                         _ => unreachable!(),
                     }
                     let mut recipe = recipe;
@@ -65706,6 +65730,12 @@ fn publication_replacement_lines(recipe: &story_document::EditionRecipe) -> Vec<
         lines.push(format!(
             "  Whole word: {}",
             if rule.whole_word { "Yes" } else { "No" }
+        ));
+        lines.push(format!(
+            "  Target format: {}",
+            rule.target_format
+                .map(|format| format!("{format:?}"))
+                .unwrap_or_else(|| "All formats".into())
         ));
         lines.push(format!("  Remove rule {}…", index + 1));
     }
@@ -96668,17 +96698,35 @@ reason = "Read the selected passage to count its words"
                 manager_title,
             )
             .unwrap();
+        state
+            .handle_publication_presentation_dialog_key(
+                KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+                manager_title,
+            )
+            .unwrap();
+        for _ in 0..2 {
+            state
+                .handle_publication_presentation_dialog_key(
+                    KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+                    manager_title,
+                )
+                .unwrap();
+        }
         recipe = state.app.get_compile_configuration("review").unwrap();
         assert!(recipe.presentation.replacement_rules[0].regular_expression);
         assert!(!recipe.presentation.replacement_rules[0].case_sensitive);
         assert!(recipe.presentation.replacement_rules[0].whole_word);
+        assert_eq!(
+            recipe.presentation.replacement_rules[0].target_format,
+            Some(story_document::CompileFormat::Markdown)
+        );
         let build = state.app.compile_configuration("review", false).unwrap();
         assert_eq!(build.status, "success", "{build:?}");
         let output = std::fs::read_to_string(project.join(&recipe.output)).unwrap();
         assert!(output.contains("Élodie found the new key."), "{output}");
         assert_eq!(state.app.load_scene_text(scene).unwrap().0, original_source);
 
-        state.help_panel.as_mut().unwrap().scroll = 5;
+        state.help_panel.as_mut().unwrap().scroll = 6;
         state
             .handle_publication_presentation_dialog_key(
                 KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),

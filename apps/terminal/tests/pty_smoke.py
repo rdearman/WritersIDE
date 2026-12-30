@@ -5581,9 +5581,9 @@ def main():
                     "a publication-only text replacement could not be created; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"\x1b[B\x1b[B\r\x1b[B\r\x1b[B\r")
-            if not wait_for_screen_fragments((b"Regular expression", b"Case-sensitive: No", b"Whole word: Yes"), timeout=3.0):
-                raise AssertionError("regex, case sensitivity and whole-word options were not saved")
+            os.write(master, b"\x1b[B\x1b[B\r\x1b[B\r\x1b[B\r\x1b[B\r\r")
+            if not wait_for_screen_fragments((b"Regular expression", b"Case-sensitive: No", b"Whole word: Yes", b"Target format: Markdown"), timeout=3.0):
+                raise AssertionError("regex, case sensitivity, whole-word and format options were not saved")
             os.write(master, b"\x1b")
             if not wait_for_screen_fragments((b"Edit Publication Profile",), timeout=3.0):
                 raise AssertionError("replacement rules did not return to the profile editor")

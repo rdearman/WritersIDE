@@ -2032,6 +2032,8 @@ pub struct PublicationReplacementRule {
     pub regular_expression: bool,
     pub case_sensitive: bool,
     pub whole_word: bool,
+    /// None means all publication formats.
+    pub target_format: Option<CompileFormat>,
 }
 
 impl Default for PublicationReplacementRule {
@@ -2042,6 +2044,7 @@ impl Default for PublicationReplacementRule {
             regular_expression: false,
             case_sensitive: true,
             whole_word: false,
+            target_format: None,
         }
     }
 }
@@ -2095,8 +2098,12 @@ fn apply_publication_replacement_rule(
 fn apply_publication_replacements(
     ir: &mut CompileIr,
     rules: &[PublicationReplacementRule],
+    format: CompileFormat,
 ) -> Result<(), String> {
     for rule in rules {
+        if rule.target_format.is_some_and(|target| target != format) {
+            continue;
+        }
         for group in &mut ir.groups {
             group.title = apply_publication_replacement_rule(&group.title, rule)?;
         }
@@ -3641,7 +3648,7 @@ impl PandocRenderer {
             resolve_compile_variables(&mut resolved_ir, metadata);
         resolved_ir.presentation.validate()?;
         let replacement_rules = resolved_ir.presentation.replacement_rules.clone();
-        apply_publication_replacements(&mut resolved_ir, &replacement_rules)?;
+        apply_publication_replacements(&mut resolved_ir, &replacement_rules, format)?;
         let ir = &resolved_ir;
         let template_path = if let Some(template) = &design.template {
             if !matches!(format, CompileFormat::Latex | CompileFormat::Pdf) {
@@ -5541,6 +5548,7 @@ output = "exports/old.md"
                 regular_expression: false,
                 case_sensitive: false,
                 whole_word: true,
+                target_format: Some(CompileFormat::Markdown),
             },
             PublicationReplacementRule {
                 pattern: r"Élodie met new town".into(),
@@ -5548,6 +5556,7 @@ output = "exports/old.md"
                 regular_expression: true,
                 case_sensitive: true,
                 whole_word: false,
+                target_format: None,
             },
         ];
         let original = ir.units[0].segments[0].document.source.clone();
@@ -5567,6 +5576,19 @@ output = "exports/old.md"
         );
         assert_eq!(ir.units[0].segments[0].document.source, original);
         assert_eq!(artifact.source_map[0].source.end, original.len());
+
+        let html = PandocRenderer::default()
+            .render_with_profile_and_metadata(
+                &ir,
+                CompileFormat::Html,
+                None,
+                &BookDesign::default().profile(),
+                &CompileMetadata::default(),
+            )
+            .unwrap();
+        let html = String::from_utf8(html.bytes).unwrap();
+        assert!(html.contains("OLD town"), "{html}");
+        assert!(html.contains("old-town"), "{html}");
     }
 
     #[test]

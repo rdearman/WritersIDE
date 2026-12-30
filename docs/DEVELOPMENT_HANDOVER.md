@@ -4,8 +4,8 @@
 
 Named publication profiles now support ordered replacement rules. Authors can
 add/edit a find and replacement value, choose literal or regular-expression
-matching, and toggle case sensitivity and whole-word matching in the Publish
-profile editor. Rules apply in list order to the compile projection after
+matching, and toggle case sensitivity, whole-word matching and the target
+publication format in the Publish profile editor. Rules apply in list order to the compile projection after
 publication variables resolve; they may change rendered headings and prose,
 but never write into the canonical manuscript buffer or source file. Invalid
 regex is rejected during profile validation before rendering. Legacy profile
