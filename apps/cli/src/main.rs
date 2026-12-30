@@ -3005,7 +3005,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let mut app = WriterApp::open_project(project)?;
             let server = story_web::BrowserServer::bind(port)?;
             println!(
-                "Read-only Writer's IDE browser view at http://{} (Ctrl-C to stop)",
+                "Local Writer's IDE planning workspace at http://{} · manuscript prose is read-only here (Ctrl-C to stop)",
                 server.address()
             );
             server.serve(&mut app)?;
@@ -3830,7 +3830,9 @@ fn usage() {
         "writers-ide review-resolve <project> <scene-uuid> <base-file> <reviewed-file> <base|local|external,...>"
     );
     eprintln!("writers-ide import-manuscript <source-file> <new-project-directory> [title]");
-    eprintln!("writers-ide browse <project> [loopback-port]");
+    eprintln!(
+        "writers-ide browse <project> [loopback-port]  # local planning workspace; manuscript prose is read-only"
+    );
     eprintln!(
         "writers-ide scrivener-profiles <project>\nwriters-ide scrivener-profile-compile <project> <source-format-id> <output-format> <project-relative-output> [--overwrite]"
     );

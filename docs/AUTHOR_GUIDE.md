@@ -17,6 +17,11 @@ You can also launch WIDE with a project path:
 cargo run -p writers-ide-terminal -- /path/to/project
 ```
 
+The optional browser planning workspace is available from the CLI with
+`cargo run -p writers-ide -- browse /path/to/project [loopback-port]`. It
+serves on loopback; planning metadata and relationships are editable there,
+while manuscript prose remains read-only.
+
 Use **File → Save Project** or **Ctrl+S** to save. Check the status line for
 save or conflict messages. Use **File → Save Project As** to make a separate
 project copy. Do not treat a successful command response as proof that a
