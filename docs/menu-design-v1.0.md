@@ -552,6 +552,14 @@ Source: [Tools approval](https://github.com/rdearman/WritersIDE/issues/31#issuec
 | I | Plugin Manager… | |
 | / | Search All Commands… | Ctrl+P |
 
+**Current implementation note (30 December 2026):** the flat production Tools
+menu exposes the existing editor-macro and command-sequence actions as
+individual rows rather than the design's consolidated **Automation…**
+dialogue. They share the command registry and are searchable by ordinary
+automation terms. The production PTY currently verifies opening the menu and
+invoking **List Command Sequences**; the consolidated management dialogue and
+complete workflow acceptance remain outstanding.
+
 Preferences covers general/editor/autosave/recovery/project defaults/external
 applications; Keybinding Manager profiles, effective contextual bindings,
 conflicts, import/export/reset. Unicode tools inspect code points,

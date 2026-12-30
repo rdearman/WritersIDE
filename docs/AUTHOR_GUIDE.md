@@ -61,6 +61,23 @@ Bookmarks**, and **Jump to Passage Bookmark**. Saving and jumping use a guided
 name prompt; they preserve a stable scene-and-passage reference across later
 scene movement.
 
+### Macros and command sequences
+
+The flat **Tools** menu exposes both editor macros and command sequences. Use
+**Define Edit Macro**, **Record Edit Macro**, **Stop Macro Recording**,
+**Preview Named Edit Macro**, and **Run Named Edit Macro** for reusable,
+undoable manuscript edits. **Run Edit Macro** applies the supported edit
+operation to the current selection or line. Separately, **Record Command
+Sequence**, **Stop Command Recording**, **List Command Sequences**, and **Run
+Command Sequence** record and replay registered WIDE commands. The command
+palette also finds these with terms such as “automation”, “repeat edit macro”,
+and “replay command sequence”. The Tools menu letters are **A** Run Edit
+Macro, **C** Record Command Sequence, **D** Define Edit Macro, **L** List
+Command Sequences, **M** Record Edit Macro, **R** Run Named Edit Macro, **S**
+Stop Command Recording, **U** Run Command Sequence, **V** Preview Named Edit
+Macro and **X** Stop Macro Recording. Edit macros change manuscript text;
+command sequences replay application commands.
+
 ## Use independent panes
 
 Choose **View → Split side-by-side** or **View → Split top-to-bottom** to add a

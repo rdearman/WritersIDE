@@ -2434,6 +2434,16 @@ const MENU_COMMON_COMMANDS: [&[&str]; 15] = [
         "edit.text-expansion-user",
         "edit.snippet-list",
         "scratchpad.create",
+        "edit.macro-define",
+        "edit.macro-run",
+        "edit.macro-preview",
+        "edit.macro-record",
+        "edit.macro-stop",
+        "edit.macro",
+        "command-macro.record",
+        "command-macro.stop",
+        "command-macro.run",
+        "command-macro.list",
     ],
     &["help.resume-tutorial", "help.context", "help.search"],
     &[
@@ -8176,6 +8186,46 @@ fn command_registry() -> Vec<CommandSpec> {
             "series.new-book" => command.mnemonic = Some('w'),
             "series.add-current" => command.mnemonic = Some('a'),
             "series.references" => command.mnemonic = Some('e'),
+            "edit.macro-define" => {
+                command.mnemonic = Some('d');
+                command.palette_aliases = &["automation", "create reusable edit macro"];
+            }
+            "edit.macro-run" => {
+                command.mnemonic = Some('r');
+                command.palette_aliases = &["automation", "repeat edit macro"];
+            }
+            "edit.macro-preview" => {
+                command.mnemonic = Some('v');
+                command.palette_aliases = &["automation", "preview macro"];
+            }
+            "edit.macro-record" => {
+                command.mnemonic = Some('m');
+                command.palette_aliases = &["automation", "record keystrokes"];
+            }
+            "edit.macro-stop" => {
+                command.mnemonic = Some('x');
+                command.palette_aliases = &["automation", "finish macro recording"];
+            }
+            "edit.macro" => {
+                command.mnemonic = Some('a');
+                command.palette_aliases = &["automation", "apply edit macro"];
+            }
+            "command-macro.record" => {
+                command.mnemonic = Some('c');
+                command.palette_aliases = &["automation", "record command sequence"];
+            }
+            "command-macro.stop" => {
+                command.mnemonic = Some('s');
+                command.palette_aliases = &["automation", "finish command recording"];
+            }
+            "command-macro.run" => {
+                command.mnemonic = Some('u');
+                command.palette_aliases = &["automation", "replay command sequence"];
+            }
+            "command-macro.list" => {
+                command.mnemonic = Some('l');
+                command.palette_aliases = &["automation", "show command sequences"];
+            }
             _ => {}
         }
         command.task_group = task_group_for_command(*command);
@@ -8205,6 +8255,9 @@ fn task_group_for_command(command: CommandSpec) -> &'static str {
         }
         "File" if id.starts_with("revision.") || id.starts_with("git.") => "History & Recovery",
         "File" => "Files & Imports",
+        "Tools" if id.starts_with("edit.macro") || id.starts_with("command-macro.") => {
+            "Macros & Automation"
+        }
         "Edit"
             if id.starts_with("search.")
                 || id.starts_with("find.")
@@ -8881,6 +8934,8 @@ fn menu_category(spec: &CommandSpec) -> &'static str {
     } else if id == "edit.preferences"
         || (id.starts_with("edit.snippet-") && id != "edit.snippet-insert")
         || id.starts_with("edit.text-expansion")
+        || id.starts_with("edit.macro")
+        || id.starts_with("command-macro.")
     {
         "Tools"
     } else if matches!(
@@ -121700,6 +121755,9 @@ reason = "Resolve the selected Character's primary plotline"
             ("save bookmark", "edit.bookmark-save"),
             ("list bookmarks", "edit.bookmark-list"),
             ("jump to bookmark", "edit.bookmark-jump"),
+            ("automation", "edit.macro-define"),
+            ("record keystrokes", "edit.macro-record"),
+            ("replay command sequence", "command-macro.run"),
         ] {
             assert!(
                 command_palette_candidates(query)
@@ -121736,10 +121794,24 @@ reason = "Resolve the selected Character's primary plotline"
             ("series.new-book", 'w'),
             ("series.add-current", 'a'),
             ("series.references", 'e'),
+            ("edit.macro-define", 'd'),
+            ("edit.macro-run", 'r'),
+            ("edit.macro-preview", 'v'),
+            ("edit.macro-record", 'm'),
+            ("edit.macro-stop", 'x'),
+            ("edit.macro", 'a'),
+            ("command-macro.record", 'c'),
+            ("command-macro.stop", 's'),
+            ("command-macro.run", 'u'),
+            ("command-macro.list", 'l'),
         ] {
             let command = command_by_id(command_id).unwrap();
             assert_eq!(command.mnemonic, Some(mnemonic));
-            assert!(MENU_COMMON_COMMANDS[0].contains(&command_id));
+            assert!(
+                MENU_COMMON_COMMANDS
+                    .iter()
+                    .any(|ids| ids.contains(&command_id))
+            );
             assert!(
                 command_menu_route(&state, command)
                     .is_some_and(|route| route.ends_with(&mnemonic.to_string()))

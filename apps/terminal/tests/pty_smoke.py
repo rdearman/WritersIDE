@@ -303,6 +303,7 @@ def main():
     story_clock = modes == ["story-clock"]
     semantic_index_entry = modes == ["semantic-index-entry"]
     semantic_index_delete = modes == ["semantic-index-delete"]
+    macro_menu = modes == ["macro-menu"]
     split_document = modes == ["split-document"]
     merge_scenes = modes == ["merge-scenes"]
     outline_insert_shortcuts = modes == ["outline-insert-shortcuts"]
@@ -752,6 +753,7 @@ def main():
         or dirty_find_navigation
         or desktop_paste
         or empty_scene_associations
+        or macro_menu
         or backup_close_failure
         or backup_preflight_exit
         or backup_close_cancel_pending
@@ -21482,6 +21484,25 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after index removal")
             print("PTY index removal passed: author confirmed deletion in the manager and source text was preserved.")
+            return
+
+        if macro_menu:
+            set_size(master, 60, 140)
+            screen_rows, screen_columns = 60, 140
+            wait_for_application_ready_for_navigation()
+            menu_start = open_global_menu_category("Tools")
+            select_visible_menu_item("List Command Sequences")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments((b"No saved command macros",), menu_start, timeout=3.0):
+                raise AssertionError(
+                    "Tools → List Command Sequences did not run through the visible menu; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            request_saved_quit()
+            finished_pid, status = os.waitpid(child_pid, 0)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not save and exit after the Tools macro menu workflow")
+            print("PTY macro discovery passed: Tools exposed macro actions and launched List Command Sequences.")
             return
 
         if semantic_index_entry:

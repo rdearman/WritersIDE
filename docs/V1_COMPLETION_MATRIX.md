@@ -7,6 +7,14 @@ and mandatory B67.
 claim. Automated tests and human acceptance are separate columns. The full T4
 gate has not passed on current source.
 
+**Discoverability checkpoint (30 December):** the flat Tools menu now exposes
+the existing edit-macro and command-sequence actions. Their registry aliases
+include ordinary terms such as “automation” and “repeat edit macro”; the
+author guide explains the difference between text-edit macros and command
+sequences. A production PTY opens Tools and invokes List Command Sequences.
+This is a discoverability improvement only; it does not mark either macro
+workflow functionally complete or human-accepted.
+
 The repository does not contain the original numbered B01–B66 catalogue as a
 single normative file. The short names below are a traceability crosswalk from
 issue #120 and the existing `BETA1_COMPLETION_REGISTER.md`; where #120 groups
@@ -82,7 +90,7 @@ outstanding behavior.
 | B63 | Cross-platform validation | Partially implemented | Windows runtime and terminal acceptance; Linux/TUI remains current evidence | Windows compile-only checks and Linux PTYs | Human acceptance pending |
 | B64 | Series libraries | Partially implemented: a configured series root supports creating/selecting/opening a series, creating and adding books, importing Scrivener books, browsing read-only cross-book references, and recoverable remove/restore; core series actions are directly exposed in the flat File menu; series browsing state is pane-specific | Reconcile the original #24 acceptance criteria; complete standalone-vs-series portability, shared series bible/entities and evidence, EPUB/reference ingestion, root relocation and independent operation when series data is unavailable | `series_menu_commands_create_select_and_open_a_new_book` now verifies the create/select/open/new-book actions are direct File menu entries and drives their guided forms; `removing_a_series_book_keeps_project_and_can_be_restored_from_file_menu`, series browsing PTYs and Scrivener series import tests pass; no full end-to-end portability/bible UAT | Human acceptance pending |
 | B65 | Refactoring / technical integrity | Partially implemented | Close only safety or requirement-driven gaps; avoid unrelated rewrites | Technical audits and focused tests, not release-complete | Human acceptance not applicable until behavior is covered |
-| B66 | Essential documentation | Partially implemented | Complete accurate author guide, required docs and independent workflows | Documentation checks only | Author usability acceptance pending |
+| B66 | Essential documentation | Partially implemented; the author guide now documents direct Tools-menu access to editor macros and command sequences, with palette search examples | Complete accurate author guide, required docs and independent workflows | Focused documentation plus actual Tools-menu production PTY coverage for macros | Author usability acceptance pending |
 | B67 | Stable external plugin architecture | Partially implemented | Complete justified mutation/read APIs, lifecycle/platform qualification and shared B60 provider paths | Plugin host/SDK suites and focused PTYs; no full T4 | Human plugin UAT pending |
 
 **Current-source note:** B23 saved-report editing, rename and confirmed delete
