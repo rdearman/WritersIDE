@@ -15389,6 +15389,44 @@ unexpected_prose = "must not be silently discarded"
     }
 
     #[test]
+    fn compile_diagnostics_warn_when_a_story_cross_reference_target_is_excluded() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(dir.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let source = app.create_scene(chapter, "Source", 0).unwrap();
+        let target = app.create_scene(chapter, "Destination", 1).unwrap();
+        app.create_story_link(&story_core::StoryLink {
+            id: story_core::LinkId::new(),
+            source: story_core::EntityRef::Scene(source),
+            source_anchor: None,
+            target: story_core::EntityRef::Scene(target),
+            target_anchor: None,
+            kind: story_core::LinkKind::Navigates,
+            label: "Return to the first signal".into(),
+        })
+        .unwrap();
+        app.set_scene_included(target, false).unwrap();
+
+        let diagnostics = app.compile_diagnostics().unwrap();
+        let diagnostic = diagnostics
+            .iter()
+            .find(|item| item.code == "xref-target-unavailable")
+            .expect("Compile Diagnostics should identify a cross-reference omitted by inclusion");
+        assert_eq!(
+            diagnostic.source_entity_id.as_deref(),
+            Some(source.to_string().as_str())
+        );
+        assert!(diagnostic.message.contains("Return to the first signal"));
+        assert!(
+            diagnostic
+                .remediation_hint
+                .as_deref()
+                .unwrap()
+                .contains("Include")
+        );
+    }
+
+    #[test]
     fn compile_time_grammar_is_opt_in_language_aware_and_source_mapped() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("Novel");

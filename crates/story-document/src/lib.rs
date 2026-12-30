@@ -3377,6 +3377,42 @@ pub fn deterministic_diagnostics(
     policy: &DiagnosticPolicy,
 ) -> Vec<CompileDiagnostic> {
     let mut diagnostics = publication_diagnostics(ir);
+    let included_scene_ids = ir
+        .units
+        .iter()
+        .filter(|unit| unit.kind == ContentUnitKind::Scene)
+        .map(|unit| unit.id.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    for reference in &ir.cross_references {
+        if included_scene_ids.contains(reference.source_scene_id.as_str())
+            && !included_scene_ids.contains(reference.target_scene_id.as_str())
+        {
+            let destination = if reference.label.trim().is_empty() {
+                reference.target_scene_id.as_str()
+            } else {
+                reference.label.as_str()
+            };
+            diagnostics.push(CompileDiagnostic {
+                code: "xref-target-unavailable".into(),
+                category: "publication".into(),
+                severity: DiagnosticSeverity::Warning,
+                effective_level: None,
+                message: format!(
+                    "cross-reference target ‘{destination}’ is not present in this publication"
+                ),
+                remediation_hint: Some(
+                    "Include the target Scene in this publication or remove/update the Story Link"
+                        .into(),
+                ),
+                source_entity_id: Some(reference.source_scene_id.clone()),
+                source_range: None,
+                generated_file: None,
+                generated_line: None,
+                suppressed_by: None,
+                suppressed: false,
+            });
+        }
+    }
     let chapter_for = |unit: &CompileUnit| {
         let mut parent = unit.parent_id.as_deref();
         while let Some(id) = parent {
@@ -4480,6 +4516,57 @@ output = "exports/old.md"
             }
             .validate()
             .is_err()
+        );
+    }
+
+    #[test]
+    fn compile_diagnostics_report_cross_references_to_unpublished_scenes() {
+        let mut ir = CompileIr::new("Novel");
+        ir.push(CompileUnit {
+            id: "source-scene".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "The discovery".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("source-scene", "See the later report.")],
+        });
+        ir.cross_references.push(CompileCrossReference {
+            id: "navigates-link".into(),
+            source_scene_id: "source-scene".into(),
+            target_scene_id: "excluded-scene".into(),
+            label: "The report".into(),
+        });
+
+        let diagnostics = deterministic_diagnostics(&ir, &DiagnosticPolicy::default());
+        let diagnostic = diagnostics
+            .iter()
+            .find(|item| item.code == "xref-target-unavailable")
+            .expect("publication should report a missing cross-reference target");
+        assert_eq!(diagnostic.category, "publication");
+        assert_eq!(diagnostic.severity, DiagnosticSeverity::Warning);
+        assert_eq!(diagnostic.source_entity_id.as_deref(), Some("source-scene"));
+        assert!(diagnostic.message.contains("The report"));
+        assert!(
+            diagnostic
+                .remediation_hint
+                .as_deref()
+                .unwrap()
+                .contains("Include")
+        );
+
+        ir.push(CompileUnit {
+            id: "excluded-scene".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "The report".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("excluded-scene", "The report follows.")],
+        });
+        assert!(
+            deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
+                .iter()
+                .all(|item| item.code != "xref-target-unavailable"),
+            "a present target should not produce the missing-target warning"
         );
     }
     use std::io::Read;
