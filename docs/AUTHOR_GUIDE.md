@@ -65,6 +65,14 @@ compile with the Book's saved Quick Compile format and project output
 settings. It reports the verified output path and protects an unrecognised
 existing file.
 
+For a print-ready PDF, choose **File → Print** (menu letter **L**). This opens
+the shared publication destination dialogue with PDF selected; choose the
+output folder and filename there. The separate **Publish → Compile / Export**
+workflow can switch between output formats and includes the Typst PDF option
+when the local tools are installed. Print scope selection (selection, current
+document, continuous view, or whole manuscript) and direct printer dispatch
+are not yet available.
+
 To add a subject index locator, select the relevant passage in a Scene and
 choose **Insert → Mark Index Entry**. Set its term and optional subentry,
 sort-as value, and See/See Also references. **Insert → Manage Index Entries**

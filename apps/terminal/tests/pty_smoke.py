@@ -370,6 +370,7 @@ def main():
     reference_removal = modes == ["reference-removal"]
     compile_docx = modes == ["compile-docx"]
     compile_typst_select = modes == ["compile-typst-select"]
+    print_menu = modes == ["print-menu"]
     quick_compile = modes in (["quick-compile"], ["quick-compile-conflict"])
     quick_compile_conflict = modes == ["quick-compile-conflict"]
     compile_configuration = modes == ["compile-configuration"]
@@ -22712,6 +22713,32 @@ def main():
             if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
                 raise AssertionError("application did not exit cleanly after compiling DOCX")
             print("PTY publishing workflow passed: menu → DOCX file browser → compiled output and success feedback.")
+            return
+
+        if print_menu:
+            open_global_menu_category("File")
+            select_visible_menu_item("Print…")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                ("Compile · PDF".encode("utf-8"), b".pdf", b"Selected path:"), timeout=4.0
+            ):
+                raise AssertionError(
+                    "File > Print did not open the PDF destination workflow; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_absence("Compile · PDF".encode("utf-8"), timeout=3.0):
+                raise AssertionError("Escape did not cancel the File > Print destination workflow")
+            request_saved_quit()
+            quit_deadline = time.monotonic() + 5.0
+            finished_pid = 0
+            status = 0
+            while finished_pid == 0 and time.monotonic() < quit_deadline:
+                read_for(0.1)
+                finished_pid, status = os.waitpid(child_pid, os.WNOHANG)
+            if finished_pid != child_pid or not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0:
+                raise AssertionError("application did not exit cleanly after cancelling Print")
+            print("PTY print workflow passed: File menu → Print → PDF destination → Escape.")
             return
 
         if compile_typst_select:

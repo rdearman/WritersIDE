@@ -15021,6 +15021,39 @@ fn publish_menu_compiles_a_docx_and_reports_success_in_a_real_pty() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_opens_print_from_the_file_menu() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Print Menu Project");
+    let app = WriterApp::create_project(&project, "Print Menu Project").unwrap();
+    drop(app);
+
+    if Command::new("python3").arg("--version").output().is_err() {
+        eprintln!("skipping Linux PTY Print menu workflow: python3 is unavailable");
+        return;
+    }
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("print-menu")
+        .output()
+        .expect("run the Linux PTY File > Print workflow");
+    assert!(
+        result.status.success(),
+        "PTY File > Print workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn publish_menu_exposes_typst_print_pdf_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

@@ -2347,6 +2347,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 16] = [
         "file.open-text",
         "file.new-external-text",
         "file.export-current-scene",
+        "file.print",
         "file.export-manuscript-markdown",
         "file.close-reference",
         "file.import-document",
@@ -4025,6 +4026,7 @@ enum CommandAction {
     OpenBookMetadata,
     OpenCharacterReference,
     OpenChallengeSetup,
+    PrintWorkflow,
     ChangeProjectType,
     CloseProject,
     OpenTextFile,
@@ -4890,6 +4892,21 @@ fn command_registry() -> Vec<CommandSpec> {
             task_group: "Editor View",
             menu_priority: 2,
             advanced: false,
+        },
+        CommandSpec {
+            id: "file.print",
+            label: "Print…",
+            description: "Prepare a print-ready PDF using the shared publication engine",
+            category: "File",
+            default_shortcuts: &[],
+            mnemonic: Some('l'),
+            palette_aliases: &["print", "print manuscript", "print to pdf", "paper copy"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Print",
+            menu_priority: 10,
+            advanced: false,
+            action: CommandAction::PrintWorkflow,
         },
         CommandSpec {
             id: "compile.quick",
@@ -40973,6 +40990,13 @@ impl AppState {
                 }
             }
             CommandAction::QuickCompile => self.quick_compile()?,
+            CommandAction::PrintWorkflow => {
+                if let Err(error) = self.start_file_browser(FileBrowserPurpose::Compile(
+                    story_document::CompileFormat::Pdf,
+                )) {
+                    self.message = format!("Could not open the Print dialogue: {error}");
+                }
+            }
             CommandAction::EditPublicationPresentation => {
                 self.open_publication_profile_chooser(None)?;
             }
@@ -117652,6 +117676,32 @@ reason = "Read the selected passage to count its words"
         assert!(output.is_file());
         assert!(state.message.contains("Quick Compile succeeded"));
         assert!(state.message.contains(output.to_str().unwrap()));
+    }
+
+    #[test]
+    fn file_menu_print_opens_the_shared_print_pdf_workflow() {
+        let root = tempfile::tempdir().unwrap();
+        let app = WriterApp::create_project(root.path().join("Print"), "Print").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.refresh().unwrap();
+        state.open_menu_category(0);
+        let print = state
+            .menu_visible_entries()
+            .into_iter()
+            .find(|command| command.id == "file.print")
+            .expect("File menu exposes Print");
+        assert_eq!(print.label, "Print…");
+        state.dispatch_registered_command_id("file.print").unwrap();
+        let browser = state
+            .file_browser
+            .as_ref()
+            .expect("print destination chooser");
+        assert_eq!(
+            browser.purpose,
+            FileBrowserPurpose::Compile(story_document::CompileFormat::Pdf)
+        );
+        assert_eq!(browser.name, "Print.pdf");
+        assert!(browser.name.ends_with(".pdf"));
     }
 
     #[test]
