@@ -13637,6 +13637,8 @@ the declared menu; `characters` and `outline` target the corresponding
 contextual menus. Commands without the field retain their Plugins-menu
 placement. The Plugins menu and command search remain available. The field
 does not change grants, command execution, or parameter/shortcut validation.
+The command palette also shows the declared menu location and effective
+shortcut.
 
 Verification: `cargo test -p story-plugin-host
 manifest_accepts_known_flat_menu_locations_and_rejects_unknown_ones --

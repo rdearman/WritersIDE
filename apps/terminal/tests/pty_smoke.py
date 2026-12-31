@@ -1948,7 +1948,7 @@ def main():
             open_palette_start = len(output)
             os.write(master, b"\x10Example PTY")
             if not wait_for_screen_fragments(
-                (b"Example PTY Plugin", b"Write a marker"),
+                (b"Example PTY Plugin", b"Write a marker", b"Outline", b"Alt+G"),
                 open_palette_start,
                 timeout=3.0,
             ):

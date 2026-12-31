@@ -49,7 +49,8 @@ generic multi-capability proposal transactions remain incomplete.
 Plugin commands may declare one of WIDE's existing flat menus with the
 optional `menu` manifest field. The command then appears in that menu when its
 declared workspace context is active and remains in Plugins and Search All
-Commands. Commands without `menu` continue to appear in the central Plugins
+Commands; the palette row shows the declared menu location and effective
+shortcut. Commands without `menu` continue to appear in the central Plugins
 menu. `menu = "characters"` places a character-context command in the
 contextual Characters menu; `menu = "outline"` places an outline command in
 Outline. No submenu is created.

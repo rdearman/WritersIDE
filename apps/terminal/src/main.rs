@@ -70704,11 +70704,15 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
                     Style::default()
                 })
             })
-            .chain(
-                plugin_candidates
-                    .iter()
-                    .map(|choice| ListItem::new(format!("Plugin · {}", choice.label))),
-            )
+            .chain(plugin_candidates.iter().map(|choice| {
+                let location = plugin_menu_location_label(choice.menu.as_deref());
+                let shortcuts = if choice.shortcuts.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", choice.shortcuts.join(", "))
+                };
+                ListItem::new(format!("Plugin · {} · {location}{shortcuts}", choice.label))
+            }))
             .collect()
     };
     let selected =
@@ -70739,8 +70743,14 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             })
     } else if let Some(choice) = plugin_candidates.get(palette.selected - candidates.len()) {
         format!(
-            "External plugin command · {} · Enter runs",
-            choice.plugin_id
+            "External plugin command · {} · {}{} · Enter runs",
+            choice.plugin_id,
+            plugin_menu_location_label(choice.menu.as_deref()),
+            if choice.shortcuts.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", choice.shortcuts.join(", "))
+            }
         )
     } else {
         "Type to search registered commands · Enter runs · Tab prepares arguments".to_owned()
@@ -70749,6 +70759,28 @@ fn draw_command_palette_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         Paragraph::new(description).wrap(Wrap { trim: true }),
         rows[2],
     );
+}
+
+fn plugin_menu_location_label(menu: Option<&str>) -> &'static str {
+    match menu.unwrap_or("plugins") {
+        "file" => "File",
+        "edit" => "Edit",
+        "insert" => "Insert",
+        "format" => "Format",
+        "navigate" => "Navigate",
+        "view" => "View",
+        "review" => "Review",
+        "publish" => "Publish",
+        "tools" => "Tools",
+        "help" => "Help",
+        "outline" => "Outline",
+        "characters" => "Characters",
+        "research" => "Research",
+        "buffer" => "Buffer",
+        "analysis" => "Analysis",
+        "table" => "Table",
+        _ => "Plugins",
+    }
 }
 
 fn draw_recent_project_picker_overlay(f: &mut ratatui::Frame<'_>, state: &AppState) {
