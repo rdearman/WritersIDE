@@ -3863,6 +3863,38 @@ fn inline_format_state_for_range(
     Ok(state)
 }
 
+/// Copy Formatting follows the normal paint-format convention for a mixed
+/// selection: the first selected rendered grapheme is the representative
+/// style. The full selection remains available for the destination operation.
+fn inline_format_state_at_range_start(
+    source: &str,
+    range: std::ops::Range<usize>,
+) -> Result<pane_registry::InlineFormatState, Box<dyn std::error::Error>> {
+    if range.start >= range.end
+        || range.end > source.len()
+        || !source.is_char_boundary(range.start)
+        || !source.is_char_boundary(range.end)
+    {
+        return Err("select non-empty manuscript text to copy formatting".into());
+    }
+    let document = story_document::SemanticDocument::parse(source);
+    let projection = document.editable_projection();
+    let Some(grapheme) = projection
+        .graphemes
+        .iter()
+        .find(|grapheme| grapheme.source.start < range.end && range.start < grapheme.source.end)
+    else {
+        return Err("selection contains no rendered manuscript text".into());
+    };
+    Ok(pane_registry::InlineFormatState {
+        armed: false,
+        bold: grapheme.style.bold,
+        italic: grapheme.style.italic,
+        underline: grapheme.style.underline,
+        strikethrough: grapheme.style.strikethrough,
+    })
+}
+
 fn find_field_byte_offset(value: &str, grapheme_index: usize) -> usize {
     value
         .grapheme_indices(true)
@@ -54762,7 +54794,7 @@ impl AppState {
             let source = buffer.lines().join("\n");
             let range = editor_position_byte(buffer.lines(), start.0, start.1)
                 ..editor_position_byte(buffer.lines(), end.0, end.1);
-            inline_format_state_for_range(&source, range)?
+            inline_format_state_at_range_start(&source, range)?
         } else {
             self.inline_format_at_cursor()
         };
@@ -117482,6 +117514,34 @@ reason = "Read the selected passage to count its words"
         );
         state.undo_edit();
         assert_eq!(state.editor.join("\n"), original);
+    }
+
+    #[test]
+    fn format_only_clipboard_uses_first_rendered_style_for_mixed_source_selection() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let source = "**bold** plain _italic_";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        let selection_start = source.find("bold").unwrap();
+        let selection_end = source.find("italic").unwrap() + "italic".len();
+        state.editor_selection = Some(editor_position_from_byte(source, selection_start).unwrap());
+        state.cursor = editor_position_from_byte(source, selection_end).unwrap();
+        state.copy_formatting().unwrap();
+
+        assert_eq!(
+            state.format_clipboard,
+            Some(pane_registry::InlineFormatState {
+                bold: true,
+                ..pane_registry::InlineFormatState::default()
+            })
+        );
+        assert!(state.message.contains("Copied formatting [B]"));
     }
 
     #[test]
