@@ -15054,6 +15054,52 @@ fn production_pty_opens_print_from_the_file_menu() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_print_menu_creates_a_pdf_using_the_shared_compiler() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Print Menu PDF Project");
+    let mut app = WriterApp::create_project(&project, "Print Menu PDF Project").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The printed manuscript remains intact.")
+        .unwrap();
+    drop(app);
+
+    if Command::new("python3").arg("--version").output().is_err()
+        || Command::new("pandoc").arg("--version").output().is_err()
+        || Command::new("lualatex").arg("--version").output().is_err()
+    {
+        eprintln!(
+            "skipping Linux PTY print-to-PDF workflow: required local compiler is unavailable"
+        );
+        return;
+    }
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("print-menu-pdf")
+        .output()
+        .expect("run the Linux PTY File > Print PDF workflow");
+    assert!(
+        result.status.success(),
+        "PTY File > Print PDF workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let output = project.join("Print Menu PDF Project.pdf");
+    let bytes = std::fs::read(output).expect("File > Print generated the requested PDF");
+    assert!(bytes.starts_with(b"%PDF-"), "output is not a PDF document");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn publish_menu_exposes_typst_print_pdf_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;

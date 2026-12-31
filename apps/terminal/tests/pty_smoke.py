@@ -371,6 +371,7 @@ def main():
     compile_docx = modes == ["compile-docx"]
     compile_typst_select = modes == ["compile-typst-select"]
     print_menu = modes == ["print-menu"]
+    print_menu_pdf = modes == ["print-menu-pdf"]
     quick_compile = modes in (["quick-compile"], ["quick-compile-conflict"])
     quick_compile_conflict = modes == ["quick-compile-conflict"]
     compile_configuration = modes == ["compile-configuration"]
@@ -22732,7 +22733,7 @@ def main():
             print("PTY publishing workflow passed: menu → DOCX file browser → compiled output and success feedback.")
             return
 
-        if print_menu:
+        if print_menu or print_menu_pdf:
             open_global_menu_category("File")
             select_visible_menu_item("Print…")
             os.write(master, b"\r")
@@ -22743,9 +22744,25 @@ def main():
                     "File > Print did not open the PDF destination workflow; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            os.write(master, b"\x1b")
-            if not wait_for_screen_absence("Compile · PDF".encode("utf-8"), timeout=3.0):
-                raise AssertionError("Escape did not cancel the File > Print destination workflow")
+            if print_menu_pdf:
+                compile_start = len(output)
+                os.write(master, b"\r")
+                expected_output = os.path.join(project, os.path.basename(project) + ".pdf")
+                if not wait_for_normalized_fragments(
+                    (b"Compiled", os.fsencode(expected_output)), compile_start, timeout=45.0
+                ):
+                    raise AssertionError(
+                        "File > Print did not report the verified PDF output path; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                        + "\nterminal tail: "
+                        + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
+                    )
+                if not os.path.isfile(expected_output):
+                    raise AssertionError("File > Print reported success without creating its PDF")
+            else:
+                os.write(master, b"\x1b")
+                if not wait_for_screen_absence("Compile · PDF".encode("utf-8"), timeout=3.0):
+                    raise AssertionError("Escape did not cancel the File > Print destination workflow")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0
             finished_pid = 0

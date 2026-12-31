@@ -13540,8 +13540,11 @@ for print) and routed it through the existing publication destination workflow
 with PDF selected. This reuses the same Compile IR, output safeguards and
 publication pipeline rather than creating another renderer. Focused unit test
 `file_menu_print_opens_the_shared_print_pdf_workflow` and production PTY
-`production_pty_opens_print_from_the_file_menu` pass; the PTY opens the actual
-File menu action, sees the PDF destination dialogue and cancels cleanly.
+`production_pty_opens_print_from_the_file_menu` pass; the latter opens the
+actual File menu action, sees the PDF destination dialogue and cancels cleanly.
+Production PTY `production_pty_print_menu_creates_a_pdf_using_the_shared_compiler`
+also passes (27.19 s) on this host: it runs File → Print, verifies the reported
+output path and checks the actual output begins with the PDF signature.
 
 This increment improves discoverability only. It does not yet offer print
 scope selection (selection/current document/continuous view/entire manuscript)
