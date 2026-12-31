@@ -2337,6 +2337,95 @@ fn append_compile_anchor(output: &mut String, anchor: &str) {
     output.push_str("}\n\n");
 }
 
+/// Replace the navigable HTML index anchors with native LaTeX index marks for
+/// print output. Pandoc otherwise has no page number to attach to a semantic
+/// index term because the visible generated index only contains scene labels.
+fn markdown_with_print_index(markdown: &str, entries: &[CompileIndexEntry]) -> String {
+    let mut output = markdown.to_owned();
+    let mut inserted = false;
+    for entry in entries.iter().filter(|entry| !entry.stale) {
+        let anchor = compile_heading_id("index", &entry.id);
+        let marker = format!("<span id=\"{anchor}\"></span>");
+        if !output.contains(&marker) {
+            continue;
+        }
+        let key = makeindex_entry_key(entry);
+        output = output.replace(&marker, &format!("\\index{{{key}}}"));
+        inserted = true;
+    }
+    if !inserted {
+        return output;
+    }
+
+    // The renderer-neutral list uses scene labels as locations. A print index
+    // must instead obtain page numbers from makeindex at each marked passage.
+    if let Some(index_start) = output.find("\n# Index\n\n") {
+        let after_heading = index_start + "\n# Index\n\n".len();
+        let index_end = output[after_heading..]
+            .find("\n# Cross-references\n\n")
+            .map(|relative| after_heading + relative)
+            .unwrap_or(output.len());
+        output.replace_range(index_start..index_end, "\n");
+    }
+    output.push_str("\n\\printindex\n");
+    output
+}
+
+fn makeindex_entry_key(entry: &CompileIndexEntry) -> String {
+    let display_term = if let Some(see) = entry.see.as_deref().filter(|value| !value.is_empty()) {
+        format!("{} (see {see})", entry.term)
+    } else if let Some(see_also) = entry.see_also.as_deref().filter(|value| !value.is_empty()) {
+        format!("{} (see also {see_also})", entry.term)
+    } else {
+        entry.term.clone()
+    };
+    let mut key = makeindex_escape(entry.sort_as.as_deref().unwrap_or(&entry.term));
+    if entry.sort_as.is_some() || display_term != entry.term {
+        key.push('@');
+        key.push_str(&makeindex_escape(&display_term));
+    }
+    if let Some(subentry) = entry.subentry.as_deref().filter(|value| !value.is_empty()) {
+        key.push('!');
+        key.push_str(&makeindex_escape(subentry));
+    }
+    key
+}
+
+fn makeindex_escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '!' | '@' | '|' | '"' | '{' | '}' => {
+                escaped.push('"');
+                escaped.push(character);
+            }
+            '\\' => escaped.push_str("\\textbackslash{}"),
+            '#' => escaped.push_str("\\#"),
+            '$' => escaped.push_str("\\$"),
+            '%' => escaped.push_str("\\%"),
+            '&' => escaped.push_str("\\&"),
+            '_' => escaped.push_str("\\_"),
+            '^' => escaped.push_str("\\textasciicircum{}"),
+            '~' => escaped.push_str("\\textasciitilde{}"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
+fn enable_latex_index(tex: &[u8]) -> Result<Vec<u8>, String> {
+    let tex = std::str::from_utf8(tex)
+        .map_err(|error| format!("generated LaTeX is not UTF-8: {error}"))?;
+    let insertion = tex
+        .find("\\begin{document}")
+        .ok_or("generated LaTeX has no document start for the print index")?;
+    let mut output = String::with_capacity(tex.len() + 48);
+    output.push_str(&tex[..insertion]);
+    output.push_str("\\usepackage{makeidx}\n\\makeindex\n");
+    output.push_str(&tex[insertion..]);
+    Ok(output.into_bytes())
+}
+
 fn compile_heading_id(kind: &str, source_id: &str) -> String {
     let digest = Sha256::digest(source_id.as_bytes());
     let mut result = String::with_capacity(kind.len() + 67);
@@ -4438,6 +4527,11 @@ impl PandocRenderer {
                     | CompileFormat::Latex
             ),
         );
+        let markdown = if matches!(format, CompileFormat::Latex | CompileFormat::Pdf) {
+            markdown_with_print_index(&markdown, &ir.index_entries)
+        } else {
+            markdown
+        };
         let mut auxiliary_files = Vec::new();
         let mut renderer_diagnostics = Vec::new();
         let bytes = if format == CompileFormat::PlainText && !ir.presentation.endnotes {
@@ -4586,6 +4680,9 @@ impl PandocRenderer {
                 bytes = convert_rtf_footnotes_to_endnotes(&bytes)?;
             } else if ir.presentation.endnotes && format == CompileFormat::Latex {
                 bytes = convert_latex_footnotes_to_endnotes(&bytes)?;
+            }
+            if format == CompileFormat::Latex && markdown.contains("\\index{") {
+                bytes = enable_latex_index(&bytes)?;
             }
             bytes
         };
@@ -4765,8 +4862,8 @@ impl PandocRenderer {
             .output()
             .map_err(|error| format!("cannot start LuaLaTeX: {error}"))?;
         let log_path = temporary.path().join("compiled.log");
-        let log = std::fs::read(&log_path).unwrap_or_else(|_| output.stderr.clone());
         if !output.status.success() {
+            let log = std::fs::read(&log_path).unwrap_or_else(|_| output.stderr.clone());
             return Err(format!(
                 "LuaLaTeX failed ({}): {}\nLuaLaTeX log:\n{}",
                 output.status,
@@ -4774,6 +4871,54 @@ impl PandocRenderer {
                 String::from_utf8_lossy(&log).trim()
             ));
         }
+        let index_path = temporary.path().join("compiled.idx");
+        let mut final_stderr = output.stderr;
+        if index_path.is_file()
+            && std::fs::metadata(&index_path)
+                .map(|metadata| metadata.len() > 0)
+                .unwrap_or(false)
+        {
+            let makeindex = Command::new("makeindex")
+                .arg("-o")
+                .arg("compiled.ind")
+                .arg("compiled.idx")
+                .current_dir(temporary.path())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .output()
+                .map_err(|error| format!("print index requires the makeindex tool: {error}"))?;
+            if !makeindex.status.success() {
+                return Err(format!(
+                    "makeindex failed ({}): {}",
+                    makeindex.status,
+                    String::from_utf8_lossy(&makeindex.stderr).trim()
+                ));
+            }
+            let rerun = Command::new("lualatex")
+                .arg("--interaction=nonstopmode")
+                .arg("--halt-on-error")
+                .arg(format!("--output-directory={}", temporary.path().display()))
+                .arg(&tex_path)
+                .current_dir(resource_root.unwrap_or(temporary.path()))
+                .env("TEXMFVAR", &texmf_var)
+                .env("TEXMFCACHE", &texmf_var)
+                .env("TEXMFCONFIG", &texmf_config)
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .output()
+                .map_err(|error| format!("cannot rerun LuaLaTeX after makeindex: {error}"))?;
+            if !rerun.status.success() {
+                let log = std::fs::read(&log_path).unwrap_or_else(|_| rerun.stderr.clone());
+                return Err(format!(
+                    "LuaLaTeX failed after makeindex ({}): {}\nLuaLaTeX log:\n{}",
+                    rerun.status,
+                    String::from_utf8_lossy(&rerun.stderr).trim(),
+                    String::from_utf8_lossy(&log).trim()
+                ));
+            }
+            final_stderr = rerun.stderr;
+        }
+        let log = std::fs::read(&log_path).unwrap_or(final_stderr);
         let pdf = std::fs::read(temporary.path().join("compiled.pdf"))
             .map_err(|error| format!("read LuaLaTeX PDF output: {error}"))?;
         if !pdf.starts_with(b"%PDF-") {
@@ -6343,7 +6488,7 @@ output = "exports/old.md"
             subentry: None,
             sort_as: None,
             see: None,
-            see_also: None,
+            see_also: Some("Maps".into()),
         });
         let (_, source_map) = ir.render_markdown();
         assert_eq!(source_map.len(), 3);
@@ -6404,6 +6549,56 @@ output = "exports/old.md"
             document.contains(&format!("w:name=\"{linked_anchor}\"")),
             "DOCX index hyperlink should target the marked passage bookmark: {document}"
         );
+
+        if Command::new("lualatex").arg("--version").output().is_ok()
+            && Command::new("makeindex").arg("--version").output().is_ok()
+        {
+            let latex = renderer.render(&ir, CompileFormat::Latex, None).unwrap();
+            let latex = String::from_utf8(latex.bytes).unwrap();
+            assert!(latex.contains("\\usepackage{makeidx}"), "{latex}");
+            assert!(latex.contains("\\makeindex"), "{latex}");
+            assert!(
+                latex.contains("\\index{Compass@Compass (see also Maps)}"),
+                "{latex}"
+            );
+            assert!(latex.contains("\\printindex"), "{latex}");
+            assert!(
+                !latex.contains("- Compass —"),
+                "print index kept scene-list output: {latex}"
+            );
+
+            if Command::new("pdftotext").arg("-v").output().is_ok() {
+                let pdf = renderer.render(&ir, CompileFormat::Pdf, None).unwrap();
+                let directory = tempfile::tempdir().unwrap();
+                let path = directory.path().join("passage-index.pdf");
+                std::fs::write(&path, pdf.bytes).unwrap();
+                let extracted = Command::new("pdftotext")
+                    .arg("-layout")
+                    .arg(&path)
+                    .arg("-")
+                    .output()
+                    .unwrap();
+                assert!(extracted.status.success());
+                let text = String::from_utf8_lossy(&extracted.stdout);
+                let display_term = "Compass (see also Maps)";
+                assert!(
+                    text.contains(display_term),
+                    "PDF omitted the generated index term or See Also annotation: {text}"
+                );
+                let index_term = text
+                    .rfind(display_term)
+                    .map(|position| &text[position + display_term.len()..])
+                    .expect("PDF index term is present");
+                assert_eq!(
+                    index_term
+                        .split_whitespace()
+                        .find(|token| !token.trim_matches(',').is_empty())
+                        .map(|token| token.trim_matches(',')),
+                    Some("1"),
+                    "PDF index omitted the marked passage's page locator: {text}"
+                );
+            }
+        }
     }
 
     #[test]
