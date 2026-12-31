@@ -6934,8 +6934,13 @@ impl WriterApp {
                 ),
             });
         }
+        let scene_rows = self.store.list_scenes(false)?;
+        let known_scene_ids = scene_rows
+            .iter()
+            .map(|row| row.scene.id.to_string())
+            .collect::<Vec<_>>();
         let mut snapshots = 0usize;
-        for row in self.store.list_scenes(false)? {
+        for row in scene_rows {
             let included = self.store.scene_is_included(row.scene.id)?;
             if !resolve_inclusion(
                 &row.scene.id.to_string(),
@@ -7141,6 +7146,7 @@ impl WriterApp {
             groups,
             content_units,
             scenes,
+            known_scene_ids,
             events,
             event_dependencies,
             index_entries,
@@ -15503,7 +15509,7 @@ unexpected_prose = "must not be silently discarded"
         let diagnostics = app.compile_diagnostics().unwrap();
         let diagnostic = diagnostics
             .iter()
-            .find(|item| item.code == "xref-target-unavailable")
+            .find(|item| item.code == "xref-target-excluded")
             .expect("Compile Diagnostics should identify a cross-reference omitted by inclusion");
         assert_eq!(
             diagnostic.source_entity_id.as_deref(),

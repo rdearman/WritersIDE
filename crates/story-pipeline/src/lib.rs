@@ -117,6 +117,9 @@ pub struct PipelineInput {
     pub content_units: Vec<PipelineContentUnit>,
     /// Ordered in manuscript order; chronology remains on each scene independently.
     pub scenes: Vec<PipelineScene>,
+    /// All non-deleted Scene IDs in the source project, including globally or
+    /// profile-excluded Scenes, for accurate generated-reference diagnostics.
+    pub known_scene_ids: Vec<String>,
     pub events: Vec<PipelineEvent>,
     pub event_dependencies: Vec<PipelineEventDependency>,
     pub index_entries: Vec<story_document::CompileIndexEntry>,
@@ -991,6 +994,7 @@ pub fn compile_ir(input: &PipelineInput) -> story_document::CompileIr {
     ir.language_code = input.language_code.clone();
     ir.index_entries = input.index_entries.clone();
     ir.cross_references = input.cross_references.clone();
+    ir.known_scene_ids = input.known_scene_ids.clone();
     for group in &input.groups {
         ir.push_group(story_document::CompileGroup {
             id: group.id.clone(),
@@ -1321,6 +1325,7 @@ mod tests {
                 start_boundary: story_core::IntervalBoundary::Inclusive,
                 end_boundary: story_core::IntervalBoundary::Inclusive,
             }],
+            known_scene_ids: vec!["scene-1".into()],
             events: vec![],
             event_dependencies: vec![],
             index_entries: vec![],
@@ -1379,10 +1384,12 @@ mod tests {
         unplaced.title = "Planning note".into();
         unplaced.text = "This is not in manuscript order yet.".into();
         manuscript.scenes.push(unplaced);
+        manuscript.known_scene_ids.push("scene-unplaced".into());
 
         let ir = compile_ir(&manuscript);
         assert_eq!(ir.units.len(), 1);
         assert_eq!(ir.units[0].id, "scene-1");
+        assert_eq!(ir.known_scene_ids, ["scene-1", "scene-unplaced"]);
 
         manuscript.scenes[1].chapter_id = Some("chapter-1".into());
         manuscript.scenes[1].position = Some(1);

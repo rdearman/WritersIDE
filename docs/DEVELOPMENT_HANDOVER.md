@@ -1,5 +1,22 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B51 missing-versus-excluded reference diagnostics — 31 December 2026
+
+Compile diagnostics now distinguish a dangling cross-reference whose target
+Scene no longer exists (`xref-target-missing`) from a valid target omitted by
+the current project/publication inclusion (`xref-target-excluded`). The
+application passes a catalog of non-deleted Scene IDs into the Compile IR
+while continuing to omit excluded prose from rendered output. Messages and
+remediation differ: a missing target directs the author to select an existing
+Scene or remove the stale Story Link; an excluded target directs them to
+include it or update/remove the link.
+
+Focused verification passed: the renderer test covers both classifications,
+stale destination anchors, and omitted cross-reference lists; the app test
+creates a real Story Link, excludes its destination and checks the diagnostic;
+the pipeline test checks catalog propagation for an unplaced Scene. These are
+automated results, not human acceptance. No T4 suite was run.
+
 ## B24/B38 guided timed-event authoring — 30 December 2026
 
 Analysis now directly exposes guided creation and editing of timed Story

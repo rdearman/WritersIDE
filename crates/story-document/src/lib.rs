@@ -1271,6 +1271,11 @@ pub struct CompileIr {
     pub presentation: CompilePresentation,
     pub groups: Vec<CompileGroup>,
     pub units: Vec<CompileUnit>,
+    /// Scene identities known to the source project, including Scenes omitted
+    /// from this publication profile. This lets validation distinguish an
+    /// intentionally excluded destination from a dangling cross-reference.
+    #[serde(default)]
+    pub known_scene_ids: Vec<String>,
     /// Semantic subject-index marks, kept separate from manuscript source so
     /// publication output can regenerate them without exposing marker syntax.
     #[serde(default)]
@@ -1335,6 +1340,7 @@ impl CompileIr {
             presentation: CompilePresentation::default(),
             groups: Vec::new(),
             units: Vec::new(),
+            known_scene_ids: Vec::new(),
             index_entries: Vec::new(),
             cross_references: Vec::new(),
         }
@@ -3772,18 +3778,38 @@ pub fn deterministic_diagnostics(
             } else {
                 reference.label.as_str()
             };
+            let target_known = ir
+                .known_scene_ids
+                .iter()
+                .any(|scene_id| scene_id == &reference.target_scene_id);
+            let code = if target_known {
+                "xref-target-excluded"
+            } else {
+                "xref-target-missing"
+            };
+            let (message, remediation_hint) = if target_known {
+                (
+                    format!(
+                        "cross-reference target ‘{destination}’ exists but is excluded from this publication"
+                    ),
+                    "Include the target Scene in this publication or remove/update the Story Link"
+                        .into(),
+                )
+            } else {
+                (
+                    format!(
+                        "cross-reference target ‘{destination}’ no longer exists in the project"
+                    ),
+                    "Choose an existing destination Scene or remove the dangling Story Link".into(),
+                )
+            };
             diagnostics.push(CompileDiagnostic {
-                code: "xref-target-unavailable".into(),
+                code: code.into(),
                 category: "publication".into(),
                 severity: DiagnosticSeverity::Warning,
                 effective_level: None,
-                message: format!(
-                    "cross-reference target ‘{destination}’ is not present in this publication"
-                ),
-                remediation_hint: Some(
-                    "Include the target Scene in this publication or remove/update the Story Link"
-                        .into(),
-                ),
+                message,
+                remediation_hint: Some(remediation_hint),
                 source_entity_id: Some(reference.source_scene_id.clone()),
                 source_range: None,
                 generated_file: None,
@@ -5034,7 +5060,7 @@ output = "exports/old.md"
     }
 
     #[test]
-    fn compile_diagnostics_report_cross_references_to_unpublished_scenes() {
+    fn compile_diagnostics_distinguish_missing_and_excluded_cross_reference_targets() {
         let mut ir = CompileIr::new("Novel");
         ir.push(CompileUnit {
             id: "source-scene".into(),
@@ -5062,8 +5088,8 @@ output = "exports/old.md"
         let diagnostics = deterministic_diagnostics(&ir, &DiagnosticPolicy::default());
         let diagnostic = diagnostics
             .iter()
-            .find(|item| item.code == "xref-target-unavailable")
-            .expect("publication should report a missing cross-reference target");
+            .find(|item| item.code == "xref-target-missing")
+            .expect("publication should identify a dangling cross-reference target");
         assert_eq!(diagnostic.category, "publication");
         assert!(
             diagnostics
@@ -5078,7 +5104,7 @@ output = "exports/old.md"
                 .remediation_hint
                 .as_deref()
                 .unwrap()
-                .contains("Include")
+                .contains("existing destination Scene")
         );
 
         ir.push(CompileUnit {
@@ -5092,9 +5118,32 @@ output = "exports/old.md"
         assert!(
             deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
                 .iter()
-                .all(|item| item.code != "xref-target-unavailable"),
-            "a present target should not produce the missing-target warning"
+                .all(|item| !matches!(
+                    item.code.as_str(),
+                    "xref-target-missing" | "xref-target-excluded"
+                )),
+            "an included target should not produce an unavailable-target warning"
         );
+        ir.known_scene_ids.push("excluded-scene".into());
+        ir.units.retain(|unit| unit.id != "excluded-scene");
+        let excluded = deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
+            .into_iter()
+            .find(|item| item.code == "xref-target-excluded")
+            .expect("an existing but omitted target should be reported as excluded");
+        assert!(excluded.message.contains("exists but is excluded"));
+        assert!(
+            excluded
+                .remediation_hint
+                .as_deref()
+                .unwrap()
+                .contains("Include")
+        );
+        ir.known_scene_ids.clear();
+        let missing = deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
+            .into_iter()
+            .find(|item| item.code == "xref-target-missing")
+            .expect("a deleted target should be reported as missing");
+        assert!(missing.message.contains("no longer exists"));
         ir.cross_references.push(CompileCrossReference {
             id: "stale-target-link".into(),
             source_scene_id: "source-scene".into(),
@@ -5108,6 +5157,15 @@ output = "exports/old.md"
             target_anchor_start_byte: None,
             target_anchor_quote: None,
             target_anchor_stale: true,
+        });
+        ir.known_scene_ids.push("excluded-scene".into());
+        ir.push(CompileUnit {
+            id: "excluded-scene".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "The report".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("excluded-scene", "The report follows.")],
         });
         assert!(
             deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
@@ -5150,7 +5208,12 @@ output = "exports/old.md"
         assert!(
             deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
                 .iter()
-                .all(|diagnostic| diagnostic.code != "xref-target-unavailable")
+                .all(|diagnostic| {
+                    !matches!(
+                        diagnostic.code.as_str(),
+                        "xref-target-missing" | "xref-target-excluded"
+                    )
+                })
         );
     }
 
