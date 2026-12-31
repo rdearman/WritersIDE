@@ -131,6 +131,16 @@ aware collation, or explicit diagnostics for broken and excluded marks.
 DOCX/EPUB output conversion of the generated section has not received a
 dedicated output inspection in this increment.
 
+Follow-up on 31 December: the entry manager, diagnostics, and HTML/EPUB/DOCX
+passage links above have since been implemented. Index sort order now uses
+ICU4X compiled collation data selected from the Book's BCP-47 language tag;
+focused tests verify `en-GB` and `sv-SE` ordering. Invalid or absent tags use
+ICU4X's default collation. Verification: `cargo test -p story-document
+semantic_index_order_uses_the_book_language_collation -- --nocapture` passed
+(1/1). This increment has not yet been committed. Print page-range locators
+and direct PDF output inspection remain outstanding; human acceptance and T4
+qualification remain pending.
+
 ## Grammar rule provider parity — 30 December 2026
 
 The Review → Grammar Rule Settings dialogue now applies individual rule

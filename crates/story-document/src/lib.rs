@@ -1822,17 +1822,34 @@ impl CompileIr {
             {
                 grouped
                     .entry((
-                        entry
-                            .sort_as
-                            .as_deref()
-                            .unwrap_or(&entry.term)
-                            .to_lowercase(),
+                        entry.sort_as.as_deref().unwrap_or(&entry.term).to_owned(),
                         entry.term.clone(),
                         entry.subentry.clone(),
                     ))
                     .or_default()
                     .push(entry);
             }
+            let mut collation_options = icu_collator::options::CollatorOptions::default();
+            collation_options.strength = Some(icu_collator::options::Strength::Secondary);
+            let locale_preferences = self
+                .language_code
+                .as_deref()
+                .and_then(|tag| tag.parse::<icu_locale::Locale>().ok())
+                .map(icu_collator::CollatorPreferences::from)
+                .unwrap_or_default();
+            let collator =
+                icu_collator::Collator::try_new(locale_preferences, collation_options).ok();
+            let mut grouped = grouped.into_iter().collect::<Vec<_>>();
+            grouped.sort_by(|(left, _), (right, _)| {
+                collator
+                    .as_ref()
+                    .map_or_else(
+                        || left.0.to_lowercase().cmp(&right.0.to_lowercase()),
+                        |collator| collator.compare(&left.0, &right.0),
+                    )
+                    .then_with(|| left.1.cmp(&right.1))
+                    .then_with(|| left.2.cmp(&right.2))
+            });
             if !grouped.is_empty() {
                 output.push_str("\n# Index\n\n");
                 for ((_sort_key, term, subentry), occurrences) in grouped {
@@ -6089,6 +6106,52 @@ output = "exports/old.md"
         assert!(output.contains(&format!("[]{{#{}}}", compile_heading_id("unit", "scene-a"))));
         assert!(output.contains("(see also Maps)"));
         assert!(!output.contains("index-entry"));
+    }
+
+    #[test]
+    fn semantic_index_order_uses_the_book_language_collation() {
+        fn generated_order(language: &str) -> Vec<String> {
+            let mut ir = CompileIr::new("Novel");
+            ir.language_code = Some(language.into());
+            ir.push(CompileUnit {
+                id: "scene-index".into(),
+                parent_id: None,
+                kind: ContentUnitKind::Scene,
+                title: "Index source".into(),
+                language_code: None,
+                segments: vec![CompileSegment::new("scene-index", "Index source prose.")],
+            });
+            ir.index_entries = ["Apple", "Zulu", "Ångström"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, term)| CompileIndexEntry {
+                    id: format!("entry-{index}"),
+                    scene_id: "scene-index".into(),
+                    start_byte: 0,
+                    stale: false,
+                    term: term.into(),
+                    subentry: None,
+                    sort_as: None,
+                    see: None,
+                    see_also: None,
+                })
+                .collect();
+            ir.render_markdown()
+                .0
+                .lines()
+                .filter(|line| line.starts_with("- "))
+                .map(|line| {
+                    line.split(" — ")
+                        .next()
+                        .unwrap()
+                        .trim_start_matches("- ")
+                        .to_owned()
+                })
+                .collect()
+        }
+
+        assert_eq!(generated_order("en-GB"), ["Ångström", "Apple", "Zulu"]);
+        assert_eq!(generated_order("sv-SE"), ["Apple", "Zulu", "Ångström"]);
     }
 
     #[test]
