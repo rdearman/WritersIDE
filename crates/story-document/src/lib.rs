@@ -3194,7 +3194,8 @@ impl EditionRecipe {
         if self.presentation.endnotes
             && !matches!(
                 self.format,
-                CompileFormat::Html
+                CompileFormat::PlainText
+                    | CompileFormat::Html
                     | CompileFormat::Epub
                     | CompileFormat::Docx
                     | CompileFormat::Latex
@@ -4215,7 +4216,8 @@ impl PandocRenderer {
         if ir.presentation.endnotes
             && !matches!(
                 format,
-                CompileFormat::Html
+                CompileFormat::PlainText
+                    | CompileFormat::Html
                     | CompileFormat::Epub
                     | CompileFormat::Docx
                     | CompileFormat::Latex
@@ -4289,7 +4291,7 @@ impl PandocRenderer {
         );
         let mut auxiliary_files = Vec::new();
         let mut renderer_diagnostics = Vec::new();
-        let bytes = if format == CompileFormat::PlainText {
+        let bytes = if format == CompileFormat::PlainText && !ir.presentation.endnotes {
             let language_metadata_present = ir.language_code.is_some()
                 || ir.units.iter().any(|unit| unit.language_code.is_some());
             let plain_source = if language_metadata_present {
@@ -4328,7 +4330,7 @@ impl PandocRenderer {
                     "--from=markdown-smart+footnotes+pipe_tables+task_lists+strikeout+fenced_code_blocks+fenced_divs+bracketed_spans",
                 )
                 .arg(match format {
-                    CompileFormat::PlainText => unreachable!(),
+                    CompileFormat::PlainText => "--to=plain",
                     CompileFormat::Html => "--to=html5",
                     CompileFormat::Latex => "--to=latex",
                     CompileFormat::Epub => "--to=epub3",
@@ -6367,6 +6369,19 @@ output = "exports/old.md"
             )],
         });
         let renderer = PandocRenderer::default();
+
+        let plain_text = renderer
+            .render(&ir, CompileFormat::PlainText, None)
+            .unwrap();
+        let plain_text = String::from_utf8(plain_text.bytes).unwrap();
+        assert!(
+            plain_text.contains("The clue was a letter.[1]"),
+            "{plain_text}"
+        );
+        assert!(
+            plain_text.contains("[1] Retrieved from a private archive."),
+            "{plain_text}"
+        );
 
         let latex = renderer.render(&ir, CompileFormat::Latex, None).unwrap();
         let latex = String::from_utf8(latex.bytes).unwrap();
