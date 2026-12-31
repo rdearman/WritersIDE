@@ -3201,13 +3201,14 @@ impl EditionRecipe {
                     | CompileFormat::Odt
                     | CompileFormat::Rtf
                     | CompileFormat::Pdf
+                    | CompileFormat::TypstPdf
                     | CompileFormat::Azw3
                     | CompileFormat::Mobi
                     | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, PDF, LaTeX, AZW3, and MOBI".into(),
+                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, PDF, Typst PDF, LaTeX, AZW3, and MOBI".into(),
             );
         }
         self.presentation.validate()?;
@@ -4181,6 +4182,57 @@ fn convert_rtf_footnotes_to_endnotes(bytes: &[u8]) -> Result<Vec<u8>, String> {
     Ok(rtf.into_bytes())
 }
 
+/// Convert Pandoc Typst footnote calls to numbered references and a generated
+/// endnote list. The parser balances nested Typst brackets and escaped bytes so
+/// formatted note bodies remain intact.
+fn typst_footnotes_to_endnotes(source: &str) -> Result<String, String> {
+    const MARKER: &str = "#footnote[";
+    let mut output = String::with_capacity(source.len());
+    let mut notes = Vec::new();
+    let mut cursor = 0;
+    while let Some(relative_start) = source[cursor..].find(MARKER) {
+        let start = cursor + relative_start;
+        let body_start = start + MARKER.len();
+        let mut depth = 1usize;
+        let mut escaped = false;
+        let mut closing = None;
+        for (offset, byte) in source.as_bytes()[body_start..].iter().copied().enumerate() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match byte {
+                b'\\' => escaped = true,
+                b'[' => depth = depth.saturating_add(1),
+                b']' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        closing = Some(body_start + offset);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let closing = closing.ok_or("generated Typst footnote has no closing bracket")?;
+        output.push_str(&source[cursor..start]);
+        output.push_str(&format!("[{}]", notes.len() + 1));
+        notes.push(source[body_start..closing].trim().to_owned());
+        cursor = closing + 1;
+    }
+    if notes.is_empty() {
+        return Ok(source.to_owned());
+    }
+    output.push_str(&source[cursor..]);
+    output.push_str("\n\n= Endnotes\n\n");
+    for note in notes {
+        output.push_str("+ [");
+        output.push_str(&note);
+        output.push_str("]\n");
+    }
+    Ok(output)
+}
+
 /// Convert Pandoc's LaTeX footnotes to endnotes using the standard `endnotes`
 /// package. This changes only generated output; the semantic manuscript source
 /// continues to store ordinary note definitions and references.
@@ -4314,13 +4366,14 @@ impl PandocRenderer {
                     | CompileFormat::Odt
                     | CompileFormat::Rtf
                     | CompileFormat::Pdf
+                    | CompileFormat::TypstPdf
                     | CompileFormat::Azw3
                     | CompileFormat::Mobi
                     | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, PDF, LaTeX, AZW3, and MOBI".into(),
+                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, PDF, Typst PDF, LaTeX, AZW3, and MOBI".into(),
             );
         }
         design.validate()?;
@@ -4620,6 +4673,11 @@ impl PandocRenderer {
         if source.is_empty() {
             return Err("Pandoc produced an empty Typst source file".into());
         }
+        let source = if ir.presentation.endnotes {
+            typst_footnotes_to_endnotes(&source)?
+        } else {
+            source
+        };
         // Pandoc treats header-includes supplied as metadata text as ordinary
         // prose and escapes its leading '#'. These directives were generated
         // solely from the validated print profile, so restore their Typst
@@ -6650,6 +6708,25 @@ output = "exports/old.md"
     }
 
     #[test]
+    fn typst_endnote_conversion_numbers_references_and_balances_note_markup() {
+        let converted = typst_footnotes_to_endnotes(
+            "First#footnote[Text #strong[with [nested] marks]] and second#footnote[Another note].",
+        )
+        .unwrap();
+        assert!(converted.contains("First[1] and second[2]."), "{converted}");
+        assert!(converted.contains("= Endnotes"), "{converted}");
+        assert!(
+            converted.contains("+ [Text #strong[with [nested] marks]]"),
+            "{converted}"
+        );
+        assert!(converted.contains("+ [Another note]"), "{converted}");
+        assert!(
+            typst_footnotes_to_endnotes("#footnote[unclosed").is_err(),
+            "malformed generated note markup needs a diagnostic"
+        );
+    }
+
+    #[test]
     fn compile_presentation_round_trips_heading_and_toc_controls_and_defaults_legacy_profiles() {
         let presentation = CompilePresentation {
             include_section_titles: false,
@@ -6697,8 +6774,11 @@ output = "exports/old.md"
         let mut pdf_endnotes = recipe.clone();
         pdf_endnotes.format = CompileFormat::Pdf;
         assert!(pdf_endnotes.validate().is_ok());
+        let mut typst_endnotes = recipe.clone();
+        typst_endnotes.format = CompileFormat::TypstPdf;
+        assert!(typst_endnotes.validate().is_ok());
         let mut unsupported_endnotes = recipe.clone();
-        unsupported_endnotes.format = CompileFormat::TypstPdf;
+        unsupported_endnotes.format = CompileFormat::Markdown;
         assert!(unsupported_endnotes.validate().unwrap_err().contains("ODT"));
 
         let legacy = r#"version = 1
@@ -7376,6 +7456,7 @@ output = "exports/old.md"
         .unwrap();
         std::fs::set_permissions(&typst, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut ir = CompileIr::new("Typst Test Book");
+        ir.presentation.endnotes = true;
         ir.push(CompileUnit {
             id: "scene-stable-id".into(),
             parent_id: None,
@@ -7384,7 +7465,7 @@ output = "exports/old.md"
             language_code: None,
             segments: vec![CompileSegment::new(
                 "source",
-                "A **bold** passage with an _emphasis_ span.",
+                "A **bold** passage with an _emphasis_ span. A citation.[^source]\n\n[^source]: The source note.",
             )],
         });
         let artifact = PandocRenderer::default()
@@ -7401,6 +7482,10 @@ output = "exports/old.md"
         assert!(source.contains("width: 6in, height: 9in"), "{source}");
         assert!(source.contains("#strong[bold]"), "{source}");
         assert!(source.contains("#emph[emphasis]"), "{source}");
+        assert!(!source.contains("#footnote["), "{source}");
+        assert!(source.contains("citation.[1]"), "{source}");
+        assert!(source.contains("= Endnotes"), "{source}");
+        assert!(source.contains("The source note."), "{source}");
         assert!(source.contains("#set par(leading: 0.65em)"), "{source}");
         assert!(source.contains("Typst Test Book"), "{source}");
     }
