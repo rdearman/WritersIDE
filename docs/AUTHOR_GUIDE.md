@@ -65,13 +65,14 @@ compile with the Book's saved Quick Compile format and project output
 settings. It reports the verified output path and protects an unrecognised
 existing file.
 
-For a print-ready PDF, choose **File → Print** (menu letter **L**). This opens
-the shared publication destination dialogue with PDF selected; choose the
-output folder and filename there. The separate **Publish → Compile / Export**
-workflow can switch between output formats and includes the Typst PDF option
-when the local tools are installed. Print scope selection (selection, current
-document, continuous view, or whole manuscript) and direct printer dispatch
-are not yet available.
+For a print-ready PDF, choose **File → Print** (menu letter **L**). The
+dialogue opens with PDF selected. **Enter** saves the PDF to the chosen folder;
+**F5** sends the PDF to the default printer through a CUPS-compatible `lp`
+service. **Alt+S** cycles through Selection, Current Document, Current
+Continuous View, and Entire Manuscript. **F2** changes the output format when
+you want another format saved to a file. Printer dispatch requires `lp` and a
+configured system print queue. The separate **Publish → Compile / Export**
+workflow includes the Typst PDF option when its local tools are installed.
 
 To add a subject index locator, select the relevant passage in a Scene and
 choose **Insert → Mark Index Entry**. Set its term and optional subentry,
