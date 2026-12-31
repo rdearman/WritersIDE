@@ -1,5 +1,26 @@
 # Version 1.0 development handover — 29 December 2026
 
+## B54 scoped File → Print workflow — 31 December 2026
+
+File → Print now captures the originating manuscript pane context and lets the
+author cycle, using Alt+S, through any available Selection, Current Document,
+Current Continuous View and Entire Manuscript scopes. Selection text and
+document identities are captured before the destination chooser opens, so
+subsequent modal navigation cannot retarget the scope. Current-document and
+continuous-view output use a temporary Compile IR projection; selected prose
+uses an ephemeral segment. The renderer does not write or rearrange canonical
+manuscript content. The chooser identifies the selected scope and output
+format and the completion message reports the scope and resolved output path.
+
+Focused app coverage inspects single-document, multi-document continuous-view
+and selected-text output, and confirms the source prose remains unchanged.
+The production PTY opens Print from the File menu, enters a Scene, creates a
+text selection, cycles through Selection and Current Document using Alt+S,
+and cancels; the existing File → Print PDF PTY compiles and verifies the
+full-manuscript PDF. Human acceptance remains open.
+Direct printer dispatch and real Typst renderer verification remain
+outstanding under B54.
+
 ## B51 missing-versus-excluded reference diagnostics — 31 December 2026
 
 Compile diagnostics now distinguish a dangling cross-reference whose target

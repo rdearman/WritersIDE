@@ -1573,6 +1573,10 @@ struct FileBrowserState {
     picture_replacement: Option<PictureReplacementTarget>,
     restore_archive: Option<PathBuf>,
     purpose: FileBrowserPurpose,
+    /// Set only by File → Print. Ordinary Compile/Export always covers the
+    /// whole selected publication profile.
+    print_scope: Option<PrintScope>,
+    print_context: Option<PrintScopeContext>,
     current_dir: PathBuf,
     entries: Vec<(String, bool)>,
     selected: usize,
@@ -1596,6 +1600,55 @@ struct FileBrowserState {
     path_input: String,
     path_cursor: usize,
     path_selection_anchor: Option<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PrintScope {
+    Selection,
+    CurrentDocument,
+    CurrentContinuousView,
+    EntireManuscript,
+}
+
+#[derive(Clone, Debug, Default)]
+struct PrintScopeContext {
+    current_source_id: Option<String>,
+    current_title: String,
+    continuous_source_ids: Vec<String>,
+    selected_text: Option<String>,
+}
+
+impl PrintScopeContext {
+    fn available_scopes(&self) -> Vec<PrintScope> {
+        let mut scopes = Vec::new();
+        if self.selected_text.is_some() && self.current_source_id.is_some() {
+            scopes.push(PrintScope::Selection);
+        }
+        if self.current_source_id.is_some() {
+            scopes.push(PrintScope::CurrentDocument);
+        }
+        if !self.continuous_source_ids.is_empty() {
+            scopes.push(PrintScope::CurrentContinuousView);
+        }
+        scopes.push(PrintScope::EntireManuscript);
+        scopes
+    }
+
+    fn label(&self, scope: PrintScope) -> &'static str {
+        match scope {
+            PrintScope::Selection => "Selection",
+            PrintScope::CurrentDocument => "Current Document",
+            PrintScope::CurrentContinuousView => "Current Continuous View",
+            PrintScope::EntireManuscript => "Entire Manuscript",
+        }
+    }
+}
+
+fn compile_source_id_from_buffer_key(source_key: &str) -> Option<String> {
+    source_key
+        .strip_prefix("scene:")
+        .or_else(|| source_key.strip_prefix("content-unit:"))
+        .map(str::to_owned)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -17702,6 +17755,8 @@ impl AppState {
             picture_replacement: None,
             restore_archive: None,
             purpose,
+            print_scope: None,
+            print_context: None,
             current_dir,
             entries,
             selected: 0,
@@ -17784,6 +17839,69 @@ impl AppState {
                 .into()
         };
         Ok(())
+    }
+
+    fn start_print_file_browser(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        let context = self.capture_print_scope_context();
+        self.start_file_browser(FileBrowserPurpose::Compile(
+            story_document::CompileFormat::Pdf,
+        ))?;
+        if let Some(browser) = self.file_browser.as_mut() {
+            browser.print_scope = Some(PrintScope::EntireManuscript);
+            browser.print_context = Some(context);
+        }
+        self.message =
+            "Print PDF · Entire Manuscript · Alt+S changes scope · F2 changes format".into();
+        Ok(())
+    }
+
+    fn capture_print_scope_context(&self) -> PrintScopeContext {
+        let Some(pane) = self.focused_registered_pane() else {
+            return PrintScopeContext::default();
+        };
+        let current_source_id = compile_source_id_from_buffer_key(&pane.source_key);
+        let continuous_source_ids = pane
+            .continuous_edit
+            .as_ref()
+            .map(|context| {
+                context
+                    .sources
+                    .iter()
+                    .filter_map(|source| compile_source_id_from_buffer_key(&source.key))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let single_source_selection = pane
+            .continuous_edit
+            .as_ref()
+            .and_then(|context| context.selection_anchor.as_ref())
+            .is_none_or(|anchor| anchor.source_key == pane.source_key);
+        let selected_text = single_source_selection
+            .then(|| continuous_selected_text(&self.editor, pane, pane.cursor))
+            .flatten()
+            .or_else(|| {
+                if pane
+                    .continuous_edit
+                    .as_ref()
+                    .is_some_and(|context| context.selection_anchor.is_some())
+                {
+                    return None;
+                }
+                let anchor = pane.editor_selection?;
+                let buffer = self.editor.get_buffer(&pane.source_key)?;
+                let (start, end) = ordered_editor_positions(pane.cursor, anchor);
+                let start = editor_position_byte(buffer.lines(), start.0, start.1);
+                let end = editor_position_byte(buffer.lines(), end.0, end.1);
+                (start < end)
+                    .then(|| joined_line_range(buffer.lines(), start..end))
+                    .flatten()
+            });
+        PrintScopeContext {
+            current_source_id,
+            current_title: pane.title.clone(),
+            continuous_source_ids,
+            selected_text,
+        }
     }
 
     fn start_save_project_as(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -18348,6 +18466,29 @@ impl AppState {
                         Err(error) => self.message = format!("Could not open folder: {error}"),
                     }
                 }
+            }
+            KeyCode::Char('s')
+                if browser.print_scope.is_some() && key.modifiers.contains(KeyModifiers::ALT) =>
+            {
+                let choices = browser
+                    .print_context
+                    .as_ref()
+                    .map(PrintScopeContext::available_scopes)
+                    .unwrap_or_else(|| vec![PrintScope::EntireManuscript]);
+                let current = browser.print_scope.unwrap_or(PrintScope::EntireManuscript);
+                let next_index = choices
+                    .iter()
+                    .position(|scope| *scope == current)
+                    .map_or(0, |index| (index + 1) % choices.len());
+                browser.print_scope = choices.get(next_index).copied();
+                browser.overwrite_confirmed = false;
+                let label = browser
+                    .print_context
+                    .as_ref()
+                    .zip(browser.print_scope)
+                    .map(|(context, scope)| context.label(scope))
+                    .unwrap_or("Entire Manuscript");
+                self.message = format!("Print scope: {label}");
             }
             KeyCode::F(2) => {
                 if browser.purpose == FileBrowserPurpose::NewProject {
@@ -19275,7 +19416,55 @@ impl AppState {
                             self.retain_file_browser(browser);
                             return Ok(());
                         }
-                        let artifact = if let Some(profile) = browser.compile_profile.as_ref() {
+                        let artifact = if let Some(scope) = browser.print_scope {
+                            let context = browser
+                                .print_context
+                                .as_ref()
+                                .ok_or("print scope context was not captured")?;
+                            let design = story_document::BookDesign::default().profile();
+                            match scope {
+                                PrintScope::Selection => {
+                                    let source_id = context
+                                        .current_source_id
+                                        .as_deref()
+                                        .ok_or("selection printing needs a manuscript document")?;
+                                    let selection = context
+                                        .selected_text
+                                        .as_deref()
+                                        .ok_or("selection is no longer available")?;
+                                    self.app.compile_artifact_from_selection(
+                                        format,
+                                        source_id,
+                                        &context.current_title,
+                                        selection,
+                                        design,
+                                    )
+                                }
+                                PrintScope::CurrentDocument => {
+                                    let source_id = context
+                                        .current_source_id
+                                        .as_ref()
+                                        .ok_or("the focused pane has no manuscript document")?;
+                                    self.app.compile_artifact_for_source_ids(
+                                        format,
+                                        false,
+                                        design,
+                                        &std::collections::BTreeSet::from([source_id.clone()]),
+                                    )
+                                }
+                                PrintScope::CurrentContinuousView => {
+                                    self.app.compile_artifact_for_source_ids(
+                                        format,
+                                        false,
+                                        design,
+                                        &context.continuous_source_ids.iter().cloned().collect(),
+                                    )
+                                }
+                                PrintScope::EntireManuscript => self
+                                    .app
+                                    .compile_artifact_recording_failure(format, false, design),
+                            }
+                        } else if let Some(profile) = browser.compile_profile.as_ref() {
                             self.app
                                 .compile_scrivener_edition_profile_artifact(profile, format)
                         } else {
@@ -19299,21 +19488,26 @@ impl AppState {
                             browser.overwrite_confirmed,
                         ) {
                             Ok(files) => {
-                                self.message =
-                                    if let Some(profile) = browser.compile_profile.as_ref() {
-                                        format!(
-                                            "Compiled with {} to {} · {} output file(s)",
-                                            profile.display_name,
-                                            destination.display(),
-                                            files.len()
-                                        )
-                                    } else {
-                                        format!(
-                                            "Compiled {} · {} output file(s)",
-                                            destination.display(),
-                                            files.len()
-                                        )
-                                    };
+                                self.message = if browser.print_scope.is_some() {
+                                    format!(
+                                        "{}: {}",
+                                        format.extension().to_ascii_uppercase(),
+                                        destination.display()
+                                    )
+                                } else if let Some(profile) = browser.compile_profile.as_ref() {
+                                    format!(
+                                        "Compiled with {} to {} · {} output file(s)",
+                                        profile.display_name,
+                                        destination.display(),
+                                        files.len()
+                                    )
+                                } else {
+                                    format!(
+                                        "Compiled {} · {} output file(s)",
+                                        destination.display(),
+                                        files.len()
+                                    )
+                                };
                                 if format == story_document::CompileFormat::Epub {
                                     self.record_tutorial_action("compile");
                                 }
@@ -41060,9 +41254,7 @@ impl AppState {
             }
             CommandAction::QuickCompile => self.quick_compile()?,
             CommandAction::PrintWorkflow => {
-                if let Err(error) = self.start_file_browser(FileBrowserPurpose::Compile(
-                    story_document::CompileFormat::Pdf,
-                )) {
+                if let Err(error) = self.start_print_file_browser() {
                     self.message = format!("Could not open the Print dialogue: {error}");
                 }
             }
@@ -71306,8 +71498,22 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             story_document::CompileFormat::Mobi => "Compile · MOBI",
         },
     };
-    let purpose = browser.compile_profile.as_ref().map_or_else(
+    let purpose = browser.print_scope.map_or_else(
         || purpose.to_owned(),
+        |scope| {
+            let scope = browser
+                .print_context
+                .as_ref()
+                .map_or("Entire Manuscript", |context| context.label(scope));
+            let format = match browser.purpose {
+                FileBrowserPurpose::Compile(format) => format.extension().to_ascii_uppercase(),
+                _ => "PDF".into(),
+            };
+            format!("Print · {scope} · {format}")
+        },
+    );
+    let purpose = browser.compile_profile.as_ref().map_or_else(
+        || purpose.clone(),
         |profile| format!("Compile with {} · {}", profile.display_name, purpose),
     );
     let block = Block::default()
@@ -71492,6 +71698,22 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             "Enter Replace · Esc Cancel"
         };
         (action, "Review the selected destination before confirming")
+    } else if browser.print_scope.is_some() {
+        let scope = browser
+            .print_scope
+            .zip(browser.print_context.as_ref())
+            .map_or("Entire Manuscript", |(scope, context)| context.label(scope));
+        (
+            "Enter Print / Export · F2 Format · Alt+S Scope · Esc Cancel",
+            match scope {
+                "Selection" => "Printing the captured selection · source remains unchanged",
+                "Current Document" => "Printing the captured focused document only",
+                "Current Continuous View" => {
+                    "Printing the documents in the captured continuous view"
+                }
+                _ => "Printing the complete included manuscript",
+            },
+        )
     } else if matches!(browser.purpose, FileBrowserPurpose::Compile(_)) {
         (
             "Enter Compile · Alt+F Format · Alt+N New Folder… · Esc Cancel",
@@ -117862,6 +118084,11 @@ reason = "Read the selected passage to count its words"
         );
         assert_eq!(browser.name, "Print.pdf");
         assert!(browser.name.ends_with(".pdf"));
+        assert_eq!(browser.print_scope, Some(PrintScope::EntireManuscript));
+        assert_eq!(
+            browser.print_context.as_ref().unwrap().available_scopes(),
+            [PrintScope::EntireManuscript]
+        );
     }
 
     #[test]

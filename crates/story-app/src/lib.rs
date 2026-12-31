@@ -5053,6 +5053,107 @@ impl WriterApp {
         design: story_document::BookDesignProfile,
         metadata: &story_document::CompileMetadata,
     ) -> Result<story_document::CompileArtifact> {
+        let input = self.processing_input_mode(expand_transclusions)?;
+        let ir = story_pipeline::compile_ir(&input);
+        self.compile_artifact_from_ir(format, ir, design, metadata)
+    }
+
+    /// Compile a temporary publication projection containing only the
+    /// requested manuscript documents. Source buffers and project ordering
+    /// remain untouched. Document IDs are stable Scene or Content Unit IDs.
+    pub fn compile_artifact_for_source_ids(
+        &self,
+        format: story_document::CompileFormat,
+        expand_transclusions: bool,
+        design: story_document::BookDesignProfile,
+        source_ids: &std::collections::BTreeSet<String>,
+    ) -> Result<story_document::CompileArtifact> {
+        if source_ids.is_empty() {
+            return Err(AppError::Domain(
+                "the selected print scope contains no manuscript documents".into(),
+            ));
+        }
+        let input = self.processing_input_mode(expand_transclusions)?;
+        let mut ir = story_pipeline::compile_ir(&input);
+        ir.units.retain(|unit| source_ids.contains(&unit.id));
+        if ir.units.is_empty() {
+            return Err(AppError::Domain(
+                "none of the selected documents are included in the manuscript".into(),
+            ));
+        }
+        let groups_by_id = ir
+            .groups
+            .iter()
+            .map(|group| (group.id.as_str(), group.parent_id.as_deref()))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut retained_groups = std::collections::BTreeSet::new();
+        for unit in &ir.units {
+            let mut parent = unit.parent_id.as_deref();
+            while let Some(id) = parent {
+                if !retained_groups.insert(id.to_owned()) {
+                    break;
+                }
+                parent = groups_by_id.get(id).copied().flatten();
+            }
+        }
+        ir.groups
+            .retain(|group| retained_groups.contains(&group.id));
+        let retained_scene_ids = ir
+            .units
+            .iter()
+            .filter(|unit| unit.kind == story_document::ContentUnitKind::Scene)
+            .map(|unit| unit.id.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        ir.index_entries
+            .retain(|entry| retained_scene_ids.contains(&entry.scene_id));
+        ir.cross_references
+            .retain(|reference| retained_scene_ids.contains(&reference.source_scene_id));
+        let metadata = self.book_compile_metadata(None, None, None)?;
+        self.compile_artifact_from_ir(format, ir, design, &metadata)
+    }
+
+    /// Compile a captured editor selection without inserting it into a
+    /// manuscript buffer. The captured source remains an ephemeral render
+    /// segment and no project record or document is created.
+    pub fn compile_artifact_from_selection(
+        &self,
+        format: story_document::CompileFormat,
+        source_id: &str,
+        title: &str,
+        selected_source: &str,
+        design: story_document::BookDesignProfile,
+    ) -> Result<story_document::CompileArtifact> {
+        if selected_source.trim().is_empty() {
+            return Err(AppError::Domain(
+                "select manuscript text before printing the selection".into(),
+            ));
+        }
+        let project = self.get_project()?;
+        let mut ir = story_document::CompileIr::new(project.title);
+        ir.push(story_document::CompileUnit {
+            id: format!("print-selection:{source_id}"),
+            parent_id: None,
+            kind: story_document::ContentUnitKind::Scene,
+            title: title.to_owned(),
+            language_code: Some(project.language_code),
+            segments: vec![story_document::CompileSegment::new(
+                source_id.to_owned(),
+                selected_source,
+            )],
+        });
+        let metadata = self.book_compile_metadata(None, None, None)?;
+        self.compile_artifact_from_ir(format, ir, design, &metadata)
+    }
+
+    /// Render a caller-built, ephemeral Compile IR through canonical project
+    /// metadata and the same renderer as full-manuscript publication.
+    pub fn compile_artifact_from_ir(
+        &self,
+        format: story_document::CompileFormat,
+        ir: story_document::CompileIr,
+        design: story_document::BookDesignProfile,
+        metadata: &story_document::CompileMetadata,
+    ) -> Result<story_document::CompileArtifact> {
         let mut canonical_metadata = self.book_compile_metadata(
             metadata.title.clone(),
             metadata.author.clone(),
@@ -5061,8 +5162,6 @@ impl WriterApp {
         canonical_metadata
             .custom_fields
             .extend(metadata.custom_fields.clone());
-        let input = self.processing_input_mode(expand_transclusions)?;
-        let ir = story_pipeline::compile_ir(&input);
         let renderer = story_document::PandocRenderer::default();
         let mut artifact = renderer
             .render_with_profile_and_metadata(
@@ -14190,6 +14289,70 @@ unexpected_prose = "must not be silently discarded"
         let plain = String::from_utf8(plain.bytes).unwrap();
         assert!(plain.contains("Élodie arrives."));
         assert!(!plain.contains("{lang=it-IT}"));
+    }
+
+    #[test]
+    fn scoped_print_artifacts_include_only_captured_documents_or_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(dir.path().join("Novel"), "A Novel").unwrap();
+        let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+        let first = app.create_scene(chapter, "Arrival", 0).unwrap();
+        let second = app.create_scene(chapter, "Departure", 1).unwrap();
+        let (_, first_hash) = app.load_scene_text(first).unwrap();
+        app.save_scene_text(first, Some(&first_hash), "Only the arrival is selected.")
+            .unwrap();
+        let (_, second_hash) = app.load_scene_text(second).unwrap();
+        app.save_scene_text(
+            second,
+            Some(&second_hash),
+            "The departure remains elsewhere.",
+        )
+        .unwrap();
+
+        let scope = std::collections::BTreeSet::from([first.to_string()]);
+        let current_document = app
+            .compile_artifact_for_source_ids(
+                story_document::CompileFormat::Markdown,
+                false,
+                story_document::BookDesign::default().profile(),
+                &scope,
+            )
+            .unwrap();
+        let current_document = String::from_utf8(current_document.bytes).unwrap();
+        assert!(current_document.contains("Only the arrival is selected."));
+        assert!(!current_document.contains("The departure remains elsewhere."));
+
+        let continuous_scope =
+            std::collections::BTreeSet::from([first.to_string(), second.to_string()]);
+        let continuous = app
+            .compile_artifact_for_source_ids(
+                story_document::CompileFormat::Markdown,
+                false,
+                story_document::BookDesign::default().profile(),
+                &continuous_scope,
+            )
+            .unwrap();
+        let continuous = String::from_utf8(continuous.bytes).unwrap();
+        assert!(continuous.contains("Only the arrival is selected."));
+        assert!(continuous.contains("The departure remains elsewhere."));
+
+        let selection = app
+            .compile_artifact_from_selection(
+                story_document::CompileFormat::Markdown,
+                &first.to_string(),
+                "Arrival",
+                "A captured selection.",
+                story_document::BookDesign::default().profile(),
+            )
+            .unwrap();
+        let selection = String::from_utf8(selection.bytes).unwrap();
+        assert!(selection.contains("A captured selection."));
+        assert!(!selection.contains("Only the arrival is selected."));
+        assert!(!selection.contains("The departure remains elsewhere."));
+        assert_eq!(
+            app.load_scene_text(first).unwrap().0,
+            "Only the arrival is selected."
+        );
     }
 
     #[test]

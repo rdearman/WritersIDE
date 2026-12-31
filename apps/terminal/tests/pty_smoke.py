@@ -372,6 +372,7 @@ def main():
     compile_typst_select = modes == ["compile-typst-select"]
     print_menu = modes == ["print-menu"]
     print_menu_pdf = modes == ["print-menu-pdf"]
+    print_menu_scope = modes == ["print-menu-scope"]
     quick_compile = modes in (["quick-compile"], ["quick-compile-conflict"])
     quick_compile_conflict = modes == ["quick-compile-conflict"]
     compile_configuration = modes == ["compile-configuration"]
@@ -22733,23 +22734,59 @@ def main():
             print("PTY publishing workflow passed: menu → DOCX file browser → compiled output and success feedback.")
             return
 
-        if print_menu or print_menu_pdf:
+        if print_menu or print_menu_pdf or print_menu_scope:
+            if print_menu_scope:
+                set_size(master, 42, 150)
+                screen_rows, screen_columns = 42, 150
+                read_for(0.3)
+                if wait_for_screen_fragments((b"Welcome to Writer's IDE",), timeout=0.5):
+                    os.write(master, b"\x1b")
+                show_outline_tree_presentation()
+                if not move_outline_selection_until(lambda row: "Scene One" in row, "down"):
+                    raise AssertionError("Print scope workflow could not select Scene One")
+                os.write(master, b"\r")
+                if not wait_for_pane_title(1, "Scene One", timeout=3.0):
+                    raise AssertionError("Print scope workflow did not open Scene One")
+                os.write(master, b"\x1b[1;2C" * 5)  # Capture the first word as a print selection.
             open_global_menu_category("File")
             select_visible_menu_item("Print…")
             os.write(master, b"\r")
             if not wait_for_screen_fragments(
-                ("Compile · PDF".encode("utf-8"), b".pdf", b"Selected path:"), timeout=4.0
+                ("Print · Entire Manuscript · PDF".encode("utf-8"), b".pdf", b"Selected path:"),
+                timeout=4.0,
             ):
                 raise AssertionError(
                     "File > Print did not open the PDF destination workflow; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                 )
-            if print_menu_pdf:
+            if print_menu_scope:
+                os.write(master, b"\x1bs")  # Alt+S cycles from the default to Selection.
+                if not wait_for_screen_fragments(
+                    ("Print · Selection · PDF".encode("utf-8"),), timeout=3.0
+                ):
+                    raise AssertionError(
+                        "Alt+S did not expose the captured Selection print scope; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x1bs")  # Then Current Document.
+                if not wait_for_screen_fragments(
+                    ("Print · Current Document · PDF".encode("utf-8"),), timeout=3.0
+                ):
+                    raise AssertionError(
+                        "F3 did not expose Current Document print scope; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                    )
+                os.write(master, b"\x1b")
+                if not wait_for_screen_absence("Print · Current Document · PDF".encode("utf-8"), timeout=3.0):
+                    raise AssertionError("Escape did not cancel scoped Print")
+            elif print_menu_pdf:
                 compile_start = len(output)
                 os.write(master, b"\r")
                 expected_output = os.path.join(project, os.path.basename(project) + ".pdf")
                 if not wait_for_normalized_fragments(
-                    (b"Compiled", os.fsencode(expected_output)), compile_start, timeout=45.0
+                    (b"PDF:", os.fsencode(expected_output)),
+                    compile_start,
+                    timeout=45.0,
                 ):
                     raise AssertionError(
                         "File > Print did not report the verified PDF output path; screen: "
@@ -22761,7 +22798,7 @@ def main():
                     raise AssertionError("File > Print reported success without creating its PDF")
             else:
                 os.write(master, b"\x1b")
-                if not wait_for_screen_absence("Compile · PDF".encode("utf-8"), timeout=3.0):
+                if not wait_for_screen_absence("Print · Entire Manuscript · PDF".encode("utf-8"), timeout=3.0):
                     raise AssertionError("Escape did not cancel the File > Print destination workflow")
             request_saved_quit()
             quit_deadline = time.monotonic() + 5.0

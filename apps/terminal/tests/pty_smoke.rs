@@ -15100,6 +15100,45 @@ fn production_pty_print_menu_creates_a_pdf_using_the_shared_compiler() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_file_print_exposes_captured_document_scope() {
+    let _guard = lock_pty_test();
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Scoped Print Project");
+    let mut app = WriterApp::create_project(&project, "Scoped Print Project").unwrap();
+    let chapter = app.create_chapter(None, "Chapter One", 0).unwrap();
+    let first = app.create_scene(chapter, "Scene One", 0).unwrap();
+    app.create_scene(chapter, "Scene Two", 1).unwrap();
+    let (_, hash) = app.load_scene_text(first).unwrap();
+    app.save_scene_text(first, Some(&hash), "Alpha selection passage.")
+        .unwrap();
+    drop(app);
+
+    if Command::new("python3").arg("--version").output().is_err() {
+        eprintln!("skipping Linux PTY Print scope workflow: python3 is unavailable");
+        return;
+    }
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("print-menu-scope")
+        .output()
+        .expect("run the Linux PTY Print scope workflow");
+    assert!(
+        result.status.success(),
+        "PTY Print scope workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn publish_menu_exposes_typst_print_pdf_in_a_real_pty() {
     let _guard = lock_pty_test();
     use std::process::Command;
