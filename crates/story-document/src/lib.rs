@@ -6484,7 +6484,7 @@ output = "exports/old.md"
             scene_id: "scene-one".into(),
             start_byte,
             stale: false,
-            term: "Compass".into(),
+            term: "Compass! 100%".into(),
             subentry: None,
             sort_as: None,
             see: None,
@@ -6558,7 +6558,7 @@ output = "exports/old.md"
             assert!(latex.contains("\\usepackage{makeidx}"), "{latex}");
             assert!(latex.contains("\\makeindex"), "{latex}");
             assert!(
-                latex.contains("\\index{Compass@Compass (see also Maps)}"),
+                latex.contains("\\index{Compass\"! 100\\%@Compass\"! 100\\% (see also Maps)}"),
                 "{latex}"
             );
             assert!(latex.contains("\\printindex"), "{latex}");
@@ -6580,7 +6580,7 @@ output = "exports/old.md"
                     .unwrap();
                 assert!(extracted.status.success());
                 let text = String::from_utf8_lossy(&extracted.stdout);
-                let display_term = "Compass (see also Maps)";
+                let display_term = "Compass! 100% (see also Maps)";
                 assert!(
                     text.contains(display_term),
                     "PDF omitted the generated index term or See Also annotation: {text}"
