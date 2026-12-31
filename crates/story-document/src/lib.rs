@@ -3199,11 +3199,12 @@ impl EditionRecipe {
                     | CompileFormat::Epub
                     | CompileFormat::Docx
                     | CompileFormat::Odt
+                    | CompileFormat::Rtf
                     | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, and LaTeX".into(),
+                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, and LaTeX".into(),
             );
         }
         self.presentation.validate()?;
@@ -4158,6 +4159,25 @@ fn convert_odt_footnotes_to_endnotes(bytes: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|error| format!("finish ODT endnote package: {error}"))
 }
 
+/// Pandoc's RTF writer emits footnote destinations. RTF marks an endnote with
+/// `\\ftnalt`; `\\fet1` declares endnotes-only content and `\\aenddoc` places
+/// those notes at the end of the document.
+fn convert_rtf_footnotes_to_endnotes(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut rtf = String::from_utf8(bytes.to_vec())
+        .map_err(|error| format!("Pandoc RTF output is not UTF-8: {error}"))?;
+    if !rtf.contains("{\\*\\footnote") {
+        return Ok(bytes.to_vec());
+    }
+    if !rtf.contains("\\fet1") {
+        if !rtf.contains("{\\rtf1") {
+            return Err("Pandoc RTF output has no RTF document header for endnotes".into());
+        }
+        rtf = rtf.replacen("{\\rtf1", "{\\rtf1\\fet1\\aenddoc\\aftnnar", 1);
+    }
+    rtf = rtf.replace("{\\*\\footnote", "{\\*\\footnote\\ftnalt");
+    Ok(rtf.into_bytes())
+}
+
 /// Convert Pandoc's LaTeX footnotes to endnotes using the standard `endnotes`
 /// package. This changes only generated output; the semantic manuscript source
 /// continues to store ordinary note definitions and references.
@@ -4289,11 +4309,12 @@ impl PandocRenderer {
                     | CompileFormat::Epub
                     | CompileFormat::Docx
                     | CompileFormat::Odt
+                    | CompileFormat::Rtf
                     | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, and LaTeX".into(),
+                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, and LaTeX".into(),
             );
         }
         design.validate()?;
@@ -4502,6 +4523,8 @@ impl PandocRenderer {
                 bytes = convert_docx_footnotes_to_endnotes(&bytes)?;
             } else if ir.presentation.endnotes && format == CompileFormat::Odt {
                 bytes = convert_odt_footnotes_to_endnotes(&bytes)?;
+            } else if ir.presentation.endnotes && format == CompileFormat::Rtf {
+                bytes = convert_rtf_footnotes_to_endnotes(&bytes)?;
             } else if ir.presentation.endnotes && format == CompileFormat::Latex {
                 bytes = convert_latex_footnotes_to_endnotes(&bytes)?;
             }
@@ -6421,7 +6444,7 @@ output = "exports/old.md"
     }
 
     #[test]
-    fn endnote_publication_is_rendered_in_plain_text_html_epub_docx_odt_and_latex() {
+    fn endnote_publication_is_rendered_in_plain_text_html_epub_docx_odt_rtf_and_latex() {
         if Command::new("pandoc").arg("--version").output().is_err() {
             eprintln!("skipping endnote format test: pandoc is unavailable");
             return;
@@ -6543,6 +6566,12 @@ output = "exports/old.md"
             content.contains("Retrieved from a private archive."),
             "{content}"
         );
+
+        let rtf = renderer.render(&ir, CompileFormat::Rtf, None).unwrap();
+        let rtf = String::from_utf8(rtf.bytes).unwrap();
+        assert!(rtf.contains("\\fet1\\aenddoc\\aftnnar"), "{rtf}");
+        assert!(rtf.contains("{\\*\\footnote\\ftnalt\\chftn"), "{rtf}");
+        assert!(rtf.contains("Retrieved from a private archive."), "{rtf}");
     }
 
     #[test]
@@ -6582,8 +6611,11 @@ output = "exports/old.md"
         let mut odt_endnotes = recipe.clone();
         odt_endnotes.format = CompileFormat::Odt;
         assert!(odt_endnotes.validate().is_ok());
+        let mut rtf_endnotes = recipe.clone();
+        rtf_endnotes.format = CompileFormat::Rtf;
+        assert!(rtf_endnotes.validate().is_ok());
         let mut unsupported_endnotes = recipe.clone();
-        unsupported_endnotes.format = CompileFormat::Rtf;
+        unsupported_endnotes.format = CompileFormat::Azw3;
         assert!(unsupported_endnotes.validate().unwrap_err().contains("ODT"));
 
         let legacy = r#"version = 1
