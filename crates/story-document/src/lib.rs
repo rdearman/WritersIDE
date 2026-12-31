@@ -3200,13 +3200,14 @@ impl EditionRecipe {
                     | CompileFormat::Docx
                     | CompileFormat::Odt
                     | CompileFormat::Rtf
+                    | CompileFormat::Pdf
                     | CompileFormat::Azw3
                     | CompileFormat::Mobi
                     | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, LaTeX, AZW3, and MOBI".into(),
+                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, PDF, LaTeX, AZW3, and MOBI".into(),
             );
         }
         self.presentation.validate()?;
@@ -4312,13 +4313,14 @@ impl PandocRenderer {
                     | CompileFormat::Docx
                     | CompileFormat::Odt
                     | CompileFormat::Rtf
+                    | CompileFormat::Pdf
                     | CompileFormat::Azw3
                     | CompileFormat::Mobi
                     | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, LaTeX, AZW3, and MOBI".into(),
+                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, PDF, LaTeX, AZW3, and MOBI".into(),
             );
         }
         design.validate()?;
@@ -6624,6 +6626,27 @@ output = "exports/old.md"
                 );
             }
         }
+
+        if Command::new("lualatex").arg("--version").output().is_ok() {
+            let artifact = renderer.render(&ir, CompileFormat::Pdf, None).unwrap();
+            assert!(artifact.bytes.starts_with(b"%PDF-"));
+            assert_eq!(artifact.format, CompileFormat::Pdf);
+            if Command::new("pdftotext").arg("-v").output().is_ok() {
+                let directory = tempfile::tempdir().unwrap();
+                let pdf_path = directory.path().join("endnotes.pdf");
+                std::fs::write(&pdf_path, artifact.bytes).unwrap();
+                let extracted = Command::new("pdftotext")
+                    .arg("-layout")
+                    .arg(&pdf_path)
+                    .arg("-")
+                    .output()
+                    .unwrap();
+                assert!(extracted.status.success());
+                let text = String::from_utf8_lossy(&extracted.stdout);
+                assert!(text.contains("The clue was a letter."), "{text}");
+                assert!(text.contains("Retrieved from a private archive."), "{text}");
+            }
+        }
     }
 
     #[test]
@@ -6671,6 +6694,9 @@ output = "exports/old.md"
             kindle_endnotes.format = format;
             assert!(kindle_endnotes.validate().is_ok());
         }
+        let mut pdf_endnotes = recipe.clone();
+        pdf_endnotes.format = CompileFormat::Pdf;
+        assert!(pdf_endnotes.validate().is_ok());
         let mut unsupported_endnotes = recipe.clone();
         unsupported_endnotes.format = CompileFormat::TypstPdf;
         assert!(unsupported_endnotes.validate().unwrap_err().contains("ODT"));
