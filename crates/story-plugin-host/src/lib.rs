@@ -97,6 +97,11 @@ pub struct PluginCommand {
     pub label: String,
     #[serde(default)]
     pub contexts: Vec<String>,
+    /// Optional flat host menu placement. Supported values are the existing
+    /// WIDE menu IDs (for example `insert`, `review`, or `characters`). The
+    /// Plugins menu and command search remain available regardless.
+    #[serde(default)]
+    pub menu: Option<String>,
     /// Optional author-editable defaults. The host validates and registers
     /// these through WIDE's ordinary contextual keybinding resolver.
     #[serde(default)]
@@ -854,6 +859,33 @@ pub fn validate_manifest(root: &Path, manifest: &PluginManifest) -> Result<(), P
         {
             return Err(PluginError::Manifest(format!(
                 "invalid or duplicate command ID '{}', or empty command label",
+                command.id
+            )));
+        }
+        if command.menu.as_deref().is_some_and(|menu| {
+            !matches!(
+                menu,
+                "file"
+                    | "edit"
+                    | "insert"
+                    | "format"
+                    | "navigate"
+                    | "view"
+                    | "review"
+                    | "publish"
+                    | "tools"
+                    | "help"
+                    | "outline"
+                    | "characters"
+                    | "research"
+                    | "buffer"
+                    | "analysis"
+                    | "plugins"
+                    | "table"
+            )
+        }) {
+            return Err(PluginError::Manifest(format!(
+                "command '{}' declares an unknown flat menu location",
                 command.id
             )));
         }
@@ -2471,6 +2503,29 @@ reason = "Insert author-approved generated text"
         )
         .unwrap();
         assert!(load_manifest(&duplicate_dir).is_err());
+    }
+
+    #[test]
+    fn manifest_accepts_known_flat_menu_locations_and_rejects_unknown_ones() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("plugin");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("main.py"), "pass\n").unwrap();
+        let mut text = manifest_text("main.py");
+        text = text.replace(
+            "contexts = [\"manuscript\"]",
+            "contexts = [\"manuscript\"]\nmenu = \"insert\"",
+        );
+        fs::write(directory.join(MANIFEST_NAME), &text).unwrap();
+        let plugin = load_manifest(&directory).unwrap();
+        assert_eq!(plugin.manifest.commands[0].menu.as_deref(), Some("insert"));
+
+        fs::write(
+            directory.join(MANIFEST_NAME),
+            text.replace("menu = \"insert\"", "menu = \"unknown\""),
+        )
+        .unwrap();
+        assert!(load_manifest(&directory).is_err());
     }
 
     #[test]
@@ -4582,6 +4637,7 @@ reason = "Insert author-approved generated text"
             id: "configure".into(),
             label: "Configure".into(),
             contexts: vec![],
+            menu: None,
             requires: vec![],
             default_shortcuts: vec![],
             terminal_access: false,

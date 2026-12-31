@@ -41,6 +41,7 @@ entrypoint = "main.py"
 [[commands]]
 id = "write-marker"
 label = "Write a marker"
+menu = "outline"
 terminal_access = true
 requires = ["plotline.read", "outline.read"]
 
@@ -104,7 +105,7 @@ reason = "Summarise the author's active project outline"
         .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
         .arg(&project)
         .arg(&home)
-        .arg("plugin-run")
+        .arg("plugin-run-context-menu")
         .output()
         .expect("run external plugin through the production terminal PTY");
     assert!(

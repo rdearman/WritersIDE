@@ -265,7 +265,8 @@ def main():
     create_fiction = modes == ["create-fiction"]
     create_fiction_paste = modes == ["create-fiction-paste"]
     clipboard_tmux_only = modes == ["clipboard-tmux-only"]
-    plugin_run = modes == ["plugin-run"]
+    plugin_run = modes in (["plugin-run"], ["plugin-run-context-menu"])
+    plugin_run_context_menu = modes == ["plugin-run-context-menu"]
     plugin_ai_preview = modes == ["plugin-ai-preview"]
     plugin_failure = modes == ["plugin-failure"]
     plugin_missing_runtime = modes == ["plugin-missing-runtime"]
@@ -373,6 +374,7 @@ def main():
     print_menu = modes == ["print-menu"]
     print_menu_pdf = modes == ["print-menu-pdf"]
     print_menu_scope = modes == ["print-menu-scope"]
+    print_menu_system = modes == ["print-menu-system"]
     quick_compile = modes in (["quick-compile"], ["quick-compile-conflict"])
     quick_compile_conflict = modes == ["quick-compile-conflict"]
     compile_configuration = modes == ["compile-configuration"]
@@ -1902,6 +1904,27 @@ def main():
                     + repr(terminal_snapshot(output, 24, 80))
                 )
             os.write(master, b"\x1b")
+            if plugin_run_context_menu:
+                open_global_menu_category("Navigate")
+                select_visible_menu_item("Outline")
+                os.write(master, b"\r")
+                if not wait_for_workspace_title("Outline", timeout=4.0):
+                    raise AssertionError(
+                        "Navigate → Outline did not open before testing plugin menu placement; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                open_global_menu_category("Outline")
+                select_visible_menu_item("Write a marker")
+                context_menu_start = len(output)
+                os.write(master, b"\r")
+                if not wait_for_screen_fragments(
+                    (b"PLUGIN-PTY-COMPLETED",), context_menu_start, timeout=5.0
+                ):
+                    raise AssertionError(
+                        "the declared Outline menu placement did not launch its plugin command; screen: "
+                        + repr(terminal_snapshot(output, 24, 80))
+                    )
+                os.write(master, b"\x1b")
             open_global_menu_category("Plugins")
             select_visible_menu_item("Write a marker")
             plugin_menu_start = len(output)
@@ -22751,7 +22774,7 @@ def main():
             print("PTY publishing workflow passed: menu → DOCX file browser → compiled output and success feedback.")
             return
 
-        if print_menu or print_menu_pdf or print_menu_scope:
+        if print_menu or print_menu_pdf or print_menu_scope or print_menu_system:
             if print_menu_scope:
                 set_size(master, 42, 150)
                 screen_rows, screen_columns = 42, 150
@@ -22813,6 +22836,20 @@ def main():
                     )
                 if not os.path.isfile(expected_output):
                     raise AssertionError("File > Print reported success without creating its PDF")
+            elif print_menu_system:
+                print_start = len(output)
+                os.write(master, b"\x1b[15~")  # F5 sends the captured PDF to CUPS.
+                if not wait_for_normalized_fragments(
+                    (b"PDF accepted by the default system printer",),
+                    print_start,
+                    timeout=60.0,
+                ):
+                    raise AssertionError(
+                        "Alt+P did not submit the compiled PDF through the system print service; screen: "
+                        + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                        + "\nterminal tail: "
+                        + repr(ANSI_CONTROL.sub(b"", output[-2400:]))
+                    )
             else:
                 os.write(master, b"\x1b")
                 if not wait_for_screen_absence("Print · Entire Manuscript · PDF".encode("utf-8"), timeout=3.0):

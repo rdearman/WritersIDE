@@ -46,6 +46,14 @@ are available only under their separately reviewed grants. Project mutations
 are accepted as typed proposals and applied by WIDE's application services;
 generic multi-capability proposal transactions remain incomplete.
 
+Plugin commands may declare one of WIDE's existing flat menus with the
+optional `menu` manifest field. The command then appears in that menu when its
+declared workspace context is active and remains in Plugins and Search All
+Commands. Commands without `menu` continue to appear in the central Plugins
+menu. `menu = "characters"` places a character-context command in the
+contextual Characters menu; `menu = "outline"` places an outline command in
+Outline. No submenu is created.
+
 ## Process boundary
 
 Plugins are separate processes. They receive one UTF-8 JSON request on stdin
@@ -110,6 +118,7 @@ entrypoint = "main.py"
 id = "count-selection"
 label = "Count Selected Words"
 contexts = ["manuscript"]
+menu = "insert"
 requires = ["selection.read"]
 
 [[permissions]]
@@ -117,6 +126,13 @@ capability = "selection.read"
 scope = "selection"
 reason = "Count the selected passage"
 ```
+
+Supported `menu` values are `file`, `edit`, `insert`, `format`, `navigate`,
+`view`, `review`, `publish`, `tools`, `help`, `outline`, `characters`,
+`research`, `buffer`, `analysis`, `plugins`, and `table`. Values are
+lowercase. Unknown locations reject the manifest. Menu placement does not
+grant a capability or change context checks, permissions, shortcut handling,
+parameter validation, proposal review, or Undo/Redo behavior.
 
 The host owns plugin enablement, reviewed permissions, command shortcut
 settings, configuration and per-plugin writable data. Project access is not implied by

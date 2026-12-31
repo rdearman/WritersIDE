@@ -13628,3 +13628,20 @@ targets, full generated-content configuration and PDF link inspection remain
 open; named profile controls for the contents page and cross-reference list
 already exist and should not be reimplemented. Human acceptance remains
 pending.
+
+## B67 plugin menu placement — 31 December 2026
+
+Plugin commands now support an optional validated `menu` manifest field for
+existing flat WIDE menus. Context-compatible commands can appear directly in
+the declared menu; `characters` and `outline` target the corresponding
+contextual menus. Commands without the field retain their Plugins-menu
+placement. The Plugins menu and command search remain available. The field
+does not change grants, command execution, or parameter/shortcut validation.
+
+Verification: `cargo test -p story-plugin-host
+manifest_accepts_known_flat_menu_locations_and_rejects_unknown_ones --
+--nocapture` passed (1/1); `cargo test -p writers-ide-terminal
+plugin_manager_is_discoverable_from_tools_and_opens_without_running_plugins --
+--nocapture` passed (1/1), including visible Character menu placement. No
+production plugin was executed by the test. T4 and human plugin acceptance are
+pending.

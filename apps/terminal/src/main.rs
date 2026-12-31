@@ -1901,6 +1901,7 @@ struct PluginCommandChoice {
     command_id: String,
     label: String,
     context: String,
+    menu: Option<String>,
     parameters: Vec<story_plugin_host::PluginParameter>,
     requires: Vec<String>,
     terminal_access: bool,
@@ -33161,6 +33162,7 @@ impl AppState {
                 command_id: String::new(),
                 label: "WIDE local AI model".into(),
                 context: String::new(),
+                menu: None,
                 parameters: vec![story_plugin_host::PluginParameter {
                     id: "model".into(),
                     label: "Local Ollama model".into(),
@@ -33221,6 +33223,7 @@ impl AppState {
                         command_id: command.id.clone(),
                         label: format!("{} · {}", plugin.manifest.plugin.name, command.label),
                         context: context.into(),
+                        menu: command.menu.clone(),
                         parameters: command.parameters.clone(),
                         requires: command.requires.clone(),
                         terminal_access: command.terminal_access,
@@ -33244,6 +33247,28 @@ impl AppState {
                     .all(|token| searchable.contains(token))
             })
             .collect::<Vec<_>>()
+    }
+    fn plugin_commands_for_menu(&self, location: &str) -> Vec<CommandSpec> {
+        self.available_plugin_command_choices("")
+            .iter()
+            .enumerate()
+            .filter(|(_, choice)| location == "plugins" || choice.menu.as_deref() == Some(location))
+            .map(|(index, _)| CommandSpec {
+                id: "plugin.dynamic-command",
+                label: "Plugin Command",
+                description: "Run this enabled external plugin command",
+                category: "Plugins",
+                default_shortcuts: &[],
+                mnemonic: None,
+                palette_aliases: &[],
+                palette_prefix: None,
+                takes_arguments: false,
+                action: CommandAction::PluginCommandAt(index),
+                task_group: "Plugins",
+                menu_priority: index.saturating_add(1).min(u8::MAX as usize) as u8,
+                advanced: false,
+            })
+            .collect()
     }
     fn open_plugin_command_picker(&mut self) {
         self.plugin_parameter_dialog = None;
@@ -33312,6 +33337,7 @@ impl AppState {
                         command_id: command.id.clone(),
                         label: format!("{} · {}", plugin.manifest.plugin.name, command.label),
                         context: context.into(),
+                        menu: command.menu.clone(),
                         parameters: command.parameters.clone(),
                         requires: command.requires.clone(),
                         terminal_access: command.terminal_access,
@@ -33590,6 +33616,7 @@ impl AppState {
                 command_id: String::new(),
                 label: name,
                 context: String::new(),
+                menu: None,
                 parameters,
                 requires: Vec::new(),
                 terminal_access: false,
@@ -33632,6 +33659,7 @@ impl AppState {
                     .first()
                     .cloned()
                     .unwrap_or_else(|| "project".into()),
+                menu: command.menu.clone(),
                 parameters: command.parameters.clone(),
                 requires: command.requires.clone(),
                 terminal_access: command.terminal_access,
@@ -34955,12 +34983,14 @@ impl AppState {
             .map_or(self.workspace, |pane| pane.workspace);
         if menu_index == OUTLINE_MENU_INDEX {
             if self.workspace == Workspace::Characters {
-                return CHARACTER_MENU_COMMANDS
+                let mut direct = CHARACTER_MENU_COMMANDS
                     .iter()
                     .filter_map(|id| commands.iter().find(|spec| spec.id == *id).copied())
-                    .collect();
+                    .collect::<Vec<_>>();
+                direct.extend(self.plugin_commands_for_menu("characters"));
+                return direct;
             }
-            return MENU_COMMON_COMMANDS[menu_index]
+            let mut direct = MENU_COMMON_COMMANDS[menu_index]
                 .iter()
                 .filter_map(|id| commands.iter().find(|spec| spec.id == *id).copied())
                 .map(|mut spec| {
@@ -35007,7 +35037,9 @@ impl AppState {
                     }
                     spec
                 })
-                .collect();
+                .collect::<Vec<_>>();
+            direct.extend(self.plugin_commands_for_menu("outline"));
+            return direct;
         }
         if menu_index == TABLE_MENU_INDEX {
             return MENU_COMMON_COMMANDS[menu_index]
@@ -35016,26 +35048,7 @@ impl AppState {
                 .collect();
         }
         if menu_index == PLUGIN_MENU_INDEX {
-            return self
-                .available_plugin_command_choices("")
-                .iter()
-                .enumerate()
-                .map(|(index, _)| CommandSpec {
-                    id: "plugin.dynamic-command",
-                    label: "Plugin Command",
-                    description: "Run this enabled external plugin command",
-                    category: "Plugins",
-                    default_shortcuts: &[],
-                    mnemonic: None,
-                    palette_aliases: &[],
-                    palette_prefix: None,
-                    takes_arguments: false,
-                    action: CommandAction::PluginCommandAt(index),
-                    task_group: "Plugins",
-                    menu_priority: index.saturating_add(1).min(u8::MAX as usize) as u8,
-                    advanced: false,
-                })
-                .collect();
+            return self.plugin_commands_for_menu("plugins");
         }
         let mut direct = MENU_COMMON_COMMANDS[menu_index]
             .iter()
@@ -35066,6 +35079,7 @@ impl AppState {
                 .is_some_and(|pane| pane.source_key.starts_with("external-text:")),
             _ => true,
         });
+        direct.extend(self.plugin_commands_for_menu(&top.to_ascii_lowercase()));
         if menu_index == NAVIGATE_MENU_INDEX {
             for command in &mut direct {
                 if command.id == "scene.open" {
@@ -97350,6 +97364,7 @@ mod tests {
             command_id: "read-cast".into(),
             label: "Example Cast · Read Cast".into(),
             context: "characters".into(),
+            menu: None,
             parameters: Vec::new(),
             requires: vec!["character.read".into()],
             terminal_access: false,
@@ -97420,6 +97435,12 @@ requires = ["selection.read"]
 id = "about"
 label = "Plugin Information"
 contexts = ["project"]
+
+[[commands]]
+id = "generate-character"
+label = "Generate Character"
+contexts = ["characters"]
+menu = "characters"
 
 [[commands]]
 id = "greet"
@@ -97585,6 +97606,26 @@ reason = "Read the selected passage to count its words"
             "Example Words · Greet"
         );
         assert!(menu_command_row(&state, plugin_menu[1], 56).contains("Alt+G"));
+        state.workspace = Workspace::Characters;
+        state.open_menu_category(PLUGIN_MENU_INDEX);
+        assert!(state.menu_visible_entries().iter().any(|command| {
+            displayed_command_label(&state, *command) == "Example Words · Generate Character"
+        }));
+        state.open_menu_category(OUTLINE_MENU_INDEX);
+        let character_menu = state.menu_visible_entries();
+        assert!(character_menu.iter().any(|command| {
+            matches!(command.action, CommandAction::PluginCommandAt(_))
+                && displayed_command_label(&state, *command) == "Example Words · Generate Character"
+        }));
+        assert_eq!(character_menu[0].id, CHARACTER_MENU_COMMANDS[0]);
+        assert!(
+            character_menu
+                .iter()
+                .any(|command| command.id == "character.relationship-matrix"),
+            "plugin placement must preserve built-in character commands"
+        );
+        state.workspace = Workspace::Analytics;
+        state.open_menu_category(PLUGIN_MENU_INDEX);
         state
             .handle_menu_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
             .unwrap();
