@@ -1333,7 +1333,12 @@ pub struct CompileIndexEntry {
 pub struct CompileCrossReference {
     pub id: String,
     pub source_scene_id: String,
+    /// Scene destination for passage and scene-heading references. Empty when
+    /// the destination is a structural outline heading.
     pub target_scene_id: String,
+    /// Stable Section/Chapter destination, independent of the Scene title.
+    #[serde(default)]
+    pub target_group_id: Option<String>,
     pub label: String,
     /// Optional revision-aware passage at which this reference originates.
     #[serde(default)]
@@ -1377,6 +1382,38 @@ impl CompileIr {
 
     pub fn push(&mut self, unit: CompileUnit) {
         self.units.push(unit);
+    }
+
+    fn published_group_ids(&self) -> std::collections::BTreeSet<&str> {
+        let groups = self
+            .groups
+            .iter()
+            .map(|group| (group.id.as_str(), group))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let units = self
+            .units
+            .iter()
+            .map(|unit| (unit.id.as_str(), unit))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut published = std::collections::BTreeSet::new();
+        for unit in &self.units {
+            let mut parent = unit.parent_id.as_deref();
+            let mut visited = std::collections::BTreeSet::new();
+            while let Some(id) = parent {
+                if !visited.insert(id) {
+                    break;
+                }
+                if let Some(group) = groups.get(id) {
+                    published.insert(group.id.as_str());
+                    parent = group.parent_id.as_deref();
+                } else if let Some(parent_unit) = units.get(id) {
+                    parent = parent_unit.parent_id.as_deref();
+                } else {
+                    break;
+                }
+            }
+        }
+        published
     }
 
     fn contents_entries(&self) -> Vec<CompileContentsEntry> {
@@ -1571,6 +1608,7 @@ impl CompileIr {
             .iter()
             .map(|group| (group.id.as_str(), group))
             .collect::<std::collections::BTreeMap<_, _>>();
+        let published_group_ids = self.published_group_ids();
         let include_stable_heading_ids = include_stable_heading_ids
             || self.presentation.include_table_of_contents
             || self.index_entries.iter().any(|entry| !entry.stale)
@@ -1635,6 +1673,10 @@ impl CompileIr {
                         {
                             if self.presentation.include_table_of_contents
                                 && self.presentation.included_in_toc(&identity)
+                                || (self.presentation.include_cross_references
+                                    && self.cross_references.iter().any(|reference| {
+                                        reference.target_group_id.as_deref() == Some(&group.id)
+                                    }))
                             {
                                 append_compile_anchor(
                                     &mut output,
@@ -1674,6 +1716,10 @@ impl CompileIr {
                     if !self.presentation.heading_visible(&identity, include_title) {
                         if self.presentation.include_table_of_contents
                             && self.presentation.included_in_toc(&identity)
+                            || (self.presentation.include_cross_references
+                                && self.cross_references.iter().any(|reference| {
+                                    reference.target_group_id.as_deref() == Some(&group.id)
+                                }))
                         {
                             append_compile_anchor(
                                 &mut output,
@@ -1937,7 +1983,11 @@ impl CompileIr {
                 .iter()
                 .filter(|reference| {
                     published_unit_ids.contains(reference.source_scene_id.as_str())
-                        && published_unit_ids.contains(reference.target_scene_id.as_str())
+                        && (published_unit_ids.contains(reference.target_scene_id.as_str())
+                            || reference
+                                .target_group_id
+                                .as_deref()
+                                .is_some_and(|id| published_group_ids.contains(id)))
                 })
                 .collect::<Vec<_>>()
         } else {
@@ -1947,6 +1997,7 @@ impl CompileIr {
             left.source_scene_id
                 .cmp(&right.source_scene_id)
                 .then_with(|| left.target_scene_id.cmp(&right.target_scene_id))
+                .then_with(|| left.target_group_id.cmp(&right.target_group_id))
                 .then_with(|| left.label.cmp(&right.label))
                 .then_with(|| left.id.cmp(&right.id))
         });
@@ -1967,11 +2018,17 @@ impl CompileIr {
                 } else {
                     source_title
                 };
-                let target_title = self
-                    .units
-                    .iter()
-                    .find(|unit| unit.id == reference.target_scene_id)
-                    .map(|unit| unit.title.as_str())
+                let target_title = reference
+                    .target_group_id
+                    .as_deref()
+                    .and_then(|id| self.groups.iter().find(|group| group.id == id))
+                    .map(|group| group.title.as_str())
+                    .or_else(|| {
+                        self.units
+                            .iter()
+                            .find(|unit| unit.id == reference.target_scene_id)
+                            .map(|unit| unit.title.as_str())
+                    })
                     .unwrap_or("Manuscript location");
                 output.push_str("- ");
                 if let Some(anchor_id) = reference
@@ -2003,6 +2060,8 @@ impl CompileIr {
                     .filter(|_| !reference.target_anchor_stale)
                 {
                     output.push_str(&compile_heading_id("xref-target", anchor_id));
+                } else if let Some(group_id) = reference.target_group_id.as_deref() {
+                    output.push_str(&compile_heading_id("group", group_id));
                 } else {
                     output.push_str(&compile_heading_id("unit", &reference.target_scene_id));
                 }
@@ -3831,6 +3890,7 @@ pub fn deterministic_diagnostics(
         .filter(|unit| unit.kind == ContentUnitKind::Scene)
         .map(|unit| unit.id.as_str())
         .collect::<std::collections::BTreeSet<_>>();
+    let included_group_ids = ir.published_group_ids();
     for entry in ir
         .index_entries
         .iter()
@@ -3908,18 +3968,31 @@ pub fn deterministic_diagnostics(
                 suppressed: false,
             });
         }
-        if included_scene_ids.contains(reference.source_scene_id.as_str())
-            && !included_scene_ids.contains(reference.target_scene_id.as_str())
+        let target_included = reference
+            .target_group_id
+            .as_deref()
+            .map_or_else(
+                || included_scene_ids.contains(reference.target_scene_id.as_str()),
+                |id| included_group_ids.contains(id),
+            );
+        if included_scene_ids.contains(reference.source_scene_id.as_str()) && !target_included
         {
             let destination = if reference.label.trim().is_empty() {
-                reference.target_scene_id.as_str()
+                reference
+                    .target_group_id
+                    .as_deref()
+                    .unwrap_or(reference.target_scene_id.as_str())
             } else {
                 reference.label.as_str()
             };
-            let target_known = ir
-                .known_scene_ids
-                .iter()
-                .any(|scene_id| scene_id == &reference.target_scene_id);
+            let target_known = reference.target_group_id.as_deref().map_or_else(
+                || {
+                    ir.known_scene_ids
+                        .iter()
+                        .any(|scene_id| scene_id == &reference.target_scene_id)
+                },
+                |id| ir.groups.iter().any(|group| group.id == id),
+            );
             let code = if target_known {
                 "xref-target-excluded"
             } else {
@@ -3930,7 +4003,7 @@ pub fn deterministic_diagnostics(
                     format!(
                         "cross-reference target ‘{destination}’ exists but is excluded from this publication"
                     ),
-                    "Include the target Scene in this publication or remove/update the Story Link"
+                    "Include the target item in this publication or remove/update the Story Link"
                         .into(),
                 )
             } else {
@@ -3938,7 +4011,7 @@ pub fn deterministic_diagnostics(
                     format!(
                         "cross-reference target ‘{destination}’ no longer exists in the project"
                     ),
-                    "Choose an existing destination Scene or remove the dangling Story Link".into(),
+                    "Choose an existing destination item or remove the dangling Story Link".into(),
                 )
             };
             diagnostics.push(CompileDiagnostic {
@@ -5421,6 +5494,7 @@ output = "exports/old.md"
             id: "navigates-link".into(),
             source_scene_id: "source-scene".into(),
             target_scene_id: "excluded-scene".into(),
+            target_group_id: None,
             label: "The report".into(),
             source_anchor_id: Some("lost-passage".into()),
             source_anchor_start_byte: None,
@@ -5495,6 +5569,7 @@ output = "exports/old.md"
             id: "stale-target-link".into(),
             source_scene_id: "source-scene".into(),
             target_scene_id: "excluded-scene".into(),
+            target_group_id: None,
             label: "The passage".into(),
             source_anchor_id: None,
             source_anchor_start_byte: None,
@@ -5539,6 +5614,7 @@ output = "exports/old.md"
             id: "link".into(),
             source_scene_id: "source".into(),
             target_scene_id: "target".into(),
+            target_group_id: None,
             label: "Read the target".into(),
             source_anchor_id: None,
             source_anchor_start_byte: None,
@@ -6661,6 +6737,7 @@ output = "exports/old.md"
             id: "link-1".into(),
             source_scene_id: "scene-source".into(),
             target_scene_id: "scene-target".into(),
+            target_group_id: None,
             label: "Read the answer".into(),
             source_anchor_id: Some("source-passage".into()),
             source_anchor_start_byte: Some(2),
@@ -6768,6 +6845,97 @@ output = "exports/old.md"
                 "PDF omitted the generated cross-reference label: {xml}"
             );
         }
+    }
+
+    #[test]
+    fn cross_reference_to_structural_heading_uses_stable_group_identity() {
+        let mut ir = CompileIr::new("Structural reference test");
+        ir.push_group(CompileGroup {
+            id: "chapter-stable".into(),
+            parent_id: None,
+            kind: StructuralKind::Chapter,
+            title: "The Quiet Chapter".into(),
+        });
+        ir.push(CompileUnit {
+            id: "source-scene".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "A clue".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("source-scene", "The clue points forward.")],
+        });
+        ir.push(CompileUnit {
+            id: "chapter-body".into(),
+            parent_id: Some("chapter-stable".into()),
+            kind: ContentUnitKind::ChapterBody,
+            title: "Chapter prose".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("chapter-body", "The chapter's prose remains.")],
+        });
+        ir.cross_references.push(CompileCrossReference {
+            id: "chapter-link".into(),
+            source_scene_id: "source-scene".into(),
+            target_scene_id: String::new(),
+            target_group_id: Some("chapter-stable".into()),
+            label: "Read the chapter".into(),
+            source_anchor_id: None,
+            source_anchor_start_byte: None,
+            source_anchor_quote: None,
+            source_anchor_stale: false,
+            target_anchor_id: None,
+            target_anchor_start_byte: None,
+            target_anchor_quote: None,
+            target_anchor_stale: false,
+        });
+        ir.presentation.include_chapter_titles = false;
+
+        let rendered = ir.render_markdown().0;
+        let anchor = compile_heading_id("group", "chapter-stable");
+        assert!(rendered.contains(&format!("[]{{#{anchor}}}")), "{rendered}");
+        assert!(
+            rendered.contains(&format!("[The Quiet Chapter](#{anchor})")),
+            "{rendered}"
+        );
+        assert!(rendered.contains("The chapter's prose remains."), "{rendered}");
+        assert!(
+            !deterministic_diagnostics(&ir, &DiagnosticPolicy::default())
+                .iter()
+                .any(|diagnostic| diagnostic.code.starts_with("xref-target-"))
+        );
+
+        let mut excluded = CompileIr::new("Structural reference test");
+        excluded.push_group(CompileGroup {
+            id: "excluded-chapter".into(),
+            parent_id: None,
+            kind: StructuralKind::Chapter,
+            title: "Excluded".into(),
+        });
+        excluded.push(CompileUnit {
+            id: "source-scene".into(),
+            parent_id: None,
+            kind: ContentUnitKind::Scene,
+            title: "A clue".into(),
+            language_code: None,
+            segments: vec![CompileSegment::new("source-scene", "The clue points forward.")],
+        });
+        excluded.cross_references.push(CompileCrossReference {
+            id: "excluded-link".into(),
+            source_scene_id: "source-scene".into(),
+            target_scene_id: String::new(),
+            target_group_id: Some("excluded-chapter".into()),
+            label: "Excluded chapter".into(),
+            source_anchor_id: None,
+            source_anchor_start_byte: None,
+            source_anchor_quote: None,
+            source_anchor_stale: false,
+            target_anchor_id: None,
+            target_anchor_start_byte: None,
+            target_anchor_quote: None,
+            target_anchor_stale: false,
+        });
+        assert!(deterministic_diagnostics(&excluded, &DiagnosticPolicy::default())
+            .iter()
+            .any(|diagnostic| diagnostic.code == "xref-target-excluded"));
     }
 
     #[test]

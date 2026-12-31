@@ -1302,6 +1302,8 @@ pub struct ReadingAnnotationDraft {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum EntityRef {
     Scene(SceneId),
+    /// A stable structural outline container (Section, Chapter, or Book).
+    Structural(NodeId),
     Character(CharacterId),
     Plotline(PlotlineId),
     Research(ResearchId),
@@ -1311,6 +1313,7 @@ impl EntityRef {
     pub fn kind(self) -> &'static str {
         match self {
             Self::Scene(_) => "scene",
+            Self::Structural(_) => "structural",
             Self::Character(_) => "character",
             Self::Plotline(_) => "plotline",
             Self::Research(_) => "research",
@@ -1320,6 +1323,7 @@ impl EntityRef {
     pub fn id(self) -> String {
         match self {
             Self::Scene(id) => id.to_string(),
+            Self::Structural(id) => id.to_string(),
             Self::Character(id) => id.to_string(),
             Self::Plotline(id) => id.to_string(),
             Self::Research(id) => id.to_string(),

@@ -1482,8 +1482,8 @@ impl SeriesFormKind {
                 "Label (optional)",
             ],
             Self::CreateCrossReference => &[
-                "Target scene",
-                "Target passage (exact text, optional)",
+                "Destination item",
+                "Destination passage (optional; Scene targets only)",
                 "Label (optional)",
             ],
             Self::DeleteStoryLink => &[
@@ -20174,7 +20174,7 @@ impl AppState {
         });
         self.menu = None;
         self.message = if kind == SeriesFormKind::CreateCrossReference {
-            "Choose a target Scene · type to filter · ↑/↓ choose · Enter selects · Esc cancels"
+            "Choose a target Scene, Chapter, or Section · type to filter · ↑/↓ choose · Enter selects · Esc cancels"
                 .into()
         } else if matches!(
             kind,
@@ -20233,7 +20233,7 @@ impl AppState {
                     form.selected_choice = 0;
                     form.input.clear();
                     self.message = if form.kind == SeriesFormKind::CreateCrossReference {
-                        "Target Scene selected · enter an exact destination phrase (optional), then a label · Enter saves · Esc cancels".into()
+                        "Destination selected · an exact passage is optional and applies only to Scene targets · then enter a label · Enter saves · Esc cancels".into()
                     } else if form.kind == SeriesFormKind::EditStoryEventChronology {
                         "Event selected · enter start, end, and source-time description · Enter saves"
                             .into()
@@ -20427,11 +20427,14 @@ impl AppState {
             }
             SeriesFormKind::CreateCrossReference => {
                 let source = *entities.first().ok_or("open a source Scene")?;
-                let target = *entities.get(1).ok_or("choose a target Scene")?;
+                let target = *entities.get(1).ok_or("choose a target item")?;
                 if !matches!(source, story_core::EntityRef::Scene(_))
-                    || !matches!(target, story_core::EntityRef::Scene(_))
+                    || !matches!(
+                        target,
+                        story_core::EntityRef::Scene(_) | story_core::EntityRef::Structural(_)
+                    )
                 {
-                    return Err("cross-references require source and target Scenes".into());
+                    return Err("cross-references require a source Scene and a target Scene, Chapter, or Section".into());
                 }
                 let source_passage_data = if let Some(passage) = source_passage {
                     let buffer = self.editor.get_buffer(&passage.buffer_id).ok_or(
@@ -20456,7 +20459,7 @@ impl AppState {
                     values.first().filter(|quote| !quote.is_empty())
                 {
                     let story_core::EntityRef::Scene(target_scene) = target else {
-                        unreachable!("cross-reference target was validated above")
+                        return Err("an exact destination passage can only be used with a Scene target".into());
                     };
                     let target_buffer_id = format!("scene:{target_scene}");
                     let target_text = if self.editor.get_buffer(&target_buffer_id).is_some() {
@@ -48425,6 +48428,22 @@ impl AppState {
                         .position(|scene| scene.0 == id)
                         .ok_or("linked scene is not in the current scene list")?;
                     self.open_selected()?;
+                }
+                story_core::EntityRef::Structural(id) => {
+                    if !self
+                        .app
+                        .list_structural_nodes()?
+                        .iter()
+                        .any(|node| node.id == id)
+                    {
+                        return Err("linked outline item no longer exists".into());
+                    }
+                    self.switch(Workspace::Outline);
+                    if let Some(pane) = self.focused_registered_pane_mut() {
+                        pane.selected_structural_nodes.clear();
+                        pane.selected_structural_nodes.insert(id);
+                    }
+                    self.message = format!("Opened linked outline item {id}");
                 }
                 story_core::EntityRef::Character(id) => {
                     self.selected = self
@@ -83061,6 +83080,7 @@ fn parse_story_bible_kind(
 fn parse_entity(kind: &str, id: &str) -> Result<story_core::EntityRef, Box<dyn std::error::Error>> {
     Ok(match kind {
         "scene" => story_core::EntityRef::Scene(SceneId(id.parse()?)),
+        "structural" => story_core::EntityRef::Structural(NodeId(id.parse()?)),
         "character" => story_core::EntityRef::Character(story_core::CharacterId(id.parse()?)),
         "plotline" => story_core::EntityRef::Plotline(story_core::PlotlineId(id.parse()?)),
         "research" => story_core::EntityRef::Research(story_core::ResearchId(id.parse()?)),
@@ -83079,6 +83099,21 @@ fn story_link_entity_choices(
             story_core::EntityRef::Scene(item.scene.id),
         )
     }));
+    choices.extend(
+        app.list_structural_nodes()?
+            .into_iter()
+            .filter_map(|item| {
+                let kind = match item.kind.as_str() {
+                    "section" => "Section",
+                    "chapter" => "Chapter",
+                    _ => return None,
+                };
+                Some((
+                    format!("{kind} · {}", item.title),
+                    story_core::EntityRef::Structural(item.id),
+                ))
+            }),
+    );
     choices.extend(app.list_characters()?.into_iter().map(|item| {
         (
             format!("Character · {}", item.name),
@@ -83111,7 +83146,7 @@ fn story_link_scene_choices(
     app: &WriterApp,
     source: story_core::SceneId,
 ) -> Result<Vec<(String, story_core::EntityRef)>, Box<dyn std::error::Error>> {
-    Ok(app
+    let mut choices = app
         .list_scenes(false)?
         .into_iter()
         .filter(|item| item.scene.id != source)
@@ -83121,7 +83156,24 @@ fn story_link_scene_choices(
                 story_core::EntityRef::Scene(item.scene.id),
             )
         })
-        .collect())
+        .collect::<Vec<_>>();
+    choices.extend(
+        app.list_structural_nodes()?
+            .into_iter()
+            .filter_map(|item| {
+                let kind = match item.kind.as_str() {
+                    "section" => "Section",
+                    "chapter" => "Chapter",
+                    _ => return None,
+                };
+                Some((
+                    format!("{kind} · {}", item.title),
+                    story_core::EntityRef::Structural(item.id),
+                ))
+            }),
+    );
+    choices.sort_by_key(|(label, _)| label.to_lowercase());
+    Ok(choices)
 }
 
 fn filtered_story_link_choices(form: &SeriesActionForm) -> Vec<&(String, story_core::EntityRef)> {
@@ -96154,11 +96206,18 @@ mod tests {
         );
         assert_eq!(
             form.entity_choices,
-            [(
-                "Scene · Discovery".to_owned(),
-                story_core::EntityRef::Scene(target)
-            )]
+            [
+                (
+                    "Chapter · Chapter".to_owned(),
+                    story_core::EntityRef::Structural(chapter)
+                ),
+                (
+                    "Scene · Discovery".to_owned(),
+                    story_core::EntityRef::Scene(target)
+                )
+            ]
         );
+        state.series_form.as_mut().unwrap().selected_choice = 1;
         handle(
             &mut state,
             KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
@@ -96213,6 +96272,27 @@ mod tests {
                 .message
                 .contains("Created publication cross-reference")
         );
+
+        state.start_series_form("xref.create").unwrap();
+        assert_eq!(
+            state.series_form.as_ref().unwrap().entity_choices[0].1,
+            story_core::EntityRef::Structural(chapter)
+        );
+        handle(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        )
+        .unwrap();
+        enter_series_form_values(&mut state, &["", "See the chapter"]).unwrap();
+        let links = state
+            .app
+            .outgoing_links(story_core::EntityRef::Scene(source))
+            .unwrap();
+        assert!(links.iter().any(|link| {
+            link.kind == story_core::LinkKind::Navigates
+                && link.target == story_core::EntityRef::Structural(chapter)
+                && link.label == "See the chapter"
+        }));
     }
 
     #[test]

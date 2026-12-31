@@ -104,13 +104,14 @@ const MIGRATION_76: &str = include_str!("../migrations/0076_direct_conversion_hi
 const MIGRATION_77: &str = include_str!("../migrations/0077_reading_original_sources.sql");
 const MIGRATION_78: &str = include_str!("../migrations/0078_outline_group_history.sql");
 const MIGRATION_79: &str = include_str!("../migrations/0079_semantic_index_entries.sql");
+const MIGRATION_80: &str = include_str!("../migrations/0080_structural_cross_reference_targets.sql");
 
 // New projects have no historical state to protect between migrations. Apply
 // their schema bootstrap as one SQLite transaction so the author does not pay
 // for dozens of separate durable commits when creating or closing into a clean
 // start screen. Existing projects still use the versioned migration path in
 // `open`, where each upgrade retains its backup and recovery guarantees.
-const FRESH_SCHEMA_MIGRATIONS: [&str; 79] = [
+const FRESH_SCHEMA_MIGRATIONS: [&str; 80] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -190,6 +191,7 @@ const FRESH_SCHEMA_MIGRATIONS: [&str; 79] = [
     MIGRATION_77,
     MIGRATION_78,
     MIGRATION_79,
+    MIGRATION_80,
 ];
 
 fn initialize_fresh_schema(conn: &mut Connection) -> Result<()> {
@@ -2775,7 +2777,7 @@ impl ProjectStore {
             |row| row.get(0),
         )?;
         drop(version_connection);
-        let pre_upgrade_backup = if (1..79).contains(&schema_version) {
+        let pre_upgrade_backup = if (1..80).contains(&schema_version) {
             Some(create_pre_upgrade_backup(root, schema_version)?)
         } else {
             None
@@ -3177,6 +3179,10 @@ impl ProjectStore {
         }
         if current_version == 78 {
             conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_79}\nINSERT INTO schema_migrations(version,applied_at) VALUES(79,'{}');\nCOMMIT;", now()))?;
+            current_version = 79;
+        }
+        if current_version == 79 {
+            conn.execute_batch(&format!("BEGIN IMMEDIATE;\n{MIGRATION_80}\nINSERT INTO schema_migrations(version,applied_at) VALUES(80,'{}');\nCOMMIT;", now()))?;
         }
         let dbid: String = conn
             .query_row("SELECT id FROM project LIMIT 1", [], |r| r.get(0))
@@ -15797,6 +15803,18 @@ impl ProjectStore {
         Ok(())
     }
     pub fn create_story_link(&mut self, link: &StoryLink) -> Result<()> {
+        for endpoint in [link.source, link.target] {
+            if let EntityRef::Structural(id) = endpoint {
+                let exists: bool = self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM structural_node WHERE id=?1 AND archived=0)",
+                    [id.to_string()],
+                    |row| row.get(0),
+                )?;
+                if !exists {
+                    return Err(StorageError::NotFound(id.to_string()));
+                }
+            }
+        }
         if matches!(link.kind, LinkKind::Includes | LinkKind::Transcludes)
             && (!matches!(
                 link.source,
@@ -17432,7 +17450,8 @@ impl ProjectStore {
                     OR (l.target_kind='character' AND NOT EXISTS(SELECT 1 FROM character WHERE id=l.target_id))
                     OR (l.target_kind='plotline' AND NOT EXISTS(SELECT 1 FROM plotline WHERE id=l.target_id))
                     OR (l.target_kind='research' AND NOT EXISTS(SELECT 1 FROM research_item WHERE id=l.target_id))
-                    OR (l.target_kind='reading' AND NOT EXISTS(SELECT 1 FROM reading_document WHERE id=l.target_id)) THEN 'missing target'
+                    OR (l.target_kind='reading' AND NOT EXISTS(SELECT 1 FROM reading_document WHERE id=l.target_id))
+                    OR (l.target_kind='structural' AND NOT EXISTS(SELECT 1 FROM structural_node WHERE id=l.target_id AND archived=0)) THEN 'missing target'
                   ELSE 'missing passage anchor' END
              FROM story_link l
              WHERE (l.source_kind='scene' AND NOT EXISTS(SELECT 1 FROM scene WHERE id=l.source_id))
@@ -17445,6 +17464,7 @@ impl ProjectStore {
                 OR (l.target_kind='plotline' AND NOT EXISTS(SELECT 1 FROM plotline WHERE id=l.target_id))
                 OR (l.target_kind='research' AND NOT EXISTS(SELECT 1 FROM research_item WHERE id=l.target_id))
                 OR (l.target_kind='reading' AND NOT EXISTS(SELECT 1 FROM reading_document WHERE id=l.target_id))
+                OR (l.target_kind='structural' AND NOT EXISTS(SELECT 1 FROM structural_node WHERE id=l.target_id AND archived=0))
                 OR (l.source_anchor_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM passage_anchor WHERE id=l.source_anchor_id))
                 OR (l.target_anchor_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM passage_anchor WHERE id=l.target_anchor_id))
              ORDER BY l.id",
@@ -19352,6 +19372,7 @@ fn read_story_link(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoryLink> {
         let id = uuid(value)?;
         match kind {
             "scene" => Ok(EntityRef::Scene(SceneId(id))),
+            "structural" => Ok(EntityRef::Structural(NodeId(id))),
             "character" => Ok(EntityRef::Character(CharacterId(id))),
             "plotline" => Ok(EntityRef::Plotline(PlotlineId(id))),
             "research" => Ok(EntityRef::Research(ResearchId(id))),
@@ -22829,7 +22850,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 79);
+        assert_eq!(version, 80);
     }
     #[test]
     fn event_character_and_location_relationships_are_typed_atomic_and_persistent() {
@@ -22888,7 +22909,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 79);
+        assert_eq!(schema_version, 80);
     }
     #[test]
     fn writing_challenges_are_validated_persisted_and_completed_once() {
@@ -24305,7 +24326,7 @@ mod tests {
                 "DROP INDEX structural_root_position;
                  CREATE UNIQUE INDEX structural_root_position ON structural_node(position)
                    WHERE parent_id IS NULL AND parent_scene_id IS NULL;
-                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74,75,76,77,78,79);",
+                 DELETE FROM schema_migrations WHERE version IN (69,70,71,72,73,74,75,76,77,78,79,80);",
             )
             .unwrap();
         drop(database);
@@ -24347,7 +24368,7 @@ mod tests {
         remove_reorder_history_schema_for_legacy_fixture(&database);
         database
             .execute(
-                "DELETE FROM schema_migrations WHERE version IN (72,73,74,75,76,77,78,79)",
+                "DELETE FROM schema_migrations WHERE version IN (72,73,74,75,76,77,78,79,80)",
                 [],
             )
             .unwrap();
@@ -24370,7 +24391,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 79);
+        assert_eq!(upgraded_version, 80);
     }
 
     #[test]
@@ -24387,7 +24408,7 @@ mod tests {
                  DROP TABLE structural_conversion_outline_item;
                  DROP TABLE structural_conversion_preserved_scene;
                  DROP TABLE structural_conversion_operation;
-                 DELETE FROM schema_migrations WHERE version IN (73,74,75,76,77,78,79);",
+                 DELETE FROM schema_migrations WHERE version IN (73,74,75,76,77,78,79,80);",
             )
             .unwrap();
         drop(database);
@@ -24409,7 +24430,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 79);
+        assert_eq!(upgraded_version, 80);
         let table_exists: bool = upgraded
             .conn
             .query_row(
@@ -24437,7 +24458,7 @@ mod tests {
                  DROP TABLE structural_conversion_outline_item;
                  DROP TABLE structural_conversion_preserved_scene;
                  DROP TABLE structural_conversion_operation;
-                 DELETE FROM schema_migrations WHERE version IN (75,76,77,78,79);",
+                 DELETE FROM schema_migrations WHERE version IN (75,76,77,78,79,80);",
             )
             .unwrap();
         drop(database);
@@ -24459,7 +24480,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(upgraded_version, 79);
+        assert_eq!(upgraded_version, 80);
         assert!(
             upgraded
                 .conn
@@ -24550,7 +24571,7 @@ mod tests {
                  INSERT INTO custom_field_owner_value SELECT owner_kind,owner_id,field_id,text_value,integer_value,decimal_value,boolean_value,entity_ref,entity_refs FROM custom_field_owner_value_v70;
                  DROP TABLE custom_field_owner_value_v70;
                  DROP TABLE custom_field_applicability_v70;
-                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74,75,76,77,78,79);
+                 DELETE FROM schema_migrations WHERE version IN (70,71,72,73,74,75,76,77,78,79,80);
                  COMMIT;
                  PRAGMA foreign_keys=ON;",
             )
@@ -25359,7 +25380,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 79);
+        assert_eq!(version, 80);
         upgraded
             .convert_structural_node(chapter, NodeKind::Section)
             .unwrap();
@@ -25717,7 +25738,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 79);
+        assert_eq!(schema_version, 80);
         let scene = store.create_book_scene(0, "Scene parent").unwrap();
         let section = store
             .create_node_under_scene(scene, NodeKind::Section, "Nested Section", 0)
@@ -25785,7 +25806,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(schema_version, 79);
+        assert_eq!(schema_version, 80);
         let tables: i64 = store
             .conn
             .query_row(
@@ -26040,6 +26061,28 @@ mod tests {
         };
         st.create_story_link(&link).unwrap();
         assert_eq!(st.backlinks(EntityRef::Scene(b)).unwrap()[0].id, link.id);
+        let outline_link = StoryLink {
+            id: LinkId::new(),
+            source: EntityRef::Scene(a),
+            source_anchor: None,
+            target: EntityRef::Structural(other_chapter),
+            target_anchor: None,
+            kind: LinkKind::Navigates,
+            label: "Later chapter".into(),
+        };
+        st.create_story_link(&outline_link).unwrap();
+        assert!(st
+            .outgoing_links(EntityRef::Scene(a))
+            .unwrap()
+            .iter()
+            .any(|link| link.id == outline_link.id
+                && link.target == EntityRef::Structural(other_chapter)));
+        assert!(st
+            .create_story_link(&StoryLink {
+                target: EntityRef::Structural(NodeId::new()),
+                ..outline_link.clone()
+            })
+            .is_err());
         let cycle = StoryLink {
             id: LinkId::new(),
             source: EntityRef::Scene(b),
@@ -28162,7 +28205,7 @@ mod tests {
                 [],
                 |row| row.get::<_, i64>(0),
             )
-            .map(|version| assert_eq!(version, 79))
+            .map(|version| assert_eq!(version, 80))
             .unwrap();
     }
 
@@ -28584,7 +28627,7 @@ mod tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(version, 79);
+        assert_eq!(version, 80);
         let hits = st.search_project("obsidian", 10).unwrap();
         assert_eq!(hits[0].entity_id, scene.to_string());
     }
@@ -31749,7 +31792,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 79);
+        assert_eq!(version, 80);
     }
 
     #[test]
@@ -33311,7 +33354,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 79);
+        assert_eq!(version, 80);
     }
 
     #[test]
@@ -34219,7 +34262,7 @@ mod tests {
                 row.get(0)
             })
             .unwrap();
-        assert_eq!(version, 79);
+        assert_eq!(version, 80);
     }
 
     #[test]

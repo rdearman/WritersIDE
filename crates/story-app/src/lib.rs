@@ -7178,9 +7178,12 @@ impl WriterApp {
                 .into_iter()
                 .filter(|link| link.kind == LinkKind::Navigates)
             {
-                if let (EntityRef::Scene(source), EntityRef::Scene(target)) =
-                    (link.source, link.target)
-                {
+                if let EntityRef::Scene(source) = link.source {
+                    let (target_scene, target_group) = match link.target {
+                        EntityRef::Scene(target) => (Some(target), None),
+                        EntityRef::Structural(target) => (None, Some(target)),
+                        _ => continue,
+                    };
                     let source_anchor = if let Some(anchor_id) = link.source_anchor {
                         self.store
                             .list_scene_anchors(source)?
@@ -7193,7 +7196,9 @@ impl WriterApp {
                         && source_anchor
                             .as_ref()
                             .is_none_or(|anchor| anchor.state != "current");
-                    let target_anchor = if let Some(anchor_id) = link.target_anchor {
+                    let target_anchor = if let (Some(target), Some(anchor_id)) =
+                        (target_scene, link.target_anchor)
+                    {
                         self.store
                             .list_scene_anchors(target)?
                             .into_iter()
@@ -7208,7 +7213,8 @@ impl WriterApp {
                     cross_references.push(story_document::CompileCrossReference {
                         id: link.id.to_string(),
                         source_scene_id: source.to_string(),
-                        target_scene_id: target.to_string(),
+                        target_scene_id: target_scene.map_or_else(String::new, |id| id.to_string()),
+                        target_group_id: target_group.map(|id| id.to_string()),
                         label: link.label,
                         source_anchor_id: link.source_anchor.map(|anchor_id| anchor_id.to_string()),
                         source_anchor_start_byte: source_anchor
