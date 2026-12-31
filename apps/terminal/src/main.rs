@@ -10792,6 +10792,96 @@ fn continuous_selected_text(
     Some(selected_text)
 }
 
+fn continuous_selection_source_ranges(
+    buffers: &DocumentBuffers,
+    pane: &PaneState,
+    cursor: (usize, usize),
+) -> Option<Vec<(String, std::ops::Range<usize>)>> {
+    let context = pane.continuous_edit.as_ref()?;
+    let anchor = context.selection_anchor.as_ref()?;
+    let anchor_index = context
+        .sources
+        .iter()
+        .position(|source| source.key == anchor.source_key)?;
+    let current_index = context
+        .sources
+        .iter()
+        .position(|source| source.key == pane.source_key)?;
+    let current_buffer = buffers.get_buffer(&pane.source_key)?;
+    let current_offset = editor_position_byte(current_buffer.lines(), cursor.0, cursor.1);
+    let (start, end) = if (anchor_index, anchor.byte_offset) <= (current_index, current_offset) {
+        (
+            (anchor_index, anchor.byte_offset),
+            (current_index, current_offset),
+        )
+    } else {
+        (
+            (current_index, current_offset),
+            (anchor_index, anchor.byte_offset),
+        )
+    };
+    if start == end {
+        return None;
+    }
+    let mut ranges = Vec::new();
+    for source_index in start.0..=end.0 {
+        let source = context.sources.get(source_index)?;
+        let lines = buffers.get_buffer(&source.key)?.lines();
+        let text = lines.join("\n");
+        let total_bytes = lines
+            .iter()
+            .map(String::len)
+            .sum::<usize>()
+            .saturating_add(lines.len().saturating_sub(1));
+        let range = (if source_index == start.0 { start.1 } else { 0 })
+            ..(if source_index == end.0 {
+                end.1
+            } else {
+                total_bytes
+            });
+        if range.start > range.end
+            || range.end > total_bytes
+            || !text.is_char_boundary(range.start)
+            || !text.is_char_boundary(range.end)
+        {
+            return None;
+        }
+        if !range.is_empty() {
+            ranges.push((source.key.clone(), range));
+        }
+    }
+    Some(ranges)
+}
+
+fn uniform_inline_format_state_for_range(
+    source: &str,
+    range: std::ops::Range<usize>,
+    format: &str,
+) -> Option<bool> {
+    if range.start >= range.end
+        || range.end > source.len()
+        || !source.is_char_boundary(range.start)
+        || !source.is_char_boundary(range.end)
+    {
+        return None;
+    }
+    let projection = story_document::SemanticDocument::parse(source.to_owned()).editable_projection();
+    let selected = projection
+        .graphemes
+        .iter()
+        .filter(|grapheme| grapheme.source.start < range.end && range.start < grapheme.source.end)
+        .map(|grapheme| match format {
+            "bold" => grapheme.style.bold,
+            "italic" => grapheme.style.italic,
+            "underline" => grapheme.style.underline,
+            "strikethrough" => grapheme.style.strikethrough,
+            _ => false,
+        })
+        .collect::<Vec<_>>();
+    let first = *selected.first()?;
+    selected.iter().all(|style| *style == first).then_some(first)
+}
+
 /// Copy a UTF-8 byte range from the logical `lines.join("\n")` text without
 /// allocating a joined copy of the complete document.
 fn joined_line_range(lines: &[String], range: std::ops::Range<usize>) -> Option<String> {
@@ -53218,6 +53308,17 @@ impl AppState {
         label: &str,
         record_undo: bool,
     ) -> Result<bool, Box<dyn std::error::Error>> {
+        self.apply_continuous_inline_format_state(opening, closing, label, None, record_undo)
+    }
+
+    fn apply_continuous_inline_format_state(
+        &mut self,
+        opening: &str,
+        closing: &str,
+        label: &str,
+        desired: Option<bool>,
+        record_undo: bool,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
         let pane_id = self.focused_pane_id();
         let Some(pane) = self.pane_states.get(pane_id) else {
             return Ok(false);
@@ -53323,7 +53424,10 @@ impl AppState {
             return Ok(true);
         }
 
-        let remove_all = fragments.iter().all(|fragment| fragment.8);
+        let remove_all = desired.map_or_else(
+            || fragments.iter().all(|fragment| fragment.8),
+            |desired| !desired,
+        );
         let mut changed = Vec::new();
         let mut selected_start = None;
         let mut selected_end = None;
@@ -54852,6 +54956,12 @@ impl AppState {
             self.message = "Focus an editable manuscript buffer before pasting formatting".into();
             return Ok(());
         }
+        if let Some(ranges) = self
+            .focused_registered_pane()
+            .and_then(|pane| continuous_selection_source_ranges(&self.editor, pane, self.cursor))
+        {
+            return self.paste_formatting_continuous(format, ranges);
+        }
         let Some((start, end)) = self.selection_bounds() else {
             let pane_id = self.focused_pane_id();
             let Some(pane) = self.pane_states.get_mut(pane_id) else {
@@ -54965,6 +55075,87 @@ impl AppState {
         }
         self.message = format!(
             "Pasted formatting [{}] · one Undo reverses all copied format changes",
+            inline_format_label(format)
+        );
+        Ok(())
+    }
+
+    fn paste_formatting_continuous(
+        &mut self,
+        format: pane_registry::InlineFormatState,
+        ranges: Vec<(String, std::ops::Range<usize>)>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let styles = [
+            (format.bold, "**", "**", "bold"),
+            (format.italic, "*", "*", "italic"),
+            (format.underline, "[", "]{.underline}", "underline"),
+            (
+                format.strikethrough,
+                "~~",
+                "~~",
+                "strikethrough",
+            ),
+        ];
+        let mut changed_buffers = std::collections::BTreeSet::new();
+        let mut styles_to_apply = Vec::new();
+        for (desired, opening, closing, label) in styles {
+            let mut style_changes = false;
+            for (buffer_id, range) in &ranges {
+                let buffer = self
+                    .editor
+                    .get_buffer(buffer_id)
+                    .ok_or("a selected continuous document buffer is unavailable")?;
+                let source = buffer.lines().join("\n");
+                let Some(current) =
+                    uniform_inline_format_state_for_range(&source, range.clone(), label)
+                else {
+                    self.message = format!(
+                        "Paste Formatting cannot safely change mixed {label} styles inside one continuous document selection"
+                    );
+                    return Ok(());
+                };
+                if current != desired {
+                    changed_buffers.insert(buffer_id.clone());
+                    style_changes = true;
+                }
+            }
+            if style_changes {
+                styles_to_apply.push((desired, opening, closing, label));
+            }
+        }
+        if changed_buffers.is_empty() {
+            self.message = "Selected continuous text already has the copied formatting".into();
+            return Ok(());
+        }
+
+        let history_group = uuid::Uuid::new_v4();
+        let group_size = changed_buffers.len();
+        for buffer_id in &changed_buffers {
+            let buffer = self
+                .editor
+                .get_buffer_mut(buffer_id)
+                .ok_or("a selected continuous document buffer is unavailable")?;
+            buffer.undo_stack.push(EditorSnapshot {
+                lines: buffer.lines().to_vec(),
+                group_id: Some(history_group),
+                group_size: Some(group_size),
+            });
+            if buffer.undo_stack.len() > 100 {
+                buffer.undo_stack.remove(0);
+            }
+            buffer.redo_stack.clear();
+        }
+        for (desired, opening, closing, label) in styles_to_apply {
+            self.apply_continuous_inline_format_state(
+                opening,
+                closing,
+                label,
+                Some(desired),
+                false,
+            )?;
+        }
+        self.message = format!(
+            "Pasted formatting [{}] across continuous documents · one Undo reverses all changes",
             inline_format_label(format)
         );
         Ok(())
@@ -117570,7 +117761,8 @@ reason = "Read the selected passage to count its words"
         let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
         let first = app.create_scene(chapter, "First", 0).unwrap();
         let second = app.create_scene(chapter, "Second", 1).unwrap();
-        for (scene, text) in [(first, "**bold**"), (second, "plain")] {
+        let third = app.create_scene(chapter, "Third", 2).unwrap();
+        for (scene, text) in [(first, "**bold**"), (second, "plain"), (third, "draft")] {
             let (_, hash) = app.load_scene_text(scene).unwrap();
             app.save_scene_text(scene, Some(&hash), text).unwrap();
         }
@@ -117585,18 +117777,19 @@ reason = "Read the selected passage to count its words"
         let pane_id = state.focused_pane_id();
         let first_key = format!("scene:{first}");
         let second_key = format!("scene:{second}");
+        let third_key = format!("scene:{third}");
         if let Some(pane) = state.pane_states.get_mut(pane_id) {
             pane.continuous_edit.as_mut().unwrap().selection_anchor =
                 Some(pane_registry::ContinuousSelectionAnchor {
                     source_key: first_key,
                     byte_offset: 0,
                 });
-            pane.source_key = second_key.clone();
-            pane.scene_id = Some(second);
-            pane.cursor = (0, "plain".len());
+            pane.source_key = third_key.clone();
+            pane.scene_id = Some(third);
+            pane.cursor = (0, "draft".len());
         }
-        state.cursor = (0, "plain".len());
-        state.editor.activate(&second_key);
+        state.cursor = (0, "draft".len());
+        state.editor.activate(&third_key);
 
         state.copy_formatting().unwrap();
         assert_eq!(
@@ -117605,6 +117798,36 @@ reason = "Read the selected passage to count its words"
                 bold: true,
                 ..pane_registry::InlineFormatState::default()
             })
+        );
+        state.paste_formatting().unwrap();
+        assert_eq!(
+            state.editor.get_buffer(&second_key).unwrap().lines(),
+            ["**plain**"],
+            "{}",
+            state.message
+        );
+        assert_eq!(
+            state.editor.get_buffer(&third_key).unwrap().lines(),
+            ["**draft**"]
+        );
+        assert!(state.message.contains("across continuous documents"));
+        state.undo_edit();
+        assert_eq!(state.editor.get_buffer(&second_key).unwrap().lines(), ["plain"]);
+        assert_eq!(state.editor.get_buffer(&third_key).unwrap().lines(), ["draft"]);
+
+        state
+            .editor
+            .get_buffer_mut(&second_key)
+            .unwrap()
+            .replace_lines(vec!["plain **bold**".into()]);
+        state.editor.get_buffer_mut(&second_key).unwrap().dirty = true;
+        let mixed_before = state.editor.get_buffer(&second_key).unwrap().lines().to_vec();
+        state.paste_formatting().unwrap();
+        assert!(state.message.contains("cannot safely change mixed bold styles"));
+        assert_eq!(
+            state.editor.get_buffer(&second_key).unwrap().lines(),
+            mixed_before,
+            "an unsupported mixed continuous span must remain unchanged"
         );
     }
 
