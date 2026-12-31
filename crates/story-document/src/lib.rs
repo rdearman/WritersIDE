@@ -6700,6 +6700,38 @@ output = "exports/old.md"
             "DOCX target-passage hyperlink must resolve to a generated bookmark: {document}"
         );
         assert!(document.contains("The answer"), "{document}");
+
+        if Command::new("lualatex").arg("--version").output().is_ok()
+            && Command::new("pdftohtml").arg("-h").output().is_ok()
+        {
+            let pdf = renderer.render(&ir, CompileFormat::Pdf, None).unwrap();
+            let directory = tempfile::tempdir().unwrap();
+            let pdf_path = directory.path().join("cross-reference.pdf");
+            let xml_path = directory.path().join("cross-reference.xml");
+            std::fs::write(&pdf_path, pdf.bytes).unwrap();
+            let converted = Command::new("pdftohtml")
+                .arg("-q")
+                .arg("-xml")
+                .arg("-i")
+                .arg(&pdf_path)
+                .arg(&xml_path)
+                .output()
+                .unwrap();
+            assert!(
+                converted.status.success(),
+                "pdftohtml failed: {}",
+                String::from_utf8_lossy(&converted.stderr)
+            );
+            let xml = std::fs::read_to_string(&xml_path).unwrap();
+            assert!(
+                xml.contains("href=\"cross-reference.html#"),
+                "PDF omitted internal links: {xml}"
+            );
+            assert!(
+                xml.contains("Read the answer"),
+                "PDF omitted the generated cross-reference label: {xml}"
+            );
+        }
     }
 
     #[test]
