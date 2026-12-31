@@ -54815,18 +54815,16 @@ impl AppState {
         self.insert_text_undoably(&text, "Pasted clipboard text");
     }
     fn copy_formatting(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let format = if let Some((start, end)) = self.selection_bounds() {
+        let continuous_selection = self
+            .focused_registered_pane()
+            .filter(|pane| pane.continuous_edit.is_some())
+            .and_then(|pane| continuous_selected_text(&self.editor, pane, self.cursor));
+        let format = if let Some(selected) = continuous_selection {
+            inline_format_state_at_range_start(&selected, 0..selected.len())?
+        } else if let Some((start, end)) = self.selection_bounds() {
             let buffer = self
                 .focused_registered_buffer()
                 .ok_or("focus an editable manuscript buffer before copying formatting")?;
-            if self
-                .focused_registered_pane()
-                .is_some_and(|pane| pane.continuous_edit.is_some())
-            {
-                self.message =
-                    "Copy Formatting currently requires one manuscript document selection".into();
-                return Ok(());
-            }
             let source = buffer.lines().join("\n");
             let range = editor_position_byte(buffer.lines(), start.0, start.1)
                 ..editor_position_byte(buffer.lines(), end.0, end.1);
@@ -117562,6 +117560,52 @@ reason = "Read the selected passage to count its words"
             })
         );
         assert!(state.message.contains("Copied formatting [B]"));
+    }
+
+    #[test]
+    fn format_only_clipboard_copies_from_selection_spanning_continuous_documents() {
+        let directory = tempfile::tempdir().unwrap();
+        let project_path = directory.path().join("Novel");
+        let mut app = WriterApp::create_project(&project_path, "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let first = app.create_scene(chapter, "First", 0).unwrap();
+        let second = app.create_scene(chapter, "Second", 1).unwrap();
+        for (scene, text) in [(first, "**bold**"), (second, "plain")] {
+            let (_, hash) = app.load_scene_text(scene).unwrap();
+            app.save_scene_text(scene, Some(&hash), text).unwrap();
+        }
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(first).unwrap();
+        let references = state.app.list_manuscript_documents(Some(chapter)).unwrap();
+        assert!(
+            state
+                .open_continuous_documents(Some(chapter), "Chapter".into(), references)
+                .unwrap()
+        );
+        let pane_id = state.focused_pane_id();
+        let first_key = format!("scene:{first}");
+        let second_key = format!("scene:{second}");
+        if let Some(pane) = state.pane_states.get_mut(pane_id) {
+            pane.continuous_edit.as_mut().unwrap().selection_anchor =
+                Some(pane_registry::ContinuousSelectionAnchor {
+                    source_key: first_key,
+                    byte_offset: 0,
+                });
+            pane.source_key = second_key.clone();
+            pane.scene_id = Some(second);
+            pane.cursor = (0, "plain".len());
+        }
+        state.cursor = (0, "plain".len());
+        state.editor.activate(&second_key);
+
+        state.copy_formatting().unwrap();
+        assert_eq!(
+            state.format_clipboard,
+            Some(pane_registry::InlineFormatState {
+                bold: true,
+                ..pane_registry::InlineFormatState::default()
+            })
+        );
     }
 
     #[test]
