@@ -1461,6 +1461,7 @@ enum SeriesFormKind {
     SetStoryStart,
     SetStoryDeadline,
     SetActiveStoryDeadline,
+    CreateWritingGoal,
     CreateTimedStoryEvent,
     EditStoryEventChronology,
 }
@@ -1496,6 +1497,16 @@ impl SeriesFormKind {
                 "Fictional deadline date and time (YYYY-MM-DD HH:MM)",
             ],
             Self::SetActiveStoryDeadline => &["Active deadline name"],
+            Self::CreateWritingGoal => &[
+                "Goal title",
+                "Start date (YYYY-MM-DD)",
+                "End date (YYYY-MM-DD)",
+                "Target words",
+                "Baseline words",
+                "Time zone (UTC or fixed offset)",
+                "Success metric (raw or real)",
+                "Scope (project or current scene)",
+            ],
             Self::CreateTimedStoryEvent => &[
                 "Event title",
                 "Start story time (tick, ?, ~nominal,lower,upper, or lower..upper)",
@@ -2718,6 +2729,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 16] = [
         "chronology.story-start",
         "chronology.deadline",
         "chronology.active-deadline",
+        "writing.goal-create",
         "event.create-timed",
         "event.edit-time",
         "scene.edit-time",
@@ -7016,7 +7028,7 @@ fn command_registry() -> Vec<CommandSpec> {
             "Chronology Settings",
             "Enable optional story-time analysis and missing-date prompts for this book",
             "Analysis",
-            "chronology",
+            "chronology-settings",
             true,
         ),
         legacy_command(
@@ -7041,6 +7053,14 @@ fn command_registry() -> Vec<CommandSpec> {
             "Choose which named deadline the Timeline story clock displays",
             "Analysis",
             "story-clock-active",
+            false,
+        ),
+        legacy_command(
+            "writing.goal-create",
+            "Create Writing Goal…",
+            "Set a dated word-count target for the project or current scene",
+            "Analysis",
+            "writing-goal-create",
             false,
         ),
         legacy_command(
@@ -8668,7 +8688,7 @@ fn command_registry() -> Vec<CommandSpec> {
                     "reports",
                     "narrative analysis",
                     "plot distribution",
-                    "character participation",
+                    "character participation report",
                     "point of view report",
                     "structural balance",
                     "word budget",
@@ -8680,43 +8700,56 @@ fn command_registry() -> Vec<CommandSpec> {
             }
             "edit.macro-define" => {
                 command.mnemonic = Some('d');
-                command.palette_aliases = &["automation", "create reusable edit macro"];
+                command.palette_aliases =
+                    &["automation define edit macro", "create reusable edit macro"];
             }
             "edit.macro-run" => {
                 command.mnemonic = Some('r');
-                command.palette_aliases = &["automation", "repeat edit macro"];
+                command.palette_aliases = &["automation repeat edit macro", "repeat edit macro"];
             }
             "edit.macro-preview" => {
                 command.mnemonic = Some('v');
-                command.palette_aliases = &["automation", "preview macro"];
+                command.palette_aliases = &["automation preview edit macro", "preview macro"];
             }
             "edit.macro-record" => {
                 command.mnemonic = Some('m');
-                command.palette_aliases = &["automation", "record keystrokes"];
+                command.palette_aliases = &["automation record edit macro", "record keystrokes"];
             }
             "edit.macro-stop" => {
                 command.mnemonic = Some('x');
-                command.palette_aliases = &["automation", "finish macro recording"];
+                command.palette_aliases = &["automation stop edit macro", "finish macro recording"];
             }
             "edit.macro" => {
                 command.mnemonic = Some('a');
-                command.palette_aliases = &["automation", "apply edit macro"];
+                command.palette_aliases = &["automation apply edit macro", "apply edit macro"];
             }
             "command-macro.record" => {
                 command.mnemonic = Some('c');
-                command.palette_aliases = &["automation", "record command sequence"];
+                command.palette_aliases = &[
+                    "automation record command sequence",
+                    "record command sequence",
+                ];
             }
             "command-macro.stop" => {
                 command.mnemonic = Some('s');
-                command.palette_aliases = &["automation", "finish command recording"];
+                command.palette_aliases = &[
+                    "automation stop command sequence",
+                    "finish command recording",
+                ];
             }
             "command-macro.run" => {
                 command.mnemonic = Some('u');
-                command.palette_aliases = &["automation", "replay command sequence"];
+                command.palette_aliases = &[
+                    "automation replay command sequence",
+                    "replay command sequence",
+                ];
             }
             "command-macro.list" => {
                 command.mnemonic = Some('l');
-                command.palette_aliases = &["automation", "show command sequences"];
+                command.palette_aliases = &[
+                    "automation list command sequences",
+                    "show command sequences",
+                ];
             }
             _ => {}
         }
@@ -19880,6 +19913,7 @@ impl AppState {
             "chronology.story-start" => SeriesFormKind::SetStoryStart,
             "chronology.deadline" => SeriesFormKind::SetStoryDeadline,
             "chronology.active-deadline" => SeriesFormKind::SetActiveStoryDeadline,
+            "writing.goal-create" => SeriesFormKind::CreateWritingGoal,
             "event.create-timed" => SeriesFormKind::CreateTimedStoryEvent,
             "event.edit-time" => SeriesFormKind::EditStoryEventChronology,
             _ => return Err("unknown Series form action".into()),
@@ -19894,6 +19928,7 @@ impl AppState {
                 | SeriesFormKind::SetStoryStart
                 | SeriesFormKind::SetStoryDeadline
                 | SeriesFormKind::SetActiveStoryDeadline
+                | SeriesFormKind::CreateWritingGoal
                 | SeriesFormKind::CreateTimedStoryEvent
                 | SeriesFormKind::EditStoryEventChronology
         ) {
@@ -19997,6 +20032,8 @@ impl AppState {
                 | SeriesFormKind::SetActiveStoryDeadline
         ) {
             "Enter the fictional date/time or deadline name · Enter continues · Esc cancels".into()
+        } else if kind == SeriesFormKind::CreateWritingGoal {
+            "Enter goal details · dates use YYYY-MM-DD · scope: project or current scene · Esc cancels".into()
         } else if kind == SeriesFormKind::EditStoryEventChronology {
             "Choose the story event · type to filter · ↑/↓ choose · Enter selects · Esc cancels"
                 .into()
@@ -20420,6 +20457,45 @@ impl AppState {
                 preferences.active_deadline = Some(name.to_owned());
                 self.app.set_chronology_preferences(preferences)?;
                 self.message = format!("Active story deadline: {name}");
+            }
+            SeriesFormKind::CreateWritingGoal => {
+                let title = values[0].trim();
+                let target_words = values[3]
+                    .parse::<i64>()
+                    .map_err(|_| "target words must be a whole number")?;
+                let baseline_words = values[4]
+                    .parse::<i64>()
+                    .map_err(|_| "baseline words must be a whole number")?;
+                if target_words <= 0 || baseline_words < 0 {
+                    return Err("target must be positive and baseline cannot be negative".into());
+                }
+                let success_metric = values[6].trim().to_ascii_lowercase();
+                if !matches!(success_metric.as_str(), "raw" | "real") {
+                    return Err("success metric must be raw or real".into());
+                }
+                let scope_scene_id = match values[7].trim().to_ascii_lowercase().as_str() {
+                    "project" => None,
+                    "current scene" | "scene" => Some(
+                        self.focused_scene_id()
+                            .or_else(|| self.active_scene())
+                            .ok_or("open or select a Scene for a scene-scoped goal")?,
+                    ),
+                    _ => return Err("scope must be project or current scene".into()),
+                };
+                let id = self
+                    .app
+                    .create_writing_goal(&story_storage::NewWritingGoal {
+                        title: title.to_owned(),
+                        scope_scene_id,
+                        start_date: values[1].trim().to_owned(),
+                        end_date: values[2].trim().to_owned(),
+                        target_words,
+                        baseline_words,
+                        time_zone: values[5].trim().to_owned(),
+                        word_count_policy: "unicode-word-boundaries".into(),
+                        success_metric,
+                    })?;
+                self.message = format!("Created writing goal {title} · {id}");
             }
             SeriesFormKind::CreateTimedStoryEvent => {
                 let event = story_core::StoryEvent {
@@ -36582,6 +36658,7 @@ impl AppState {
             "chronology.story-start"
                 | "chronology.deadline"
                 | "chronology.active-deadline"
+                | "writing.goal-create"
                 | "event.create-timed"
                 | "event.edit-time"
         ) && arguments.is_none()
@@ -71508,6 +71585,7 @@ fn draw_series_form_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         | SeriesFormKind::SetActiveStoryDeadline
         | SeriesFormKind::CreateTimedStoryEvent
         | SeriesFormKind::EditStoryEventChronology => " Story Chronology ",
+        SeriesFormKind::CreateWritingGoal => " Create Writing Goal ",
         _ => " Series setup ",
     };
     f.render_widget(Clear, popup);
@@ -97302,6 +97380,27 @@ mod tests {
         let bulk = command_by_id("document.insert-multiple").unwrap();
         assert_eq!(bulk.category, "Outline");
         assert!(bulk.palette_aliases.contains(&"generate chapters"));
+        let goal_command = command_by_id("writing.goal-create").unwrap();
+        assert_eq!(goal_command.category, "Analysis");
+        assert!(!goal_command.takes_arguments);
+        assert_eq!(goal_command.palette_prefix, Some("writing-goal-create"));
+        let analysis_menu = MENU_CATEGORIES
+            .iter()
+            .position(|category| *category == "Analysis")
+            .unwrap();
+        state.open_menu_category(analysis_menu);
+        assert!(
+            state
+                .menu_commands()
+                .iter()
+                .any(|command| command.id == "writing.goal-create")
+        );
+        state
+            .dispatch_registered_command_id("writing.goal-create")
+            .unwrap();
+        let form = state.series_form.as_ref().unwrap();
+        assert_eq!(form.kind, SeriesFormKind::CreateWritingGoal);
+        assert_eq!(form.kind.fields().len(), 8);
         assert_eq!(
             command_by_id("project.book-metadata").unwrap().category,
             "Outline"
@@ -97360,14 +97459,21 @@ mod tests {
             .collect::<BTreeSet<_>>();
         assert_eq!(ids.len(), registry.len());
         let mut aliases = BTreeSet::new();
-        assert!(registry.iter().all(|command| {
-            command
-                .palette_aliases
-                .iter()
-                .copied()
-                .chain(command.palette_prefix)
-                .all(|alias| aliases.insert(alias))
-        }));
+        let duplicate_aliases = registry
+            .iter()
+            .flat_map(|command| {
+                command
+                    .palette_aliases
+                    .iter()
+                    .copied()
+                    .chain(command.palette_prefix)
+            })
+            .filter(|alias| !aliases.insert(*alias))
+            .collect::<Vec<_>>();
+        assert!(
+            duplicate_aliases.is_empty(),
+            "duplicate palette aliases: {duplicate_aliases:?}"
+        );
         let compile = command_by_id("compile.run").unwrap();
         assert_eq!(compile.label, "Compile");
         assert_eq!(compile.category, "Compile");

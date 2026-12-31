@@ -21879,11 +21879,11 @@ def main():
                 if not wait_for_screen_fragments((expected.encode("utf-8"),), timeout=4.0):
                     raise AssertionError(f"{label} failed: " + repr(terminal_snapshot(output, 24, 80)))
 
-            def run_guided_chronology_command(label, values, expected):
+            def run_guided_chronology_command(label, values, expected, title=b"Story Chronology"):
                 open_global_menu_category("Analysis")
                 select_visible_menu_item(label)
                 os.write(master, b"\r")
-                if not wait_for_screen_fragments((b"Story Chronology", b"Filter / value:"), timeout=3.0):
+                if not wait_for_screen_fragments((title, b"Filter / value:"), timeout=3.0):
                     raise AssertionError(f"{label} did not open its guided field dialogue: " + repr(terminal_snapshot(output, 24, 80)))
                 for index, value in enumerate(values):
                     os.write(master, value.encode("utf-8"))
@@ -21915,6 +21915,12 @@ def main():
                 "Edit Event Chronology",
                 ["Timed conference", "100000", "104000", "Tuesday afternoon"],
                 "Updated story-time bounds",
+            )
+            run_guided_chronology_command(
+                "Create Writing Goal…",
+                ["Four-day drafting goal", "1960-07-11", "1960-07-15", "12000", "2500", "UTC", "real", "project"],
+                "Created writing goal Four-day drafting goal",
+                title=b"Create Writing Goal",
             )
             run_plot_command(
                 "Edit Scene Chronology",

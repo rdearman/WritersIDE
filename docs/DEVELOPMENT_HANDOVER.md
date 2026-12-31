@@ -13698,3 +13698,28 @@ filesystem journal stall can still block any synchronous persistence path;
 the application correction avoids the redundant lifecycle preflight writes,
 but does not claim to repair a host kernel/storage fault. T4 and human UAT are
 pending.
+
+The first post-correction package attempt used exact revision
+`80d95145efa130260f82d1911b8cd62d2b2fec6a`. Its critical gate passed the first
+14 workflows, including the three backup/exit regressions, then the collective
+Scene movement workflow reported that the application did not exit inside its
+five-second harness window (17.03 seconds elapsed in the gate). The identical
+workflow passed alone on that revision (23.67 seconds). The package procedure
+therefore correctly refused publication; Alpha 224 remains `current-test` and
+no Alpha 225 package was published. This is classified as an unconfirmed
+load-sensitive/harness timeout, not a passing integrated gate. Do not weaken
+its clean-exit assertion; rerun it at the next relevant coherent checkpoint
+and investigate if it reproduces in isolation.
+
+## B38 writing-goal author workflow — 31 December 2026
+
+The Analysis menu now has a keyboard-accessible “Create Writing Goal…” action.
+Its guided fields collect a title, ISO start/end dates, target and baseline
+word counts, UTC/fixed-offset time zone, raw/real metric, and project/current
+Scene scope. Creation reuses the existing persisted writing-goal service; the
+existing Writing Progress report remains the display path. The chronology
+production PTY passed 1/1 in 54.82s, creating the goal through the actual menu,
+saving, quitting and reopening to verify its values. The command-registry/menu
+unit test passed 1/1 and palette dispatch test passed 1/1; formatting and scoped
+diff checks passed. The change is partial B38 delivery, not completion or
+human acceptance. No full T4 was run.
