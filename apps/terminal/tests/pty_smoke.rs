@@ -15100,6 +15100,96 @@ fn production_pty_print_menu_creates_a_pdf_using_the_shared_compiler() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_print_menu_sends_scoped_pdf_to_the_system_printer() {
+    let _guard = lock_pty_test();
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use story_app::WriterApp;
+
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("Print To Printer Project");
+    let mut app = WriterApp::create_project(&project, "Print To Printer Project").unwrap();
+    let chapter = app.create_chapter(None, "Opening", 0).unwrap();
+    let scene = app.create_scene(chapter, "Arrival", 0).unwrap();
+    let (_, hash) = app.load_scene_text(scene).unwrap();
+    app.save_scene_text(scene, Some(&hash), "The system printer receives a PDF.")
+        .unwrap();
+    drop(app);
+
+    for program in ["python3", "pandoc", "lualatex"] {
+        if Command::new(program).arg("--version").output().is_err() {
+            eprintln!("skipping Linux PTY system-print workflow: {program} is unavailable");
+            return;
+        }
+    }
+    let fake_bin = root.path().join("fake-bin");
+    std::fs::create_dir(&fake_bin).unwrap();
+    std::fs::write(
+        fake_bin.join("pandoc"),
+        "#!/bin/sh\nout=\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--output\" ]; then shift; out=$1; fi\n  shift\ndone\ncat >/dev/null\nprintf '\\\\documentclass{article}\\n' > \"$out\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        fake_bin.join("lualatex"),
+        "#!/bin/sh\nout=\nfor arg in \"$@\"; do case \"$arg\" in --output-directory=*) out=${arg#*=};; esac; done\nprintf '%%PDF-1.4\\n%%synthetic printer test\\n' > \"$out/compiled.pdf\"\nprintf 'Output written on compiled.pdf\\n' > \"$out/compiled.log\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        fake_bin.join("pdftotext"),
+        "#!/bin/sh\ncat >/dev/null\nprintf 'The system printer receives a PDF.\\n'\n",
+    )
+    .unwrap();
+    let fake_lp = fake_bin.join("lp");
+    std::fs::write(
+        &fake_lp,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$WIDE_TEST_PRINT_ARGS\"\ncat > \"$WIDE_TEST_PRINT_CAPTURE\"\nprintf 'request id is fake-42\\n'\n",
+    )
+    .unwrap();
+    for executable in [
+        fake_bin.join("pandoc"),
+        fake_bin.join("lualatex"),
+        fake_bin.join("pdftotext"),
+        fake_lp,
+    ] {
+        let mut permissions = std::fs::metadata(&executable).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(executable, permissions).unwrap();
+    }
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let old_path = std::env::var_os("PATH").unwrap_or_default();
+    let result = Command::new("python3")
+        .arg(harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(root.path())
+        .arg("print-menu-system")
+        .env(
+            "PATH",
+            format!("{}:{}", fake_bin.display(), old_path.to_string_lossy()),
+        )
+        .env("WIDE_TEST_PRINT_CAPTURE", root.path().join("submitted.pdf"))
+        .env("WIDE_TEST_PRINT_ARGS", root.path().join("printer-args.txt"))
+        .output()
+        .expect("run the production File → Print → system printer workflow");
+    assert!(
+        result.status.success(),
+        "PTY system-print workflow failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let submitted = std::fs::read(root.path().join("submitted.pdf"))
+        .expect("the fake print service receives the PDF bytes");
+    assert!(submitted.starts_with(b"%PDF-"));
+    let arguments = std::fs::read_to_string(root.path().join("printer-args.txt")).unwrap();
+    assert_eq!(
+        arguments.lines().collect::<Vec<_>>(),
+        ["-t", "Print To Printer Project", "-"]
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_file_print_exposes_captured_document_scope() {
     let _guard = lock_pty_test();
     use std::process::Command;

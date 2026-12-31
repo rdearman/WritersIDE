@@ -848,6 +848,7 @@ struct AppState {
     scratch_guard: Option<tempfile::TempDir>,
     pending_close_start_screen: Option<PendingCloseStartScreen>,
     pending_project_close_check: Option<PendingProjectCloseCheck>,
+    pending_system_print: Option<PendingSystemPrint>,
     scenes: Vec<SceneRow>,
     removed_scene_rows: Vec<SceneRow>,
     scene_move_target: Option<SceneId>,
@@ -1001,6 +1002,10 @@ struct PendingProjectCloseCheck {
     receiver: mpsc::Receiver<Result<bool, String>>,
     cancelled: bool,
     started: Instant,
+}
+
+struct PendingSystemPrint {
+    receiver: mpsc::Receiver<Result<String, String>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1649,6 +1654,58 @@ fn compile_source_id_from_buffer_key(source_key: &str) -> Option<String> {
         .strip_prefix("scene:")
         .or_else(|| source_key.strip_prefix("content-unit:"))
         .map(str::to_owned)
+}
+
+fn submit_pdf_to_printer(pdf: &[u8], title: &str) -> Result<String, String> {
+    submit_pdf_to_printer_command(std::ffi::OsStr::new("lp"), pdf, title)
+}
+
+fn submit_pdf_to_printer_command(
+    command: &std::ffi::OsStr,
+    pdf: &[u8],
+    title: &str,
+) -> Result<String, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new(command)
+        .arg("-t")
+        .arg(title)
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                "No CUPS-compatible `lp` command is installed; save the PDF using Enter instead"
+                    .to_owned()
+            } else {
+                format!("Could not start `lp`: {error}")
+            }
+        })?;
+    let Some(mut stdin) = child.stdin.take() else {
+        return Err("The `lp` process did not accept PDF input".into());
+    };
+    if let Err(error) = stdin.write_all(pdf) {
+        drop(stdin);
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("Could not send the compiled PDF to `lp`: {error}"));
+    }
+    drop(stdin);
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("Could not read the `lp` result: {error}"))?;
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        return Err(if detail.is_empty() {
+            format!("`lp` exited with {}", output.status)
+        } else {
+            detail
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 #[derive(Clone, Debug, Default)]
@@ -13537,6 +13594,7 @@ impl AppState {
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -17851,7 +17909,7 @@ impl AppState {
             browser.print_context = Some(context);
         }
         self.message =
-            "Print PDF · Entire Manuscript · Alt+S changes scope · F2 changes format".into();
+            "Print PDF · Enter saves a copy · F5 sends to printer · Alt+S changes scope".into();
         Ok(())
     }
 
@@ -17902,6 +17960,111 @@ impl AppState {
             continuous_source_ids,
             selected_text,
         }
+    }
+
+    fn start_system_print(&mut self, browser: &FileBrowserState) -> Result<(), String> {
+        if self.pending_system_print.is_some() {
+            return Err("A PDF print job is already being submitted".into());
+        }
+        let FileBrowserPurpose::Compile(format) = browser.purpose else {
+            return Err("System printing is only available from File → Print".into());
+        };
+        if format != story_document::CompileFormat::Pdf {
+            return Err("System printing requires PDF; press F2 until PDF is selected".into());
+        }
+        self.save_all_before_transition("Print")
+            .map_err(|error| format!("Print not started; resolve unsaved changes: {error}"))?;
+        let scope = browser.print_scope.ok_or("No print scope was captured")?;
+        let context = browser
+            .print_context
+            .as_ref()
+            .ok_or("The print scope context was not captured")?;
+        let design = story_document::BookDesign::default().profile();
+        let artifact = match scope {
+            PrintScope::Selection => {
+                let source_id = context
+                    .current_source_id
+                    .as_deref()
+                    .ok_or("Selection printing needs a manuscript document")?;
+                let selection = context
+                    .selected_text
+                    .as_deref()
+                    .ok_or("The selected text is no longer available")?;
+                self.app.compile_artifact_from_selection(
+                    story_document::CompileFormat::Pdf,
+                    source_id,
+                    &context.current_title,
+                    selection,
+                    design,
+                )
+            }
+            PrintScope::CurrentDocument => {
+                let source_id = context
+                    .current_source_id
+                    .as_ref()
+                    .ok_or("The focused pane has no manuscript document")?;
+                self.app.compile_artifact_for_source_ids(
+                    story_document::CompileFormat::Pdf,
+                    false,
+                    design,
+                    &std::collections::BTreeSet::from([source_id.clone()]),
+                )
+            }
+            PrintScope::CurrentContinuousView => self.app.compile_artifact_for_source_ids(
+                story_document::CompileFormat::Pdf,
+                false,
+                design,
+                &context.continuous_source_ids.iter().cloned().collect(),
+            ),
+            PrintScope::EntireManuscript => self.app.compile_artifact_recording_failure(
+                story_document::CompileFormat::Pdf,
+                false,
+                design,
+            ),
+        }
+        .map_err(|error| format!("Print compilation failed: {error}"))?;
+        let title = self
+            .app
+            .get_project()
+            .map(|project| project.title)
+            .unwrap_or_else(|_| "Manuscript".into());
+        let (sender, receiver) = mpsc::channel();
+        thread::Builder::new()
+            .name("wide-system-print".into())
+            .spawn(move || {
+                let result = submit_pdf_to_printer(&artifact.bytes, &title);
+                let _ = sender.send(result);
+            })
+            .map_err(|error| format!("Could not start the system print job: {error}"))?;
+        self.pending_system_print = Some(PendingSystemPrint { receiver });
+        self.message = format!(
+            "Submitting {} PDF to the default system printer in the background",
+            context.label(scope)
+        );
+        Ok(())
+    }
+
+    fn poll_pending_system_print(&mut self) -> bool {
+        let Some(pending) = self.pending_system_print.as_ref() else {
+            return false;
+        };
+        let completion = match pending.receiver.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(
+                "The system print worker ended before reporting a result".into(),
+            )),
+            Err(mpsc::TryRecvError::Empty) => None,
+        };
+        let Some(result) = completion else {
+            return false;
+        };
+        self.pending_system_print = None;
+        self.message = match result {
+            Ok(job) if job.is_empty() => "PDF accepted by the default system printer".into(),
+            Ok(job) => format!("PDF accepted by the default system printer · {job}"),
+            Err(error) => format!("System print failed; manuscript unchanged: {error}"),
+        };
+        true
     }
 
     fn start_save_project_as(&mut self) -> Result<(), Box<dyn std::error::Error>> {
@@ -18489,6 +18652,16 @@ impl AppState {
                     .map(|(context, scope)| context.label(scope))
                     .unwrap_or("Entire Manuscript");
                 self.message = format!("Print scope: {label}");
+            }
+            KeyCode::F(5) if browser.print_scope.is_some() => {
+                match self.start_system_print(&browser) {
+                    Ok(()) => close = true,
+                    Err(error) => {
+                        self.message = error;
+                        self.retain_file_browser(browser);
+                        return Ok(());
+                    }
+                }
             }
             KeyCode::F(2) => {
                 if browser.purpose == FileBrowserPurpose::NewProject {
@@ -59779,6 +59952,9 @@ fn run(
         if s.poll_pending_close_start_screen() {
             needs_redraw = true;
         }
+        if s.poll_pending_system_print() {
+            needs_redraw = true;
+        }
         if let Some(preview) = s.pending_plugin_ai_request.take() {
             if pending_plugin_ai_worker.is_some() {
                 s.message =
@@ -71704,7 +71880,7 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
             .zip(browser.print_context.as_ref())
             .map_or("Entire Manuscript", |(scope, context)| context.label(scope));
         (
-            "Enter Print / Export · F2 Format · Alt+S Scope · Esc Cancel",
+            "Enter saves PDF · F5 Print · F2 Format · Alt+S Scope · Esc Cancel",
             match scope {
                 "Selection" => "Printing the captured selection · source remains unchanged",
                 "Current Document" => "Printing the captured focused document only",
@@ -107020,6 +107196,7 @@ reason = "Read the selected passage to count its words"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -118091,6 +118268,32 @@ reason = "Read the selected passage to count its words"
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn system_print_surfaces_spooler_failure_without_consuming_the_document() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let spooler = root.path().join("lp-failing");
+        std::fs::write(
+            &spooler,
+            "#!/bin/sh\necho 'printer queue unavailable' >&2\nexit 2\n",
+        )
+        .unwrap();
+        let mut permissions = std::fs::metadata(&spooler).unwrap().permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&spooler, permissions).unwrap();
+
+        let error = submit_pdf_to_printer_command(
+            spooler.as_os_str(),
+            b"%PDF-synthetic",
+            "Test manuscript",
+        )
+        .unwrap_err();
+
+        assert!(error.contains("printer queue unavailable"), "{error}");
+    }
+
     #[test]
     fn outline_word_budget_badges_distinguish_calculated_and_manual_targets() {
         let directory = tempfile::tempdir().unwrap();
@@ -122165,6 +122368,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -122350,6 +122554,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -122655,6 +122860,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -122844,6 +123050,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes,
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -123188,6 +123395,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -123377,6 +123585,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes,
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -125841,6 +126050,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes,
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -126247,6 +126457,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -131851,6 +132062,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes: scenes.into_iter().take(1).collect(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -132050,6 +132262,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,
@@ -132301,6 +132514,7 @@ reason = "Resolve the selected Character's primary plotline"
             scratch_guard: None,
             pending_close_start_screen: None,
             pending_project_close_check: None,
+            pending_system_print: None,
             scenes: Vec::new(),
             removed_scene_rows: Vec::new(),
             scene_move_target: None,

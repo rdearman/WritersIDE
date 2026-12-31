@@ -13571,24 +13571,28 @@ unchanged. No T4 or human acceptance is claimed. Pagination/page-number
 references, format-specific link inspection and stale/broken-anchor diagnostics
 remain open for B50.
 
-## B54 File → Print discoverability — 30 December 2026
+## B54 scoped File → Print and system printer — 31 December 2026
 
-Added the approved flat File → Print… entry (mnemonic L, command-search aliases
-for print) and routed it through the existing publication destination workflow
-with PDF selected. This reuses the same Compile IR, output safeguards and
-publication pipeline rather than creating another renderer. Focused unit test
-`file_menu_print_opens_the_shared_print_pdf_workflow` and production PTY
-`production_pty_opens_print_from_the_file_menu` pass; the latter opens the
-actual File menu action, sees the PDF destination dialogue and cancels cleanly.
-Production PTY `production_pty_print_menu_creates_a_pdf_using_the_shared_compiler`
-also passes (27.19 s) on this host: it runs File → Print, verifies the reported
-output path and checks the actual output begins with the PDF signature.
+The flat File → Print… action uses the shared Compile IR and PDF pipeline.
+Authors can save the selected scope to a PDF or press F5 to submit that
+same scoped PDF to the default printer through CUPS-compatible `lp`; submission
+runs on a background worker so a stalled spooler does not block WIDE's event
+loop. Alt+S cycles Selection, Current Document, Current Continuous View and
+Entire Manuscript. The output-file path retains its overwrite safeguard.
 
-This increment improves discoverability only. It does not yet offer print
-scope selection (selection/current document/continuous view/entire manuscript)
-or direct printer dispatch. Typst itself is absent from this development host,
-so the existing Typst-backed PDF path remains tested with its fake CLI rather
-than a real rendered print artifact. Human acceptance remains pending.
+Production PTY `production_pty_print_menu_sends_scoped_pdf_to_the_system_printer`
+uses isolated synthetic Pandoc, LuaLaTeX, PDF extraction and `lp` executables.
+It verifies the actual File menu route, F5 dispatch, PDF signature and exact
+spooler arguments without using a physical printer. Existing scope and PDF
+file-output tests remain. A host print service and printer are not available
+for physical qualification; the Typst CLI is also absent, so real Typst PDF
+rendering and printer qualification remain open. The P0 regression gate on
+`73bcf98659dd02e6d3479dacf3a17f4002857c25` did not pass: one close/backup PTY
+child entered uninterruptible `D` state in `jbd2_log_wait_commit` before the
+close prompt rendered. This is recorded as a host storage-I/O failure, not a
+passing application gate; the isolated workflow passed once after the harness
+was corrected to accept either a visible preflight frame or the already-ready
+backup failure choices. Human acceptance remains pending.
 
 ## B51 destination-passage cross-references — 30 December 2026
 
