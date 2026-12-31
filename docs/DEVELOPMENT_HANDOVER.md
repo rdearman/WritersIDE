@@ -13570,4 +13570,6 @@ passes (52.26 s), creating and saving source and destination prose, selecting a
 source phrase, adding a target phrase, then reopening and verifying both
 anchors and generated links. Numbering/display modes, non-Scene structural
 targets, full generated-content configuration and PDF link inspection remain
-open; human acceptance remains pending.
+open; named profile controls for the contents page and cross-reference list
+already exist and should not be reimplemented. Human acceptance remains
+pending.
