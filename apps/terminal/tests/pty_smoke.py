@@ -1082,6 +1082,20 @@ def main():
         visible = "".join("".join(rows).split())
         return all(marker.decode("utf-8").replace(" ", "") in visible for marker in markers)
 
+    def wait_for_screen_any_fragment(markers, start=0, timeout=5.0):
+        """Wait until any one of several valid screen states is rendered."""
+        deadline = time.monotonic() + timeout
+        normalized = tuple(marker.decode("utf-8").replace(" ", "") for marker in markers)
+        while time.monotonic() < deadline:
+            rows = terminal_snapshot(output, screen_rows, screen_columns)
+            visible = "".join("".join(rows).split())
+            if any(marker in visible for marker in normalized):
+                return True
+            read_for(0.1)
+        rows = terminal_snapshot(output, screen_rows, screen_columns)
+        visible = "".join("".join(rows).split())
+        return any(marker in visible for marker in normalized)
+
     def type_text_and_wait_for_field(text, field_label, start=0, timeout=2.0):
         """Type like a person at the terminal and acknowledge each rendered character.
 
@@ -10702,11 +10716,14 @@ def main():
             menu_before_close = terminal_snapshot(output, screen_rows, screen_columns)
             os.write(master, b"\r")
             check_start = len(output)
-            if not wait_for_screen_fragments(
-                (b"Checking project state",), check_start, timeout=3.0
+            # A fast read-only preflight may finish before the first rendered
+            # "Checking" frame. In that case the author-facing backup failure
+            # choices are the responsive state that must remain cancellable.
+            if not wait_for_screen_any_fragment(
+                (b"Checking project state", *failure_choice), check_start, timeout=3.0
             ):
                 raise AssertionError(
-                    "project close did not remain visibly responsive during its background state check; screen: "
+                    "project close showed neither its checking state nor actionable backup failure choices; screen: "
                     + repr(terminal_snapshot(output, screen_rows, screen_columns))
                     + "; child: " + child_process_state()
                 )
