@@ -13769,3 +13769,30 @@ one-result status, then checks that only Mara remains and that Clear Search
 restores the cast. The focused production PTY passes 1/1. This character fix
 and its PTY are not in Alpha 225 yet; the complete critical gate has not been
 rerun after this correction. No full T4 was run.
+
+## Print indexes and PDF cross-reference checkpoint — 31 December 2026
+
+Commits `b634490c`, `9c7ef335` and `4dd4c9e2` are pushed to `origin/master`.
+B50 print output now turns revision-aware index marks into native LaTeX
+`makeindex` entries; PDF compilation runs LuaLaTeX, makeindex and LuaLaTeX
+sequentially, retaining subentries, Sort As and See/See Also text. The
+production-format test extracts the actual PDF and checks a marked passage's
+page locator, including punctuation in the index term. B51's output test now
+also inspects PDF internal links with `pdftohtml`. `CARGO_BUILD_JOBS=1 cargo
+test -p story-document --lib` passed all 64 tests on the development checkout.
+No full T4 was run and author acceptance is pending.
+
+Alpha 226 is packaged from exact pushed source
+`4dd4c9e299fe54d8035371e927edd4bb5c427535` at
+`test-builds/alpha-uat-226-4dd4c9e`; `test-builds/current-test` points to it.
+The build, archive integrity/checksums, generated sample projects, startup,
+sample open, clean exit, diagnostic launcher and package prefix checks passed.
+The package's 39-workflow critical gate failed once in
+`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`:
+the explicit override was accepted, but the test's 15-second wait expired
+while the asynchronous start-screen project was still being prepared. The
+exact test passed on a single targeted rerun (1/1, 12.21 seconds) against the
+current source with no code change. Treat this as an intermittent close
+transition timing/test-environment result; it is not a green critical gate or
+proof that the timing risk is resolved. Alpha 226 records the failed gate and
+remains exploratory; human acceptance is pending.
