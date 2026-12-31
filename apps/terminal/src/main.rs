@@ -3821,6 +3821,7 @@ fn inline_format_label(format: pane_registry::InlineFormatState) -> String {
     }
 }
 
+#[cfg(test)]
 fn inline_format_state_for_range(
     source: &str,
     range: std::ops::Range<usize>,
@@ -3893,6 +3894,41 @@ fn inline_format_state_at_range_start(
         underline: grapheme.style.underline,
         strikethrough: grapheme.style.strikethrough,
     })
+}
+
+fn inline_format_ranges_needing_state(
+    source: &str,
+    range: std::ops::Range<usize>,
+    format: &str,
+    desired: bool,
+) -> Vec<std::ops::Range<usize>> {
+    let document = story_document::SemanticDocument::parse(source);
+    let projection = document.editable_projection();
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    for grapheme in projection
+        .graphemes
+        .iter()
+        .filter(|grapheme| grapheme.source.start < range.end && range.start < grapheme.source.end)
+    {
+        let current = match format {
+            "bold" => grapheme.style.bold,
+            "italic" => grapheme.style.italic,
+            "underline" => grapheme.style.underline,
+            "strikethrough" => grapheme.style.strikethrough,
+            _ => return Vec::new(),
+        };
+        if current == desired {
+            continue;
+        }
+        if let Some(previous) = ranges.last_mut()
+            && previous.end == grapheme.source.start
+        {
+            previous.end = grapheme.source.end;
+        } else {
+            ranges.push(grapheme.source.start..grapheme.source.end);
+        }
+    }
+    ranges
 }
 
 fn find_field_byte_offset(value: &str, grapheme_index: usize) -> usize {
@@ -54852,26 +54888,7 @@ impl AppState {
             .ok_or("focused manuscript buffer is unavailable")?
             .lines()
             .join("\n");
-        let selected_format = inline_format_state_for_range(
-            &source,
-            editor_position_byte(
-                self.editor
-                    .get_buffer(&buffer_id)
-                    .ok_or("focused manuscript buffer is unavailable")?
-                    .lines(),
-                start.0,
-                start.1,
-            )
-                ..editor_position_byte(
-                    self.editor
-                        .get_buffer(&buffer_id)
-                        .ok_or("focused manuscript buffer is unavailable")?
-                        .lines(),
-                    end.0,
-                    end.1,
-                ),
-        )?;
-        let mut selected_text_range = editor_position_byte(
+        let selected_text_range = editor_position_byte(
             self.editor
                 .get_buffer(&buffer_id)
                 .ok_or("focused manuscript buffer is unavailable")?
@@ -54887,62 +54904,65 @@ impl AppState {
                 end.0,
                 end.1,
             );
-        let selected_text = source
-            .get(selected_text_range.clone())
-            .ok_or("selected manuscript text is no longer available")?
-            .to_owned();
-        if selected_format == format {
+        let mut operations: Vec<(std::ops::Range<usize>, Vec<(&str, &str, &str)>)> = Vec::new();
+        for (enabled, opening, closing, label) in [
+            (format.bold, "**", "**", "bold"),
+            (format.italic, "*", "*", "italic"),
+            (format.underline, "[", "]{.underline}", "underline"),
+            (format.strikethrough, "~~", "~~", "strikethrough"),
+        ] {
+            let ranges = inline_format_ranges_needing_state(
+                &source,
+                selected_text_range.clone(),
+                label,
+                enabled,
+            );
+            for range in ranges {
+                if let Some((_, styles)) = operations
+                    .iter_mut()
+                    .find(|(existing, _)| *existing == range)
+                {
+                    styles.push((opening, closing, label));
+                } else {
+                    operations.push((range, vec![(opening, closing, label)]));
+                }
+            }
+        }
+        if operations.is_empty() {
             self.message = "Selected text already has the copied formatting".into();
             return Ok(());
         }
 
-        // All style changes in one Paste Formatting action share a single
-        // manuscript undo snapshot.
+        // Apply from right to left so source offsets for earlier runs remain
+        // stable. Every run still belongs to one manuscript Undo snapshot.
         self.push_undo();
-        for (enabled, current, opening, closing, label) in [
-            (format.bold, selected_format.bold, "**", "**", "bold"),
-            (format.italic, selected_format.italic, "*", "*", "italic"),
-            (
-                format.underline,
-                selected_format.underline,
-                "[",
-                "]{.underline}",
-                "underline",
-            ),
-            (
-                format.strikethrough,
-                selected_format.strikethrough,
-                "~~",
-                "~~",
-                "strikethrough",
-            ),
-        ] {
-            if enabled != current {
-                let current_lines = self
-                    .editor
-                    .get_buffer(&buffer_id)
-                    .ok_or("focused manuscript buffer is unavailable")?
-                    .lines();
-                let current_source = current_lines.join("\n");
-                self.editor_selection = Some(
-                    editor_position_from_byte(&current_source, selected_text_range.start)
-                        .ok_or("formatting selection start is no longer a text boundary")?,
-                );
-                self.cursor = editor_position_from_byte(&current_source, selected_text_range.end)
-                    .ok_or("formatting selection end is no longer a text boundary")?;
-                self.toggle_inline_format_with_delimiters_and_undo(opening, closing, label, false)?;
-                let updated_source = self
+        operations.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+        for (range, styles) in operations {
+            let run_text = source
+                .get(range.clone())
+                .ok_or("formatting run is no longer a text boundary")?
+                .to_owned();
+            let mut expected_offset = range.start;
+            for (opening, closing, label) in styles {
+                let current_source = self
                     .editor
                     .get_buffer(&buffer_id)
                     .ok_or("focused manuscript buffer is unavailable")?
                     .lines()
                     .join("\n");
-                let expected_offset = selected_text_range.start;
-                selected_text_range = updated_source
-                    .match_indices(&selected_text)
+                let current_range = current_source
+                    .match_indices(&run_text)
                     .map(|(offset, text)| offset..offset + text.len())
                     .min_by_key(|range| range.start.abs_diff(expected_offset))
-                    .ok_or("formatted selection could not be located after applying a style")?;
+                    .ok_or("formatting run could not be located after applying a style")?;
+                expected_offset = current_range.start;
+                self.editor_selection = Some(
+                    editor_position_from_byte(&current_source, current_range.start)
+                        .ok_or("formatting selection start is no longer a text boundary")?,
+                );
+                self.cursor = editor_position_from_byte(&current_source, current_range.end)
+                    .ok_or("formatting selection end is no longer a text boundary")?;
+                self.toggle_inline_format_with_delimiters_and_undo(opening, closing, label, false)?;
             }
         }
         self.message = format!(
@@ -117542,6 +117562,48 @@ reason = "Read the selected passage to count its words"
             })
         );
         assert!(state.message.contains("Copied formatting [B]"));
+    }
+
+    #[test]
+    fn format_only_clipboard_normalizes_mixed_target_runs_in_one_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(directory.path().join("Novel"), "Novel").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let source = "**source** and plain _italic_ text";
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(scene, Some(&hash), source).unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+
+        let source_start = source.find("source").unwrap();
+        state.editor_selection = Some(editor_position_from_byte(source, source_start).unwrap());
+        state.cursor = editor_position_from_byte(source, source_start + "source".len()).unwrap();
+        state.copy_formatting().unwrap();
+        let target_start = source.find("plain").unwrap();
+        let target_end = source.find("text").unwrap() + "text".len();
+        state.editor_selection = Some(editor_position_from_byte(source, target_start).unwrap());
+        state.cursor = editor_position_from_byte(source, target_end).unwrap();
+
+        state.paste_formatting().unwrap();
+        let updated = state.editor.join("\n");
+        for word in ["plain", "italic", "text"] {
+            let start = updated.find(word).unwrap();
+            let format =
+                inline_format_state_for_range(&updated, start..start + word.len()).unwrap();
+            assert!(
+                format.bold,
+                "{word} should receive the copied bold style: {updated}"
+            );
+        }
+        let italic_start = updated.find("italic").unwrap();
+        let italic_format =
+            inline_format_state_for_range(&updated, italic_start..italic_start + "italic".len())
+                .unwrap();
+        assert!(italic_format.bold && italic_format.italic, "{updated}");
+
+        state.undo_edit();
+        assert_eq!(state.editor.join("\n"), source);
     }
 
     #[test]
