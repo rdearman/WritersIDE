@@ -268,6 +268,7 @@ def main():
     plugin_run = modes in (["plugin-run"], ["plugin-run-context-menu"])
     plugin_run_context_menu = modes == ["plugin-run-context-menu"]
     plugin_ai_preview = modes == ["plugin-ai-preview"]
+    docx_review_inspect = modes == ["docx-review-inspect"]
     plugin_failure = modes == ["plugin-failure"]
     plugin_missing_runtime = modes == ["plugin-missing-runtime"]
     plugin_insert = modes == ["plugin-insert"]
@@ -673,6 +674,7 @@ def main():
         or backup_archive
         or restore_backup
         or review_proofread
+        or docx_review_inspect
         or pty_wrapper is not None
         or split_workspace_switch
         or three_pane_author_journey
@@ -1856,6 +1858,50 @@ def main():
             if not request_saved_quit():
                 raise AssertionError("WIDE did not expose its normal save/quit flow after AI cancellation")
             print("PTY local AI consent passed: source preview, explicit confirmation and cancellation without provider contact.")
+            return
+        if docx_review_inspect:
+            dismiss_startup_welcome_if_present()
+            open_global_menu_category("Review")
+            select_visible_menu_item("Inspect DOCX Review")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Inspect DOCX Review", b"Folder contents", b"review.docx"), timeout=4.0
+            ):
+                raise AssertionError(
+                    "Review → Inspect DOCX Review did not open its filtered file chooser; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\t")
+            read_for(0.15)
+            for _ in range(3):
+                os.write(master, b"\x1b[B")
+                read_for(0.1)
+            if not any(
+                "▸" in row and "review.docx" in row
+                for row in terminal_snapshot(output, screen_rows, screen_columns)
+            ):
+                raise AssertionError(
+                    "the DOCX review file could not be selected; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\r\r")
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"DOCX Review", b"insertion", b"deletion", b"curious note"), timeout=5.0
+            ):
+                raise AssertionError(
+                    "the review activity did not show DOCX insertions, deletions and comments; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            os.write(master, b"\x1b")
+            if not wait_for_screen_absence("DOCX Review ·".encode("utf-8"), timeout=3.0):
+                raise AssertionError(
+                    "Escape did not close DOCX review inspection; screen: "
+                    + repr(terminal_snapshot(output, screen_rows, screen_columns))
+                )
+            if not request_saved_quit():
+                raise AssertionError("DOCX review inspection did not return to normal quit flow")
+            print("PTY DOCX review inspection passed: Review menu, DOCX filtering, tracked edits/comments, Escape and clean exit.")
             return
         if plugin_run:
             dismiss_startup_welcome_if_present()

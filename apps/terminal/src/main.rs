@@ -1551,6 +1551,7 @@ enum FileBrowserPurpose {
     InsertFile,
     InsertPicture,
     ImportDocument,
+    InspectDocxReview,
     ImportScrivenerSource,
     ImportScrivenerCurrent,
     ImportScrivenerSeries,
@@ -2585,6 +2586,7 @@ const MENU_COMMON_COMMANDS: [&[&str]; 16] = [
         "proofread.grammar-check",
         "proofread.grammar-settings",
         "proofread.grammar-rules",
+        "review.inspect-docx-dialog",
         "revision.history",
         "revision.diff",
         "revision.snapshot",
@@ -4146,6 +4148,7 @@ enum CommandAction {
     CloseProject,
     OpenTextFile,
     ImportDocument,
+    InspectDocxReview,
     ImportScrivenerNew,
     ImportScrivenerCurrent,
     Save,
@@ -7378,6 +7381,21 @@ fn command_registry() -> Vec<CommandSpec> {
         legacy_command("proofread.grammar-check", "Grammar Check", "Check the current scene or manuscript using the offline grammar engine", "Review", "grammar-check", false),
         legacy_command("proofread.grammar-settings", "Grammar Engine Settings…", "Choose the grammar provider and configure its local LanguageTool address", "Review", "grammar-settings", false),
         legacy_command("proofread.grammar-rules", "Grammar Rule Settings…", "Enable or disable individual Harper rules or configured LanguageTool rule IDs", "Review", "grammar-rules", false),
+        CommandSpec {
+            id: "review.inspect-docx-dialog",
+            label: "Inspect DOCX Review…",
+            description: "Choose a DOCX file and inspect its tracked changes and comments without modifying the manuscript",
+            category: "Review",
+            default_shortcuts: &[],
+            mnemonic: Some('n'),
+            palette_aliases: &["inspect tracked changes", "docx comments", "editorial markup"],
+            palette_prefix: None,
+            takes_arguments: false,
+            task_group: "Review",
+            menu_priority: 10,
+            advanced: false,
+            action: CommandAction::InspectDocxReview,
+        },
         legacy_command(
             "link.create",
             "Create Story Link",
@@ -8633,7 +8651,7 @@ fn command_registry() -> Vec<CommandSpec> {
                 command.palette_aliases = &["jump to bookmark", "go to passage bookmark"];
             }
             "series.create" => command.mnemonic = Some('c'),
-            "series.select" => command.mnemonic = Some('l'),
+            "series.select" => command.mnemonic = Some('u'),
             "series.open" => command.mnemonic = Some('b'),
             "series.new-book" => command.mnemonic = Some('w'),
             "series.add-current" => command.mnemonic = Some('a'),
@@ -17729,6 +17747,7 @@ impl AppState {
             | FileBrowserPurpose::InsertFile
             | FileBrowserPurpose::InsertPicture
             | FileBrowserPurpose::ImportDocument
+            | FileBrowserPurpose::InspectDocxReview
             | FileBrowserPurpose::ImportScrivenerSource
             | FileBrowserPurpose::ImportScrivenerCurrent
             | FileBrowserPurpose::ImportScrivenerSeries => std::env::var_os("HOME")
@@ -17772,6 +17791,7 @@ impl AppState {
             | FileBrowserPurpose::InsertFile
             | FileBrowserPurpose::InsertPicture
             | FileBrowserPurpose::ImportDocument
+            | FileBrowserPurpose::InspectDocxReview
             | FileBrowserPurpose::ImportScrivenerSource
             | FileBrowserPurpose::ImportScrivenerCurrent
             | FileBrowserPurpose::ImportScrivenerSeries
@@ -19190,6 +19210,66 @@ impl AppState {
                             }
                             Err(error) => {
                                 self.message = format!("Could not preview document: {error}");
+                            }
+                        }
+                    }
+                    FileBrowserPurpose::InspectDocxReview => {
+                        let Some(source) =
+                            browser
+                                .entries
+                                .get(browser.selected)
+                                .and_then(|(item, is_dir)| {
+                                    (!is_dir).then(|| browser.current_dir.join(item))
+                                })
+                        else {
+                            self.message = "Select a DOCX file, then press Enter".into();
+                            self.retain_file_browser(browser);
+                            return Ok(());
+                        };
+                        match self.app.inspect_docx_review(&source) {
+                            Ok(items) if items.is_empty() => {
+                                self.message = format!(
+                                    "No tracked changes or comments were found in {}",
+                                    source.display()
+                                );
+                                close = true;
+                            }
+                            Ok(items) => {
+                                let lines = items
+                                    .into_iter()
+                                    .map(|item| {
+                                        let paragraph = item
+                                            .paragraph_index
+                                            .map(|index| format!("paragraph {}", index + 1))
+                                            .unwrap_or_else(|| "paragraph unknown".into());
+                                        let author =
+                                            item.author.unwrap_or_else(|| "unknown author".into());
+                                        let date = item
+                                            .date
+                                            .map(|date| format!(" · {date}"))
+                                            .unwrap_or_default();
+                                        let anchor = item
+                                            .anchor_text
+                                            .map(|text| format!(" · on: {text}"))
+                                            .unwrap_or_default();
+                                        format!(
+                                            "{} · {paragraph} · {author}{date}: {}{anchor}",
+                                            item.kind, item.text
+                                        )
+                                    })
+                                    .collect::<Vec<_>>();
+                                self.help_panel = Some(HelpPanel {
+                                    title: format!("DOCX Review · {}", source.display()),
+                                    lines,
+                                    scroll: 0,
+                                });
+                                self.message = "DOCX review inspection · Esc returns to the originating workspace".into();
+                                close = true;
+                            }
+                            Err(error) => {
+                                self.message = format!("Could not inspect DOCX review: {error}");
+                                self.retain_file_browser(browser);
+                                return Ok(());
                             }
                         }
                     }
@@ -41412,6 +41492,11 @@ impl AppState {
             CommandAction::ImportDocument => {
                 if let Err(error) = self.start_file_browser(FileBrowserPurpose::ImportDocument) {
                     self.message = format!("Could not open the document import browser: {error}");
+                }
+            }
+            CommandAction::InspectDocxReview => {
+                if let Err(error) = self.start_file_browser(FileBrowserPurpose::InspectDocxReview) {
+                    self.message = format!("Could not open the DOCX review browser: {error}");
                 }
             }
             CommandAction::ImportScrivenerNew => {
@@ -71502,11 +71587,14 @@ fn file_browser_entries_for_purpose(
         FileBrowserPurpose::ImportDocument => {
             story_import::manuscript_source_type_for_extension(extension).is_some()
         }
+        FileBrowserPurpose::InspectDocxReview => extension.eq_ignore_ascii_case("docx"),
         _ => true,
     };
     if matches!(
         purpose,
-        FileBrowserPurpose::OpenTextFile | FileBrowserPurpose::ImportDocument
+        FileBrowserPurpose::OpenTextFile
+            | FileBrowserPurpose::ImportDocument
+            | FileBrowserPurpose::InspectDocxReview
     ) {
         entries.retain(|(name, is_dir)| {
             *is_dir
@@ -71693,6 +71781,9 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         FileBrowserPurpose::InsertFile => "Insert File · choose UTF-8 text to insert",
         FileBrowserPurpose::InsertPicture => "Insert Picture · choose a PNG or JPEG",
         FileBrowserPurpose::ImportDocument => "Import Document · choose a source file",
+        FileBrowserPurpose::InspectDocxReview => {
+            "Inspect DOCX Review · choose a tracked-changes document"
+        }
         FileBrowserPurpose::ImportScrivenerSource => {
             "Import Scrivener · choose a .scriv folder or .scrivx manifest"
         }
@@ -71955,6 +72046,11 @@ fn draw_file_browser_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         (
             "Enter Preview/Import selected document · Esc Cancel",
             "TXT, Markdown, Org, DOCX, RTF, ODT, HTML/HTM, EPUB · legacy DOC unsupported; HTML imports plain prose",
+        )
+    } else if browser.purpose == FileBrowserPurpose::InspectDocxReview {
+        (
+            "Enter Inspect selected DOCX · Esc Cancel",
+            "Choose a DOCX to inspect tracked insertions, deletions, and comments without changing the manuscript",
         )
     } else if browser.purpose == FileBrowserPurpose::InsertPicture {
         (
@@ -124782,6 +124878,7 @@ reason = "Resolve the selected Character's primary plotline"
             ("grammar engine", "proofread.grammar-settings"),
             ("proofreading language", "proofread.grammar-settings"),
             ("grammar rules", "proofread.grammar-rules"),
+            ("inspect tracked changes", "review.inspect-docx-dialog"),
         ] {
             assert!(
                 command_palette_candidates(query)
@@ -124813,7 +124910,7 @@ reason = "Resolve the selected Character's primary plotline"
         );
         for (command_id, mnemonic) in [
             ("series.create", 'c'),
-            ("series.select", 'l'),
+            ("series.select", 'u'),
             ("series.open", 'b'),
             ("series.new-book", 'w'),
             ("series.add-current", 'a'),
@@ -124826,6 +124923,7 @@ reason = "Resolve the selected Character's primary plotline"
             ("edit.macro-record", 'm'),
             ("edit.macro-stop", 'x'),
             ("edit.macro", 'a'),
+            ("review.inspect-docx-dialog", 'n'),
             ("command-macro.record", 'c'),
             ("command-macro.stop", 's'),
             ("command-macro.run", 'u'),
@@ -124840,7 +124938,8 @@ reason = "Resolve the selected Character's primary plotline"
             );
             assert!(
                 command_menu_route(&state, command)
-                    .is_some_and(|route| route.ends_with(&mnemonic.to_string()))
+                    .is_some_and(|route| route.ends_with(&mnemonic.to_string())),
+                "menu mnemonic route for {command_id} was not unique; requested {mnemonic}"
             );
         }
 
@@ -124921,7 +125020,11 @@ reason = "Resolve the selected Character's primary plotline"
                     )
                 });
             }
-            if top != OUTLINE_MENU_INDEX && category != &"Tools" && category != &"Help" {
+            if top != OUTLINE_MENU_INDEX
+                && top != TABLE_MENU_INDEX
+                && category != &"Tools"
+                && category != &"Help"
+            {
                 expected.push("command.palette-open");
             }
             if top == PLUGIN_MENU_INDEX && !menu_category_available(&state, top) {
@@ -124937,6 +125040,7 @@ reason = "Resolve the selected Character's primary plotline"
                     "analysis.thesaurus",
                     "proofread.grammar-check",
                     "proofread.grammar-settings",
+                    "review.inspect-docx-dialog",
                     "comment.create",
                     "comment.list",
                 ] {
@@ -136200,6 +136304,20 @@ reason = "Resolve the selected Character's primary plotline"
                 "page.html",
                 "paper.docx",
             ])
+        );
+
+        let review = file_browser_entries_for_purpose(
+            root.path(),
+            false,
+            FileBrowserPurpose::InspectDocxReview,
+        )
+        .unwrap();
+        assert_eq!(
+            review
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["nested-folder", "paper.docx"])
         );
 
         // DOCX and HTML have an inspection path; legacy DOC has no parser.

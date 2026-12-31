@@ -13647,3 +13647,23 @@ plugin_manager_is_discoverable_from_tools_and_opens_without_running_plugins --
 --nocapture` passed (1/1), including visible Character menu placement. No
 production plugin was executed by the test. T4 and human plugin acceptance are
 pending.
+## B41 DOCX review discovery checkpoint — 31 December 2026
+
+Added a keyboard-discoverable `Review → Inspect DOCX Review…` command. It
+opens a DOCX-only file chooser and shows tracked insertions, deletions and
+comments without changing the authoritative manuscript. Escape closes the
+review panel and returns to the existing authoring workspace. The command is
+searchable as “inspect tracked changes” and has a unique `n` menu mnemonic.
+
+The focused production PTY creates a synthetic DOCX and exercises the Review
+menu, file filtering/selection, visible review records, Escape and clean quit.
+The menu-registry regression also passes. That regression exposed and fixed a
+duplicate File-menu mnemonic (`series.select` now uses `u`) and an incorrect
+test assumption that the contextual Table menu includes the global command
+palette entry. `cargo fmt --all --check` passes. No full T4 was run.
+
+B41 remains partial: this increment provides inspection only. Guided review,
+accept/reject, conflict reconciliation and complete import-baseline handling
+remain outstanding. Human acceptance is pending. This work is not a new UAT
+package checkpoint; the critical packaging gate previously recorded in this
+handover remains unresolved, so no package is claimed.

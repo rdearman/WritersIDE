@@ -4,6 +4,56 @@ static PTY_TEST_AVAILABLE: std::sync::Condvar = std::sync::Condvar::new();
 
 #[cfg(target_os = "linux")]
 #[test]
+fn production_pty_inspects_docx_review_from_the_review_menu() {
+    let _guard = lock_pty_test();
+    use std::fs;
+    use std::io::Write;
+    use std::process::Command;
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("isolated-home");
+    fs::create_dir_all(&home).unwrap();
+    let project = root.path().join("DOCX Review Project");
+    story_app::WriterApp::create_project(&project, "DOCX Review Project").unwrap();
+    let docx = fs::File::create(home.join("review.docx")).unwrap();
+    let mut archive = zip::ZipWriter::new(docx);
+    archive
+        .start_file("word/document.xml", zip::write::FileOptions::default())
+        .unwrap();
+    archive
+        .write_all(
+            b"<w:document><w:body><w:p><w:r><w:t>The </w:t></w:r><w:del><w:r><w:delText>old</w:delText></w:r></w:del><w:ins><w:r><w:t>new</w:t></w:r></w:ins><w:r><w:t> door.</w:t></w:r></w:p></w:body></w:document>",
+        )
+        .unwrap();
+    archive
+        .start_file("word/comments.xml", zip::write::FileOptions::default())
+        .unwrap();
+    archive
+        .write_all(
+            b"<w:comments><w:comment w:id=\"4\" w:author=\"Editor\"><w:p><w:r><w:t>A curious note</w:t></w:r></w:p></w:comment></w:comments>",
+        )
+        .unwrap();
+    archive.finish().unwrap();
+
+    let harness = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pty_smoke.py");
+    let result = Command::new("python3")
+        .arg(&harness)
+        .arg(env!("CARGO_BIN_EXE_writers-ide-terminal"))
+        .arg(&project)
+        .arg(&home)
+        .arg("docx-review-inspect")
+        .output()
+        .expect("inspect a synthetic DOCX through the production terminal PTY");
+    assert!(
+        result.status.success(),
+        "DOCX review inspection PTY failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn production_pty_runs_external_plugin_and_restores_authoring_terminal() {
     let _guard = lock_pty_test();
     use std::collections::BTreeSet;
