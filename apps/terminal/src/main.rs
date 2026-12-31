@@ -40711,6 +40711,22 @@ impl AppState {
         if command_id == "command.palette-open"
             || command_id == "menu.main"
             || command_id.starts_with("menu.")
+            // Command-history persistence uses a durable atomic write (file
+            // and directory fsync). Never put that synchronous convenience
+            // write after a project lifecycle command: on a stalled journal
+            // it can freeze the UI after Close Project has started its
+            // cancellable background inspection, or after Save/Open/Quit has
+            // otherwise completed its author-facing action.
+            || matches!(
+                command_id,
+                "file.open-project"
+                    | "file.close-project"
+                    | "file.save"
+                    | "file.save-as"
+                    | "file.backup-archive"
+                    | "file.restore-backup"
+                    | "file.quit"
+            )
         {
             return;
         }
@@ -99435,6 +99451,34 @@ reason = "Read the selected passage to count its words"
                 .id,
             "view.timeline"
         );
+    }
+
+    #[test]
+    fn project_lifecycle_commands_do_not_add_a_synchronous_history_write() {
+        let root = tempfile::tempdir().unwrap();
+        let project_root = root.path().join("Novel");
+        let app = WriterApp::create_project(&project_root, "Novel").unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.record_recent_command("view.timeline");
+        let original = load_command_history(&project_root).unwrap();
+        assert_eq!(original, ["view.timeline"]);
+
+        for command in [
+            "file.open-project",
+            "file.close-project",
+            "file.save",
+            "file.save-as",
+            "file.backup-archive",
+            "file.restore-backup",
+            "file.quit",
+        ] {
+            state.record_recent_command(command);
+            assert_eq!(
+                load_command_history(&project_root).unwrap(),
+                original,
+                "{command} must not trigger a secondary synchronous history write"
+            );
+        }
     }
 
     #[test]

@@ -13723,3 +13723,39 @@ saving, quitting and reopening to verify its values. The command-registry/menu
 unit test passed 1/1 and palette dispatch test passed 1/1; formatting and scoped
 diff checks passed. The change is partial B38 delivery, not completion or
 human acceptance. No full T4 was run.
+
+## P0 close responsiveness: lifecycle command history write — 31 December 2026
+
+Alpha 225's `production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`
+failed again on source `76822b5e59bd95c5cef2d6ca938b65aeb6265ffc`. The PTY
+captured the terminal child in uninterruptible `D` state at
+`jbd2_log_wait_commit` after the File → Close Project Enter key. The dispatch
+trace confirms the Enter reached `file.close-project`. The close code starts
+its read-only inspection on a worker, then generic command dispatch calls
+`record_recent_command`; that helper performs a synchronous atomic JSON write
+and file/directory `fsync` on the terminal thread. Under the observed kernel
+journal stall, the prompt could not be redrawn and Escape could not be read.
+This is an application/UI-thread blocking defect triggered by a host storage
+stall; it does not establish that the backup worker or archive caused this
+particular occurrence.
+
+The current working-tree correction excludes project open/close/save/backup/
+restore/quit commands from recent-command persistence. Recent-command history
+is optional palette convenience data, so omitting these lifecycle actions
+avoids the redundant durable write without weakening manuscript, project or
+backup durability. A focused unit test asserts lifecycle commands are not
+added while normal view commands still persist through the existing test.
+`cargo fmt --all --check` and scoped `git diff --check` passed. The focused
+unit-test command was started with `CARGO_BUILD_JOBS=1` and an isolated target,
+but stalled without output and was cancelled; no compiled or passing test is
+claimed. The packaging attempt was cancelled during its clean release build
+after the author reported active CPU pressure. No concurrent build/test
+remains, Alpha 224 remains `current-test`, and no Alpha 225 was published.
+`/` was 96% full and the development volume 91% full at inspection.
+
+Next verification is the focused lifecycle-history unit test followed by the
+three backup/exit PTYs, serially and only when storage/CPU conditions allow.
+Do not claim this P0 resolved until those pass on the exact correction; do not
+treat a kernel journal stall as fixed. The prior B38 change at `76822b5e` is
+pushed and its focused tests passed as recorded above. The current P0
+correction and test are uncommitted and unverified. No T4 was run.
