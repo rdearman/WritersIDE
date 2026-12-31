@@ -3120,8 +3120,18 @@ def main():
             else:
                 raise AssertionError("Characters menu could not be reopened for dossier search")
             select_visible_menu_item("Find Characters…")
-            os.write(master, b"\rshipping\r")
-            read_for(0.6)
+            search_start = len(output)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Find Characters", b"Enter filters"), search_start, timeout=3.0
+            ):
+                raise AssertionError("Find Characters did not open its query field")
+            type_text_and_wait_for_field("shipping", "/ ", search_start, timeout=2.0)
+            os.write(master, b"\r")
+            if not wait_for_screen_fragments(
+                (b"Character search", b"1 result(s)"), search_start, timeout=3.0
+            ):
+                raise AssertionError("Enter did not apply the Character search query")
             filtered = "\n".join(terminal_snapshot(output, screen_rows, screen_columns))
             if "Mara Vale" not in filtered or "Eli Orin" in filtered or "Noa Pell" in filtered:
                 raise AssertionError("custom metadata search did not isolate Mara: " + filtered)

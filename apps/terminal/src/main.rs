@@ -87149,6 +87149,12 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                 }
                 KeyCode::Enter if k.modifiers.contains(KeyModifiers::CONTROL) => s.command()?,
+                // Character search is a single-line filter prompt. Its UI
+                // explicitly advertises Enter to apply the query, while the
+                // generic field editor uses Enter for a newline and Ctrl+Enter
+                // to submit. Keep this short author-facing search workflow
+                // consistent with its visible instruction.
+                KeyCode::Enter if s.mode == Some('/') => s.command()?,
                 KeyCode::Enter => {
                     single_line_replace_selection(
                         &mut s.prompt,

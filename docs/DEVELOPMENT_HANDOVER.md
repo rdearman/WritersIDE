@@ -13739,23 +13739,33 @@ This is an application/UI-thread blocking defect triggered by a host storage
 stall; it does not establish that the backup worker or archive caused this
 particular occurrence.
 
-The current working-tree correction excludes project open/close/save/backup/
-restore/quit commands from recent-command persistence. Recent-command history
-is optional palette convenience data, so omitting these lifecycle actions
-avoids the redundant durable write without weakening manuscript, project or
-backup durability. A focused unit test asserts lifecycle commands are not
-added while normal view commands still persist through the existing test.
-`cargo fmt --all --check` and scoped `git diff --check` passed. The focused
-unit-test command was started with `CARGO_BUILD_JOBS=1` and an isolated target,
-but stalled without output and was cancelled; no compiled or passing test is
-claimed. The packaging attempt was cancelled during its clean release build
-after the author reported active CPU pressure. No concurrent build/test
-remains, Alpha 224 remains `current-test`, and no Alpha 225 was published.
-`/` was 96% full and the development volume 91% full at inspection.
+Revision `0623266afd933f97291c2d9e005c6f5e7eb95029` excludes project
+open/close/save/backup/restore/quit commands from recent-command persistence.
+Recent-command history is optional palette convenience data, so omitting these
+lifecycle actions avoids the redundant durable write without weakening
+manuscript, project or backup durability. `project_lifecycle_commands_do_not_add_a_synchronous_history_write`
+passes 1/1. The three focused production PTYs
+`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`,
+`production_pty_requires_an_explicit_choice_when_exit_backup_fails`, and
+`production_pty_can_explicitly_exit_while_backup_worker_is_stalled` pass 1/1
+each on that revision. `cargo fmt --all --check` and scoped `git diff --check`
+pass. This is targeted verification only; it does not prove the host kernel or
+storage journal cannot stall other synchronous I/O.
 
-Next verification is the focused lifecycle-history unit test followed by the
-three backup/exit PTYs, serially and only when storage/CPU conditions allow.
-Do not claim this P0 resolved until those pass on the exact correction; do not
-treat a kernel journal stall as fixed. The prior B38 change at `76822b5e` is
-pushed and its focused tests passed as recorded above. The current P0
-correction and test are uncommitted and unverified. No T4 was run.
+Alpha 225 is packaged at
+`test-builds/alpha-uat-225-0623266` from that exact pushed revision. Its
+checksums, launcher, sample-open/clean-exit, diagnostic launcher and packaged
+prefix smoke checks pass. The 39-workflow critical gate passed the backup and
+several lifecycle/pane cases, then failed at the character custom-category
+search PTY described below; the script was explicitly allowed to publish an
+exploratory build and records that failed gate. `current-test` points to Alpha
+225. No T4 was run and human acceptance remains pending.
+
+The failed character case revealed another real defect: the UI said Enter
+filters, but the shared prompt handler inserted a newline unless Ctrl+Enter was
+used. The working-tree correction routes Enter to submit mode `/`; the PTY now
+types each character while awaiting its visible echo, waits for the explicit
+one-result status, then checks that only Mara remains and that Clear Search
+restores the cast. The focused production PTY passes 1/1. This character fix
+and its PTY are not in Alpha 225 yet; the complete critical gate has not been
+rerun after this correction. No full T4 was run.
