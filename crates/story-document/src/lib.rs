@@ -3198,11 +3198,12 @@ impl EditionRecipe {
                     | CompileFormat::Html
                     | CompileFormat::Epub
                     | CompileFormat::Docx
+                    | CompileFormat::Odt
                     | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for HTML, EPUB, DOCX, and LaTeX".into(),
+                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, and LaTeX".into(),
             );
         }
         self.presentation.validate()?;
@@ -4090,6 +4091,73 @@ fn convert_docx_footnotes_to_endnotes(bytes: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|error| format!("finish DOCX endnote package: {error}"))
 }
 
+/// Pandoc emits ODT notes as footnotes even when `reference-location` asks for
+/// document-level notes. ODT represents the distinction on each semantic note;
+/// rewrite only that package metadata and retain the required first, uncompressed
+/// `mimetype` member of the OpenDocument container.
+fn convert_odt_footnotes_to_endnotes(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    use std::io::{Cursor, Read};
+
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
+        .map_err(|error| format!("read Pandoc ODT package for endnotes: {error}"))?;
+    let mut entries = Vec::with_capacity(archive.len());
+    let mut has_footnote = false;
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|error| format!("read ODT package entry {index}: {error}"))?;
+        let name = entry.name().to_owned();
+        let mut content = Vec::new();
+        entry
+            .read_to_end(&mut content)
+            .map_err(|error| format!("read ODT package entry {name}: {error}"))?;
+        if name == "content.xml" {
+            let xml = String::from_utf8(content)
+                .map_err(|error| format!("ODT content.xml is not UTF-8: {error}"))?;
+            has_footnote = xml.contains("text:note-class=\"footnote\"");
+            content = xml
+                .replace(
+                    "text:note-class=\"footnote\"",
+                    "text:note-class=\"endnote\"",
+                )
+                .into_bytes();
+        }
+        entries.push((name, content));
+    }
+    if !has_footnote {
+        return Ok(bytes.to_vec());
+    }
+
+    let output = Cursor::new(Vec::new());
+    let mut writer = zip::ZipWriter::new(output);
+    let compressed =
+        zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let stored =
+        zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    // OpenDocument requires `mimetype` to be first and uncompressed.
+    if let Some(index) = entries.iter().position(|(name, _)| name == "mimetype") {
+        let (name, content) = entries.remove(index);
+        writer
+            .start_file(&name, stored)
+            .map_err(|error| format!("write ODT package entry {name}: {error}"))?;
+        writer
+            .write_all(&content)
+            .map_err(|error| format!("write ODT package entry {name}: {error}"))?;
+    }
+    for (name, content) in entries {
+        writer
+            .start_file(&name, compressed)
+            .map_err(|error| format!("write ODT package entry {name}: {error}"))?;
+        writer
+            .write_all(&content)
+            .map_err(|error| format!("write ODT package entry {name}: {error}"))?;
+    }
+    writer
+        .finish()
+        .map(Cursor::into_inner)
+        .map_err(|error| format!("finish ODT endnote package: {error}"))
+}
+
 /// Convert Pandoc's LaTeX footnotes to endnotes using the standard `endnotes`
 /// package. This changes only generated output; the semantic manuscript source
 /// continues to store ordinary note definitions and references.
@@ -4220,11 +4288,12 @@ impl PandocRenderer {
                     | CompileFormat::Html
                     | CompileFormat::Epub
                     | CompileFormat::Docx
+                    | CompileFormat::Odt
                     | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for HTML, EPUB, DOCX, and LaTeX".into(),
+                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, and LaTeX".into(),
             );
         }
         design.validate()?;
@@ -4431,6 +4500,8 @@ impl PandocRenderer {
                 std::fs::read(&output_path).map_err(|e| format!("read rendered output: {e}"))?;
             if ir.presentation.endnotes && format == CompileFormat::Docx {
                 bytes = convert_docx_footnotes_to_endnotes(&bytes)?;
+            } else if ir.presentation.endnotes && format == CompileFormat::Odt {
+                bytes = convert_odt_footnotes_to_endnotes(&bytes)?;
             } else if ir.presentation.endnotes && format == CompileFormat::Latex {
                 bytes = convert_latex_footnotes_to_endnotes(&bytes)?;
             }
@@ -6350,7 +6421,7 @@ output = "exports/old.md"
     }
 
     #[test]
-    fn endnote_publication_is_rendered_in_html_epub_docx_and_latex() {
+    fn endnote_publication_is_rendered_in_plain_text_html_epub_docx_odt_and_latex() {
         if Command::new("pandoc").arg("--version").output().is_err() {
             eprintln!("skipping endnote format test: pandoc is unavailable");
             return;
@@ -6450,6 +6521,28 @@ output = "exports/old.md"
             .unwrap();
         assert!(types.contains("/word/endnotes.xml"), "{types}");
         assert!(types.contains("wordprocessingml.endnotes+xml"), "{types}");
+
+        let odt = renderer.render(&ir, CompileFormat::Odt, None).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(odt.bytes)).unwrap();
+        let mimetype = archive.by_index(0).unwrap();
+        assert_eq!(mimetype.name(), "mimetype");
+        assert_eq!(mimetype.compression(), zip::CompressionMethod::Stored);
+        drop(mimetype);
+        let mut content = String::new();
+        archive
+            .by_name("content.xml")
+            .unwrap()
+            .read_to_string(&mut content)
+            .unwrap();
+        assert!(content.contains("text:note-class=\"endnote\""), "{content}");
+        assert!(
+            !content.contains("text:note-class=\"footnote\""),
+            "{content}"
+        );
+        assert!(
+            content.contains("Retrieved from a private archive."),
+            "{content}"
+        );
     }
 
     #[test]
@@ -6486,14 +6579,12 @@ output = "exports/old.md"
         };
         let encoded = recipe.to_toml().unwrap();
         assert_eq!(EditionRecipe::from_toml(&encoded).unwrap(), recipe);
+        let mut odt_endnotes = recipe.clone();
+        odt_endnotes.format = CompileFormat::Odt;
+        assert!(odt_endnotes.validate().is_ok());
         let mut unsupported_endnotes = recipe.clone();
         unsupported_endnotes.format = CompileFormat::Rtf;
-        assert!(
-            unsupported_endnotes
-                .validate()
-                .unwrap_err()
-                .contains("HTML, EPUB, and DOCX")
-        );
+        assert!(unsupported_endnotes.validate().unwrap_err().contains("ODT"));
 
         let legacy = r#"version = 1
 name = "Old recipe"
