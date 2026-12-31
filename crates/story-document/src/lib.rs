@@ -820,6 +820,31 @@ pub enum InlineFormatting {
 }
 
 impl SemanticDocument {
+    /// Return lossless source ranges for visible text carrying the requested
+    /// inline formatting. Adjacent graphemes are coalesced, while Markdown
+    /// delimiters remain outside the range so search navigation lands on text.
+    pub fn ranges_with_format(&self, format: InlineFormatting) -> Vec<std::ops::Range<usize>> {
+        let projection = self.editable_projection();
+        let mut ranges = Vec::<std::ops::Range<usize>>::new();
+        for grapheme in projection.graphemes.iter().filter(|grapheme| {
+            match format {
+                InlineFormatting::Bold => grapheme.style.bold,
+                InlineFormatting::Italic => grapheme.style.italic,
+                InlineFormatting::Underline => grapheme.style.underline,
+                InlineFormatting::Strikethrough => grapheme.style.strikethrough,
+            }
+        }) {
+            if let Some(previous) = ranges.last_mut()
+                && previous.end == grapheme.source.start
+            {
+                previous.end = grapheme.source.end;
+            } else {
+                ranges.push(grapheme.source.start..grapheme.source.end);
+            }
+        }
+        ranges
+    }
+
     /// Keep only text matches whose complete source range is enclosed by the
     /// requested semantic formatting node. Match offsets remain offsets into
     /// the original, lossless source so callers can navigate or replace them.
@@ -5662,6 +5687,17 @@ output = "exports/old.md"
         assert!(bold[0].start > all_matches[0].start);
         assert_ne!(bold, italic);
         assert_ne!(underline, strike);
+    }
+
+    #[test]
+    fn formatting_only_ranges_return_visible_text_without_markdown_delimiters() {
+        let document = SemanticDocument::parse("plain **bold Élodie** and *italic text*.");
+        let bold = document.ranges_with_format(InlineFormatting::Bold);
+        let italic = document.ranges_with_format(InlineFormatting::Italic);
+        assert_eq!(bold.len(), 1);
+        assert_eq!(&document.source[bold[0].clone()], "bold Élodie");
+        assert_eq!(italic.len(), 1);
+        assert_eq!(&document.source[italic[0].clone()], "italic text");
     }
 
     #[test]

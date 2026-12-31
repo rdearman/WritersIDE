@@ -21468,7 +21468,7 @@ impl AppState {
             .ok_or("find panel is closed")?
             .clone();
         self.persist_find_panel_session()?;
-        if panel.pattern.is_empty() {
+        if panel.pattern.is_empty() && panel.format_filter.is_none() {
             return Err("enter a search pattern first".into());
         }
         if self
@@ -21484,21 +21484,31 @@ impl AppState {
         self.search_result_rows.clear();
         for record in scenes {
             let text = self.find_navigation_text(record.scene.id, &panel.scope)?;
-            let matches = story_core::find_matches_with_locale(
-                &text,
-                &panel.pattern,
-                story_core::FindOptions {
-                    mode: panel.mode,
-                    case_sensitive: panel.case_sensitive,
-                    whole_word: panel.whole_word,
-                },
-                record.scene.effective_language_code(&project),
-                panel.accent_sensitive,
-            )?;
-            let matches = panel.format_filter.map_or(matches.clone(), |format| {
-                story_document::SemanticDocument::parse(text.clone())
-                    .filter_matches_by_format(&matches, format)
-            });
+            let document = story_document::SemanticDocument::parse(text.clone());
+            let matches = if panel.pattern.is_empty() {
+                document.ranges_with_format(
+                    panel
+                        .format_filter
+                        .expect("empty pattern requires a formatting filter"),
+                )
+            } else {
+                let matches = story_core::find_matches_with_locale(
+                    &text,
+                    &panel.pattern,
+                    story_core::FindOptions {
+                        mode: panel.mode,
+                        case_sensitive: panel.case_sensitive,
+                        whole_word: panel.whole_word,
+                    },
+                    record.scene.effective_language_code(&project),
+                    panel.accent_sensitive,
+                )?;
+                panel
+                    .format_filter
+                    .map_or(matches.clone(), |format| {
+                        document.filter_matches_by_format(&matches, format)
+                    })
+            };
             if !matches.is_empty() {
                 let fingerprint = search_source_fingerprint(&text);
                 for matched in &matches {
@@ -21577,17 +21587,25 @@ impl AppState {
                 })
                 .transpose()?
                 .unwrap_or_else(|| project.language_code.clone());
-            let found = story_core::find_matches_with_locale(
-                &text,
-                &panel.pattern,
-                options,
-                &language,
-                panel.accent_sensitive,
-            )?;
-            let found = panel.format_filter.map_or(found.clone(), |format| {
-                story_document::SemanticDocument::parse(text.clone())
-                    .filter_matches_by_format(&found, format)
-            });
+            let document = story_document::SemanticDocument::parse(text.clone());
+            let found = if panel.pattern.is_empty() {
+                document.ranges_with_format(
+                    panel
+                        .format_filter
+                        .expect("empty pattern requires a formatting filter"),
+                )
+            } else {
+                let found = story_core::find_matches_with_locale(
+                    &text,
+                    &panel.pattern,
+                    options,
+                    &language,
+                    panel.accent_sensitive,
+                )?;
+                panel.format_filter.map_or(found.clone(), |format| {
+                    document.filter_matches_by_format(&found, format)
+                })
+            };
             let fingerprint = search_source_fingerprint(&text);
             for matched in found {
                 self.search_result_rows.push(format_search_result_row(
@@ -65674,6 +65692,14 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
                 "Alt+T: Mode · Alt+C: Case · Alt+W: Whole word · Alt+A: Accents · Alt+F: Format · Esc: Close",
             ]
         };
+        let format_only_hint = if !panel.replacing
+            && panel.pattern.is_empty()
+            && panel.format_filter.is_some()
+        {
+            " · empty pattern finds all"
+        } else {
+            ""
+        };
         let options = format!(
             "Case-sensitive [{}] · whole words {} · accents {} · formatting: {}",
             if panel.case_sensitive { "x" } else { " " },
@@ -65685,6 +65711,7 @@ fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
             },
             find_format_filter_label(panel.format_filter)
         );
+        let options = format!("{options}{format_only_hint}");
         let match_count = if let Some(targets) = &s.pending_replace {
             targets.iter().map(|target| target.replacements).sum()
         } else {
@@ -83279,9 +83306,9 @@ fn handle_find_panel_key(
             s.pending_replace = None;
             s.message = "Replacement preview cancelled because its scope changed".into();
         }
-        if s.find_panel
-            .as_ref()
-            .is_some_and(|panel| !panel.replacing && !panel.pattern.is_empty())
+        if s.find_panel.as_ref().is_some_and(|panel| {
+            !panel.replacing && (!panel.pattern.is_empty() || panel.format_filter.is_some())
+        })
             && let Err(error) = s.run_find_panel_search()
         {
             s.message = error.to_string();
@@ -83403,9 +83430,9 @@ fn handle_find_panel_key(
             s.message =
                 "Replacement preview cancelled because its formatting filter changed".into();
         }
-        if s.find_panel
-            .as_ref()
-            .is_some_and(|panel| !panel.replacing && !panel.pattern.is_empty())
+        if s.find_panel.as_ref().is_some_and(|panel| {
+            !panel.replacing && (!panel.pattern.is_empty() || panel.format_filter.is_some())
+        })
             && let Err(error) = s.run_find_panel_search()
         {
             s.message = error.to_string();
@@ -118365,6 +118392,37 @@ reason = "Read the selected passage to count its words"
             target.proposed,
             "plain word and **bold phrase** and *italic word*"
         );
+    }
+
+    #[test]
+    fn find_panel_can_search_for_formatted_text_without_a_text_pattern() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = WriterApp::create_project(root.path().join("Book"), "Book").unwrap();
+        let chapter = app.create_chapter(None, "Chapter", 0).unwrap();
+        let scene = app.create_scene(chapter, "Scene", 0).unwrap();
+        let (_, hash) = app.load_scene_text(scene).unwrap();
+        app.save_scene_text(
+            scene,
+            Some(&hash),
+            "**bold Élodie** and plain and *italic text* and **second bold**",
+        )
+        .unwrap();
+        let mut state = AppState::new(app, default_bindings());
+        state.open_scene(scene).unwrap();
+        open_find_panel(&mut state, false);
+        let panel = state.find_panel.as_mut().unwrap();
+        panel.format_filter = Some(story_document::InlineFormatting::Bold);
+
+        state.run_find_panel_search().unwrap();
+
+        assert_eq!(state.search_locations.len(), 2);
+        assert_eq!(state.selected_text().as_deref(), Some("bold Élodie"));
+        handle_find_panel_key(
+            &mut state,
+            KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.selected_text().as_deref(), Some("second bold"));
     }
 
     #[test]
