@@ -68,7 +68,12 @@ def main() -> None:
     diagnostic_output = bytearray()
     diagnostic_reaped = False
     try:
-        deadline = time.monotonic() + 8
+        # A clean release build has no warm project or filesystem cache. On
+        # cold starts the application can announce its log before the
+        # diagnostic pane has completed its first draw, especially on slower
+        # shared hosts. Keep checking for the actual pane title rather than
+        # accepting the startup banner alone.
+        deadline = time.monotonic() + 20
         while time.monotonic() < deadline and b"Diagnostics" not in diagnostic_output:
             ready, _, _ = select.select([diagnostic_fd], [], [], 0.1)
             if ready:
