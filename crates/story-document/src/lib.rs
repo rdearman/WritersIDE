@@ -3200,11 +3200,13 @@ impl EditionRecipe {
                     | CompileFormat::Docx
                     | CompileFormat::Odt
                     | CompileFormat::Rtf
+                    | CompileFormat::Azw3
+                    | CompileFormat::Mobi
                     | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, and LaTeX".into(),
+                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, LaTeX, AZW3, and MOBI".into(),
             );
         }
         self.presentation.validate()?;
@@ -4310,11 +4312,13 @@ impl PandocRenderer {
                     | CompileFormat::Docx
                     | CompileFormat::Odt
                     | CompileFormat::Rtf
+                    | CompileFormat::Azw3
+                    | CompileFormat::Mobi
                     | CompileFormat::Latex
             )
         {
             return Err(
-                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, and LaTeX".into(),
+                "endnote publication is currently supported for plain text, HTML, EPUB, DOCX, ODT, RTF, LaTeX, AZW3, and MOBI".into(),
             );
         }
         design.validate()?;
@@ -6444,7 +6448,8 @@ output = "exports/old.md"
     }
 
     #[test]
-    fn endnote_publication_is_rendered_in_plain_text_html_epub_docx_odt_rtf_and_latex() {
+    fn endnote_publication_is_rendered_in_plain_text_html_epub_docx_odt_rtf_latex_and_kindle_formats()
+     {
         if Command::new("pandoc").arg("--version").output().is_err() {
             eprintln!("skipping endnote format test: pandoc is unavailable");
             return;
@@ -6572,6 +6577,53 @@ output = "exports/old.md"
         assert!(rtf.contains("\\fet1\\aenddoc\\aftnnar"), "{rtf}");
         assert!(rtf.contains("{\\*\\footnote\\ftnalt\\chftn"), "{rtf}");
         assert!(rtf.contains("Retrieved from a private archive."), "{rtf}");
+
+        if Command::new("ebook-convert")
+            .arg("--version")
+            .output()
+            .is_ok()
+        {
+            let directory = tempfile::tempdir().unwrap();
+            for format in [CompileFormat::Azw3, CompileFormat::Mobi] {
+                let artifact = renderer.render(&ir, format, None).unwrap();
+                let source_path = directory
+                    .path()
+                    .join(format!("notes.{}", format.extension()));
+                let epub_path = directory
+                    .path()
+                    .join(format!("round-trip-{}.epub", format.extension()));
+                std::fs::write(&source_path, artifact.bytes).unwrap();
+                let conversion = Command::new("ebook-convert")
+                    .arg(&source_path)
+                    .arg(&epub_path)
+                    .output()
+                    .unwrap();
+                assert!(
+                    conversion.status.success(),
+                    "round-trip {} failed: {}",
+                    format.extension(),
+                    String::from_utf8_lossy(&conversion.stderr)
+                );
+                let mut archive =
+                    zip::ZipArchive::new(std::fs::File::open(&epub_path).unwrap()).unwrap();
+                let rendered = (0..archive.len())
+                    .filter_map(|index| {
+                        let mut file = archive.by_index(index).ok()?;
+                        if !file.name().ends_with(".xhtml") && !file.name().ends_with(".html") {
+                            return None;
+                        }
+                        let mut text = String::new();
+                        file.read_to_string(&mut text).ok()?;
+                        Some(text)
+                    })
+                    .collect::<String>();
+                assert!(rendered.contains("The clue was a letter."), "{rendered}");
+                assert!(
+                    rendered.contains("Retrieved from a private archive."),
+                    "{rendered}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -6614,8 +6666,13 @@ output = "exports/old.md"
         let mut rtf_endnotes = recipe.clone();
         rtf_endnotes.format = CompileFormat::Rtf;
         assert!(rtf_endnotes.validate().is_ok());
+        for format in [CompileFormat::Azw3, CompileFormat::Mobi] {
+            let mut kindle_endnotes = recipe.clone();
+            kindle_endnotes.format = format;
+            assert!(kindle_endnotes.validate().is_ok());
+        }
         let mut unsupported_endnotes = recipe.clone();
-        unsupported_endnotes.format = CompileFormat::Azw3;
+        unsupported_endnotes.format = CompileFormat::TypstPdf;
         assert!(unsupported_endnotes.validate().unwrap_err().contains("ODT"));
 
         let legacy = r#"version = 1
