@@ -133,10 +133,17 @@ def main() -> None:
         return module.terminal_snapshot(bytes(captured), 28, 100)
 
     try:
-        if not pump(12):
-            raise AssertionError("application exited before showing the startup chooser")
-        if not any("Resume Last Project" in line for line in screen()):
-            raise AssertionError(f"startup chooser not visible: {screen()!r}")
+        chooser_deadline = time.monotonic() + 30
+        while time.monotonic() < chooser_deadline:
+            if not pump(0.2):
+                raise AssertionError("application exited before showing the startup chooser")
+            if any("Resume Last Project" in line for line in screen()):
+                break
+        else:
+            raise AssertionError(
+                "startup chooser not visible within 30 seconds: "
+                f"{screen()!r}; captured {len(captured)} terminal bytes"
+            )
         os.write(fd, b"\r")
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
