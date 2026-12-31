@@ -13664,6 +13664,37 @@ palette entry. `cargo fmt --all --check` passes. No full T4 was run.
 
 B41 remains partial: this increment provides inspection only. Guided review,
 accept/reject, conflict reconciliation and complete import-baseline handling
-remain outstanding. Human acceptance is pending. This work is not a new UAT
-package checkpoint; the critical packaging gate previously recorded in this
-handover remains unresolved, so no package is claimed.
+remain outstanding. Human acceptance is pending.
+
+## Alpha 224 package and backup-exit regression — 31 December 2026
+
+Alpha UAT 224 is frozen from pushed revision `4b883e8f2a554366781ce93bf7c6448cfcd24046`
+at `test-builds/alpha-uat-224-4b883e8`. Its checksum manifest and launcher,
+sample-open/clean-exit, diagnostic-sidebar, and packaged prefix smoke checks
+pass. It is an exploratory UAT package: the 39-workflow critical gate stopped
+at `production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`.
+The failure log records the terminal child in Linux `D` state at
+`jbd2_log_wait_commit`; no T4 qualification is claimed. The first required
+exit-backup failure case and the sidebar case passed on isolated reruns.
+
+The project-close failure was traced to duplicate synchronous workspace-session
+and explicit-save checkpoint I/O before starting a required lifecycle backup.
+Dirty document buffers are resolved by the close/open/quit workflow first, and
+the background backup worker already creates a consistent SQLite archive from
+the transactionally persisted project. Lifecycle backup transitions now omit
+those duplicate UI-thread checkpoints; periodic backups retain their existing
+save behavior, and successful transitions still checkpoint session state on
+their normal path. This keeps Cancel/Exit Anyway available when the backup
+preflight or destination fails without weakening the archive's integrity
+checks.
+
+Focused verification after the correction: production PTYs
+`production_pty_handles_failed_project_close_backup_with_cancel_or_explicit_override`,
+`production_pty_requires_an_explicit_choice_when_exit_backup_fails`, and
+`production_pty_can_explicitly_exit_while_backup_worker_is_stalled` each pass
+(1/1). Alpha 224 remains immutable evidence of the reproduced failure; a new
+package must be built from a subsequent pushed commit. Remaining risk: a kernel
+filesystem journal stall can still block any synchronous persistence path;
+the application correction avoids the redundant lifecycle preflight writes,
+but does not claim to repair a host kernel/storage fault. T4 and human UAT are
+pending.

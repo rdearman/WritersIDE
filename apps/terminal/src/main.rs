@@ -60392,6 +60392,18 @@ fn run(
             let preparation_started = Instant::now();
             let preparation = (|| -> Result<(), Box<dyn std::error::Error>> {
                 if transition.is_none() {
+                    // A periodic backup includes the current authoring buffers,
+                    // so persist those before taking its snapshot. Required
+                    // close/open/quit backups only run after the corresponding
+                    // transition has resolved dirty buffers. Do not perform a
+                    // second synchronous session checkpoint or explicit-save
+                    // snapshot here: both can fsync the project while the UI
+                    // thread is handling the very backup failure/cancel/exit
+                    // decision that must remain available on slow or stalled
+                    // storage. Model changes are transactionally persisted;
+                    // the verified backup worker takes a consistent SQLite
+                    // snapshot, and successful transitions checkpoint the
+                    // workspace through their normal close/switch/quit path.
                     s.save_all_dirty_buffers()?;
                     let assembly_buffers = s
                         .editor
@@ -60402,9 +60414,9 @@ fn run(
                     for id in assembly_buffers {
                         s.save_assembly_buffer(&id)?;
                     }
+                    s.save_session()?;
+                    s.app.save_project_state()?;
                 }
-                s.save_session()?;
-                s.app.save_project_state()?;
                 Ok(())
             })();
             if transition.is_some() {
