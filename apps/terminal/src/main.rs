@@ -56,6 +56,7 @@ mod diagnostics;
 mod event_queue;
 mod external_process;
 mod key_sequence;
+mod keymap;
 #[cfg(test)]
 mod keymap_proposal;
 pub mod onboarding;
@@ -79,6 +80,15 @@ use key_sequence::{
     KEY_SEQUENCE_TIMEOUT, format_key_event, format_key_sequence, is_reserved_command_shortcut,
     key_sequence_starts_with, key_sequences_equal, parse_effective_shortcut, parse_key_sequence,
     parse_sequence_chord, parse_shortcut, same_keycode,
+};
+use keymap::{
+    CommandBindings, ContextCommandBinding, EditorKeymapProfile, KEYBINDING_CONTEXTS, KeymapFile,
+    effective_editor_keymap_profile, load_command_bindings, load_command_bindings_from,
+    load_command_bindings_or_default, load_command_bindings_or_default_from,
+    load_context_command_bindings, load_context_command_bindings_from,
+    load_context_command_bindings_or_default, load_keymap_scopes, load_keymap_scopes_from,
+    merge_context_keymap_configs, read_keymap, read_user_keymap, save_keymap, save_user_keymap,
+    upsert_context_keybinding, user_keymap_path, validate_command_binding_config,
 };
 use pane_registry::{
     AnalyticsSelectionSnapshot, AnalyticsSelectionSourceSpan, DocumentBuffer, DocumentBuffers,
@@ -3007,45 +3017,6 @@ struct RevisionHunk {
     selection: story_core::SnapshotRestoreSelection,
 }
 
-#[derive(Clone, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct KeymapFile {
-    #[serde(default)]
-    profile: Option<EditorKeymapProfile>,
-    #[serde(default)]
-    bindings: BTreeMap<String, String>,
-    #[serde(default)]
-    commands: BTreeMap<String, String>,
-    #[serde(default)]
-    contexts: BTreeMap<String, BTreeMap<String, String>>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-enum EditorKeymapProfile {
-    #[default]
-    Standard,
-    WordStar,
-    Custom,
-}
-
-impl EditorKeymapProfile {
-    fn next(self) -> Self {
-        match self {
-            Self::Standard => Self::WordStar,
-            Self::WordStar => Self::Custom,
-            Self::Custom => Self::Standard,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-struct ContextCommandBinding {
-    context: String,
-    sequence: Vec<KeyEvent>,
-    command_id: String,
-}
-
 #[derive(Clone, Debug)]
 struct PendingCommandSequence {
     context: String,
@@ -3081,8 +3052,6 @@ struct PlanningBoardView {
     x_bounds: [f64; 2],
     y_bounds: [f64; 2],
 }
-
-const KEYBINDING_CONTEXTS: [&str; 5] = ["global", "editor", "navigation", "dialog", "menu"];
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct EditorToolsFile {
@@ -6887,14 +6856,6 @@ fn load_bindings_from(
     Ok(result)
 }
 
-fn user_keymap_path() -> PathBuf {
-    let config_root = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_else(|| PathBuf::from(".config"));
-    config_root.join("writers-ide/keybindings.toml")
-}
-
 fn user_recent_projects_path() -> PathBuf {
     user_keymap_path()
         .parent()
@@ -7332,32 +7293,6 @@ fn forget_recent_project(
     write_json_atomically(store_path, &value)
 }
 
-fn read_keymap_file(path: &Path) -> Result<Option<KeymapFile>, Box<dyn std::error::Error>> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(Some(toml::from_str(&text)?)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn load_keymap_scopes(project: &Path) -> Result<Vec<KeymapFile>, Box<dyn std::error::Error>> {
-    load_keymap_scopes_from(&user_keymap_path(), project)
-}
-
-fn load_keymap_scopes_from(
-    user_path: &Path,
-    project: &Path,
-) -> Result<Vec<KeymapFile>, Box<dyn std::error::Error>> {
-    let mut configs = Vec::new();
-    if let Some(config) = read_keymap_file(user_path)? {
-        configs.push(config);
-    }
-    if let Some(config) = read_keymap_file(&project.join(".writers-ide/keybindings.toml"))? {
-        configs.push(config);
-    }
-    Ok(configs)
-}
-
 fn load_bindings_or_default(project: &Path) -> (Vec<(u8, Workspace)>, Option<String>) {
     match load_bindings(project) {
         Ok(bindings) => (bindings, None),
@@ -7381,8 +7316,6 @@ fn load_bindings_or_default_from(
         ),
     }
 }
-
-type CommandBindings = Vec<(KeyEvent, String)>;
 
 fn effective_command_shortcuts(state: &AppState, command: CommandSpec) -> Vec<String> {
     let configured = state
@@ -7538,271 +7471,6 @@ fn focused_workspace(state: &AppState) -> Workspace {
         .map_or(state.workspace, |pane| pane.workspace)
 }
 
-fn load_command_bindings(project: &Path) -> Result<CommandBindings, Box<dyn std::error::Error>> {
-    load_command_bindings_from(&user_keymap_path(), project)
-}
-
-fn load_command_bindings_from(
-    user_path: &Path,
-    project: &Path,
-) -> Result<CommandBindings, Box<dyn std::error::Error>> {
-    let mut result = Vec::new();
-    for config in load_keymap_scopes_from(user_path, project)? {
-        for (event, id) in validate_command_binding_config(&config)? {
-            result.retain(|(existing, _): &(KeyEvent, String)| {
-                existing.code != event.code || existing.modifiers != event.modifiers
-            });
-            result.push((event, id));
-        }
-    }
-    Ok(result)
-}
-
-fn load_command_bindings_or_default(project: &Path) -> (CommandBindings, Option<String>) {
-    match load_command_bindings(project) {
-        Ok(bindings) => (bindings, None),
-        Err(error) => (
-            Vec::new(),
-            Some(format!("Keybinding configuration ignored: {error}")),
-        ),
-    }
-}
-
-#[cfg(test)]
-fn load_command_bindings_or_default_from(
-    user_path: &Path,
-    project: &Path,
-) -> (CommandBindings, Option<String>) {
-    match load_command_bindings_from(user_path, project) {
-        Ok(bindings) => (bindings, None),
-        Err(error) => (
-            Vec::new(),
-            Some(format!("Keybinding configuration ignored: {error}")),
-        ),
-    }
-}
-
-fn validate_command_binding_config(
-    config: &KeymapFile,
-) -> Result<CommandBindings, Box<dyn std::error::Error>> {
-    let mut result = Vec::new();
-    for (chord, id) in &config.commands {
-        let event = parse_shortcut(chord)?;
-        if is_reserved_command_shortcut(event) {
-            return Err(format!("{chord} conflicts with a reserved application shortcut").into());
-        }
-        if result.iter().any(|(existing, _): &(KeyEvent, String)| {
-            existing.code == event.code && existing.modifiers == event.modifiers
-        }) {
-            return Err(format!("duplicate command shortcut: {chord}").into());
-        }
-        let _command = command_by_id(id).ok_or_else(|| format!("unknown command ID: {id}"))?;
-        result.push((event, id.clone()));
-    }
-    for (context, bindings) in &config.contexts {
-        if !matches!(
-            context.as_str(),
-            "editor" | "navigation" | "dialog" | "menu"
-        ) {
-            return Err(format!("unknown keybinding context: {context}").into());
-        }
-        let mut sequences = Vec::<(String, Vec<KeyEvent>)>::new();
-        for (source, id) in bindings {
-            let sequence = parse_key_sequence(source)?;
-            if sequence
-                .first()
-                .is_some_and(|event| is_reserved_command_shortcut(*event))
-            {
-                return Err(format!("{source} contains a reserved application shortcut").into());
-            }
-            if command_by_id(id).is_none() {
-                return Err(format!("unknown command ID: {id}").into());
-            }
-            if sequences
-                .iter()
-                .any(|(_, other)| key_sequences_equal(other, &sequence))
-            {
-                return Err(
-                    format!("duplicate key sequence in {context} context: {source}").into(),
-                );
-            }
-            if sequences.iter().any(|(_, other)| {
-                key_sequence_starts_with(other, &sequence)
-                    || key_sequence_starts_with(&sequence, other)
-            }) {
-                return Err(format!(
-                    "key sequence prefixes conflict in {context} context: {source}"
-                )
-                .into());
-            }
-            sequences.push((source.clone(), sequence));
-        }
-    }
-    Ok(result)
-}
-
-fn load_context_command_bindings(
-    project: &Path,
-) -> Result<Vec<ContextCommandBinding>, Box<dyn std::error::Error>> {
-    load_context_command_bindings_from(&user_keymap_path(), project)
-}
-
-fn load_context_command_bindings_from(
-    user_path: &Path,
-    project: &Path,
-) -> Result<Vec<ContextCommandBinding>, Box<dyn std::error::Error>> {
-    merge_context_keymap_configs(load_keymap_scopes_from(user_path, project)?)
-}
-
-fn merge_context_keymap_configs(
-    configs: Vec<KeymapFile>,
-) -> Result<Vec<ContextCommandBinding>, Box<dyn std::error::Error>> {
-    let mut result = Vec::new();
-    for config in configs {
-        validate_command_binding_config(&config)?;
-        for (context, bindings) in config.contexts {
-            for (source, command_id) in bindings {
-                let sequence = parse_key_sequence(&source)?;
-                result.retain(|existing: &ContextCommandBinding| {
-                    existing.context != context
-                        || !key_sequences_equal(&existing.sequence, &sequence)
-                });
-                result.push(ContextCommandBinding {
-                    context: context.clone(),
-                    sequence,
-                    command_id,
-                });
-            }
-        }
-    }
-    for context in KEYBINDING_CONTEXTS
-        .iter()
-        .copied()
-        .filter(|name| *name != "global")
-    {
-        let sequences = result
-            .iter()
-            .filter(|binding| binding.context == context)
-            .collect::<Vec<_>>();
-        for (index, left) in sequences.iter().enumerate() {
-            for right in sequences.iter().skip(index + 1) {
-                if key_sequence_starts_with(&left.sequence, &right.sequence)
-                    || key_sequence_starts_with(&right.sequence, &left.sequence)
-                {
-                    return Err(format!(
-                        "effective key sequences conflict in {context} context: {} and {}",
-                        left.command_id, right.command_id
-                    )
-                    .into());
-                }
-            }
-        }
-    }
-    Ok(result)
-}
-
-fn load_context_command_bindings_or_default(
-    project: &Path,
-) -> (Vec<ContextCommandBinding>, Option<String>) {
-    match load_context_command_bindings(project) {
-        Ok(bindings) => (bindings, None),
-        Err(error) => (
-            Vec::new(),
-            Some(format!("Context keybinding configuration ignored: {error}")),
-        ),
-    }
-}
-
-fn upsert_context_keybinding(
-    config: &mut KeymapFile,
-    context: &str,
-    sequence_text: &str,
-    command_id: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if !matches!(context, "editor" | "navigation" | "dialog" | "menu") {
-        return Err(format!("unknown keybinding context: {context}").into());
-    }
-    let sequence = parse_key_sequence(sequence_text)?;
-    if sequence
-        .first()
-        .is_some_and(|event| is_reserved_command_shortcut(*event))
-    {
-        return Err("key sequence starts with a reserved application shortcut".into());
-    }
-    let command =
-        command_by_id(command_id).ok_or_else(|| format!("unknown command ID: {command_id}"))?;
-    let bindings = config.contexts.entry(context.to_owned()).or_default();
-    let existing = bindings
-        .keys()
-        .find(|existing| {
-            parse_key_sequence(existing)
-                .is_ok_and(|candidate| key_sequences_equal(&candidate, &sequence))
-        })
-        .cloned();
-    if let Some(existing) = existing {
-        bindings.remove(&existing);
-    }
-    bindings.insert(sequence_text.to_owned(), command.id.to_owned());
-    validate_command_binding_config(config)?;
-    Ok(())
-}
-
-fn save_keymap(project: &Path, config: &KeymapFile) -> Result<(), Box<dyn std::error::Error>> {
-    save_keymap_to_path(&project.join(".writers-ide/keybindings.toml"), config)
-}
-
-fn save_user_keymap(config: &KeymapFile) -> Result<(), Box<dyn std::error::Error>> {
-    save_keymap_to_path(&user_keymap_path(), config)
-}
-
-fn save_keymap_to_path(path: &Path, config: &KeymapFile) -> Result<(), Box<dyn std::error::Error>> {
-    validate_command_binding_config(config)?;
-    let directory = path.parent().ok_or("keymap path has no parent")?;
-    fs::create_dir_all(directory)?;
-    let bytes = toml::to_string_pretty(config)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    use std::io::Write;
-    temporary.write_all(bytes.as_bytes())?;
-    temporary.as_file().sync_all()?;
-    temporary.persist(path)?;
-    fs::File::open(directory)?.sync_all()?;
-    Ok(())
-}
-
-fn read_keymap(project: &Path) -> Result<KeymapFile, Box<dyn std::error::Error>> {
-    let path = project.join(".writers-ide/keybindings.toml");
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(toml::from_str(&text)?),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(KeymapFile {
-            profile: None,
-            bindings: BTreeMap::new(),
-            commands: BTreeMap::new(),
-            contexts: BTreeMap::new(),
-        }),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn read_user_keymap() -> Result<KeymapFile, Box<dyn std::error::Error>> {
-    match read_keymap_file(&user_keymap_path())? {
-        Some(config) => Ok(config),
-        None => Ok(KeymapFile {
-            profile: None,
-            bindings: BTreeMap::new(),
-            commands: BTreeMap::new(),
-            contexts: BTreeMap::new(),
-        }),
-    }
-}
-
-fn effective_editor_keymap_profile(project: &Path) -> EditorKeymapProfile {
-    [read_user_keymap().ok(), read_keymap(project).ok()]
-        .into_iter()
-        .flatten()
-        .filter_map(|config| config.profile)
-        .next_back()
-        .unwrap_or_default()
-}
 impl AppState {
     fn queue_background_grammar_check(
         &mut self,

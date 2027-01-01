@@ -55,7 +55,7 @@ claim that each responsibility is already an independent component.
 | Composition and startup | `main.rs` near `main`, `run_application`, startup/session helpers | Startup, terminal setup/restore, project selection and session lifecycle are mixed with workflow dispatch. |
 | Application/session state | `AppState` near line 842 and its large `impl` beginning near line 13,328 | One state object holds project facade, editor buffers, pane state, menu/input state, dialogs, workflow state, plugin state and analytics selections. Many unrelated handlers mutate it directly. |
 | Commands and dispatch | `command_registry.rs` command metadata and lookup; `main.rs` menu tables, palette, contextual availability and dispatch paths | Registry metadata is now in a dedicated module, but it still depends on root command/domain types and root-owned menu/dispatch state. Menu lists and command behavior can still drift. |
-| Menus and key bindings | command registry, keymap parsing and menu event handlers in `main.rs`; `keymap_proposal.rs` | Keymap model is partly extracted, while menu presentation and dispatch remain in root code. |
+| Menus and key bindings | `command_registry.rs` owns command metadata and curated menu taxonomy; `key_sequence.rs` owns chord parsing; `keymap.rs` owns scoped keymap data/validation/persistence; `main.rs` owns interaction, rendering and dispatch; `keymap_proposal.rs` is a test-only policy audit | The pure metadata, parsing and configuration service are separated. Live event dispatch and menu rendering still depend on the root application state. |
 | Buffers and panes | `pane_registry.rs`, `pane_layout.rs`, plus buffer-aware handlers and renderers in `main.rs` | Identity/layout data is extracted, but buffer lifecycle, selection, focus and activity transitions still cross the root `AppState`. |
 | Outline and hierarchy | outline command/selection/movement helpers, `outline_cache.rs`, and broad `AppState` methods | Persistence rules are in domain services, while several structural workflows and UI state transformations remain in the terminal. |
 | Characters and narrative entities | workspace handlers, inspectors, association and relationship workflows in `main.rs`; domain records/services below | Presentation and interaction logic are mixed with service invocation and proposal application. |
@@ -96,7 +96,7 @@ interrupted and is not a qualification result.
 
 | Measurement | Baseline | Evidence / qualification |
 | --- | ---: | --- |
-| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 85,064 lines / 3,542,339 bytes now | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
+| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 84,732 lines / 3,531,239 bytes now | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
 | Embedded root tests | 50,813 lines / 805 tests before; 10 subsystem modules under `apps/terminal/src/tests/` at the checkpoint | Test IDs and assertion-macro counts were compared with `HEAD`; separate inline and PTY tests remain. |
 | Terminal PTY source | 20,259 lines / 778,340 bytes | Includes roughly 302 `#[test]` cases in `pty_smoke.rs`; test source is also a large module. |
 | Other largest crate files | storage 34,623 lines; app 20,030; document 8,364; import 6,578; plugin host 4,941 | Source inventory via `wc` and file-size listing. These need their own justified plans, not automatic splitting. |
@@ -104,8 +104,8 @@ interrupted and is not a qualification result.
 | rustfmt write-mode follow-up | about 170 MiB RSS | Controlled invocation completed; after formatting, `cargo fmt --all -- --check` completed in about 4.09 s with peak RSS about 184 MiB. This indicates the pathological check-diff path was a major contributor; source size alone is not proven to cause all OOM cases. |
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. The preserved partial log is `/tmp/wide-critical-39-audit.log`; it is not a pass. |
 | Targeted unit verification | Full terminal binary unit command executed serially at the first test-extraction checkpoint: 908 total, 887 passed, 17 failed, 4 ignored; 928.49 s | `/tmp/wide-terminal-unit-extraction.log`. The failing tests are not yet proven pre-existing because a clean pre-extraction run was not captured. Three isolated key-sequence tests were added and passed afterwards. |
-| Focused verification | 33 proofreading tests passed; story-document spelling tests 3/3 passed; key-sequence module tests 3/3 passed; seven existing keybinding workflows passed; command taxonomy unit test 1/1 passed; command registry lookup 1/1 passed; print failure workflow 1/1 passed; selected real-PTY startup/menu/resize/exit test 1/1 passed | Exact commands and full outputs are retained in task logs. These are focused results, not complete qualification. |
-| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.96 s / 175,128 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
+| Focused verification | 33 proofreading tests passed; story-document spelling tests 3/3 passed; key-sequence tests 3/3 passed; seven existing keybinding/configuration workflows passed after `keymap.rs` extraction; command taxonomy test 1/1 passed; command registry lookup 1/1 passed; print failure workflow 1/1 passed; selected real-PTY startup/menu/resize/exit test 1/1 passed | Exact commands and full outputs are retained in task logs. These are focused results, not complete qualification. |
+| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.97 s / 175,352 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
 | Compilation | terminal crate `cargo check --locked --offline -p writers-ide-terminal` passed after the process and registry extractions; observed incremental check was about 10.55 s | Environment-local incremental result, not a clean build baseline. Test binary builds took about 51–103 s in observed focused runs. |
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. `/tmp/wide-critical-39-audit.log` is preserved and is not a pass. |
 
@@ -177,6 +177,12 @@ The first checkpoint made the following behavior-preserving moves:
   command-ID lists and static menu indices also moved into the registry module.
   Menu rendering, active menu state and context-dependent availability remain
   in `main.rs`.
+- User/project keyboard configuration now lives in `apps/terminal/src/keymap.rs`:
+  schema types, workspace and command binding loads, reserved/conflicting
+  binding validation, context sequence merging, atomic save/read and profile
+  precedence. The module has no terminal rendering or `AppState` methods and
+  composes with `command_registry` and `key_sequence`. The editor's keybinding
+  manager UI and event routing remain in `main.rs`.
 
 The terminal root fell from 141,620 lines to 85,533 lines. The tests remain
 part of the same crate, as intended; extraction improves ownership and review
