@@ -2841,6 +2841,20 @@ full T4 run or UAT package was started. After this extraction, `main.rs` is
 25,611 lines / 1,072,633 bytes and `project_git_workflow.rs` is 266 lines /
 11,434 bytes.
 
+### Editor bookmark, mark and kill-ring command workflow
+
+Named manuscript bookmarks, temporary marks and kill-ring insertion/navigation
+commands now route through `buffer_workflow.rs`, next to the existing
+stable-buffer and pane navigation operations. The extracted handler retains
+scene identity and byte/position validation from the prior implementation.
+
+Focused test `bookmarks_and_temporary_marks_resolve_unopened_crlf_documents`
+passed (1/1; 0.72 s execution; serial test-target compilation 1m56s).
+Formatting, diff checks and serial terminal compilation passed (28.74 s).
+No full T4 run or UAT package was started. After this extraction,
+`main.rs` is 25,402 lines / 1,063,241 bytes and `buffer_workflow.rs` is 726
+lines / 31,310 bytes.
+
 ## Current measured checkpoint
 
 The historical resource snapshot below was taken at pushed revision

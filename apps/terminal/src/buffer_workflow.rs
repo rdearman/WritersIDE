@@ -5,10 +5,10 @@
 
 use crate::pane_rendering::workspace_source_key;
 use crate::{
-    AppState, BufferChoice, OutlineRow, PaneOwnership, SceneId, TimelineItem, Workspace,
-    character_workspace_rows_for_pane, is_editable_buffer_key, is_manuscript_outliner,
-    outline_rows, selected_scene_for_workspace, timeline_item_selection_key, timeline_items,
-    workspace_reference_text,
+    AppState, BufferChoice, EditorBookmark, OutlineRow, PaneOwnership, SceneId, TimelineItem,
+    Workspace, character_workspace_rows_for_pane, editor_position_byte, editor_position_from_byte,
+    is_editable_buffer_key, is_manuscript_outliner, outline_rows, selected_scene_for_workspace,
+    timeline_item_selection_key, timeline_items, workspace_reference_text,
 };
 use std::path::Path;
 
@@ -494,5 +494,233 @@ impl AppState {
         }
         self.save_session()?;
         Ok(())
+    }
+}
+
+impl AppState {
+    /// Dispatches manuscript bookmark, temporary mark, and kill-ring commands.
+    pub(super) fn handle_editor_navigation_legacy_command(
+        &mut self,
+        cmd: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let state = self;
+        if let Some(name) = cmd.strip_prefix("manuscript-bookmark-save ") {
+            let name = name.trim();
+            if name.is_empty() {
+                return Err("bookmark name cannot be empty".into());
+            }
+            let buffer_id = state
+                .focused_registered_buffer_identity()
+                .ok_or("open a registered manuscript scene first")?
+                .to_owned();
+            let scene_id = state
+                .focused_scene_id()
+                .ok_or("open a manuscript scene first")?;
+            let buffer = state
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused manuscript buffer is unavailable")?;
+            let text = buffer.lines().join("\n");
+            let (offset, quote) = if let Some((start, end)) = state.selection_bounds() {
+                let start = editor_position_byte(buffer.lines(), start.0, start.1);
+                let end = editor_position_byte(buffer.lines(), end.0, end.1);
+                let quote = text.get(start..end).ok_or("selection is not valid UTF-8")?;
+                (start, quote.to_owned())
+            } else {
+                let offset = editor_position_byte(buffer.lines(), state.cursor.0, 0);
+                (offset, buffer.lines()[state.cursor.0].clone())
+            };
+            if quote.is_empty() {
+                return Err("bookmark a non-empty selection or current line".into());
+            }
+            state.bookmarks.insert(
+                name.to_owned(),
+                EditorBookmark {
+                    scene_id,
+                    offset,
+                    quote,
+                },
+            );
+            state.persist_editor_tools()?;
+            state.message = format!("Saved manuscript bookmark {name}");
+        } else if cmd == "manuscript-bookmark-list" {
+            state.message = state
+                .bookmarks
+                .iter()
+                .map(|(name, bookmark)| {
+                    format!(
+                        "{name} · {} · {}",
+                        bookmark.scene_id,
+                        bookmark.quote.replace('\n', " ↵ ")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" | ");
+        } else if let Some(name) = cmd.strip_prefix("manuscript-bookmark-jump ") {
+            let bookmark = state
+                .bookmarks
+                .get(name.trim())
+                .ok_or("unknown manuscript bookmark")?
+                .clone();
+            let buffer_id = format!("scene:{}", bookmark.scene_id);
+            let text = if let Some(buffer) = state.editor.get_buffer(&buffer_id) {
+                buffer.lines().join("\n")
+            } else {
+                state
+                    .app
+                    .load_scene_text(bookmark.scene_id)?
+                    .0
+                    .replace("\r\n", "\n")
+            };
+            let offset = text
+                .get(bookmark.offset..bookmark.offset.saturating_add(bookmark.quote.len()))
+                .filter(|candidate| *candidate == bookmark.quote)
+                .map(|_| bookmark.offset)
+                .or_else(|| {
+                    let mut matches = text.match_indices(&bookmark.quote);
+                    let first = matches.next().map(|(offset, _)| offset)?;
+                    matches.next().is_none().then_some(first)
+                })
+                .ok_or("bookmark passage is missing or ambiguous; source was left unchanged")?;
+            if !state.focus_document_buffer_pane(&buffer_id) {
+                state.focus_editor_pane();
+            }
+            if state.focused_scene_id() != Some(bookmark.scene_id) {
+                state.open_scene(bookmark.scene_id)?;
+            }
+            state.cursor = editor_position_from_byte(&text, offset)
+                .ok_or("bookmark offset is not a valid UTF-8 position")?;
+            state.message = format!("Jumped to manuscript bookmark {}", name.trim());
+        } else if let Some(name) = cmd.strip_prefix("mark-set ") {
+            let name = name.trim();
+            if name.is_empty() {
+                return Err("mark name cannot be empty".into());
+            }
+            let scene_id = state
+                .focused_scene_id()
+                .ok_or("open a manuscript scene first")?;
+            let buffer_id = state
+                .focused_registered_buffer_identity()
+                .ok_or("open a registered manuscript scene first")?
+                .to_owned();
+            let buffer = state
+                .editor
+                .get_buffer(&buffer_id)
+                .ok_or("focused manuscript buffer is unavailable")?;
+            let text = buffer.lines().join("\n");
+            let (offset, quote) = if let Some((start, end)) = state.selection_bounds() {
+                let start = editor_position_byte(buffer.lines(), start.0, start.1);
+                let end = editor_position_byte(buffer.lines(), end.0, end.1);
+                (
+                    start,
+                    text.get(start..end)
+                        .ok_or("selection is not valid UTF-8")?
+                        .to_owned(),
+                )
+            } else {
+                let offset = editor_position_byte(buffer.lines(), state.cursor.0, 0);
+                (offset, buffer.lines()[state.cursor.0].clone())
+            };
+            state.ephemeral_marks.insert(
+                name.to_owned(),
+                EditorBookmark {
+                    scene_id,
+                    offset,
+                    quote,
+                },
+            );
+            state.message =
+                format!("Set temporary mark {name}; it lasts for this terminal session");
+        } else if cmd == "mark-list" {
+            let marks = state
+                .ephemeral_marks
+                .iter()
+                .map(|(name, mark)| {
+                    format!(
+                        "{name} · {} · {}",
+                        mark.scene_id,
+                        if mark.quote.is_empty() {
+                            "(insertion point)".to_owned()
+                        } else {
+                            mark.quote.replace('\n', " ↵ ")
+                        }
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" | ");
+            state.message = if marks.is_empty() {
+                "No temporary marks in this terminal session".into()
+            } else {
+                marks
+            };
+        } else if let Some(name) = cmd.strip_prefix("mark-jump ") {
+            let name = name.trim();
+            let mark = state
+                .ephemeral_marks
+                .get(name)
+                .ok_or("unknown temporary mark in this terminal session")?
+                .clone();
+            let buffer_id = format!("scene:{}", mark.scene_id);
+            let text = if let Some(buffer) = state.editor.get_buffer(&buffer_id) {
+                buffer.lines().join("\n")
+            } else {
+                state
+                    .app
+                    .load_scene_text(mark.scene_id)?
+                    .0
+                    .replace("\r\n", "\n")
+            };
+            let offset = if mark.quote.is_empty() {
+                mark.offset.min(text.len())
+            } else {
+                text.get(mark.offset..mark.offset.saturating_add(mark.quote.len()))
+                    .filter(|candidate| *candidate == mark.quote)
+                    .map(|_| mark.offset)
+                    .or_else(|| {
+                        let mut matches = text.match_indices(&mark.quote);
+                        let first = matches.next().map(|(offset, _)| offset)?;
+                        matches.next().is_none().then_some(first)
+                    })
+                    .ok_or("temporary mark passage is missing or ambiguous")?
+            };
+            if !state.focus_document_buffer_pane(&buffer_id) {
+                state.focus_editor_pane();
+            }
+            if state.focused_scene_id() != Some(mark.scene_id) {
+                state.open_scene(mark.scene_id)?;
+            }
+            state.cursor = editor_position_from_byte(&text, offset)
+                .ok_or("temporary mark offset is not a valid UTF-8 position")?;
+            state.message = format!("Jumped to temporary mark {name}");
+        } else if let Some(name) = cmd.strip_prefix("mark-clear ") {
+            let name = name.trim();
+            if state.ephemeral_marks.remove(name).is_none() {
+                return Err("unknown temporary mark in this terminal session".into());
+            }
+            state.message = format!("Cleared temporary mark {name}");
+        } else if cmd == "kill-ring-list" {
+            state.message = state
+                .kill_ring
+                .iter()
+                .enumerate()
+                .map(|(index, text)| format!("{}: {}", index + 1, text.replace('\n', " ↵ ")))
+                .collect::<Vec<_>>()
+                .join(" | ");
+        } else if let Some(value) = cmd.strip_prefix("kill-ring-insert ") {
+            let index = value
+                .trim()
+                .parse::<usize>()?
+                .checked_sub(1)
+                .ok_or("kill-ring entries are numbered from 1")?;
+            state.insert_kill_ring_entry(index)?;
+            state.message = format!("Inserted kill-ring entry {}", index + 1);
+        } else if cmd == "yank-pop" {
+            state.yank_pop()?;
+            state.message =
+                "Replaced the last yank with the next kill-ring entry (undo available)".into();
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
     }
 }
