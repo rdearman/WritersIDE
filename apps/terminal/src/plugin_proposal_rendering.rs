@@ -7,7 +7,7 @@ use crate::{
     AppState, HelpPanel, PluginAiRequestPreview, PluginCharacterAssociationPreview,
     PluginCharacterProposalPreview, PluginCharacterUpdatePreview, PluginCustomMetadataPreview,
     PluginExecution, PluginOutlineMovePreview, PluginOutlineProposalPreview, PluginProposalPreview,
-    PluginRelationshipProposalPreview, WriterApp, custom_field_display_value, safe_plugin_message,
+    PluginRelationshipProposalPreview, WriterApp, custom_field_display_value,
 };
 use story_plugin_host::PluginProposal;
 
@@ -483,4 +483,12 @@ pub(super) fn plugin_ai_request_panel(preview: &PluginAiRequestPreview) -> HelpP
         lines,
         scroll: 0,
     }
+}
+
+pub(super) fn safe_plugin_message(message: &str) -> String {
+    message
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(400)
+        .collect()
 }

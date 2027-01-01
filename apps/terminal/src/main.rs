@@ -191,6 +191,8 @@ mod pane_management;
 mod pane_registry;
 mod pane_rendering;
 mod plugin_commands;
+#[cfg(test)]
+use plugin_commands::plugin_permission_review_message;
 mod plugin_configuration;
 mod plugin_manager;
 mod plugin_proposal_rendering;
@@ -201,7 +203,10 @@ use plugin_proposal_rendering::{
     plugin_execution_status, plugin_outline_move_panel, plugin_outline_proposal_panel,
     plugin_proposal_panel, plugin_relationship_proposal_panel,
 };
-use plugin_proposals::{plugin_character_from_proposal, resolve_local_ai_model};
+use plugin_proposals::{
+    plugin_character_from_proposal, plugin_outline_parent, resolve_local_ai_model,
+    selected_plugin_metadata_owner, validate_plugin_outline_child,
+};
 mod print_workflow;
 mod project_lifecycle_workflow;
 #[cfg(test)]
@@ -2168,25 +2173,6 @@ fn parse_plugin_custom_metadata_owner(
         "character" => story_core::CustomFieldOwner::Character(story_core::CharacterId(identity)),
         _ => return Err("unsupported custom metadata owner kind".into()),
     })
-}
-
-fn selected_plugin_metadata_owner(state: &AppState) -> Option<story_core::CustomFieldOwner> {
-    let pane = state.focused_registered_pane()?;
-    match pane.workspace {
-        Workspace::Characters => character_workspace_selected_id(state, pane, pane.selected)
-            .map(story_core::CustomFieldOwner::Character),
-        Workspace::Outline => match outline_rows_for_pane(state, pane).get(pane.selected)? {
-            OutlineRow::Book(id) => Some(story_core::CustomFieldOwner::Book(*id)),
-            OutlineRow::Section { id, .. } => Some(story_core::CustomFieldOwner::Section(*id)),
-            OutlineRow::Chapter { id, .. } => Some(story_core::CustomFieldOwner::Chapter(*id)),
-            OutlineRow::Scene(id) => Some(story_core::CustomFieldOwner::Scene(*id)),
-            OutlineRow::ContentUnit(_) => None,
-        },
-        Workspace::Editor => state
-            .scene_id_for_pane(pane.pane_id)
-            .map(story_core::CustomFieldOwner::Scene),
-        _ => None,
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -25936,73 +25922,6 @@ fn setup() -> Result<Terminal<CrosstermBackend<io::Stdout>>, io::Error> {
     Terminal::new(CrosstermBackend::new(out))
 }
 
-fn safe_plugin_message(message: &str) -> String {
-    message
-        .chars()
-        .filter(|character| !character.is_control())
-        .take(400)
-        .collect()
-}
-
-fn plugin_outline_parent(
-    state: &AppState,
-) -> Result<(story_storage::OutlineParent, String), Box<dyn std::error::Error>> {
-    let pane = state
-        .focused_registered_pane()
-        .ok_or("focus an Outline pane before running this plugin command")?;
-    if pane.workspace != Workspace::Outline {
-        return Err("focus the Outline pane before running this plugin command".into());
-    }
-    match outline_rows_for_pane(state, pane).get(pane.selected) {
-        Some(OutlineRow::Book(_)) => Ok((story_storage::OutlineParent::Book, "book".into())),
-        Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Ok((
-            story_storage::OutlineParent::Structural(*id),
-            id.to_string(),
-        )),
-        _ => Err(
-            "select the Book, a Section, or a Chapter as the parent for the proposed outline item"
-                .into(),
-        ),
-    }
-}
-
-fn validate_plugin_outline_child(
-    state: &AppState,
-    parent: story_storage::OutlineParent,
-    child: story_core::NodeKind,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let valid = match parent {
-        story_storage::OutlineParent::Book => {
-            matches!(
-                child,
-                story_core::NodeKind::Section | story_core::NodeKind::Chapter
-            )
-        }
-        story_storage::OutlineParent::Structural(parent_id) => {
-            let parent = state
-                .app
-                .list_structural_nodes()?
-                .into_iter()
-                .find(|item| item.id == parent_id && !item.archived)
-                .ok_or("selected structural parent is no longer available")?;
-            match parent.kind.as_str() {
-                "section" => matches!(
-                    child,
-                    story_core::NodeKind::Section | story_core::NodeKind::Chapter
-                ),
-                "chapter" => child == story_core::NodeKind::Section,
-                _ => false,
-            }
-        }
-        story_storage::OutlineParent::Scene(_) => false,
-    };
-    if valid {
-        Ok(())
-    } else {
-        Err("the proposed item would violate the approved Book/Section/Chapter hierarchy".into())
-    }
-}
-
 fn capture_plugin_buffer(
     state: &AppState,
     request: &PendingPluginInvocation,
@@ -26175,39 +26094,6 @@ fn plugin_context_for_capture(
         }
     }
     context
-}
-
-fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
-    let requested = choice
-        .requires
-        .iter()
-        .map(|capability| match capability.as_str() {
-            "manuscript.insert" => "active manuscript insertion",
-            "manuscript.replace" => "selected manuscript replacement",
-            "selection.read" => "selected-text read",
-            "character.read" => "current-project character read",
-            "character.create" => "create one Character through WIDE's validated project service",
-            "character.update" => "update selected Character dossier fields through WIDE's conflict-checked service",
-            "metadata.read" => "read the selected item's typed custom fields and values",
-            "metadata.write" => "propose a typed selected-item custom metadata update through WIDE",
-            "association.create" => "associate one existing Character with the active Scene through WIDE's project service",
-            "outline.create" => "create one Section or Chapter beneath the captured Outline selection through WIDE's project service",
-            "outline.move" => "move the captured Outline selection one position earlier or later through WIDE's undoable structural service",
-            "outline.duplicate" => "copy the selected Section or Chapter and its complete subtree through WIDE with Undo/Redo",
-            "outline.convert" => "convert the selected Section or Chapter subtree to the other structural type through WIDE with Undo/Redo",
-            "character.relationship.read" => "current-project directional relationship read",
-            "scene.read" => "active-scene metadata read",
-            "outline.read" => "current-project outline and planning metadata read",
-            "plotline.read" => "current-project plotline names, stable IDs and scene counts",
-            "ai.generate" => "send an author-approved prompt to WIDE's local Ollama provider",
-            _ => capability.as_str(),
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!(
-        "Review requested plugin permissions ({requested}) for {} in Tools → Plugin Manager",
-        choice.label
-    )
 }
 
 fn prepare_external_plugin_invocation(

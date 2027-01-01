@@ -4,9 +4,9 @@
 //! them through the existing application services and undo mechanisms.
 
 use crate::{
-    AppState, OutlineDestination, editor_position_byte, editor_position_from_byte,
-    focused_outline_row, outline_row_selection_key, plugin_outline_parent,
-    selected_plugin_metadata_owner, validate_plugin_outline_child,
+    AppState, OutlineDestination, OutlineRow, Workspace, character_workspace_selected_id,
+    editor_position_byte, editor_position_from_byte, focused_outline_row,
+    outline_row_selection_key, outline_rows_for_pane,
 };
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -660,4 +660,84 @@ pub(super) fn resolve_local_ai_model<'a>(
     requested: &'a str,
 ) -> String {
     configured.unwrap_or(requested).to_owned()
+}
+
+pub(super) fn selected_plugin_metadata_owner(
+    state: &AppState,
+) -> Option<story_core::CustomFieldOwner> {
+    let pane = state.focused_registered_pane()?;
+    match pane.workspace {
+        Workspace::Characters => character_workspace_selected_id(state, pane, pane.selected)
+            .map(story_core::CustomFieldOwner::Character),
+        Workspace::Outline => match outline_rows_for_pane(state, pane).get(pane.selected)? {
+            OutlineRow::Book(id) => Some(story_core::CustomFieldOwner::Book(*id)),
+            OutlineRow::Section { id, .. } => Some(story_core::CustomFieldOwner::Section(*id)),
+            OutlineRow::Chapter { id, .. } => Some(story_core::CustomFieldOwner::Chapter(*id)),
+            OutlineRow::Scene(id) => Some(story_core::CustomFieldOwner::Scene(*id)),
+            OutlineRow::ContentUnit(_) => None,
+        },
+        Workspace::Editor => state
+            .scene_id_for_pane(pane.pane_id)
+            .map(story_core::CustomFieldOwner::Scene),
+        _ => None,
+    }
+}
+
+pub(super) fn plugin_outline_parent(
+    state: &AppState,
+) -> Result<(story_storage::OutlineParent, String), Box<dyn std::error::Error>> {
+    let pane = state
+        .focused_registered_pane()
+        .ok_or("focus an Outline pane before running this plugin command")?;
+    if pane.workspace != Workspace::Outline {
+        return Err("focus the Outline pane before running this plugin command".into());
+    }
+    match outline_rows_for_pane(state, pane).get(pane.selected) {
+        Some(OutlineRow::Book(_)) => Ok((story_storage::OutlineParent::Book, "book".into())),
+        Some(OutlineRow::Section { id, .. } | OutlineRow::Chapter { id, .. }) => Ok((
+            story_storage::OutlineParent::Structural(*id),
+            id.to_string(),
+        )),
+        _ => Err(
+            "select the Book, a Section, or a Chapter as the parent for the proposed outline item"
+                .into(),
+        ),
+    }
+}
+
+pub(super) fn validate_plugin_outline_child(
+    state: &AppState,
+    parent: story_storage::OutlineParent,
+    child: story_core::NodeKind,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let valid = match parent {
+        story_storage::OutlineParent::Book => {
+            matches!(
+                child,
+                story_core::NodeKind::Section | story_core::NodeKind::Chapter
+            )
+        }
+        story_storage::OutlineParent::Structural(parent_id) => {
+            let parent = state
+                .app
+                .list_structural_nodes()?
+                .into_iter()
+                .find(|item| item.id == parent_id && !item.archived)
+                .ok_or("selected structural parent is no longer available")?;
+            match parent.kind.as_str() {
+                "section" => matches!(
+                    child,
+                    story_core::NodeKind::Section | story_core::NodeKind::Chapter
+                ),
+                "chapter" => child == story_core::NodeKind::Section,
+                _ => false,
+            }
+        }
+        story_storage::OutlineParent::Scene(_) => false,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err("the proposed item would violate the approved Book/Section/Chapter hierarchy".into())
+    }
 }

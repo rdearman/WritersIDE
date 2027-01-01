@@ -2099,3 +2099,21 @@ staged in this increment. The failure's cause remains unverified and is
 recorded as an unresolved author-workflow regression; it is not evidence
 against the extracted plugin rendering. No full T4 run or UAT package was
 started.
+
+### Plugin capture and permission helper ownership follow-up
+
+The plugin proposal workflow now owns focused outline-parent capture,
+approved child-type validation and selected metadata-owner identity. Plugin
+command selection owns permission prompt wording. The shared sanitizer for
+plugin-controlled status and preview text lives with plugin proposal
+presentation. This removes root-level ownership of helpers that were only
+supporting these plugin workflows.
+
+After these ownership moves, `main.rs` is 39,331 lines;
+`plugin_proposals.rs` is 743 lines; `plugin_proposal_rendering.rs` is 494
+lines; and `plugin_commands.rs` is 349 lines. Serial terminal cargo check
+passed in 7.40 seconds; all 14 focused `plugin_` unit tests passed in 6.14
+seconds. The production plugin execution PTY recorded above passed before
+these final helper-ownership moves; the PTY insertion test still fails at the
+separate Characters-menu search assertion before plugin insertion. No T4 run
+or UAT package was started.

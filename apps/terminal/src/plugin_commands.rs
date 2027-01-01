@@ -4,7 +4,7 @@
 
 use crate::{
     AppState, CommandAction, CommandSpec, HelpPanel, PluginCommandChoice, PluginParameterDialog,
-    Workspace, focused_workspace, parse_shortcut, plugin_permission_review_message, same_keycode,
+    Workspace, focused_workspace, parse_shortcut, same_keycode,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -313,4 +313,37 @@ impl AppState {
         }
         Ok(())
     }
+}
+
+pub(super) fn plugin_permission_review_message(choice: &PluginCommandChoice) -> String {
+    let requested = choice
+        .requires
+        .iter()
+        .map(|capability| match capability.as_str() {
+            "manuscript.insert" => "active manuscript insertion",
+            "manuscript.replace" => "selected manuscript replacement",
+            "selection.read" => "selected-text read",
+            "character.read" => "current-project character read",
+            "character.create" => "create one Character through WIDE's validated project service",
+            "character.update" => "update selected Character dossier fields through WIDE's conflict-checked service",
+            "metadata.read" => "read the selected item's typed custom fields and values",
+            "metadata.write" => "propose a typed selected-item custom metadata update through WIDE",
+            "association.create" => "associate one existing Character with the active Scene through WIDE's project service",
+            "outline.create" => "create one Section or Chapter beneath the captured Outline selection through WIDE's project service",
+            "outline.move" => "move the captured Outline selection one position earlier or later through WIDE's undoable structural service",
+            "outline.duplicate" => "copy the selected Section or Chapter and its complete subtree through WIDE with Undo/Redo",
+            "outline.convert" => "convert the selected Section or Chapter subtree to the other structural type through WIDE with Undo/Redo",
+            "character.relationship.read" => "current-project directional relationship read",
+            "scene.read" => "active-scene metadata read",
+            "outline.read" => "current-project outline and planning metadata read",
+            "plotline.read" => "current-project plotline names, stable IDs and scene counts",
+            "ai.generate" => "send an author-approved prompt to WIDE's local Ollama provider",
+            _ => capability.as_str(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "Review requested plugin permissions ({requested}) for {} in Tools → Plugin Manager",
+        choice.label
+    )
 }
