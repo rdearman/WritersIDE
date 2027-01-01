@@ -1670,3 +1670,17 @@ terminal cargo check passed in 7.60 seconds. Existing persistence regressions
 and `project_persistence_tests::save_key_checkpoints_active_challenge_without_saving_project`
 passed 1/1 each; test compilation took 1m33s and executions took 0.75s and
 1.61s. No full T4 run or UAT package was started.
+
+### Command-palette interaction extraction
+
+Palette alias/prefix parsing, argument-dialog setup, registered invocation,
+view-target mapping and keyboard navigation now live in `command_palette.rs`.
+Command definitions remain in `command_registry.rs`; actual command execution
+continues through the existing `AppState` dispatch service. This preserves
+IDs, aliases, shortcuts and plugin command routing.
+
+`main.rs` is 43,806 lines and `command_palette.rs` is 264 lines. Serial
+terminal cargo check passed in 26.61 seconds. Existing interaction regression
+`tests::interaction_and_commands::command_palette_searches_aliases_and_preserves_argument_prompts`
+passed 1/1; test compilation took 1m38s and execution took 0.69s. No full T4
+run or UAT package was started.
