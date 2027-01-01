@@ -1483,6 +1483,20 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Reference library lifecycle extraction
+
+Reference document identity, per-pane cursor/selection/scroll state, text
+access, selected-document opening and remove/restore lifecycle methods now
+reside in `reference_workflow.rs`. The pane renderer remains in
+`reference_pane.rs`; all operations continue to use the existing reading and
+storage application services.
+
+`main.rs` is 41,641 lines and `reference_workflow.rs` is 221 lines. Serial
+terminal `cargo check` passed in 8.01 seconds. Independent reading-pane
+navigation restoration and menu-driven reference remove/restore passed (0.74
+and 0.77 seconds); test compilation took 28.35 seconds. No full T4 run or UAT
+package was started.
+
 ### Revision history projection extraction
 
 Snapshot ordering and diff-line to navigable hunk projection now live in
