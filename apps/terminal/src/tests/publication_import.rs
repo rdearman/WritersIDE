@@ -2387,7 +2387,9 @@ fn compile_format_command_uses_book_default_and_can_create_docx() {
         FileBrowserPurpose::Compile(story_document::CompileFormat::Docx)
     ));
     assert_eq!(state.file_browser.as_ref().unwrap().name, "Novel.docx");
-    for _ in 0..9 {
+    // Return to DOCX after traversing the remaining nine output formats and
+    // wrapping through the ten-format chooser.
+    for _ in 0..10 {
         state
             .handle_file_browser_key(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE))
             .unwrap();

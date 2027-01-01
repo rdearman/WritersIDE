@@ -122,9 +122,13 @@ use command_registry::{
 use command_registry::{
     FORMAT_MENU_INDEX, MENU_CATEGORY_DEFAULT_SHORTCUTS, task_group_for_command,
 };
+#[cfg(test)]
+use editor_ops::inline_format_state_for_range;
 use editor_ops::{
     continuous_selected_text, continuous_selection_source_ranges, escape_markdown_image_alt_text,
+    inline_format_label, inline_format_ranges_needing_state, inline_format_state_at_range_start,
     joined_line_range, markdown_image_alt_range, parse_table_dimensions,
+    uniform_inline_format_state_for_range,
 };
 pub(crate) use editor_workspace::continuous_editor_view;
 use editor_workspace::draw_editor_workspace;
@@ -3352,137 +3356,6 @@ fn find_format_filter_label(format: Option<story_document::InlineFormatting>) ->
     }
 }
 
-fn inline_format_label(format: pane_registry::InlineFormatState) -> String {
-    let mut labels = Vec::new();
-    if format.bold {
-        labels.push("B");
-    }
-    if format.italic {
-        labels.push("I");
-    }
-    if format.underline {
-        labels.push("U");
-    }
-    if format.strikethrough {
-        labels.push("S");
-    }
-    if labels.is_empty() {
-        "plain".into()
-    } else {
-        labels.join(" ")
-    }
-}
-
-#[cfg(test)]
-fn inline_format_state_for_range(
-    source: &str,
-    range: std::ops::Range<usize>,
-) -> Result<pane_registry::InlineFormatState, Box<dyn std::error::Error>> {
-    if range.start >= range.end
-        || range.end > source.len()
-        || !source.is_char_boundary(range.start)
-        || !source.is_char_boundary(range.end)
-    {
-        return Err("select non-empty manuscript text to copy or apply formatting".into());
-    }
-    let document = story_document::SemanticDocument::parse(source);
-    let mut state = pane_registry::InlineFormatState::default();
-    for (format, kind) in [
-        ("bold", story_document::SemanticKind::Strong),
-        ("italic", story_document::SemanticKind::Emphasis),
-        ("underline", story_document::SemanticKind::Underline),
-        ("strikethrough", story_document::SemanticKind::Strikethrough),
-    ] {
-        let mut included = false;
-        for node in document.nodes.iter().filter(|node| node.kind == kind) {
-            let contains = node.source.start <= range.start && node.source.end >= range.end;
-            let overlaps = node.source.start < range.end && range.start < node.source.end;
-            if overlaps && !contains {
-                return Err(format!(
-                    "selection contains mixed {format} formatting; copy or apply formatting to a uniformly formatted selection"
-                )
-                .into());
-            }
-            included |= contains;
-        }
-        match format {
-            "bold" => state.bold = included,
-            "italic" => state.italic = included,
-            "underline" => state.underline = included,
-            "strikethrough" => state.strikethrough = included,
-            _ => unreachable!("format list is exhaustive"),
-        }
-    }
-    Ok(state)
-}
-
-/// Copy Formatting follows the normal paint-format convention for a mixed
-/// selection: the first selected rendered grapheme is the representative
-/// style. The full selection remains available for the destination operation.
-fn inline_format_state_at_range_start(
-    source: &str,
-    range: std::ops::Range<usize>,
-) -> Result<pane_registry::InlineFormatState, Box<dyn std::error::Error>> {
-    if range.start >= range.end
-        || range.end > source.len()
-        || !source.is_char_boundary(range.start)
-        || !source.is_char_boundary(range.end)
-    {
-        return Err("select non-empty manuscript text to copy formatting".into());
-    }
-    let document = story_document::SemanticDocument::parse(source);
-    let projection = document.editable_projection();
-    let Some(grapheme) = projection
-        .graphemes
-        .iter()
-        .find(|grapheme| grapheme.source.start < range.end && range.start < grapheme.source.end)
-    else {
-        return Err("selection contains no rendered manuscript text".into());
-    };
-    Ok(pane_registry::InlineFormatState {
-        armed: false,
-        bold: grapheme.style.bold,
-        italic: grapheme.style.italic,
-        underline: grapheme.style.underline,
-        strikethrough: grapheme.style.strikethrough,
-    })
-}
-
-fn inline_format_ranges_needing_state(
-    source: &str,
-    range: std::ops::Range<usize>,
-    format: &str,
-    desired: bool,
-) -> Vec<std::ops::Range<usize>> {
-    let document = story_document::SemanticDocument::parse(source);
-    let projection = document.editable_projection();
-    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
-    for grapheme in projection
-        .graphemes
-        .iter()
-        .filter(|grapheme| grapheme.source.start < range.end && range.start < grapheme.source.end)
-    {
-        let current = match format {
-            "bold" => grapheme.style.bold,
-            "italic" => grapheme.style.italic,
-            "underline" => grapheme.style.underline,
-            "strikethrough" => grapheme.style.strikethrough,
-            _ => return Vec::new(),
-        };
-        if current == desired {
-            continue;
-        }
-        if let Some(previous) = ranges.last_mut()
-            && previous.end == grapheme.source.start
-        {
-            previous.end = grapheme.source.end;
-        } else {
-            ranges.push(grapheme.source.start..grapheme.source.end);
-        }
-    }
-    ranges
-}
-
 fn find_field_byte_offset(value: &str, grapheme_index: usize) -> usize {
     value
         .grapheme_indices(true)
@@ -4961,39 +4834,6 @@ fn pane_text_buffer(buffers: &DocumentBuffers, pane: &PaneState) -> String {
 
 struct ContinuousEditorView {
     lines: Vec<Line<'static>>,
-}
-
-fn uniform_inline_format_state_for_range(
-    source: &str,
-    range: std::ops::Range<usize>,
-    format: &str,
-) -> Option<bool> {
-    if range.start >= range.end
-        || range.end > source.len()
-        || !source.is_char_boundary(range.start)
-        || !source.is_char_boundary(range.end)
-    {
-        return None;
-    }
-    let projection =
-        story_document::SemanticDocument::parse(source.to_owned()).editable_projection();
-    let selected = projection
-        .graphemes
-        .iter()
-        .filter(|grapheme| grapheme.source.start < range.end && range.start < grapheme.source.end)
-        .map(|grapheme| match format {
-            "bold" => grapheme.style.bold,
-            "italic" => grapheme.style.italic,
-            "underline" => grapheme.style.underline,
-            "strikethrough" => grapheme.style.strikethrough,
-            _ => false,
-        })
-        .collect::<Vec<_>>();
-    let first = *selected.first()?;
-    selected
-        .iter()
-        .all(|style| *style == first)
-        .then_some(first)
 }
 
 /// Copy a UTF-8 byte range from the logical `lines.join("\n")` text without

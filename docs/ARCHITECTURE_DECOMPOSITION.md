@@ -754,3 +754,22 @@ writers-ide-terminal` passed in 8.47 s. The table-dimension validation test
 passed. The three picture edit/import tests passed, as did the production PTY
 picture insertion and EPUB compilation workflow (24.73 s). The test binary
 rebuild took 55.63 s. This is focused subsystem verification, not full T4.
+
+### Semantic formatting helpers
+
+Pure inline-format projection helpers (format-state inspection, formatting
+labels, selected-format range calculation, and clipboard normalization) now
+reside in `editor_ops::formatting` beside the editing operations that consume
+them. Test-only strict uniform-selection inspection remains test-only. The
+root imports these internal functions for dispatch and existing test modules;
+no command, shortcut, rendering, or document format changed.
+
+The focused formatting run initially exposed a test-loop off-by-one in the
+DOCX chooser test: after selecting DOCX, nine more presses correctly landed on
+EPUB in a ten-format cycle. The test now advances ten times to verify a full
+cycle and return to DOCX; the application behavior was unchanged. After that
+correction, `CARGO_BUILD_JOBS=1 cargo test --locked --offline -p
+writers-ide-terminal format -- --test-threads=1` passed 21 unit tests, 1
+production find PTY test, and 9 production PTY workflows. The unit group took
+14.07 s; the PTY groups took 3.54 s and 220.02 s. The focused compilation
+passed. This is not a full T4 result.
