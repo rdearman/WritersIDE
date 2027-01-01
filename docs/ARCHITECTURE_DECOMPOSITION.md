@@ -958,6 +958,21 @@ the legacy `Files/Docs` prose/synopsis import PTY passed 1/1 in 27.79 s. These
 tests exercise the author-facing import routes after the move; they do not
 cover all Scrivener front-matter mapping cases. No full T4 run was started.
 
+### Project close and quit lifecycle extraction
+
+Quit prompts, explicit scratch resolution, close preflight, pending close
+polling/cancellation, start-screen transition and staged-project cleanup now
+live in `project_lifecycle_workflow.rs`. The worker-backed preflight and close
+transitions retain their existing cancellation and backup tracing behavior;
+the module still orchestrates through `AppState` and the existing `WriterApp`
+services rather than owning new persistence logic.
+
+The module is 618 lines and `main.rs` is 54,483 lines. Terminal
+`cargo check --locked --offline -p writers-ide-terminal` passed. Production PTY
+tests for quitting without saving after an external conflict and resolving a
+modified scratch buffer through Save/Discard/Cancel both passed (1/1 each,
+4.22 s and 4.93 s). No full T4 run was started.
+
 ### Semantic table editing extraction
 
 Markdown table parsing, cursor-to-cell/table context resolution, table-row
