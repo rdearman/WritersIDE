@@ -104,8 +104,8 @@ interrupted and is not a qualification result.
 | rustfmt write-mode follow-up | about 170 MiB RSS | Controlled invocation completed; after formatting, `cargo fmt --all -- --check` completed in about 4.09 s with peak RSS about 184 MiB. This indicates the pathological check-diff path was a major contributor; source size alone is not proven to cause all OOM cases. |
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. The preserved partial log is `/tmp/wide-critical-39-audit.log`; it is not a pass. |
 | Targeted unit verification | Full terminal binary unit command executed serially at the first test-extraction checkpoint: 908 total, 887 passed, 17 failed, 4 ignored; 928.49 s | `/tmp/wide-terminal-unit-extraction.log`. The failing tests are not yet proven pre-existing because a clean pre-extraction run was not captured. Three isolated key-sequence tests were added and passed afterwards. |
-| Focused verification | 33 proofreading tests passed; story-document spelling tests 3/3 passed; key-sequence tests 3/3 passed; seven existing keybinding/configuration workflows passed after `keymap.rs` extraction; command taxonomy test 1/1 passed; menu renderer tests 2/2 passed; selected real-PTY startup/menu/resize/exit test 1/1 passed; command registry lookup 1/1 passed; print failure workflow 1/1 passed | Exact commands and full outputs are retained in task logs. These are focused results, not complete qualification. |
-| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.97 s / 175,380 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
+| Focused verification | 33 proofreading tests passed; story-document spelling tests 3/3 passed; key-sequence tests 3/3 passed; seven existing keybinding/configuration workflows passed after `keymap.rs` extraction; command taxonomy test 1/1 passed; menu renderer tests 2/2 passed; pane, buffer-recovery and editor-search representative tests each passed 1/1 after test repartition; selected real-PTY startup/menu/resize/exit test 1/1 passed; command registry lookup 1/1 passed; print failure workflow 1/1 passed | Exact commands and full outputs are retained in task logs. These are focused results, not complete qualification. |
+| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.94 s / 175,436 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
 | Compilation | terminal crate `cargo check --locked --offline -p writers-ide-terminal` passed after the process and registry extractions; observed incremental check was about 10.55 s | Environment-local incremental result, not a clean build baseline. Test binary builds took about 51–103 s in observed focused runs. |
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. `/tmp/wide-critical-39-audit.log` is preserved and is not a pass. |
 
@@ -192,8 +192,14 @@ The first checkpoint made the following behavior-preserving moves:
   shortcuts, then calls the renderer. Two renderer tests cover highlighted
   mnemonics/active state and narrow-terminal fallback. One existing production
   PTY test that opens a menu, resizes and exits passed after this extraction.
+- The 172-test pane/buffer block was repartitioned without changing any test
+  body into `pane_identity.rs` (90 tests, 6,427 lines),
+  `document_buffers.rs` (41 tests, 2,380 lines), and `editor_in_panes.rs` (41
+  tests, 1,948 lines). Comparison against the pushed source confirms all 172
+  identifiers remain unique and each body is byte-identical apart from
+  trailing whitespace. One representative test in each new module passed.
 
-The terminal root fell from 141,620 lines to 85,533 lines. The tests remain
+The terminal root fell from 141,620 lines to 84,672 lines. The tests remain
 part of the same crate, as intended; extraction improves ownership and review
 boundaries but does not by itself reduce total code or prove independent test
 execution. The module-sized source still has shared fixtures/private-state
@@ -209,18 +215,17 @@ remains unqualified. Focused pass results are recorded in the measurement
 table. No UAT package was built during this architecture checkpoint.
 
 The next extraction should continue with a cohesive boundary where state can be
-owned without borrowing the whole `AppState`; keyboard configuration loading
-and atomic persistence are a candidate only after their dependencies on command
-metadata, project/user scope and validation are disentangled. Stateful work
-should follow only after a request/result boundary can replace direct mutation;
-creating another `Application`-sized module is not an acceptable outcome.
+owned without borrowing the whole `AppState`, likely a pure editor/rendering or
+diagnostic projection. Stateful work should follow only after a request/result
+boundary can replace direct mutation; creating another `Application`-sized
+module is not an acceptable outcome.
 
 ### Preserved terminal unit failures
 
 The first completed terminal binary run reported these 17 failures; they were
 not removed or changed by extraction. Later focused menu execution reproduced
-the same three menu-related failures, which confirms they are still present but
-does not establish whether they predate this uncommitted-to-baseline work:
+the same three menu-related failures, confirming they predate the menu taxonomy
+move and remain unresolved against current source:
 
 1. `keymap_proposal::proposal_and_reference_are_valid`
 2. `tests::interaction_and_commands::guided_tutorial_requires_real_actions_and_resumes_at_the_current_lesson_context`
@@ -233,7 +238,7 @@ does not establish whether they predate this uncommitted-to-baseline work:
 9. `tests::manuscript_editing::text_expansion_is_configurable_undoable_contextual_and_not_applied_to_paste`
 10. `tests::outline::insert_new_chapter_from_outline_renders_and_selects_empty_sibling`
 11. `tests::outline::tab_preserves_view_context_and_scene_cards_remain_an_outline_presentation`
-12. `tests::panes_buffers::narrow_editor_bootstrap_uses_common_layout_and_restores_panes_on_resize`
+12. `tests::pane_identity::narrow_editor_bootstrap_uses_common_layout_and_restores_panes_on_resize`
 13. `tests::project_lifecycle::selected_passage_readability_is_a_labeled_snapshot_and_groups_in_linguistics`
 14. `tests::project_lifecycle::session_checkpoint_does_not_replace_damaged_or_foreign_session`
 15. `tests::publication_import::ambiguous_cross_reference_target_phrase_creates_no_link_or_anchor`

@@ -83,11 +83,13 @@ fn enter_series_form_values(
 }
 
 mod analytics;
+mod document_buffers;
+mod editor_in_panes;
 mod interaction_and_commands;
 mod manuscript_editing;
 mod narrative_entities;
 mod outline;
-mod panes_buffers;
+mod pane_identity;
 mod plugins;
 mod project_lifecycle;
 mod proofreading;
