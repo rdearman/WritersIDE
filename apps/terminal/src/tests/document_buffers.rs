@@ -35,7 +35,7 @@ fn untouched_startup_workspace_opens_without_confirmation_but_retains_modified_w
             assert_eq!(state.focused_registered_buffer_text().unwrap(), "S");
         } else {
             assert_eq!(state.mode, None);
-            assert!(state.pending_project_open.is_none());
+            assert!(state.project_transition.pending_project_open().is_none());
             assert_eq!(state.app.get_project().unwrap().title, "Target");
             assert!(!current_path.exists());
         }
@@ -70,14 +70,14 @@ fn opening_a_project_from_a_temporary_workspace_offers_cancel_without_switching(
     assert!(state.prompt.contains("Save Project and Open Selected"));
     assert_eq!(state.app.get_project().unwrap().title, "Current");
     assert_eq!(
-        state.pending_project_open.as_deref(),
+        state.project_transition.pending_project_open(),
         Some(target_path.as_path())
     );
 
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
 
     assert_eq!(state.app.get_project().unwrap().title, "Current");
-    assert!(state.pending_project_open.is_none());
+    assert!(state.project_transition.pending_project_open().is_none());
     assert_eq!(state.mode, None);
 }
 
@@ -849,7 +849,7 @@ fn opening_project_with_invalid_session_preserves_current_dirty_workspace() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("is invalid"), "{error}");
-    assert!(state.pending_project_open.is_none());
+    assert!(state.project_transition.pending_project_open().is_none());
     assert!(state.mode.is_none());
     assert_eq!(
         state.focused_registered_buffer_text().unwrap(),

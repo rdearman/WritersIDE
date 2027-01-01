@@ -289,7 +289,7 @@ pub(super) fn run(
             automatic_backup_retry_at = None;
         }
         if s.mode == Some('z') {
-            pending_backup_transition = Some(if s.pending_project_open.is_some() {
+            pending_backup_transition = Some(if s.project_transition.has_pending_project_open() {
                 backup_policy::PendingBackupTransition::OpenProject
             } else {
                 backup_policy::PendingBackupTransition::CloseProject
@@ -679,7 +679,7 @@ pub(super) fn run(
                             KeyCode::Esc => {
                                 pending_backup_transition = None;
                                 backup_transition_timeout_shown = false;
-                                if s.pending_project_open.take().is_some() {
+                                if s.project_transition.take_pending_project_open().is_some() {
                                     s.message =
                                         "Project switch cancelled; the current project remains open"
                                             .into();
@@ -786,7 +786,7 @@ pub(super) fn run(
                                     s.message = format!(
                                         "Could not quit; the project and buffers remain open. Changes may already have been saved or discarded: {error}"
                                     );
-                                    s.quit_requested = false;
+                                    s.project_transition.set_quit_requested(false);
                                     needs_redraw = true;
                                     continue;
                                 }
@@ -804,7 +804,7 @@ pub(super) fn run(
                     if should_quit {
                         if pending_backup_transition.is_none()
                             && s.editor_preferences.backup_on_exit
-                            && !s.abandon_unsaved_project_changes
+                            && !s.project_transition.discarding_project_changes()
                             && !discard_temporary
                         {
                             if s.active_challenge.is_some() {
@@ -814,7 +814,7 @@ pub(super) fn run(
                                 Some(backup_policy::PendingBackupTransition::QuitApplication {
                                     discard_temporary,
                                 });
-                            s.quit_requested = false;
+                            s.project_transition.set_quit_requested(false);
                             s.message = "Verifying a whole-project backup before exit…".into();
                             needs_redraw = true;
                             continue;
@@ -825,7 +825,7 @@ pub(super) fn run(
                             s.message = format!(
                                 "Could not quit; the project and buffers remain open. Changes may already have been saved or discarded: {error}"
                             );
-                            s.quit_requested = false;
+                            s.project_transition.set_quit_requested(false);
                             needs_redraw = true;
                             continue;
                         }
@@ -1095,7 +1095,7 @@ pub(super) fn run(
     // further project I/O. In particular, do not start the optional Git exit
     // snapshot here: it writes into the same project and could block shutdown
     // on the filesystem condition that prevented the requested backup.
-    if !s.abandon_unsaved_project_changes {
+    if !s.project_transition.discarding_project_changes() {
         let snapshot_exit_started = render_trace_path.as_ref().map(|_| Instant::now());
         diagnostics::observe("shutdown-git-snapshot", || {
             s.app.git_auto_snapshot_on_exit()

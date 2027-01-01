@@ -85,6 +85,21 @@ def main() -> int:
     ):
         errors.append("PaneStates must keep its registered pane Vec private")
 
+    terminal_root = (ROOT / "apps/terminal/src/main.rs").read_text(encoding="utf-8")
+    app_state = re.search(
+        r"struct\s+AppState\s*\{(?P<body>.*?)\n\}", terminal_root, re.DOTALL
+    )
+    if app_state is None or re.search(
+        r"^\s{4}(?:quit_requested|abandon_unsaved_project_changes|"
+        r"quit_after_project_save|close_after_project_save|pending_project_open)\s*:",
+        app_state.group("body"),
+        re.MULTILINE,
+    ):
+        errors.append(
+            "project close/open transition flags must remain owned by "
+            "ProjectTransitionState, not return to AppState"
+        )
+
     if errors:
         print("Terminal architecture guard failed:", file=sys.stderr)
         for error in errors:

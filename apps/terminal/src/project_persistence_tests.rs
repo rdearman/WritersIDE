@@ -443,7 +443,7 @@ fn external_asset_changes_require_confirmation_before_leaving_project() {
         assert!(!state.project_has_unsaved_changes(), "{change}");
         state.request_quit();
         assert_eq!(state.mode, Some('q'), "{change}");
-        assert!(!state.quit_requested, "{change}");
+        assert!(!state.project_transition.quit_requested(), "{change}");
         assert!(
             state
                 .message
@@ -511,7 +511,7 @@ fn quit_reports_failure_to_inspect_project_files() {
     fs::create_dir_all(root.join("attachments")).unwrap();
     std::os::unix::fs::symlink(directory.path(), root.join("attachments/link")).unwrap();
     state.request_quit();
-    assert!(!state.quit_requested);
+    assert!(!state.project_transition.quit_requested());
     assert!(state.message.contains("Could not check project changes"));
     assert_eq!(state.prompt, QUIT_INSPECTION_FAILED_PROMPT);
     assert!(state.prompt.contains("Quit Without Saving (d)"));

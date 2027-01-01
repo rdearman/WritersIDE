@@ -1913,7 +1913,7 @@ impl AppState {
         if self.active_challenge.is_some() {
             self.finish_active_challenge("quit")?;
         }
-        if !self.abandon_unsaved_project_changes {
+        if !self.project_transition.discarding_project_changes() {
             diagnostics::observe("shutdown-session-checkpoint", || self.save_session())?;
         }
         if discard_temporary {

@@ -281,7 +281,7 @@ fn recent_project_confirmation_accepts_its_first_response_without_an_extra_escap
             assert!(state.recent_project_picker.is_none());
             assert_eq!(state.mode, Some('X'));
             assert_eq!(
-                state.pending_project_open.as_deref(),
+                state.project_transition.pending_project_open(),
                 Some(target_path.as_path())
             );
             handle(&mut state, KeyEvent::new(response, KeyModifiers::NONE)).unwrap();
@@ -289,7 +289,7 @@ fn recent_project_confirmation_accepts_its_first_response_without_an_extra_escap
             if response == KeyCode::Esc {
                 assert_eq!(state.app.get_project().unwrap().title, "Current");
                 assert_eq!(state.mode, None);
-                assert!(state.pending_project_open.is_none());
+                assert!(state.project_transition.pending_project_open().is_none());
                 assert_eq!(state.focused_registered_buffer_text().unwrap(), "XOriginal");
             } else if temporary && response == KeyCode::Char('s') {
                 assert_eq!(state.app.get_project().unwrap().title, "Current");
@@ -298,7 +298,7 @@ fn recent_project_confirmation_accepts_its_first_response_without_an_extra_escap
                     FileBrowserPurpose::SaveProjectAs
                 );
                 assert_eq!(
-                    state.pending_project_open.as_deref(),
+                    state.project_transition.pending_project_open(),
                     Some(target_path.as_path())
                 );
             } else {
@@ -482,7 +482,7 @@ fn cancelling_save_as_during_open_keeps_the_open_target_and_temporary_work() {
     assert_eq!(state.mode, Some('X'));
     assert!(state.prompt.contains("Save Project and Open Selected"));
     assert_eq!(
-        state.pending_project_open.as_deref(),
+        state.project_transition.pending_project_open(),
         Some(target_path.as_path())
     );
 }
@@ -690,7 +690,7 @@ fn project_close_start_screen_preparation_can_be_cancelled_without_switching_pro
     assert!(state.pending_close_start_screen.is_none());
     assert_eq!(state.app.project_root(), project.as_path());
     assert!(state.message.contains("current project remains open"));
-    assert!(!state.quit_requested);
+    assert!(!state.project_transition.quit_requested());
 }
 
 #[test]
@@ -2625,8 +2625,8 @@ fn quit_confirmation_identifies_dirty_scratch_separately_from_project_edits() {
         )
         .unwrap()
     );
-    assert!(state.quit_requested);
-    assert!(state.abandon_unsaved_project_changes);
+    assert!(state.project_transition.quit_requested());
+    assert!(state.project_transition.discarding_project_changes());
     assert_eq!(state.editor.dirty_scratch_buffer_count(), 0);
     assert_eq!(state.editor.get_buffer(&scratch_key).unwrap().lines(), [""]);
     let snapshot = read_session_snapshot(
@@ -2684,10 +2684,10 @@ fn registered_quit_command_is_global_and_uses_safe_dialogue() {
         )
         .unwrap()
     );
-    assert!(clean.quit_requested);
+    assert!(clean.project_transition.quit_requested());
     assert!(clean.menu.is_none());
 
-    clean.quit_requested = false;
+    clean.project_transition.set_quit_requested(false);
     clean.show_context_help();
     assert!(clean.help_panel.is_some());
     assert!(
@@ -2697,7 +2697,7 @@ fn registered_quit_command_is_global_and_uses_safe_dialogue() {
         )
         .unwrap()
     );
-    assert!(clean.quit_requested);
+    assert!(clean.project_transition.quit_requested());
     assert!(clean.help_panel.is_none());
 
     let chapter = clean.app.create_chapter(None, "Chapter", 0).unwrap();
@@ -2705,7 +2705,7 @@ fn registered_quit_command_is_global_and_uses_safe_dialogue() {
     clean.open_scene(scene).unwrap();
     clean.editor.replace_active(vec!["unsaved draft".into()]);
     clean.editor.dirty = true;
-    clean.quit_requested = false;
+    clean.project_transition.set_quit_requested(false);
     assert!(
         !handle(
             &mut clean,
@@ -4427,11 +4427,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         function_bindings: default_bindings(),
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
-        quit_requested: false,
-        abandon_unsaved_project_changes: false,
-        quit_after_project_save: false,
-        close_after_project_save: false,
-        pending_project_open: None,
+        project_transition: ProjectTransitionState::default(),
         pending_project_browser: None,
         pending_command_sequence: None,
         keybinding_manager: None,
@@ -4571,7 +4567,7 @@ fn abandon_unsaved_project_changes_exits_without_touching_external_file_conflict
         )
         .unwrap()
     );
-    assert!(state.abandon_unsaved_project_changes);
+    assert!(state.project_transition.discarding_project_changes());
     assert_eq!(state.mode, None);
     assert!(state.editor.dirty);
     assert!(state.message.contains("existing disk versions preserved"));
@@ -5436,11 +5432,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         function_bindings: default_bindings(),
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
-        quit_requested: false,
-        abandon_unsaved_project_changes: false,
-        quit_after_project_save: false,
-        close_after_project_save: false,
-        pending_project_open: None,
+        project_transition: ProjectTransitionState::default(),
         pending_project_browser: None,
         pending_command_sequence: None,
         keybinding_manager: None,
@@ -6301,7 +6293,7 @@ fn temporary_project_quit_requires_a_permanent_save_or_explicit_discard() {
     state.temporary_project = true;
     state.request_quit();
     assert!(state.prompt.contains("Save Project and Quit"));
-    assert!(!state.quit_requested);
+    assert!(!state.project_transition.quit_requested());
 
     handle(
         &mut state,
@@ -6315,7 +6307,7 @@ fn temporary_project_quit_requires_a_permanent_save_or_explicit_discard() {
     handle(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)).unwrap();
     assert!(state.file_browser.is_none());
     assert_eq!(state.mode, Some('q'));
-    assert!(!state.quit_requested);
+    assert!(!state.project_transition.quit_requested());
 
     let should_quit = handle(
         &mut state,

@@ -4103,7 +4103,7 @@ fn backup_failure_override_precedes_stale_focus_key_guard() {
     assert!(!should_quit, "project close is a transition, not app quit");
     assert_eq!(state.mode, None);
     assert!(state.prompt.is_empty());
-    assert!(state.abandon_unsaved_project_changes);
+    assert!(state.project_transition.discarding_project_changes());
     assert!(!state.pane_states.take_repaired_focus_key_guard());
     assert!(
         state
@@ -4398,11 +4398,7 @@ fn editor_keeps_dirty_document_buffers_when_opening_another_scene() {
         function_bindings: default_bindings(),
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
-        quit_requested: false,
-        abandon_unsaved_project_changes: false,
-        quit_after_project_save: false,
-        close_after_project_save: false,
-        pending_project_open: None,
+        project_transition: ProjectTransitionState::default(),
         pending_project_browser: None,
         pending_command_sequence: None,
         keybinding_manager: None,
@@ -4738,11 +4734,7 @@ fn keyboard_save_is_not_a_quit_or_workspace_command() {
         function_bindings: default_bindings(),
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
-        quit_requested: false,
-        abandon_unsaved_project_changes: false,
-        quit_after_project_save: false,
-        close_after_project_save: false,
-        pending_project_open: None,
+        project_transition: ProjectTransitionState::default(),
         pending_project_browser: None,
         pending_command_sequence: None,
         keybinding_manager: None,
@@ -4937,11 +4929,7 @@ fn revisions_workspace_restores_only_the_selected_changed_hunk() {
         function_bindings: default_bindings(),
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
-        quit_requested: false,
-        abandon_unsaved_project_changes: false,
-        quit_after_project_save: false,
-        close_after_project_save: false,
-        pending_project_open: None,
+        project_transition: ProjectTransitionState::default(),
         pending_project_browser: None,
         pending_command_sequence: None,
         keybinding_manager: None,
@@ -5290,11 +5278,7 @@ fn project_search_routes_each_story_entity_to_its_record_workspace() {
         function_bindings: default_bindings(),
         command_bindings: Vec::new(),
         context_command_bindings: Vec::new(),
-        quit_requested: false,
-        abandon_unsaved_project_changes: false,
-        quit_after_project_save: false,
-        close_after_project_save: false,
-        pending_project_open: None,
+        project_transition: ProjectTransitionState::default(),
         pending_project_browser: None,
         pending_command_sequence: None,
         keybinding_manager: None,

@@ -302,6 +302,8 @@ use plugin_runtime::{
 mod print_workflow;
 mod project_git_workflow;
 mod project_lifecycle_workflow;
+mod project_transition_state;
+use project_transition_state::ProjectTransitionState;
 mod project_persistence;
 #[cfg(test)]
 mod project_persistence_tests;
@@ -1190,11 +1192,7 @@ struct AppState {
     function_bindings: Vec<(u8, Workspace)>,
     command_bindings: CommandBindings,
     context_command_bindings: Vec<ContextCommandBinding>,
-    quit_requested: bool,
-    abandon_unsaved_project_changes: bool,
-    quit_after_project_save: bool,
-    close_after_project_save: bool,
-    pending_project_open: Option<PathBuf>,
+    project_transition: ProjectTransitionState,
     pending_project_browser: Option<FileBrowserPurpose>,
     pending_command_sequence: Option<PendingCommandSequence>,
     keybinding_manager: Option<KeybindingManagerState>,
@@ -5529,11 +5527,7 @@ impl AppState {
             function_bindings,
             command_bindings: Vec::new(),
             context_command_bindings: Vec::new(),
-            quit_requested: false,
-            abandon_unsaved_project_changes: false,
-            quit_after_project_save: false,
-            close_after_project_save: false,
-            pending_project_open: None,
+            project_transition: ProjectTransitionState::default(),
             pending_project_browser: None,
             pending_command_sequence: None,
             keybinding_manager: None,
@@ -8951,7 +8945,7 @@ fn trace_backup_choice_key(
             key.modifiers,
             state.mode,
             state.prompt.contains("Close Anyway"),
-            state.quit_requested
+            state.project_transition.quit_requested()
         );
     }
 }
@@ -9020,7 +9014,7 @@ fn handle_interactive_result(
     result: Result<bool, Box<dyn std::error::Error>>,
 ) -> bool {
     match result {
-        Ok(should_quit) => should_quit || std::mem::take(&mut state.quit_requested),
+        Ok(should_quit) => should_quit || state.project_transition.take_quit_requested(),
         Err(error) => {
             state.message = format!("Action could not be completed: {error}");
             false
@@ -12826,7 +12820,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     if s.pending_project_browser.take().is_some() {
                         s.message =
                             "Project change cancelled · current working state retained".into();
-                    } else if s.pending_project_open.take().is_some() {
+                    } else if s.project_transition.take_pending_project_open().is_some() {
                         s.message =
                             "Open Project cancelled · your current project remains open".into();
                     } else {
@@ -12835,9 +12829,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Char('s' | 'S') => {
                     if s.temporary_project {
-                        s.close_after_project_save = true;
+                        s.project_transition.set_close_after_save(true);
                         if let Err(error) = s.start_save_project_as() {
-                            s.close_after_project_save = false;
+                            s.project_transition.set_close_after_save(false);
                             s.message = format!("Project remains open; it was not saved: {error}");
                         }
                     } else {
@@ -12847,7 +12841,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                                 s.prompt.clear();
                                 if let Some(purpose) = s.pending_project_browser.take() {
                                     s.start_file_browser(purpose)?;
-                                } else if s.pending_project_open.is_some() {
+                                } else if s.project_transition.has_pending_project_open() {
                                     if let Err(error) = s.request_project_close_after_confirmation()
                                     {
                                         s.message =
@@ -12900,7 +12894,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     // conflict cannot trap the author after this choice.
                     // Storage restore is still attempted when safe; if it is
                     // refused, the existing disk copy is preserved.
-                    s.abandon_unsaved_project_changes = true;
+                    s.project_transition.set_discard_project_changes(true);
                     let discard_error = s.discard_project_changes().err();
                     if let Some(error) = discard_error {
                         // The explicit Discard-and-Close choice cannot safely
@@ -12908,7 +12902,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                         // diverged. Keep the external files and finish closing
                         // without reloading discarded manuscript/assembly
                         // recovery from the session on a later reopen.
-                        s.abandon_unsaved_project_changes = true;
+                        s.project_transition.set_discard_project_changes(true);
                         match s.save_session_without_project_buffer_recovery() {
                             Ok(()) => {
                                 s.message = format!(
@@ -12924,7 +12918,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     }
                     s.mode = None;
                     s.prompt.clear();
-                    if s.pending_project_open.is_some() {
+                    if s.project_transition.has_pending_project_open() {
                         if let Err(error) = s.request_project_close_after_confirmation() {
                             s.message = format!("Project remains open: {error}");
                         }
@@ -12944,7 +12938,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.message = "Close cancelled · the project remains open and unchanged".into();
                 }
                 (KeyCode::Char('x' | 'X'), _) => {
-                    s.abandon_unsaved_project_changes = true;
+                    s.project_transition.set_discard_project_changes(true);
                     s.mode = None;
                     s.prompt.clear();
                     s.message =
@@ -13612,9 +13606,9 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                 }
                 KeyCode::Char('s' | 'S') => {
                     if s.temporary_project {
-                        s.quit_after_project_save = true;
+                        s.project_transition.set_quit_after_save(true);
                         if let Err(error) = s.start_save_project_as() {
-                            s.quit_after_project_save = false;
+                            s.project_transition.set_quit_after_save(false);
                             s.message = format!("Project was not saved; it remains open. {error}");
                         }
                         return Ok(false);
@@ -13714,7 +13708,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
                     s.finish_active_challenge("quit")?;
                     s.mode = Some('q');
                     if s.temporary_project {
-                        s.quit_after_project_save = true;
+                        s.project_transition.set_quit_after_save(true);
                         s.start_save_project_as()?;
                         return Ok(false);
                     }
@@ -14688,7 +14682,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     // Ctrl+Q and the File > Quit menu remain available from every view.
     if k.code == KeyCode::Char('q') && k.modifiers.is_empty() && s.workspace != Workspace::Editor {
         s.request_quit();
-        return Ok(s.quit_requested);
+        return Ok(s.project_transition.quit_requested());
     }
     if s.workspace == Workspace::Editor && k.code == KeyCode::Esc && !spell_check_owns_escape {
         // Only Enter on an Outline/Scene Cards item sets this one-shot return.

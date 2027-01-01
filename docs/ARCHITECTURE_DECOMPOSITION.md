@@ -3455,8 +3455,16 @@ exists. The state type has focused tests that do not construct `AppState`, and
 existing writing-session lifecycle tests passed. This does not yet establish
 an ownership boundary for the broader writing-goal/report subsystem.
 
-The current terminal root is 16,002 lines after this slice (down from the
-16,502-line decomposition ratchet baseline). The field count is now 140; the
+Close, discard, quit and pending project-open coordination now reside in
+`ProjectTransitionState`. Runtime, lifecycle, file-browser and persistence
+workflows use explicit transition setters, getters and take operations rather
+than storing five independent flags/path fields on `AppState`. Project buffers,
+durable save baselines and recovery remain owned by their existing components;
+this owner records only the current transition intent. The affected failed
+open, explicit discard, close/cancel and recovery-failure lifecycle tests pass.
+
+The current terminal root is 15,996 lines after this slice (down from the
+16,502-line decomposition ratchet baseline). The field count is now 136; the
 original 145-field access concentrations remain historical baseline data and
 will be regenerated as further ownership slices move.
 
@@ -3476,6 +3484,11 @@ The architectural guard now rejects both a publicly exposed pane vector and
 direct `.pane_states.panes` accesses outside the registry. This is a
 source-level ratchet for the collection boundary, not a substitute for future
 typed operations on pane identity and pane-local state.
+
+The same guard rejects reintroducing the five project close/open transition
+flags directly into the `AppState` definition. Other owners such as editor
+buffers, focus identity and pane-local state remain to be reduced behind
+narrower operations; the current slices are not a complete AppState audit.
 
 The first two fields now have an explicit owner record:
 

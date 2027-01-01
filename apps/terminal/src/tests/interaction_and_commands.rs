@@ -1190,8 +1190,8 @@ fn application_can_request_exit_while_start_screen_preparation_is_pending() {
 
     assert!(state.pending_close_start_screen.is_none());
     assert_eq!(state.app.project_root(), project.as_path());
-    assert!(state.quit_requested);
-    assert!(state.abandon_unsaved_project_changes);
+    assert!(state.project_transition.quit_requested());
+    assert!(state.project_transition.discarding_project_changes());
 }
 
 #[test]

@@ -350,19 +350,19 @@ impl AppState {
             KeyCode::Esc => {
                 close = true;
                 if browser.purpose == FileBrowserPurpose::SaveProjectAs
-                    && self.quit_after_project_save
+                    && self.project_transition.quit_after_save()
                 {
-                    self.quit_after_project_save = false;
+                    self.project_transition.set_quit_after_save(false);
                     self.mode = Some('q');
                     self.prompt =
                         "Save Project and Quit (s) · Keep Work (k) · Quit Without Saving (d) · Cancel (Esc)".into();
                     self.message = "Project copy cancelled; no permanent copy was created. Your temporary project remains open.".into();
                 } else if browser.purpose == FileBrowserPurpose::SaveProjectAs
-                    && self.close_after_project_save
+                    && self.project_transition.close_after_save()
                 {
-                    self.close_after_project_save = false;
+                    self.project_transition.set_close_after_save(false);
                     self.mode = Some('X');
-                    if self.pending_project_open.is_some() {
+                    if self.project_transition.has_pending_project_open() {
                         self.prompt = "Save Project and Open Selected (s) · Discard and Open Selected (d) · Cancel (Esc)".into();
                         self.message = "Save As cancelled; your current project remains open and the selected project has not been opened.".into();
                     } else {
@@ -1226,24 +1226,24 @@ impl AppState {
                             self.retain_file_browser(browser);
                             return Ok(());
                         }
-                        let quit_after_save = self.quit_after_project_save;
-                        let close_after_save = self.close_after_project_save;
+                        let quit_after_save = self.project_transition.quit_after_save();
+                        let close_after_save = self.project_transition.close_after_save();
                         let pending_browser = self.pending_project_browser;
-                        let pending_open = self.pending_project_open.clone();
+                        let pending_open = self.project_transition.pending_project_open_cloned();
                         match self.save_project_copy(&destination) {
                             Ok(()) => {
                                 close = true;
                                 if quit_after_save {
-                                    self.quit_after_project_save = false;
+                                    self.project_transition.set_quit_after_save(false);
                                     if self.editor.dirty_scratch_buffer_count() > 0 {
                                         self.enter_quit_scratch_resolution(false);
                                     } else {
                                         self.mode = None;
-                                        self.quit_requested = true;
+                                        self.project_transition.set_quit_requested(true);
                                     }
                                 }
                                 if close_after_save {
-                                    self.close_after_project_save = false;
+                                    self.project_transition.set_close_after_save(false);
                                     if let Some(purpose) = pending_browser {
                                         self.mode = None;
                                         self.prompt.clear();

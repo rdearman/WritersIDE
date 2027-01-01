@@ -167,3 +167,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep the `PaneStates` backing vector private; use its read-only or mutable
   pane slice for pane-local work and registry methods for membership changes.
   The terminal architecture check guards this boundary against regression.
+- Keep close, discard, quit and pending-open state transitions behind their
+  owning transition state; do not add parallel lifecycle flags to `AppState`.
+  The architecture guard checks this ownership boundary.

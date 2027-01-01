@@ -20,6 +20,7 @@ OWNER_HINTS = {
     "pane_navigation": "PaneNavigationState",
     "pane_states": "PaneStates",
     "writing_activity": "WritingActivityState",
+    "project_transition": "ProjectTransitionState",
 }
 MUTATING_METHODS = re.compile(
     r"^\s*\.\s*(?:append|clear|drain|extend|insert|pop|push|remove|retain|"

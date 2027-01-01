@@ -17,7 +17,7 @@ use story_app::WriterApp;
 
 impl AppState {
     pub(super) fn request_quit(&mut self) {
-        self.abandon_unsaved_project_changes = false;
+        self.project_transition.set_discard_project_changes(false);
         self.help_panel = None;
         self.command_palette = None;
         self.recent_project_picker = None;
@@ -30,14 +30,14 @@ impl AppState {
         self.snippet_preview = None;
         self.pending_command_sequence = None;
         if self.active_challenge.is_some() {
-            self.quit_requested = false;
+            self.project_transition.set_quit_requested(false);
             self.mode = Some('c');
             self.prompt = "Save and quit (s) · Discard and quit (d) · Esc continues".into();
             self.message = "Choose whether to keep the isolated challenge draft".into();
         } else if match self.project_replacement_requires_confirmation() {
             Ok(dirty) => dirty || self.temporary_project,
             Err(error) => {
-                self.quit_requested = false;
+                self.project_transition.set_quit_requested(false);
                 self.mode = Some('q');
                 self.prompt = QUIT_INSPECTION_FAILED_PROMPT.into();
                 self.message = format!(
@@ -46,7 +46,7 @@ impl AppState {
                 return;
             }
         } {
-            self.quit_requested = false;
+            self.project_transition.set_quit_requested(false);
             self.mode = Some('q');
             let dirty_scratch_buffers = self.editor.dirty_scratch_buffer_count();
             self.prompt = if self.temporary_project {
@@ -81,7 +81,7 @@ impl AppState {
                 "Quit Without Saving leaves project files unchanged. Keep Work retains recovery copies without an explicit Save.".into()
             };
         } else {
-            self.quit_requested = true;
+            self.project_transition.set_quit_requested(true);
         }
     }
 
@@ -109,7 +109,7 @@ impl AppState {
         }
         self.mode = None;
         self.prompt.clear();
-        self.quit_requested = true;
+        self.project_transition.set_quit_requested(true);
         Ok(true)
     }
 
@@ -133,7 +133,7 @@ impl AppState {
         }
         // Resolve independent Scratch before closing: a temporary project may
         // be removed immediately, taking its only session recovery with it.
-        self.abandon_unsaved_project_changes = true;
+        self.project_transition.set_discard_project_changes(true);
         if let Err(error) = self.discard_project_changes_with_scratch(ScratchDiscardPolicy::Discard)
         {
             let recovery = self.save_session_without_project_buffer_recovery();
@@ -160,7 +160,7 @@ impl AppState {
     /// versions, clear this project's transient recovery where possible, and
     /// allow the explicit exit to continue instead of trapping the author.
     pub(super) fn discard_project_for_exit(&mut self, scratch_policy: ScratchDiscardPolicy) {
-        self.abandon_unsaved_project_changes = true;
+        self.project_transition.set_discard_project_changes(true);
         match self.discard_project_changes_with_scratch(scratch_policy) {
             Ok(()) => {}
             Err(error) => {
@@ -347,8 +347,8 @@ impl AppState {
         // This is an explicit user-selected exit path. Do not checkpoint or
         // run more project I/O after the user has asked to leave a storage
         // operation that may itself be blocked by the operating system.
-        self.abandon_unsaved_project_changes = true;
-        self.quit_requested = true;
+        self.project_transition.set_discard_project_changes(true);
+        self.project_transition.set_quit_requested(true);
         self.message =
             "Exiting without saving by explicit choice; existing project files are preserved"
                 .into();
@@ -358,7 +358,7 @@ impl AppState {
     ) -> Result<(), Box<dyn std::error::Error>> {
         if self.editor_preferences.backup_on_close
             && !self.temporary_project
-            && !self.abandon_unsaved_project_changes
+            && !self.project_transition.discarding_project_changes()
         {
             self.mode = Some('z');
             self.prompt = "Verifying project backup before close · Esc cancels close".into();
@@ -373,7 +373,7 @@ impl AppState {
     pub(super) fn complete_project_close_transition(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(target) = self.pending_project_open.take() {
+        if let Some(target) = self.project_transition.take_pending_project_open() {
             let discarded_stage = is_staged_project(self.app.project_root())
                 .then(|| self.app.project_root().to_owned());
             match self.switch_to_project(
@@ -419,7 +419,9 @@ impl AppState {
     pub(super) fn close_project_to_start_screen(
         &mut self,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_project_buffers() && !self.abandon_unsaved_project_changes {
+        if self.editor.has_dirty_project_buffers()
+            && !self.project_transition.discarding_project_changes()
+        {
             return Err(
                 "save or discard project document buffers before closing the project".into(),
             );
@@ -431,7 +433,7 @@ impl AppState {
         }
         trace_backup_transition("close-session-save-start", self, None);
         let close_session_started = Instant::now();
-        if !self.abandon_unsaved_project_changes {
+        if !self.project_transition.discarding_project_changes() {
             self.save_session()?;
         }
         trace_backup_transition(
@@ -540,7 +542,7 @@ impl AppState {
                 }
                 self.pending_close_start_screen = None;
                 self.help_panel = None;
-                self.abandon_unsaved_project_changes = false;
+                self.project_transition.set_discard_project_changes(false);
                 self.message =
                     format!("Project remains open; WIDE could not prepare a start screen: {error}");
                 true
@@ -555,7 +557,7 @@ impl AppState {
                 }
                 self.pending_close_start_screen = None;
                 self.help_panel = None;
-                self.abandon_unsaved_project_changes = false;
+                self.project_transition.set_discard_project_changes(false);
                 self.message =
                     "Project remains open; start-screen preparation ended unexpectedly".into();
                 true
@@ -577,7 +579,7 @@ impl AppState {
         }
         self.pending_close_start_screen = None;
         self.help_panel = None;
-        self.abandon_unsaved_project_changes = false;
+        self.project_transition.set_discard_project_changes(false);
         self.message = "Project close cancelled · the current project remains open".into();
     }
 
@@ -594,8 +596,8 @@ impl AppState {
         }
         self.pending_close_start_screen = None;
         self.help_panel = None;
-        self.abandon_unsaved_project_changes = true;
-        self.quit_requested = true;
+        self.project_transition.set_discard_project_changes(true);
+        self.project_transition.set_quit_requested(true);
         self.message = "Exiting WIDE; start-screen preparation was cancelled".into();
     }
 
@@ -690,10 +692,10 @@ pub(super) fn handle_backup_failure_key(state: &mut AppState, key: KeyEvent) -> 
             } else if closing_project {
                 state.message =
                     "Closing project without a verified backup by explicit choice".into();
-                state.abandon_unsaved_project_changes = true;
+                state.project_transition.set_discard_project_changes(true);
             } else {
-                state.abandon_unsaved_project_changes = true;
-                state.quit_requested = true;
+                state.project_transition.set_discard_project_changes(true);
+                state.project_transition.set_quit_requested(true);
                 state.message = "Exiting without the requested backup by explicit choice".into();
                 return !project_transition;
             }

@@ -23,7 +23,9 @@ impl AppState {
         path: PathBuf,
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        if self.editor.has_dirty_project_buffers() && !self.abandon_unsaved_project_changes {
+        if self.editor.has_dirty_project_buffers()
+            && !self.project_transition.discarding_project_changes()
+        {
             return Err(
                 "save or discard all project document buffers before changing books".into(),
             );
@@ -31,7 +33,7 @@ impl AppState {
         if self.active_challenge.is_some() {
             return Err("finish or quit the active writing challenge before changing books".into());
         }
-        if !self.abandon_unsaved_project_changes {
+        if !self.project_transition.discarding_project_changes() {
             self.save_session()?;
         }
         let (function_bindings, function_warning) = load_bindings_or_default(&path);
@@ -66,7 +68,8 @@ impl AppState {
         )?;
         drop(target);
         let needs_confirmation = self.project_replacement_requires_confirmation()?;
-        self.pending_project_open = Some(path.clone());
+        self.project_transition
+            .set_pending_project_open(Some(path.clone()));
         if needs_confirmation {
             self.mode = Some('X');
             self.prompt = if self.temporary_project {
