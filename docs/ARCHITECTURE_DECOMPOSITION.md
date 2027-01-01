@@ -3134,3 +3134,13 @@ SVG export and its symlink safety check (19.86 s). The formatter check passed.
 No full T4 run or UAT package was started. This extraction moves command
 routing only; planning-board persistence and mutations remain in the existing
 application services.
+
+### Edit-macro execution
+
+Edit-macro application, selection calculation, preview and operation recording
+now reside in `editor_macro_workflow.rs` with command-macro recording and
+replay. They continue to use the active registered document buffer and the
+existing undo path. `cargo check -p writers-ide-terminal` passed in 5.80 s;
+both focused identity and persistence tests passed (2/2, 1.48 s) after a
+serial test-target rebuild (1m54s). Formatting passed. No full T4 run or UAT
+package was started.
