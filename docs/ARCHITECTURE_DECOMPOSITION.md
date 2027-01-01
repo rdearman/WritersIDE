@@ -3182,3 +3182,14 @@ shared semantic editor replacement and undo path. Serial `cargo check` passed
 in 6.96 s; the focused alternative-text and single-undo regression passed
 (1/1; 0.71 s) after a 1m33s serial test-target rebuild. Formatting passed. No
 full T4 run or UAT package was started.
+
+### Snippet expansion
+
+Named and personal snippet parameter parsing, preview generation and
+undoable insertion now reside in `snippet_workflow.rs`, beside the existing
+snippet chooser and editor insertion commands. Expansion still uses the
+shared `story_core` implementation and captures the focused registered buffer
+identity. Serial `cargo check` passed in 13.87 s; both focused pane-identity
+and preview cancellation/stale-safety tests passed (2/2; 1.53 s) after a
+1m52s serial test-target rebuild. Formatting passed. No full T4 run or UAT
+package was started.
