@@ -191,6 +191,8 @@ mod event_queue;
 mod external_process;
 mod external_review_workflow;
 mod file_browser_key;
+mod file_browser_location_state;
+use file_browser_location_state::FileBrowserLocationState;
 mod file_browser_workflow;
 mod snippet_workflow;
 use file_browser_workflow::{
@@ -1237,7 +1239,7 @@ struct AppState {
     recent_projects_path: Option<PathBuf>,
     /// Shared last-used directory for every file-browser workflow. The
     /// selected directory is retained across cancellation and command changes.
-    last_file_browser_directory: Option<PathBuf>,
+    file_browser_location: FileBrowserLocationState,
     file_browser: Option<FileBrowserState>,
     grammar_worker: Option<GrammarBackgroundWorker>,
     plugin_host: Option<PluginHost>,
@@ -5481,7 +5483,7 @@ impl AppState {
             book_type_dialog: None,
             recent_project_picker: None,
             recent_projects_path: None,
-            last_file_browser_directory: None,
+            file_browser_location: FileBrowserLocationState::default(),
             file_browser: None,
             grammar_worker: None,
             plugin_host,

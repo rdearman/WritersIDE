@@ -104,14 +104,14 @@ def main() -> int:
         r"quit_after_project_save|close_after_project_save|pending_project_open|"
         r"pending_project_browser|pending_project_close_check|pending_close_start_screen|"
         r"temporary_project|project_persistence_failed|session_revision|scratch_guard|"
-        r"scene_move_target|structural_move_target|"
+        r"scene_move_target|structural_move_target|last_file_browser_directory|"
         r"horizontal_split_ratio|vertical_split_ratio)\s*:",
         app_state.group("body"),
         re.MULTILINE,
     ):
         errors.append(
-            "project transition/session flags, outline move targets, or raw split ratios "
-            "must remain owned by their typed state objects, not return to AppState"
+            "project transition/session flags, outline move targets, file-browser location, "
+            "or raw split ratios must remain owned by their typed state objects, not return to AppState"
         )
 
     story_app_root = (ROOT / "crates/story-app/src/lib.rs").read_text(encoding="utf-8")

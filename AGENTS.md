@@ -186,6 +186,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep the active Scene/structural destination-move identity in
   `OutlineMovementState`. The typed owner permits one destination move target
   at a time; do not reintroduce parallel raw target fields on `AppState`.
+- Keep the shared remembered file-dialog directory in
+  `FileBrowserLocationState`. The active browser modal and remembered location
+  have different lifetimes; do not put the remembered path back on `AppState`.
 - Keep external-plugin transaction Undo/Redo records inside the story-app
   `PluginTransactionState` owner. `WriterApp` coordinates plugin use cases but
   must not regain separate raw transaction-history fields.

@@ -136,7 +136,10 @@ impl AppState {
         notice: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let recent_projects_path = self.recent_projects_path.clone();
-        let last_file_browser_directory = self.last_file_browser_directory.clone();
+        let last_file_browser_directory = self
+            .file_browser_location
+            .last_directory()
+            .map(Path::to_path_buf);
         let same_project = self.app.get_project()?.id == app.get_project()?.id;
         let manuscript_return_view = same_project
             .then(|| self.history.get(self.history_index).copied())
@@ -148,7 +151,8 @@ impl AppState {
         ));
         next.project_session.set_temporary(is_staged_project(&path));
         next.recent_projects_path = recent_projects_path.clone();
-        next.last_file_browser_directory = last_file_browser_directory;
+        next.file_browser_location
+            .remember(last_file_browser_directory);
         next.command_bindings = command_bindings;
         next.context_command_bindings = context_command_bindings;
         next.message = binding_warning;
@@ -494,9 +498,11 @@ impl AppState {
             // the `.scriv` package. Preserve the convenient first-Save flow,
             // but direct it to the package's parent so a WIDE project cannot
             // be created inside (and thereby modify) the external source.
-            self.last_file_browser_directory = Path::new(&inventory.source_path)
-                .parent()
-                .map(Path::to_path_buf);
+            self.file_browser_location.remember(
+                Path::new(&inventory.source_path)
+                    .parent()
+                    .map(Path::to_path_buf),
+            );
         }
         self.scrivener_import = None;
         self.selected_series_root =

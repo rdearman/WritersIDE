@@ -101,8 +101,8 @@ impl AppState {
         let snapshot = SessionSnapshot {
             project_id: Some(self.app.get_project()?.id),
             last_file_browser_directory: self
-                .last_file_browser_directory
-                .as_deref()
+                .file_browser_location
+                .last_directory()
                 .filter(|directory| directory.is_dir())
                 .and_then(|directory| directory.canonicalize().ok())
                 .map(|directory| directory.to_string_lossy().into_owned()),
@@ -345,11 +345,13 @@ impl AppState {
         };
         self.project_session
             .set_session_revision(Some(Some(revision)));
-        self.last_file_browser_directory = snapshot
-            .last_file_browser_directory
-            .as_deref()
-            .and_then(|directory| fs::canonicalize(directory).ok())
-            .filter(|directory| directory.is_dir());
+        self.file_browser_location.remember(
+            snapshot
+                .last_file_browser_directory
+                .as_deref()
+                .and_then(|directory| fs::canonicalize(directory).ok())
+                .filter(|directory| directory.is_dir()),
+        );
         self.refresh()?;
         self.editor
             .restore_transient_recovery(std::mem::take(&mut snapshot.buffer_recovery));

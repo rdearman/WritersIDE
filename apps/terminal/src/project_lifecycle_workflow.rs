@@ -494,7 +494,10 @@ impl AppState {
             } => {
                 trace_backup_transition("close-start-project-create-finished", self, Some(elapsed));
                 let tutorial_preferences_path = self.tutorial_preferences_path.clone();
-                let last_file_browser_directory = self.last_file_browser_directory.clone();
+                let last_file_browser_directory = self
+                    .file_browser_location
+                    .last_directory()
+                    .map(Path::to_path_buf);
                 let tutorial_active = onboarding::load(&tutorial_preferences_path)
                     .ok()
                     .is_some_and(|preferences| preferences.active_tutorial.is_some());
@@ -502,7 +505,8 @@ impl AppState {
                 next.project_session.set_temporary(true);
                 next.project_session.set_scratch_guard(Some(scratch));
                 next.recent_projects_path = self.recent_projects_path.clone();
-                next.last_file_browser_directory = last_file_browser_directory;
+                next.file_browser_location
+                    .remember(last_file_browser_directory);
                 next.tutorial_preferences_path = tutorial_preferences_path;
                 next.command_bindings = self.command_bindings.clone();
                 next.context_command_bindings = self.context_command_bindings.clone();

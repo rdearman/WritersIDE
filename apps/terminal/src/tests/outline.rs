@@ -6377,7 +6377,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         book_type_dialog: None,
         recent_project_picker: None,
         recent_projects_path: None,
-        last_file_browser_directory: None,
+        file_browser_location: FileBrowserLocationState::default(),
         file_browser: None,
         grammar_worker: None,
         plugin_host: None,

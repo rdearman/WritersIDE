@@ -3783,3 +3783,15 @@ and `WriterApp` services, preserving identity, content and metadata semantics.
 rollback and stale-edit protection. The root is 17,742 lines and the merge
 subsystem is 831 lines. The rest of the large facade still requires similar
 cohesive boundary work; this extraction is not a completion claim.
+
+### File-browser location ownership
+
+The shared last-used directory now lives in `FileBrowserLocationState`,
+separate from the active file-browser modal. It retains its previous behavior
+across file-dialog uses, project transitions and session save/reopen, while the
+session snapshot format remains unchanged. Callers use `last_directory()` and
+`remember()` rather than a raw AppState path. The state has a standalone test;
+the existing external-reference open/session persistence workflow passed, and
+`cargo check -p writers-ide-terminal` passed. The inventory now records the
+new owner and the architecture guard prevents the old raw field returning.
+Human acceptance remains pending.

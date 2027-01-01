@@ -279,10 +279,10 @@ impl AppState {
                 .unwrap_or(fallback),
         };
         let current_dir = self
-            .last_file_browser_directory
-            .as_ref()
+            .file_browser_location
+            .last_directory()
             .filter(|path| path.is_dir())
-            .cloned()
+            .map(Path::to_path_buf)
             .unwrap_or(default_dir);
         if purpose == FileBrowserPurpose::NewProject {
             fs::create_dir_all(&current_dir)?;
@@ -396,10 +396,11 @@ impl AppState {
             path_selection_anchor: None,
             path_input,
         });
-        self.last_file_browser_directory = self
-            .file_browser
-            .as_ref()
-            .map(|browser| browser.current_dir.clone());
+        self.file_browser_location.remember(
+            self.file_browser
+                .as_ref()
+                .map(|browser| browser.current_dir.clone()),
+        );
         self.message = if purpose == FileBrowserPurpose::NewProject {
             "Temporary workspace is stored privately by WIDE · enter a title and choose Fiction or Non-fiction · Save later to choose a permanent location".into()
         } else if purpose == FileBrowserPurpose::SaveProjectAs {
@@ -579,8 +580,8 @@ impl AppState {
     pub(super) fn retain_file_browser(&mut self, browser: FileBrowserState) {
         if browser.current_dir.is_dir() {
             let directory = browser.current_dir.clone();
-            if self.last_file_browser_directory.as_ref() != Some(&directory) {
-                self.last_file_browser_directory = Some(directory);
+            if self.file_browser_location.last_directory() != Some(directory.as_path()) {
+                self.file_browser_location.remember(Some(directory));
                 if let Err(error) = self.save_session() {
                     self.message = format!(
                         "File dialog location could not be remembered for the next session: {error}"
@@ -627,10 +628,12 @@ impl AppState {
             PaneOwnership::Author,
             true,
         );
-        self.last_file_browser_directory = canonical_path
-            .parent()
-            .filter(|directory| directory.is_dir())
-            .map(Path::to_path_buf);
+        self.file_browser_location.remember(
+            canonical_path
+                .parent()
+                .filter(|directory| directory.is_dir())
+                .map(Path::to_path_buf),
+        );
         self.message = r"Read-only reference · arrows move · Shift+arrows select · Ctrl+A selects all · Ctrl+C copies · Ctrl+\ then Tab changes pane".into();
         Ok(())
     }

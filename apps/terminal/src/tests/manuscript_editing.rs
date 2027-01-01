@@ -1319,7 +1319,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         book_type_dialog: None,
         recent_project_picker: None,
         recent_projects_path: None,
-        last_file_browser_directory: None,
+        file_browser_location: FileBrowserLocationState::default(),
         file_browser: None,
         grammar_worker: None,
         plugin_host: None,
@@ -4398,7 +4398,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         book_type_dialog: None,
         recent_project_picker: None,
         recent_projects_path: None,
-        last_file_browser_directory: None,
+        file_browser_location: FileBrowserLocationState::default(),
         file_browser: None,
         grammar_worker: None,
         plugin_host: None,
@@ -4566,7 +4566,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         book_type_dialog: None,
         recent_project_picker: None,
         recent_projects_path: None,
-        last_file_browser_directory: None,
+        file_browser_location: FileBrowserLocationState::default(),
         file_browser: None,
         grammar_worker: None,
         plugin_host: None,
@@ -5254,7 +5254,7 @@ fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript()
         external_text
     );
     assert_eq!(
-        state.last_file_browser_directory.as_deref(),
+        state.file_browser_location.last_directory(),
         Some(directory.path()),
         "the successful open should remember the shared file-browser directory"
     );
@@ -5272,7 +5272,7 @@ fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript()
     );
     reopened_state.restore_session().unwrap();
     assert_eq!(
-        reopened_state.last_file_browser_directory.as_deref(),
+        reopened_state.file_browser_location.last_directory(),
         Some(directory.path()),
         "file browser dialogs should retain the last directory after reopening WIDE"
     );
@@ -5307,7 +5307,9 @@ fn external_text_file_opens_read_only_and_copies_selected_text_into_manuscript()
         "save/export-style dialogs must share the last used file-browser directory"
     );
     state.file_browser = None;
-    state.last_file_browser_directory = Some(directory.path().join("removed-folder"));
+    state
+        .file_browser_location
+        .remember(Some(directory.path().join("removed-folder")));
     state
         .start_file_browser(FileBrowserPurpose::OpenTextFile)
         .unwrap();

@@ -33,6 +33,7 @@ OWNER_HINTS = {
     "context_command_bindings": "Keymap / command-binding owner (split boundary)",
     "function_bindings": "Keymap / command-binding owner (split boundary)",
     "file_browser": "FileBrowserState (dialog lifecycle owner)",
+    "file_browser_location": "FileBrowserLocationState",
     "grammar_worker": "GrammarBackgroundWorker (task lifecycle owner)",
     "plugin_host": "PluginHost (plugin subsystem owner)",
 }
