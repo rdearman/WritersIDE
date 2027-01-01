@@ -921,3 +921,24 @@ still reported the acceptance assertion as failed. The failure was not caused
 by table extraction, and the modified PTY wrapper was left untouched. The
 failure remains unclassified pending a focused investigation. No full T4 run
 was started.
+
+### Manuscript notes and semantic index workflows
+
+Footnote insertion and the document-scoped note manager now live in
+`editor_ops/notes.rs`. Semantic index passage marking, field progression,
+manager navigation and safe removal now live in
+`editor_ops/semantic_index.rs`. The latter imports the pending index record,
+selection/cursor projection and terminal panel types explicitly. Both modules
+preserve the existing command IDs, buffer/revision checks, shared undo path and
+root event routing. The pending-dialogue record still belongs to `AppState`,
+and both workflows still use the terminal's shared mutable state; extracting
+them has not yet created standalone domain services.
+
+Verification: terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed after extraction. The manuscript-note manager's
+atomic removal unit workflow passed 1/1, footnote insert/edit/save/reopen
+passed 1/1, and the production PTY workflow marking an index entry and
+compiling the generated index passed 1/1 (13.18 s). Initial compilation
+identified missing explicit imports for `Workspace` and
+`UnicodeSegmentation`; those were added without changing behavior. No full T4
+run was started.
