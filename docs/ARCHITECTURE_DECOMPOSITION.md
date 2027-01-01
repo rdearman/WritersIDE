@@ -2455,3 +2455,15 @@ Focused unit `series_menu_commands_create_select_and_open_a_new_book` passed
 checks passed. No dedicated production PTY case currently covers series-form
 entry; the existing production command path is covered by the unit journey.
 No full T4 run or UAT package was started.
+
+### Proofreading review projection extraction
+
+The shared text projection for proofreading findings and review notes now lives
+in `proofreading_workflow.rs` beside finding lifecycle and pane updates. The
+grammar worker, workspace and existing tests use that same projection; no
+diagnostic contents or navigation behavior changed.
+
+Focused unit `grammar_report_acceptance_uses_the_editor_undo_stack_and_ignores_once`
+passed (1/1, 8.95 seconds; test-target compilation 1m28s). Formatting and
+scoped diff checks passed. No production PTY rerun was needed for this pure
+projection move; no full T4 run or UAT package was started.

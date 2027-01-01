@@ -255,8 +255,8 @@ use project_transition_rendering::draw_recent_project_picker_overlay;
 mod proofreading_workflow;
 use proofreading_workflow::{
     SPELLING_REVIEW_ACTIVE_ERROR_LINE, cycle_spelling_review_action,
-    draw_spelling_suggestions_overlay, spellcheck_terminal_project_with_engine,
-    thesaurus_data_path,
+    draw_spelling_suggestions_overlay, proofreading_review_text,
+    spellcheck_terminal_project_with_engine, thesaurus_data_path,
 };
 #[cfg(test)]
 use proofreading_workflow::{
@@ -27455,56 +27455,6 @@ fn format_character_reference(character: &story_core::Character) -> String {
             lines.push(format!("\n## {label}\n{value}"));
         }
     }
-    lines.join("\n")
-}
-
-fn proofreading_review_text(review: &ProofreadingReview) -> String {
-    let mut lines = review
-        .findings
-        .iter()
-        .map(|finding| {
-            let marker = match finding.status {
-                ProofreadingActionStatus::Pending => "○",
-                ProofreadingActionStatus::Accepted => "✓",
-                ProofreadingActionStatus::Ignored => "–",
-            };
-            let suggestion = finding
-                .suggestion
-                .as_ref()
-                .map(|value| format!(" · Suggestion: {value}"))
-                .unwrap_or_default();
-            let excerpt = finding
-                .expected_text
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(72)
-                .collect::<String>();
-            format!(
-                "{marker} {} [{} · {}] · {} · Text: “{}” · {}{}",
-                finding.scene_title,
-                finding.language,
-                finding.severity,
-                finding.category,
-                excerpt,
-                finding.message,
-                suggestion
-            )
-        })
-        .collect::<Vec<_>>();
-    if lines.is_empty() {
-        lines.push("No grammar suggestions found.".into());
-    }
-    if !review.notes.is_empty() {
-        lines.push(String::new());
-        lines.push("Grammar checking notes:".into());
-        lines.extend(review.notes.iter().cloned());
-    }
-    lines.push(String::new());
-    lines.push(
-        "↑/↓ Select finding · A Apply suggestion · I Ignore once · Esc Return to manuscript".into(),
-    );
     lines.join("\n")
 }
 

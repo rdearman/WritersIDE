@@ -1,6 +1,56 @@
 use super::*;
 use std::path::{Path, PathBuf};
 
+pub(super) fn proofreading_review_text(review: &ProofreadingReview) -> String {
+    let mut lines = review
+        .findings
+        .iter()
+        .map(|finding| {
+            let marker = match finding.status {
+                ProofreadingActionStatus::Pending => "○",
+                ProofreadingActionStatus::Accepted => "✓",
+                ProofreadingActionStatus::Ignored => "–",
+            };
+            let suggestion = finding
+                .suggestion
+                .as_ref()
+                .map(|value| format!(" · Suggestion: {value}"))
+                .unwrap_or_default();
+            let excerpt = finding
+                .expected_text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(72)
+                .collect::<String>();
+            format!(
+                "{marker} {} [{} · {}] · {} · Text: “{}” · {}{}",
+                finding.scene_title,
+                finding.language,
+                finding.severity,
+                finding.category,
+                excerpt,
+                finding.message,
+                suggestion
+            )
+        })
+        .collect::<Vec<_>>();
+    if lines.is_empty() {
+        lines.push("No grammar suggestions found.".into());
+    }
+    if !review.notes.is_empty() {
+        lines.push(String::new());
+        lines.push("Grammar checking notes:".into());
+        lines.extend(review.notes.iter().cloned());
+    }
+    lines.push(String::new());
+    lines.push(
+        "↑/↓ Select finding · A Apply suggestion · I Ignore once · Esc Return to manuscript".into(),
+    );
+    lines.join("\n")
+}
+
 impl AppState {
     pub(super) fn select_proofreading_finding(&mut self, forward: bool) -> bool {
         let (review_pane_id, selected_action) = {
