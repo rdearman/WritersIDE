@@ -1428,6 +1428,20 @@ does not create an alternate timeline data source.
 passed 1/1 in 110.98 seconds, excluding its 54.77-second test binary build.
 No full T4 run or UAT package was started.
 
+### Series store adapters extraction
+
+The terminal-specific adapters for listing series books and validating a new
+book folder name now live in `series_workflow.rs` beside the series management
+operations that consume them. Pane rendering and project transition code call
+the series subsystem explicitly; the storage API and path validation rules
+are unchanged.
+
+`main.rs` is 42,781 lines and `series_workflow.rs` is 851 lines. Serial
+terminal `cargo check` passed in 5.34 seconds without warnings. Series create,
+select and open passed (1.45 seconds), as did independent series browsing
+across panes (0.71 seconds); test compilation took 32.38 seconds. No full T4
+run or UAT package was started.
+
 ### Per-pane rendering extraction
 
 Search, Scene Cards, Outline preview, Scene Metadata, generic registered-list

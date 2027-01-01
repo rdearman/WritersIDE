@@ -2,13 +2,48 @@
 
 use crate::{
     AppState, FileBrowserPurpose, PendingCrossReferencePassage, SeriesActionForm, SeriesFormKind,
-    Workspace, current_series_books, diagnostics, editor_position_byte, parse_story_time_input,
-    selected_scene_for_workspace, series_books_at,
+    Workspace, diagnostics, editor_position_byte, parse_story_time_input,
+    selected_scene_for_workspace,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::path::PathBuf;
 use story_app::WriterApp;
 use unicode_segmentation::UnicodeSegmentation;
+
+pub(super) fn current_series_books(
+    app: &WriterApp,
+) -> Result<Vec<(story_series::SeriesBook, PathBuf)>, Box<dyn std::error::Error>> {
+    let (series, _) = story_series::SeriesStore::open_for_book(app.project_root())?;
+    series_books_at(series.root())
+}
+
+pub(super) fn series_books_at(
+    root: &std::path::Path,
+) -> Result<Vec<(story_series::SeriesBook, PathBuf)>, Box<dyn std::error::Error>> {
+    let series = story_series::SeriesStore::open(root)?;
+    let root = series.root().to_owned();
+    series
+        .list_books()?
+        .into_iter()
+        .map(|book| {
+            let path = root.join(&book.relative_path);
+            Ok((book, path))
+        })
+        .collect()
+}
+
+pub(super) fn validate_series_folder_name(name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::path::Path::new(name);
+    if name.is_empty()
+        || path.components().count() != 1
+        || !path
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
+    {
+        return Err("book folder must be a single normal path name".into());
+    }
+    Ok(())
+}
 
 impl AppState {
     pub(super) fn series_root(&self) -> Result<PathBuf, Box<dyn std::error::Error>> {

@@ -5,6 +5,7 @@
 
 use super::editor_workspace::inactive_editor_render_lines;
 use super::pane_layout;
+use super::series_workflow::series_books_at;
 use super::*;
 use ratatui::{
     layout::Rect,

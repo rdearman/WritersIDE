@@ -7,8 +7,8 @@ use crate::{
     is_manuscript_outliner, is_staged_project, load_bindings_or_default,
     load_command_bindings_or_default, load_context_command_bindings_or_default, outline_rows,
     read_session_snapshot, remember_recent_project, safe_filename, scrivener_mapping_error,
-    set_private_directory_permissions, staged_projects_root, validate_series_folder_name,
-    write_json_atomically, write_staged_project_marker,
+    set_private_directory_permissions, staged_projects_root, write_json_atomically,
+    write_staged_project_marker,
 };
 use std::{
     fs,
@@ -172,7 +172,7 @@ impl AppState {
         book_title: String,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let series_root = self.series_root()?;
-        validate_series_folder_name(&folder_name)?;
+        super::series_workflow::validate_series_folder_name(&folder_name)?;
         let destination = series_root.join(&folder_name);
         if destination.exists() {
             return Err("book folder already exists in this series".into());

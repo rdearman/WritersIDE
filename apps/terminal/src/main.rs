@@ -203,6 +203,7 @@ use analytics_workspace::analytics_workspace_items;
 use scene_cards_rendering::draw_scene_cards_workspace;
 use series_workflow::{
     filtered_story_event_choices, filtered_story_link_choices, parse_terminal_link_kind,
+    validate_series_folder_name,
 };
 use timeline_workspace::{
     calendar_story_time, format_story_interval, parse_book_story_time,
@@ -36161,41 +36162,6 @@ fn custom_analytics_report_rows(
         }
     }
     rows
-}
-
-fn current_series_books(
-    app: &WriterApp,
-) -> Result<Vec<(story_series::SeriesBook, PathBuf)>, Box<dyn std::error::Error>> {
-    let (series, _) = story_series::SeriesStore::open_for_book(app.project_root())?;
-    series_books_at(series.root())
-}
-
-fn series_books_at(
-    root: &Path,
-) -> Result<Vec<(story_series::SeriesBook, PathBuf)>, Box<dyn std::error::Error>> {
-    let series = story_series::SeriesStore::open(root)?;
-    let root = series.root().to_owned();
-    series
-        .list_books()?
-        .into_iter()
-        .map(|book| {
-            let path = root.join(&book.relative_path);
-            Ok((book, path))
-        })
-        .collect()
-}
-
-fn validate_series_folder_name(name: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let path = Path::new(name);
-    if name.is_empty()
-        || path.components().count() != 1
-        || !path
-            .components()
-            .all(|component| matches!(component, std::path::Component::Normal(_)))
-    {
-        return Err("book folder must be a single normal path name".into());
-    }
-    Ok(())
 }
 
 fn parse_pipe_fields<'a>(
