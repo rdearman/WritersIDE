@@ -1446,3 +1446,22 @@ passed 1/1. The production PTY workflow
 passed 1/1 in 209.49 seconds (test execution; binary build took 1m07s). This
 slow production case is retained and recorded rather than rerun. No full T4
 run or UAT package was started.
+
+### Semantic manuscript rendering extraction
+
+Terminal semantic-to-cell styling, editor row construction, wrapped-line/caret
+measurement and inactive editor buffer projections now live in
+`editor_workspace.rs` beside active editor rendering. Editor navigation code
+imports the measured renderer directly; per-pane rendering imports only the
+inactive-buffer projection. Test-only root imports preserve the existing
+rendering test call sites. No formatting or document model semantics changed.
+
+`main.rs` is 48,994 lines, `editor_workspace.rs` is 1,082 lines and
+`pane_rendering.rs` is 832 lines. Serial terminal `cargo check --locked
+--offline -p writers-ide-terminal` passed before adding test-only compatibility
+imports; the targeted test build compiled the final state. The rendered-caret
+unit test `tests::manuscript_editing::editor_wrap_metrics_match_the_rendered_caret_and_word_wrapping`
+passed 1/1. The production PTY
+`format_menu_unwraps_imported_prose_and_indents_visibly_in_a_real_pty` passed
+1/1 in 10.17 seconds after a 25-second test-binary build. No T4 run or UAT
+package was started.

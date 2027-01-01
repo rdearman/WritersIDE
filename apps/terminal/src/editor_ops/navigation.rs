@@ -1,5 +1,8 @@
 //! AppState editor operations grouped by author-facing responsibility.
 
+use crate::editor_workspace::{
+    EditorRenderOptions, editor_wrapped_line_metrics, render_editor_lines,
+};
 use crate::*;
 
 impl AppState {

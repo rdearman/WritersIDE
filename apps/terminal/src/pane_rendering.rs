@@ -3,6 +3,7 @@
 //! This module keeps layout traversal and inactive-pane workspace projections
 //! together. The active pane continues through its ordinary workspace handler.
 
+use super::editor_workspace::inactive_editor_render_lines;
 use super::pane_layout;
 use super::*;
 use ratatui::{
