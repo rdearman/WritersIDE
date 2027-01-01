@@ -978,3 +978,23 @@ writers-ide-terminal` passed. The dirty-hidden-buffer chooser unit workflow
 passed 1/1, and the production PTY workflow switching between editor, Scratch
 and a named document while preserving their identities/history passed 1/1
 (13.58 s). No full T4 run was started.
+
+### External plugin proposal review extraction
+
+The terminal review handlers for manuscript insertion/replacement, Character
+creation/update/association/relationships, custom metadata, Outline creation,
+movement/conversion/duplication and local AI requests now live in
+`plugin_proposals.rs`. The module explicitly imports proposal validation and
+identity helpers. Proposal state remains owned by `AppState`; approved changes
+continue through `story-app` services and existing undo paths. Plugin execution,
+permission grants, configuration and command registration remain in their
+existing components and are not duplicated here.
+
+Verification: terminal `cargo check --locked --offline -p
+writers-ide-terminal` passed. Focused plugin unit coverage passed 14/14,
+including stale revision rejection and undoable replacement. The production
+PTY plugin insertion test did not reach proposal review: its setup failed while
+opening the Characters menu (`pty_smoke.py` assertion at line 2603). This is a
+workflow/precondition failure requiring separate investigation; it is not
+counted as plugin acceptance or attributed to this extraction. No full T4 run
+was started.
