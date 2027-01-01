@@ -2276,3 +2276,26 @@ The latter test is an author-added, uncommitted case in the pre-existing
 modified `pty_smoke.rs`; it was not changed or staged. Menu rendering and
 dispatch code were moved without intended behavior changes, but these failures
 remain open for focused diagnosis. No full T4 run or UAT package was started.
+
+### Proofreading projection and suggestion rendering extraction
+
+Project-level spelling collection, occurrence-to-pane text projections,
+spelling review detail formatting, action cycling and the suggestion/scope
+picker renderer now live in `proofreading_workflow.rs`. Existing provider
+calls, pane-owned source identity, finding navigation and correction logic
+remain in the same proofreading subsystem; no behavior or provider contract
+was changed.
+
+Serial terminal cargo check passed in 7.49 seconds. Focused unit regressions
+`spelling_navigation_follows_each_finding_and_clears_highlight_on_escape` and
+`terminal_spellcheck_uses_local_wordlist_without_changing_prose` passed (1/1
+each, 0.73 and 0.71 seconds; test-binary compilation 39.03 seconds). The
+production PTY `production_pty_grammar_activity_preserves_unfocused_outline_selection`
+passed (1/1, 27.84 seconds; target compilation 1m14s). Formatting and scoped
+diff checks passed.
+
+The measured package formatting check `cargo fmt -p writers-ide-terminal --
+--check` used 152,252 KiB peak RSS, 3.59 seconds elapsed, and exited 0. This is
+the current post-extraction measurement; historical initial memory exhaustion
+is recorded in the baseline section above. No full T4 run or UAT package was
+started.

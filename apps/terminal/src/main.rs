@@ -237,6 +237,14 @@ mod project_lifecycle_workflow;
 mod project_persistence_tests;
 mod project_transition_workflow;
 mod proofreading_workflow;
+use proofreading_workflow::{
+    SPELLING_REVIEW_ACTIVE_ERROR_LINE, cycle_spelling_review_action,
+    draw_spelling_suggestions_overlay, spellcheck_terminal_project_with_engine,
+};
+#[cfg(test)]
+use proofreading_workflow::{
+    spellcheck_terminal_project, spelling_occurrences, spelling_review_pane_text,
+};
 mod publication_workflow;
 mod reference_pane;
 mod reference_workflow;
@@ -27238,60 +27246,6 @@ fn draw_editor_preferences_dialog_overlay(f: &mut ratatui::Frame<'_>, s: &AppSta
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-fn draw_spelling_suggestions_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
-    let Some(review) = s
-        .focused_registered_pane()
-        .and_then(|pane| pane.spelling.as_ref())
-        .filter(|review| review.choosing_suggestion)
-    else {
-        return;
-    };
-    let area = diagnostics::workspace_area(f.area());
-    let width = area.width.saturating_sub(4).min(64);
-    let height = (review.suggestions.len() as u16 + 4).min(area.height.saturating_sub(2));
-    if width < 30 || height < 5 {
-        return;
-    }
-    let popup = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
-    f.render_widget(Clear, popup);
-    let block = Block::default()
-        .title(if review.choosing_scope {
-            " Spelling Scope "
-        } else {
-            " Spelling Suggestions "
-        })
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Cyan));
-    let inner = block.inner(popup);
-    f.render_widget(block, popup);
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(1), Constraint::Length(1)])
-        .split(inner);
-    let items = review
-        .suggestions
-        .iter()
-        .map(|suggestion| ListItem::new(suggestion.as_str()))
-        .collect::<Vec<_>>();
-    f.render_stateful_widget(
-        List::new(items)
-            .highlight_symbol("▸ ")
-            .highlight_style(Style::default().bg(Color::Blue).fg(Color::White)),
-        rows[0],
-        &mut ListState::default()
-            .with_selected((!review.suggestions.is_empty()).then_some(review.selected_suggestion)),
-    );
-    f.render_widget(
-        Paragraph::new("↑/↓ choose · Enter apply · Esc cancel"),
-        rows[1],
-    );
-}
-
 fn publication_profile_presentation_lines(recipe: &story_document::EditionRecipe) -> Vec<String> {
     vec![
         format!(
@@ -27717,210 +27671,6 @@ fn draw_special_character_picker_overlay(f: &mut ratatui::Frame<'_>, s: &AppStat
         Paragraph::new("Type to search · U+XXXX enters a code point · Enter inserts · Esc cancels"),
         chunks[2],
     );
-}
-
-#[cfg(test)]
-fn spellcheck_terminal_project(
-    app: &WriterApp,
-    language: &str,
-    dictionary: Option<&str>,
-    executable: &str,
-) -> Result<Vec<TerminalSpellingFinding>, Box<dyn std::error::Error>> {
-    spellcheck_terminal_project_with_engine(
-        app,
-        language,
-        dictionary,
-        executable,
-        story_document::SpellcheckEngine::Aspell,
-    )
-}
-
-fn spellcheck_terminal_project_with_engine(
-    app: &WriterApp,
-    language: &str,
-    dictionary: Option<&str>,
-    executable: &str,
-    engine: story_document::SpellcheckEngine,
-) -> Result<Vec<TerminalSpellingFinding>, Box<dyn std::error::Error>> {
-    if language.trim().is_empty() {
-        return Err("spellcheck language tag cannot be empty".into());
-    }
-    let root = app.project_root().canonicalize()?;
-    let allowed = if let Some(relative) = dictionary {
-        let path = root.join(relative).canonicalize()?;
-        if !path.starts_with(&root) || !path.is_file() {
-            return Err("personal dictionary must be a regular project-local file".into());
-        }
-        story_document::parse_personal_dictionary(&fs::read_to_string(path)?)?
-    } else {
-        std::collections::BTreeSet::new()
-    };
-    let input = app.processing_input()?;
-    let allowed = &allowed;
-    let prose = input
-        .scenes
-        .into_iter()
-        .map(|scene| ("scene".to_owned(), scene.title, scene.text))
-        .chain(
-            input
-                .content_units
-                .into_iter()
-                .map(|unit| ("content-unit".to_owned(), unit.title, unit.text)),
-        );
-    let mut findings = Vec::new();
-    for (kind, title, text) in prose {
-        if let Some(finding) =
-            spellcheck_text_with_engine(&text, &title, language, allowed, executable, engine)?
-        {
-            let mut finding = finding;
-            finding.entity_kind = kind;
-            findings.push(finding);
-        }
-    }
-    Ok(findings)
-}
-
-fn spelling_occurrences(
-    text: &str,
-    candidates: &BTreeMap<String, u32>,
-) -> Vec<SpellCheckOccurrence> {
-    let mut occurrences = text
-        .split_word_bound_indices()
-        .filter_map(|(start, word)| {
-            let has_letter_or_digit = word.chars().any(char::is_alphanumeric);
-            let normalized = word.to_lowercase();
-            if !has_letter_or_digit || !candidates.contains_key(&normalized) {
-                return None;
-            }
-            let line = text[..start].bytes().filter(|byte| *byte == b'\n').count();
-            let line_start = text[..start].rfind('\n').map_or(0, |index| index + 1);
-            let column = text[line_start..start].graphemes(true).count();
-            Some(SpellCheckOccurrence {
-                word: word.to_owned(),
-                byte_range: start..start + word.len(),
-                line: line + 1,
-                column: column + 1,
-            })
-        })
-        .collect::<Vec<_>>();
-    occurrences.sort_by_key(|occurrence| occurrence.byte_range.start);
-    occurrences
-}
-
-const SPELLING_REVIEW_ACTIVE_ERROR_LINE: usize = 4;
-
-fn spelling_review_pane_text(
-    document_title: &str,
-    language: &str,
-    occurrences: &[SpellCheckOccurrence],
-) -> String {
-    let mut review = format!(
-        "Spell Check · {document_title}\nLanguage: {language} · {} error(s) remaining",
-        occurrences.len()
-    );
-    if let Some(occurrence) = occurrences.first() {
-        review.push_str(&format!(
-            "\n\nNot in dictionary: {} · line {}, column {}",
-            occurrence.word, occurrence.line, occurrence.column
-        ));
-    } else {
-        review.push_str("\n\nNo spelling errors remaining");
-    }
-    review
-}
-
-fn spelling_review_detail_text(review: &SpellCheckReview, notice: Option<&str>) -> String {
-    let remaining = review.occurrences.len();
-    let progress = if review.occurrences.get(review.selected).is_some() {
-        format!(
-            "Error {}/{} · {remaining} remaining",
-            review.selected + 1,
-            remaining
-        )
-    } else {
-        "No spelling errors remaining".into()
-    };
-    let status = notice
-        .unwrap_or("Ready")
-        .chars()
-        .take(80)
-        .collect::<String>();
-    let suggestions = review
-        .suggestions
-        .iter()
-        .enumerate()
-        .map(|(index, candidate)| {
-            if index == review.selected_suggestion {
-                format!("  › {candidate}")
-            } else {
-                format!("    {candidate}")
-            }
-        })
-        .collect::<Vec<_>>();
-    let suggestions = if suggestions.is_empty() {
-        "  No spelling suggestions available".to_owned()
-    } else {
-        format!("Suggested corrections\n{}", suggestions.join("\n"))
-    };
-    let action_label = |index: usize| {
-        let label = SPELLING_REVIEW_ACTIONS[index];
-        if index == review.selected_action {
-            format!("› {label}")
-        } else {
-            label.to_owned()
-        }
-    };
-    let actions = format!(
-        "Tab/Shift+Tab choose · Enter: {} · {} · {}\n{}\n{}\n{}",
-        action_label(0),
-        action_label(1),
-        action_label(2),
-        action_label(3),
-        (4..6).map(action_label).collect::<Vec<_>>().join(" · "),
-        (6..8).map(action_label).collect::<Vec<_>>().join(" · "),
-    );
-    let location_and_context = review
-        .occurrences
-        .get(review.selected)
-        .map(|occurrence| {
-            let context = review
-                .source_text
-                .lines()
-                .nth(occurrence.line.saturating_sub(1))
-                .unwrap_or("");
-            format!(
-                "Context: {context}\nLine {}, column {}",
-                occurrence.line, occurrence.column
-            )
-        })
-        .unwrap_or_else(|| "Context: —\nLocation: —".into());
-    format!(
-        "Spell Check · {}\n{} · {}\nScope: {} document(s)\n{status}\n{actions}\nNot in dictionary: {}\n{}\n{}\n↑↓ Next/Prev · Esc Close",
-        review.document_title,
-        review.language,
-        progress,
-        review.documents.len().max(1),
-        review
-            .occurrences
-            .get(review.selected)
-            .map_or("—", |item| item.word.as_str()),
-        location_and_context,
-        suggestions,
-    )
-}
-
-fn cycle_spelling_review_action(state: &mut AppState, forward: bool) {
-    if let Some(pane) = state.focused_registered_pane_mut()
-        && let Some(review) = pane.spelling.as_mut()
-    {
-        let count = SPELLING_REVIEW_ACTIONS.len();
-        review.selected_action = if forward {
-            (review.selected_action + 1) % count
-        } else {
-            (review.selected_action + count - 1) % count
-        };
-        pane.content = spelling_review_detail_text(review, None);
-    }
 }
 
 fn unicode_scope_label(scope: UnicodeInspectionScope) -> &'static str {
