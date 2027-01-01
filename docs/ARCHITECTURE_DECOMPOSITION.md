@@ -2408,3 +2408,21 @@ passed (1/1, 0.74 seconds; serial test-target compilation 2m21s). Production
 PTY `inspect_unicode_normalises_only_the_explicit_occurrence_through_the_production_pty`
 passed (1/1, 7.02 seconds). Formatting and scoped diff checks passed. No full
 T4 run or UAT package was started.
+
+### Tutorial content extraction
+
+Static tutorial lesson text, action labels and per-lesson required-action
+definitions now live in `tutorial_content.rs`; onboarding persistence remains
+in `onboarding.rs`, while session transitions and input recognition remain
+with their current workflow owners. This separates the lesson content model
+from the terminal root without changing its content or progress format.
+
+The focused tutorial unit group executed 18 tests: 17 passed and one,
+`guided_tutorial_requires_real_actions_and_resumes_at_the_current_lesson_context`,
+failed on the existing assertion that a successful search advances the stored
+lesson from step 4 to step 5. Repeating that test alone reproduced the same
+failure; the extraction did not alter search or tutorial progression logic.
+That behavior remains unresolved. Production PTY
+`first_run_tutorial_navigation_and_resume_work_through_a_real_pty` passed
+(1/1, 37.72 seconds; target compilation 35.95 seconds). No full T4 run or UAT
+package was started.
