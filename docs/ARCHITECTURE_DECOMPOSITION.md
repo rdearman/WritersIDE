@@ -1465,3 +1465,19 @@ passed 1/1. The production PTY
 `format_menu_unwraps_imported_prose_and_indents_visibly_in_a_real_pty` passed
 1/1 in 10.17 seconds after a 25-second test-binary build. No T4 run or UAT
 package was started.
+
+### File dialogue rendering extraction
+
+The shared file-browser overlay and its new-folder, new-project and text-import
+preview dialogs now live in `file_dialog_rendering.rs`. The existing file
+selection state, filesystem validation, destination mapping and import services
+remain unchanged in their established owners. Workspace composition invokes
+the same `draw_file_browser_overlay` entry point; this is a presentation
+extraction only.
+
+`main.rs` is 48,305 lines and `file_dialog_rendering.rs` is 694 lines. Serial
+terminal `cargo check --locked --offline -p writers-ide-terminal` passed. The
+production PTY `production_pty_creates_and_saves_a_new_external_text_document`
+passed 1/1 in 10.97 seconds after a 1m02s test binary build; the Save As
+folder workflow `save_as_new_folder_is_separate_cancellable_and_uses_the_project_title`
+passed 1/1 in 26.25 seconds. No full T4 run or UAT package was started.
