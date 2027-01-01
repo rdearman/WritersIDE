@@ -3306,12 +3306,27 @@ Serial `cargo check` passed in 22.16 s; the existing command-palette alias and
 argument-prompt workflow passed (1/1; 0.74 s) after a 2m33s serial test-target
 rebuild. Formatting passed. No full T4 run or UAT package was started.
 
+### Outline dialogue presentation
+
+Structural conversion, bulk insertion, scene opening and scene status overlays
+now reside in `outline_dialog_rendering.rs`, separate from the central render
+orchestrator while using the existing outline dialog state. Serial `cargo
+check` passed in 16.61 s; the 64-test `outline_` filter passed 62 cases,
+including the conversion and bulk-insertion workflows. Two unrelated existing
+assertions failed and also failed in isolation: `insert_new_chapter_from_outline_renders_and_selects_empty_sibling`
+observed no selected chapter after insertion, and
+`tab_preserves_view_context_and_scene_cards_remain_an_outline_presentation`
+observed `view.analytics` in the shortcut list. Neither failure is in the
+extracted drawing code; pre-extraction baseline is unknown. No assertion was
+changed. Formatting passed. No full T4 run or UAT package was started.
+
 ### Current decomposition checkpoint
 
-The terminal root is now 17,188 lines; `terminal_runtime.rs` (1,124 lines),
+The terminal root is now 16,983 lines; `terminal_runtime.rs` (1,124 lines),
 `command_input_workflow.rs` (1,113 lines), `menu_workflow.rs` (1,438 lines),
-and `editor_preferences.rs` (420 lines) hold the extracted responsibilities
-described above. `main.rs` is substantially smaller than the initial 141,620
+`editor_preferences.rs` (420 lines), and `outline_dialog_rendering.rs` (211
+lines) hold the extracted responsibilities described above. `main.rs` is
+substantially smaller than the initial 141,620
 lines, but it remains an oversized composition and interaction module; the
 architectural objective is not complete. On this checkpoint, package format
 check passed in 2.54 s at 143,472 KiB peak RSS. The latest actual incremental
