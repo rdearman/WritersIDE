@@ -2562,3 +2562,16 @@ Focused tests `tutorial_welcome_offers_two_tracks_skip_and_resume` and
 second test 1.53 seconds). The terminal test target compiled serially in 1m43s.
 Formatting and compilation are checked for the extracted module. No full T4
 run or UAT package was started.
+
+### Outliner preference workflows
+
+Outliner column ordering, presets, widths, saved views, presentation sorting
+and filter selection now live in `outline_preferences.rs`. The extracted
+methods own display preference transitions; hierarchy mutations and row
+projection remain in their existing modules. Existing command IDs and dialog
+routes are unchanged.
+
+Focused test `named_outliner_views_roundtrip_custom_column_and_sort_field_ids`
+passed (1/1, 0.00 seconds; terminal test-target compilation 2m23s, serial
+Cargo build). Formatting and non-test compilation are checked for the module.
+No full T4 run or UAT package was started.
