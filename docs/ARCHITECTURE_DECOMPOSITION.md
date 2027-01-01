@@ -2813,6 +2813,20 @@ started.
 After this extraction, `main.rs` is 26,065 lines / 1,094,134 bytes and
 `timeline_workspace.rs` is 657 lines / 26,537 bytes.
 
+### Research and reference command workflow
+
+Research-note creation, reference import/open, reading annotations and notes,
+bookmarks, terminology links and reading-to-entity navigation now route
+through `reference_workflow.rs`. The existing `story-reading` and app services
+remain the owners of source extraction and persistence. One existing author
+workflow test, `reading_entity_link_can_navigate_to_story_character`, passed
+(1/1; 0.61 s execution; serial test-target compilation 1m53s). Formatting,
+diff checks and serial terminal compilation passed (11.69 s). No full T4 run
+or UAT package was started.
+
+After this extraction, `main.rs` is 25,864 lines / 1,084,630 bytes and
+`reference_workflow.rs` is 437 lines / 17,924 bytes.
+
 ## Current measured checkpoint
 
 The historical resource snapshot below was taken at pushed revision

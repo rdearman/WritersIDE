@@ -219,3 +219,219 @@ impl AppState {
         Ok(())
     }
 }
+
+impl AppState {
+    /// Dispatches legacy research-library and reference-document commands.
+    pub(super) fn handle_reference_legacy_command(
+        &mut self,
+        cmd: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        if let Some(rest) = cmd.strip_prefix("research ") {
+            let (title, body) = rest.split_once('|').unwrap_or((rest, ""));
+            let id =
+                self.app
+                    .create_research_item(title.trim(), body.trim(), "note", None, None)?;
+            self.selected = self
+                .app
+                .list_research_items()?
+                .iter()
+                .position(|item| item.id == id)
+                .ok_or("created research note was not listed")?;
+            self.switch(Workspace::Research);
+            self.message = format!("Created research note {id}");
+        } else if let Some(rest) = cmd.strip_prefix("read-import ") {
+            let path = std::path::Path::new(rest);
+            let source = story_reading::import_reference(path)?;
+            let id = self.app.import_reading_document(&source, rest)?;
+            self.workspace = Workspace::Reading;
+            let docs = self.app.list_reading_documents()?;
+            self.selected = docs.iter().position(|d| d.id == id).unwrap_or(0);
+            self.open_reading_selected()?;
+            self.message = format!("Imported reference {}", source.title);
+        } else if let Some(rest) = cmd.strip_prefix("read ") {
+            let id = story_core::ReadingId(rest.parse()?);
+            let doc = self.app.get_reading_document(id)?;
+            self.set_focused_reading_document(Some(id))?;
+            self.set_reading_text(doc.extracted_text);
+            self.set_reading_offset(0);
+            self.workspace = Workspace::Reading;
+        } else if let Some(rest) = cmd.strip_prefix("highlight ") {
+            let (range, quote) = rest
+                .split_once(' ')
+                .ok_or("use highlight <start>:<end> <quoted text>")?;
+            let (start, end) = range.split_once(':').ok_or("range must be start:end")?;
+            let id = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            self.app.create_reading_annotation(
+                id,
+                &story_core::ReadingAnnotationDraft {
+                    kind: "highlight".into(),
+                    start_byte: start.parse()?,
+                    end_byte: end.parse()?,
+                    quote: quote.into(),
+                    body: String::new(),
+                    prefix_context: String::new(),
+                    suffix_context: String::new(),
+                },
+            )?;
+            self.message = "Highlight saved".into();
+        } else if let Some(rest) = cmd.strip_prefix("note ") {
+            let (selection, body) = rest
+                .split_once('|')
+                .ok_or("use note <start>:<end> <quote> | <annotation>")?;
+            let (range, quote) = selection
+                .trim()
+                .split_once(' ')
+                .ok_or("missing quoted passage")?;
+            let (start, end) = range.split_once(':').ok_or("range must be start:end")?;
+            let id = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            self.app.create_reading_annotation(
+                id,
+                &story_core::ReadingAnnotationDraft {
+                    kind: "note".into(),
+                    start_byte: start.parse()?,
+                    end_byte: end.parse()?,
+                    quote: quote.into(),
+                    body: body.trim().into(),
+                    prefix_context: String::new(),
+                    suffix_context: String::new(),
+                },
+            )?;
+            self.message = "Annotation saved".into();
+        } else if let Some(title) = cmd.strip_prefix("bookmark ") {
+            let id = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            self.app
+                .create_reading_bookmark(id, title, self.reading_offset())?;
+            self.message = "Bookmark saved".into();
+        } else if cmd == "checkpoint" {
+            let id = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            self.app.set_reading_checkpoint(id, self.reading_offset())?;
+            self.message = "Reading checkpoint saved".into();
+        } else if let Some(rest) = cmd.strip_prefix("term ") {
+            let (kind, name) = rest
+                .split_once(' ')
+                .ok_or("use term <character|species|term> <name>")?;
+            let id = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            self.app.create_reading_term(id, kind, name, "", "")?;
+            self.message = "Index entry saved".into();
+        } else if let Some(rest) = cmd.strip_prefix("entity-link ") {
+            let (kind, id) = rest
+                .split_once(' ')
+                .ok_or("use entity-link <scene|character|plotline|research> <UUID>")?;
+            let doc = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            self.app
+                .link_reading_entity(doc, None, parse_entity(kind, id)?, "references")?;
+            self.message = "Reference entity linked".into();
+        } else if cmd == "reading-links" {
+            let doc = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            self.message = self
+                .app
+                .reading_entity_links(doc)?
+                .into_iter()
+                .map(|link| {
+                    format!(
+                        "{} {} → {}:{}",
+                        link.relation, link.id, link.target_kind, link.target_id
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+        } else if let Some(index) = cmd.strip_prefix("reading-follow ") {
+            let doc = self
+                .focused_reading_document()
+                .ok_or("open a reading document first")?;
+            let link = self
+                .app
+                .reading_entity_links(doc)?
+                .get(index.parse::<usize>()?)
+                .cloned()
+                .ok_or("reading link index is out of range")?;
+            let entity = parse_entity(&link.target_kind, &link.target_id)?;
+            match entity {
+                story_core::EntityRef::Scene(id) => {
+                    self.selected = self
+                        .scenes
+                        .iter()
+                        .position(|scene| scene.0 == id)
+                        .ok_or("linked scene is not in the current scene list")?;
+                    self.open_selected()?;
+                }
+                story_core::EntityRef::Structural(id) => {
+                    if !self
+                        .app
+                        .list_structural_nodes()?
+                        .iter()
+                        .any(|node| node.id == id)
+                    {
+                        return Err("linked outline item no longer exists".into());
+                    }
+                    self.switch(Workspace::Outline);
+                    if let Some(pane) = self.focused_registered_pane_mut() {
+                        pane.selected_structural_nodes.clear();
+                        pane.selected_structural_nodes.insert(id);
+                    }
+                    self.message = format!("Opened linked outline item {id}");
+                }
+                story_core::EntityRef::Character(id) => {
+                    self.selected = self
+                        .app
+                        .list_characters()?
+                        .iter()
+                        .position(|x| x.id == id)
+                        .ok_or("linked character no longer exists")?;
+                    self.switch(Workspace::StoryBible);
+                    self.message = format!("Opened linked character {}", id);
+                }
+                story_core::EntityRef::Plotline(id) => {
+                    let plotline_index = self
+                        .app
+                        .list_plotlines()?
+                        .iter()
+                        .position(|x| x.id == id)
+                        .ok_or("linked plotline no longer exists")?;
+                    self.selected = self.app.list_characters()?.len()
+                        + self.app.list_locations()?.len()
+                        + plotline_index;
+                    self.switch(Workspace::StoryBible);
+                    self.message = format!("Opened linked plotline {}", id);
+                }
+                story_core::EntityRef::Research(id) => {
+                    self.selected = self
+                        .app
+                        .list_research_items()?
+                        .iter()
+                        .position(|x| x.id == id)
+                        .ok_or("linked research item no longer exists")?;
+                    self.switch(Workspace::Research);
+                    self.message = format!("Opened linked research item {}", id);
+                }
+                story_core::EntityRef::Reading(id) => {
+                    self.selected = self
+                        .app
+                        .list_reading_documents()?
+                        .iter()
+                        .position(|document| document.id == id)
+                        .ok_or("linked reading document no longer exists")?;
+                    self.switch(Workspace::Reading);
+                    self.open_reading_selected()?;
+                }
+            }
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
