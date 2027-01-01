@@ -2,6 +2,72 @@
 
 use crate::*;
 
+pub(crate) fn parse_table_dimensions(input: &str) -> Result<(usize, usize), &'static str> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Ok((2, 2));
+    }
+    let mut dimensions = input.split(['x', 'X', '×']).map(str::trim);
+    let rows = dimensions
+        .next()
+        .and_then(|value| value.parse::<usize>().ok())
+        .ok_or("enter table dimensions as rows × columns, for example 3 × 4")?;
+    let columns = dimensions
+        .next()
+        .and_then(|value| value.parse::<usize>().ok())
+        .ok_or("enter table dimensions as rows × columns, for example 3 × 4")?;
+    if dimensions.next().is_some() || !(1..=50).contains(&rows) || !(1..=12).contains(&columns) {
+        return Err("table dimensions must be 1–50 rows by 1–12 columns");
+    }
+    Ok((rows, columns))
+}
+
+pub(crate) fn markdown_image_alt_range(
+    source: &str,
+    image: &story_document::SemanticNode,
+) -> Option<std::ops::Range<usize>> {
+    if !matches!(image.kind, story_document::SemanticKind::Image { .. })
+        || image.source.end > source.len()
+        || !source.is_char_boundary(image.source.start)
+        || !source.is_char_boundary(image.source.end)
+    {
+        return None;
+    }
+    let markdown = &source[image.source.start..image.source.end];
+    if !markdown.starts_with("![") {
+        return None;
+    }
+    let bytes = markdown.as_bytes();
+    let mut cursor = 2;
+    let mut nested_brackets = 0usize;
+    let mut escaped = false;
+    while cursor < bytes.len() {
+        let byte = bytes[cursor];
+        if escaped {
+            escaped = false;
+            cursor += 1;
+            continue;
+        }
+        match byte {
+            b'\\' => escaped = true,
+            b'[' => nested_brackets += 1,
+            b']' if nested_brackets > 0 => nested_brackets -= 1,
+            b']' if bytes.get(cursor + 1) == Some(&b'(') => {
+                return Some(image.source.start + 2..image.source.start + cursor);
+            }
+            _ => {}
+        }
+        cursor += 1;
+    }
+    None
+}
+
+pub(crate) fn escape_markdown_image_alt_text(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('[', "\\[")
+        .replace(']', "\\]")
+}
+
 impl AppState {
     pub(crate) fn start_picture_replacement(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if self.workspace != Workspace::Editor {

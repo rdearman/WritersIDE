@@ -740,3 +740,17 @@ writers-ide-terminal continuous -- --test-threads=1` passed 17 unit tests in
 17.93 s and 5 production PTY workflows in 62.46 s; the test binary rebuilt in
 57.16 s. This covers continuous selection, clipboard, editing, recovery,
 proofreading and author-visible PTY paths. No failures or ignored tests.
+
+### Manuscript object helper extraction
+
+Table-dimension validation and semantic image alternative-text parsing now live
+with `editor_ops::objects`, beside the existing table and picture operations.
+The terminal root imports these internal helpers for menu/dialogue dispatch;
+their behavior and source-coordinate rules are unchanged. The moved code
+contains no application state or I/O.
+
+`CARGO_BUILD_JOBS=1 cargo check --locked --offline -p
+writers-ide-terminal` passed in 8.47 s. The table-dimension validation test
+passed. The three picture edit/import tests passed, as did the production PTY
+picture insertion and EPUB compilation workflow (24.73 s). The test binary
+rebuild took 55.63 s. This is focused subsystem verification, not full T4.

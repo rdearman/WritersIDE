@@ -14,3 +14,6 @@ mod text;
 pub(crate) use continuous::{
     continuous_selected_text, continuous_selection_source_ranges, joined_line_range,
 };
+pub(crate) use objects::{
+    escape_markdown_image_alt_text, markdown_image_alt_range, parse_table_dimensions,
+};
