@@ -1469,6 +1469,20 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Outline structural-dialog input extraction
+
+Keyboard routing for bulk structural insertion and subtree type-conversion
+dialogs now lives in `outline_operations.rs` with the structural operations
+and validation it invokes. The event loop delegates to those typed handlers;
+bulk dialog focus, input validation, conversion choice movement and Enter/Esc
+behavior are unchanged.
+
+`main.rs` is 41,964 lines and `outline_operations.rs` is 1,351 lines. Serial
+terminal `cargo check` passed in 3.16 seconds. Bulk insertion, conversion
+identity preservation and nested-section conversion tests passed (0.78, 0.72
+and 0.70 seconds); test compilation took 27.23 seconds. Formatting check
+passed. No full T4 run or UAT package was started.
+
 ### Write or Die dialogue routing extraction
 
 Input handling for challenge setup, recovered-draft selection and recovered-

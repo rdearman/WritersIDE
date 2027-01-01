@@ -36208,76 +36208,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
     if writing_challenge::handle_dialog_key(s, k)? {
         return Ok(false);
     }
-    if s.bulk_node_insert.is_some() {
-        match k.code {
-            KeyCode::Esc => {
-                s.bulk_node_insert = None;
-                s.message = "Multiple insertion cancelled · outline unchanged".into();
-            }
-            KeyCode::Tab | KeyCode::BackTab => {
-                if let Some(dialog) = s.bulk_node_insert.as_mut() {
-                    dialog.focus = if k.code == KeyCode::BackTab
-                        || k.modifiers.contains(KeyModifiers::SHIFT)
-                    {
-                        (dialog.focus + 5) % 6
-                    } else {
-                        (dialog.focus + 1) % 6
-                    };
-                }
-            }
-            KeyCode::Up | KeyCode::Down | KeyCode::Char(' ')
-                if s.bulk_node_insert
-                    .as_ref()
-                    .is_some_and(|dialog| dialog.focus == 0) =>
-            {
-                let next_kind = s.bulk_node_insert.as_ref().unwrap().kind.next();
-                let (parent, position) = bulk_node_location(s, next_kind)?;
-                if let Some(dialog) = s.bulk_node_insert.as_mut() {
-                    dialog.kind = next_kind;
-                    dialog.parent = parent;
-                    dialog.position = position;
-                    dialog.pattern = format!("{} {{n}}", next_kind.label());
-                }
-            }
-            KeyCode::Backspace => {
-                if let Some(dialog) = s.bulk_node_insert.as_mut() {
-                    match dialog.focus {
-                        1 => {
-                            dialog.count.pop();
-                        }
-                        2 => {
-                            dialog.pattern.pop();
-                        }
-                        3 => {
-                            dialog.first_number.pop();
-                        }
-                        4 => {
-                            dialog.scenes_per_chapter.pop();
-                        }
-                        5 => {
-                            dialog.scene_pattern.pop();
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            KeyCode::Enter => s.finish_bulk_node_insert()?,
-            KeyCode::Char(character) if !k.modifiers.contains(KeyModifiers::CONTROL) => {
-                if let Some(dialog) = s.bulk_node_insert.as_mut() {
-                    match dialog.focus {
-                        1 if character.is_ascii_digit() => dialog.count.push(character),
-                        2 => dialog.pattern.push(character),
-                        3 if character.is_ascii_digit() => dialog.first_number.push(character),
-                        4 if character.is_ascii_digit() => {
-                            dialog.scenes_per_chapter.push(character)
-                        }
-                        5 => dialog.scene_pattern.push(character),
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
-        }
+    if outline_operations::handle_bulk_insert_key(s, k)? {
         return Ok(false);
     }
     if let Some(picker) = s.window_layout_picker.as_mut() {
@@ -36319,26 +36250,7 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         }
         return Ok(false);
     }
-    if s.structural_conversion.is_some() {
-        match k.code {
-            KeyCode::Esc => {
-                s.structural_conversion = None;
-                s.message = "Conversion cancelled · outline unchanged".into();
-            }
-            KeyCode::Up | KeyCode::Down => {
-                if let Some(dialog) = s.structural_conversion.as_mut()
-                    && !dialog.choices.is_empty()
-                {
-                    dialog.selected = if k.code == KeyCode::Up {
-                        (dialog.selected + dialog.choices.len() - 1) % dialog.choices.len()
-                    } else {
-                        (dialog.selected + 1) % dialog.choices.len()
-                    };
-                }
-            }
-            KeyCode::Enter | KeyCode::Char(' ') => s.finish_structural_conversion()?,
-            _ => {}
-        }
+    if outline_operations::handle_structural_conversion_key(s, k)? {
         return Ok(false);
     }
     let k = if k.code == KeyCode::Char(' ')
