@@ -2467,3 +2467,14 @@ Focused unit `grammar_report_acceptance_uses_the_editor_undo_stack_and_ignores_o
 passed (1/1, 8.95 seconds; test-target compilation 1m28s). Formatting and
 scoped diff checks passed. No production PTY rerun was needed for this pure
 projection move; no full T4 run or UAT package was started.
+
+### Scrivener import projection extraction
+
+Binder-path display, destination labels and the import-details projection now
+live in `scrivener_import_projection.rs`. The mapping-error message is owned by
+`project_transition_workflow.rs`, where import decisions are applied; the
+workspace projection and import workflow share the same binder-path helper.
+
+Production PTY `scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty`
+passed (1/1, 33.67 seconds; test-binary compilation 27.55 seconds). Formatting
+and scoped diff checks passed. No full T4 run or UAT package was started.

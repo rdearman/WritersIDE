@@ -6,7 +6,7 @@ use crate::{
     ScrivenerImportWizard, Workspace, allocate_staged_project_path, default_authoring_workspace,
     imported_unicode_feedback, is_manuscript_outliner, is_staged_project, load_bindings_or_default,
     load_command_bindings_or_default, load_context_command_bindings_or_default, outline_rows,
-    read_session_snapshot, remember_recent_project, safe_filename, scrivener_mapping_error,
+    read_session_snapshot, remember_recent_project, safe_filename, scrivener_binder_path,
     set_private_directory_permissions, staged_projects_root, write_json_atomically,
     write_staged_project_marker,
 };
@@ -600,4 +600,20 @@ pub(super) fn load_recent_projects(
         }
     }
     Ok(paths)
+}
+
+pub(super) fn scrivener_mapping_error(
+    inventory: &story_import::ScrivenerProjectInventory,
+    error: String,
+) -> String {
+    let mut explanation = error;
+    for item in &inventory.items {
+        explanation = explanation.replace(
+            &item.source_document_id,
+            &scrivener_binder_path(&inventory.items, item),
+        );
+    }
+    format!(
+        "Some imported items need a compatible parent mapping. Review the named binder paths in Import Details. {explanation}"
+    )
 }
