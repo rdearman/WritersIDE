@@ -1483,6 +1483,22 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Menu popup geometry extraction
+
+Popup placement now resides in `menu_render.rs`, next to persistent menu-strip
+rendering. The terminal root only builds the state-dependent menu model; the
+rendering module receives that model and computes popup bounds without access
+to application state. Existing menu geometry test helpers remain available
+under `cfg(test)` and delegate to the extracted function.
+
+Serial `cargo check -p writers-ide-terminal` passed in 3.28 seconds. The three
+`menu_render::tests` passed; the existing compact dropdown regression also
+passed. An existing persistent-menu regression failed because its fixture did
+not display the `Plugins` root. That test exercises menu availability rather
+than the extracted popup geometry; no cause has yet been established. The
+earlier two PTY failures recorded above remain unresolved. No T4 run or UAT
+package was started.
+
 ### Atomic JSON persistence boundary
 
 The shared same-directory temporary-file, file-sync, atomic-persist and

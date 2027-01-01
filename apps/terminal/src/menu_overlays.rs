@@ -5,8 +5,8 @@
 
 use crate::command_registry::menu_category;
 use crate::{
-    AppState, CommandAction, CommandSpec, MenuState, effective_command_shortcuts,
-    menu_category_label, menu_dropdown_rect, scoped_palette_candidates,
+    AppState, CommandAction, CommandSpec, MenuState, effective_command_shortcuts, menu_bar_items,
+    menu_category_label, scoped_palette_candidates,
 };
 use crate::{diagnostics, onboarding};
 use ratatui::{
@@ -24,7 +24,8 @@ pub(super) fn draw_menu_overlay(f: &mut ratatui::Frame<'_>, s: &AppState) {
         selected: 0,
     });
     let entries = s.menu_visible_entries();
-    let popup = menu_dropdown_rect(area, s, menu, entries.len());
+    let popup =
+        crate::menu_render::dropdown_rect(area, &menu_bar_items(s), menu.top, entries.len());
     if popup.width == 0 || popup.height == 0 {
         return;
     }

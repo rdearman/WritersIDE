@@ -4,6 +4,7 @@
 //! keymap. This module only turns that presentation model into terminal cells.
 
 use ratatui::{
+    layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
 };
@@ -43,6 +44,39 @@ pub(super) fn category_x(items: &[MenuBarItem], category_index: usize, width: us
         })
         .sum::<usize>();
     (preceding + 1).min(u16::MAX as usize) as u16
+}
+
+/// Places a menu popup beneath its category while respecting compact terminal
+/// widths and preserving a usable number of visible command rows.
+pub(super) fn dropdown_rect(
+    area: Rect,
+    items: &[MenuBarItem],
+    category_index: usize,
+    entry_count: usize,
+) -> Rect {
+    let width = area.width.min(48);
+    let y = area.y.saturating_add(1);
+    let height = area
+        .height
+        .saturating_sub(y.saturating_sub(area.y))
+        // Keep enough rows visible to reach the first hierarchical groups in
+        // menus with several direct actions, while leaving room for the rest
+        // of the workspace. Ratatui scrolls the selected item into view when
+        // a category has more entries than this viewport.
+        .min(entry_count.min(12).saturating_add(4).max(5) as u16);
+    let x = if show_shortcuts(items, area.width as usize).is_none() {
+        area.x
+    } else {
+        area.x
+            .saturating_add(category_x(items, category_index, area.width as usize))
+            .min(area.x.saturating_add(area.width.saturating_sub(width)))
+    };
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 pub(super) fn render_bar(
@@ -154,5 +188,44 @@ mod tests {
 
         assert_eq!(closed.spans[0].content, "F10 Menu · ? Help");
         assert_eq!(active.spans[0].content, "Characters · ←/→ menus · Esc");
+    }
+
+    #[test]
+    fn dropdown_geometry_anchors_to_category_and_clamps_to_terminal() {
+        let items = [
+            item(0, "File", "Alt+F"),
+            item(1, "Edit", "Alt+E"),
+            item(2, "Publish", "Alt+P"),
+        ];
+        let normal = dropdown_rect(
+            Rect {
+                x: 4,
+                y: 2,
+                width: 80,
+                height: 24,
+            },
+            &items,
+            2,
+            30,
+        );
+        assert_eq!(normal.x, 15);
+        assert_eq!(normal.y, 3);
+        assert_eq!(normal.width, 48);
+        assert_eq!(normal.height, 16);
+
+        let narrow = dropdown_rect(
+            Rect {
+                x: 4,
+                y: 2,
+                width: 10,
+                height: 5,
+            },
+            &items,
+            2,
+            0,
+        );
+        assert_eq!(narrow.x, 4);
+        assert_eq!(narrow.width, 10);
+        assert_eq!(narrow.height, 4);
     }
 }

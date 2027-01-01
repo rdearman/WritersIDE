@@ -27056,38 +27056,14 @@ fn menu_bar_line(state: &AppState, width: usize) -> Line<'static> {
     )
 }
 
-fn menu_bar_show_shortcuts(state: &AppState, width: usize) -> Option<bool> {
-    menu_render::show_shortcuts(&menu_bar_items(state), width)
-}
-
+#[cfg(test)]
 fn menu_category_x(state: &AppState, category_index: usize, width: usize) -> u16 {
     menu_render::category_x(&menu_bar_items(state), category_index, width)
 }
 
+#[cfg(test)]
 fn menu_dropdown_rect(area: Rect, state: &AppState, menu: MenuState, entry_count: usize) -> Rect {
-    let width = area.width.min(48);
-    let y = area.y.saturating_add(1);
-    let height = area
-        .height
-        .saturating_sub(y.saturating_sub(area.y))
-        // Keep enough rows visible to reach the first hierarchical groups in
-        // menus with several direct actions, while leaving room for the rest
-        // of the workspace. Ratatui scrolls the selected item into view when
-        // a category has more entries than this viewport.
-        .min(entry_count.min(12).saturating_add(4).max(5) as u16);
-    let x = if menu_bar_show_shortcuts(state, area.width as usize).is_none() {
-        area.x
-    } else {
-        area.x
-            .saturating_add(menu_category_x(state, menu.top, area.width as usize))
-            .min(area.x.saturating_add(area.width.saturating_sub(width)))
-    };
-    Rect {
-        x,
-        y,
-        width,
-        height,
-    }
+    menu_render::dropdown_rect(area, &menu_bar_items(state), menu.top, entry_count)
 }
 
 fn effective_shortcut_label(state: &AppState, command_id: &str, fallback: &str) -> String {
