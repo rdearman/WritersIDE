@@ -1469,6 +1469,19 @@ context and cross-parent scene-move selection regressions passed (0.67 and
 0.72 seconds); test compilation took 55.40 seconds. No full T4 run or UAT
 package was started.
 
+### Revision history projection extraction
+
+Snapshot ordering and diff-line to navigable hunk projection now live in
+`revision_history.rs`, separating the history model projection from the root
+event handlers and pane rendering. Existing stable scene/snapshot identities
+and hunk-range behavior are preserved.
+
+`main.rs` is 41,918 lines and `revision_history.rs` is 49 lines. Serial
+terminal `cargo check` passed in 7.92 seconds. Insertion/deletion hunk mapping
+and inactive revision-pane rendering tests passed (0.00 and 0.72 seconds);
+test compilation took 34.04 seconds. Formatting check passed. No full T4 run
+or UAT package was started.
+
 ### Outline structural-dialog input extraction
 
 Keyboard routing for bulk structural insertion and subtree type-conversion

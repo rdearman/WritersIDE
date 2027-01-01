@@ -87,6 +87,7 @@ use reference_pane::{
     format_location_reference, latest_compile_output, outline_reference_text, parse_compile_range,
     reading_text_display, search_reference_text, timeline_reference_text, workspace_reference_text,
 };
+use revision_history::{revision_hunks, revision_items};
 use story_analysis::linguistic::analytics_readability_rows;
 #[cfg(test)]
 use story_analysis::linguistic::{
@@ -189,6 +190,7 @@ mod project_transition_workflow;
 mod proofreading_workflow;
 mod publication_workflow;
 mod reference_pane;
+mod revision_history;
 mod scene_cards_rendering;
 mod selection_dialogs;
 mod series_workflow;
@@ -35609,54 +35611,6 @@ struct AnalyticsReadabilityDocument {
 /// identities used by the manuscript. Actual counts include prose owned by
 /// each container and all descendants; targets retain their manual or
 /// calculated allocation mode.
-
-fn revision_hunks(diff: &[story_storage::SnapshotDiffLine]) -> Vec<RevisionHunk> {
-    let mut hunks = Vec::new();
-    let (mut snapshot_line, mut current_line, mut index) = (0usize, 0usize, 0usize);
-    while index < diff.len() {
-        if diff[index].kind == story_storage::SnapshotLineKind::Equal {
-            snapshot_line += 1;
-            current_line += 1;
-            index += 1;
-            continue;
-        }
-        let start = index;
-        let snapshot_start = snapshot_line;
-        let current_start = current_line;
-        while index < diff.len() && diff[index].kind != story_storage::SnapshotLineKind::Equal {
-            match diff[index].kind {
-                story_storage::SnapshotLineKind::Equal => unreachable!(),
-                story_storage::SnapshotLineKind::Removed => snapshot_line += 1,
-                story_storage::SnapshotLineKind::Added => current_line += 1,
-            }
-            index += 1;
-        }
-        hunks.push(RevisionHunk {
-            diff_lines: start..index,
-            selection: story_core::SnapshotRestoreSelection {
-                current_start,
-                current_end: current_line,
-                snapshot_start,
-                snapshot_end: snapshot_line,
-            },
-        });
-    }
-    hunks
-}
-
-fn revision_items(s: &AppState) -> Vec<(SceneId, story_storage::SnapshotRecord)> {
-    s.scenes
-        .iter()
-        .flat_map(|(scene, _, _, _)| {
-            s.app
-                .list_snapshots(*scene)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|snapshot| (*scene, snapshot))
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
 
 fn load_proposal_review_rows(app: &WriterApp) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let mut rows = Vec::new();
