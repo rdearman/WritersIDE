@@ -207,7 +207,9 @@ use tutorial_interaction::{
 mod outline_cache;
 mod outline_inspector;
 mod outline_operations;
-use outline_operations::convertible_kind_label;
+use outline_operations::{
+    convertible_kind_label, structural_node_is_descendant, structural_nodes_in_outline_order,
+};
 mod outline_projection;
 pub mod pane_layout;
 mod pane_layout_rendering;
@@ -27866,72 +27868,6 @@ fn load_proposal_review_rows(app: &WriterApp) -> Result<Vec<String>, Box<dyn std
         }
     }
     Ok(rows)
-}
-
-/// Return structural items in their actual recursive manuscript order.
-/// Database positions are sibling-relative, so sorting all chapters by
-/// `position` alone does not define a stable order across Sections.
-fn structural_nodes_in_outline_order(
-    nodes: &[story_storage::StructuralNodeSummary],
-) -> Result<Vec<story_storage::StructuralNodeSummary>, &'static str> {
-    fn children_at(
-        nodes: &[story_storage::StructuralNodeSummary],
-        parent: Option<story_core::NodeId>,
-    ) -> Vec<&story_storage::StructuralNodeSummary> {
-        let mut children = nodes
-            .iter()
-            .filter(|node| node.parent_id == parent)
-            .collect::<Vec<_>>();
-        children.sort_by(|left, right| {
-            left.position
-                .cmp(&right.position)
-                .then_with(|| left.id.to_string().cmp(&right.id.to_string()))
-        });
-        children
-    }
-
-    let mut result = Vec::with_capacity(nodes.len());
-    let mut visited = BTreeSet::new();
-    let mut stack = children_at(nodes, None)
-        .into_iter()
-        .rev()
-        .collect::<Vec<_>>();
-    while let Some(node) = stack.pop() {
-        if !visited.insert(node.id) {
-            return Err("outline hierarchy contains a parent cycle or duplicate identity");
-        }
-        result.push(node.clone());
-        stack.extend(children_at(nodes, Some(node.id)).into_iter().rev());
-    }
-    if result.len() != nodes.len() {
-        return Err("outline hierarchy contains an unreachable structural item");
-    }
-    Ok(result)
-}
-
-fn structural_node_is_descendant(
-    node_id: story_core::NodeId,
-    possible_ancestor: story_core::NodeId,
-    nodes: &[story_storage::StructuralNodeSummary],
-) -> bool {
-    let mut parent = nodes
-        .iter()
-        .find(|node| node.id == node_id)
-        .and_then(|node| node.parent_id);
-    let mut visited = BTreeSet::new();
-    while let Some(parent_id) = parent {
-        if parent_id == possible_ancestor {
-            return true;
-        }
-        if !visited.insert(parent_id) {
-            return false;
-        }
-        parent = nodes
-            .iter()
-            .find(|node| node.id == parent_id)
-            .and_then(|node| node.parent_id);
-    }
-    false
 }
 
 fn parse_pipe_fields<'a>(

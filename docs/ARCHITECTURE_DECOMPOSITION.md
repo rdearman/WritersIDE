@@ -2478,3 +2478,16 @@ workspace projection and import workflow share the same binder-path helper.
 Production PTY `scrivener_import_to_edit_reopen_and_compile_works_through_the_production_pty`
 passed (1/1, 33.67 seconds; test-binary compilation 27.55 seconds). Formatting
 and scoped diff checks passed. No full T4 run or UAT package was started.
+
+### Outline ordering helper extraction
+
+Recursive manuscript ordering and structural-descendant checks now live in
+`outline_operations.rs`, where bulk operations and hierarchy projections use
+the same deterministic traversal and identity checks. The root and
+`outline_projection.rs` consume these shared helpers; database ordering and
+the approved hierarchy rules are unchanged.
+
+Focused hierarchy regression
+`outline_reordering_allows_sections_under_chapters_per_the_approved_matrix`
+passed (1/1, 0.71 seconds; test-target compilation 1m29s). Formatting and
+scoped diff checks passed. No full T4 run or UAT package was started.
