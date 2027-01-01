@@ -1313,8 +1313,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        horizontal_split_ratio: default_split_ratio(),
-        vertical_split_ratio: default_split_ratio(),
+        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -1538,21 +1537,18 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     assert_eq!(state.writing_activity.counters().0, 1);
     state.workspace = Workspace::Editor;
     state.editor_focus_mode = true;
-    state.horizontal_split_ratio = 55;
-    state.vertical_split_ratio = 65;
+    state.pane_layout_ratios.set(55, 65);
     state.scroll = 13;
     state.save_session().unwrap();
     state.workspace = Workspace::Dashboard;
     state.scroll = 0;
-    state.horizontal_split_ratio = default_split_ratio();
-    state.vertical_split_ratio = default_split_ratio();
+    state.pane_layout_ratios = PaneLayoutRatios::default();
     state.writing_activity.reset_counters();
     state.restore_session().unwrap();
     assert_eq!(state.workspace, Workspace::Editor);
     assert!(state.editor_focus_mode);
     assert_eq!(state.scroll, 13);
-    assert_eq!(state.horizontal_split_ratio, 55);
-    assert_eq!(state.vertical_split_ratio, 65);
+    assert_eq!(state.pane_layout_ratios.values(), (55, 65));
     state.mode = None;
     handle(
         &mut state,
@@ -1564,8 +1560,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         KeyEvent::new(KeyCode::Down, KeyModifiers::CONTROL),
     )
     .unwrap();
-    assert_eq!(state.horizontal_split_ratio, 60);
-    assert_eq!(state.vertical_split_ratio, 70);
+    assert_eq!(state.pane_layout_ratios.values(), (60, 70));
     assert!(!state.writing_activity.is_enabled());
     assert_eq!(state.writing_activity.counters(), (1, 3, 0));
     let mut stale =
@@ -4404,8 +4399,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        horizontal_split_ratio: default_split_ratio(),
-        vertical_split_ratio: default_split_ratio(),
+        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
@@ -4580,8 +4574,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        horizontal_split_ratio: default_split_ratio(),
-        vertical_split_ratio: default_split_ratio(),
+        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,

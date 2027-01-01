@@ -175,3 +175,6 @@ indicate a credible data-integrity risk. Do not weaken tests.
 - Keep close, discard, quit and pending-open state transitions behind their
   owning transition state; do not add parallel lifecycle flags to `AppState`.
   The architecture guard checks this ownership boundary.
+- Keep pane split-ratio values behind `PaneLayoutRatios` operations and
+  projections. Session snapshots may retain serialized horizontal/vertical
+  fields for compatibility, but raw ratio state belongs to the layout owner.

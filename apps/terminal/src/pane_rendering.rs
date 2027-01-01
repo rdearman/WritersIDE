@@ -577,9 +577,19 @@ pub(super) fn draw_outline_preview(
     let inner = outer.inner(area);
     f.render_widget(outer, area);
     let (direction, ratio) = if pane_direction(inner.width as usize) == Direction::Vertical {
-        (Direction::Vertical, state.vertical_split_ratio)
+        (
+            Direction::Vertical,
+            state
+                .pane_layout_ratios
+                .for_orientation(pane_layout::Orientation::Vertical),
+        )
     } else {
-        (Direction::Horizontal, state.horizontal_split_ratio)
+        (
+            Direction::Horizontal,
+            state
+                .pane_layout_ratios
+                .for_orientation(pane_layout::Orientation::Horizontal),
+        )
     };
     let body = Layout::default()
         .direction(direction)

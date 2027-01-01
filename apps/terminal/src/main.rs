@@ -260,6 +260,8 @@ pub mod pane_layout;
 mod pane_layout_rendering;
 mod pane_layout_workflow;
 use pane_layout_rendering::draw_window_layout_picker_overlay;
+mod pane_layout_state;
+use pane_layout_state::PaneLayoutRatios;
 mod pane_navigation_state;
 use pane_navigation_state::{PaneNavigationState, WindowLayoutPickerState};
 mod pane_management;
@@ -1166,8 +1168,7 @@ struct AppState {
     command_palette: Option<CommandPaletteState>,
     width: usize,
     editor_focus_mode: bool,
-    horizontal_split_ratio: u16,
-    vertical_split_ratio: u16,
+    pane_layout_ratios: PaneLayoutRatios,
     writing_activity: WritingActivityState,
     pending_reading_removal: Option<ReadingRemovalDialog>,
     pending_scene_removal: Option<SceneRemovalDialog>,
@@ -5491,8 +5492,7 @@ impl AppState {
             command_palette: None,
             width: 80,
             editor_focus_mode: true,
-            horizontal_split_ratio: default_split_ratio(),
-            vertical_split_ratio: default_split_ratio(),
+            pane_layout_ratios: PaneLayoutRatios::default(),
             writing_activity: WritingActivityState::from_active(writing_session),
             pending_reading_removal: None,
             pending_scene_removal: None,
@@ -9289,9 +9289,13 @@ fn draw_search_workspace(
 ) {
     let vertical = pane_direction(area.width as usize) == Direction::Vertical;
     let ratio = if vertical {
-        state.vertical_split_ratio
+        state
+            .pane_layout_ratios
+            .for_orientation(pane_layout::Orientation::Vertical)
     } else {
-        state.horizontal_split_ratio
+        state
+            .pane_layout_ratios
+            .for_orientation(pane_layout::Orientation::Horizontal)
     };
     let body = Layout::default()
         .direction(if vertical {
@@ -14538,18 +14542,19 @@ fn handle(s: &mut AppState, k: KeyEvent) -> Result<bool, Box<dyn std::error::Err
         return Ok(false);
     }
     if s.workspace == Workspace::Editor && k.modifiers.contains(KeyModifiers::CONTROL) {
-        let ratio = match k.code {
-            KeyCode::Left => Some((&mut s.horizontal_split_ratio, -5i16)),
-            KeyCode::Right => Some((&mut s.horizontal_split_ratio, 5)),
-            KeyCode::Up => Some((&mut s.vertical_split_ratio, -5)),
-            KeyCode::Down => Some((&mut s.vertical_split_ratio, 5)),
+        let adjustment = match k.code {
+            KeyCode::Left => Some((pane_layout::Orientation::Horizontal, -5i16)),
+            KeyCode::Right => Some((pane_layout::Orientation::Horizontal, 5)),
+            KeyCode::Up => Some((pane_layout::Orientation::Vertical, -5)),
+            KeyCode::Down => Some((pane_layout::Orientation::Vertical, 5)),
             _ => None,
         };
-        if let Some((value, delta)) = ratio {
-            *value = (*value as i16 + delta).clamp(20, 80) as u16;
+        if let Some((orientation, delta)) = adjustment {
+            s.pane_layout_ratios.adjust(orientation, delta);
+            let (horizontal, vertical) = s.pane_layout_ratios.values();
             s.message = format!(
                 "Split ratio updated: horizontal {}%, vertical {}%",
-                s.horizontal_split_ratio, s.vertical_split_ratio
+                horizontal, vertical
             );
             if let Err(error) = s.save_session() {
                 s.message = format!("Split ratio changed, but the session was not saved: {error}");

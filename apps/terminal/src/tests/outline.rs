@@ -2694,8 +2694,7 @@ fn narrowed_outline_and_split_layout_restore_after_restart() {
         .execute_legacy_palette_command(&format!("narrow {second}"))
         .unwrap();
     state.selected = 0;
-    state.horizontal_split_ratio = 60;
-    state.vertical_split_ratio = 40;
+    state.pane_layout_ratios.set(60, 40);
     state.save_session().unwrap();
 
     let mut reopened = AppState::new(
@@ -2721,8 +2720,7 @@ fn narrowed_outline_and_split_layout_restore_after_restart() {
             .collect::<Vec<_>>(),
         [first_scene, second_scene]
     );
-    assert_eq!(reopened.horizontal_split_ratio, 60);
-    assert_eq!(reopened.vertical_split_ratio, 40);
+    assert_eq!(reopened.pane_layout_ratios.values(), (60, 40));
 }
 
 #[test]
@@ -6370,8 +6368,7 @@ fn outline_commands_create_move_rename_and_preserve_scene_content() {
         command_palette: None,
         width: 80,
         editor_focus_mode: false,
-        horizontal_split_ratio: default_split_ratio(),
-        vertical_split_ratio: default_split_ratio(),
+        pane_layout_ratios: PaneLayoutRatios::default(),
         writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,

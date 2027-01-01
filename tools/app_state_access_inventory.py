@@ -19,6 +19,7 @@ OWNER_HINTS = {
     "editor": "DocumentBuffers",
     "pane_navigation": "PaneNavigationState",
     "pane_states": "PaneStates",
+    "pane_layout_ratios": "PaneLayoutRatios",
     "pane_layout": "Pane layout owner (extraction pending)",
     "restore_pane_layout": "Pane layout owner (extraction pending)",
     "pane_bounds": "Pane layout owner (extraction pending)",

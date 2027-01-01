@@ -197,6 +197,23 @@ moving fields, keep state in its real owner, avoid duplicate façade state, and
 add a ratchet for any boundary whose accidental bypass could break identity,
 data integrity or lifecycle invariants.
 
+The next AppState slice moved horizontal/vertical split preferences into
+`PaneLayoutRatios`. The owner clamps restored values, selects a ratio by typed
+layout orientation, and applies bounded adjustments. The event path, pane and
+workspace renderers, pointer layout, and session persistence use those
+operations; the SessionSnapshot's two serialized fields remain for on-disk
+compatibility. This removes two independently writable values from AppState
+without duplicating persisted state. Focused tests cover bounds, orientation,
+keyboard resize and session restoration. The architecture ratchet rejects raw
+split-ratio fields returning to AppState.
+
+Verification for the ratio slice: `cargo check --locked --offline
+-p writers-ide-terminal`; `split_ratios_clamp_restore_and_adjust_by_orientation`;
+`editor_slash_is_text_and_menu_invocation_preserves_edit_state` (covers the
+keyboard resize and session path); `narrowed_outline_and_split_layout_restore_after_restart`;
+and the architecture guard all passed. These focused checks are not full-suite
+qualification.
+
 ## First decomposition checkpoint
 
 The first checkpoint made the following behavior-preserving moves:

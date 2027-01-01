@@ -101,14 +101,30 @@ def main() -> int:
     )
     if app_state is None or re.search(
         r"^\s{4}(?:quit_requested|abandon_unsaved_project_changes|"
-        r"quit_after_project_save|close_after_project_save|pending_project_open)\s*:",
+        r"quit_after_project_save|close_after_project_save|pending_project_open|"
+        r"horizontal_split_ratio|vertical_split_ratio)\s*:",
         app_state.group("body"),
         re.MULTILINE,
     ):
         errors.append(
-            "project close/open transition flags must remain owned by "
-            "ProjectTransitionState, not return to AppState"
+            "project transition flags or raw split ratios must remain owned by "
+            "their typed state objects, not return to AppState"
         )
+
+    pane_layout_state = (ROOT / "apps/terminal/src/pane_layout_state.rs").read_text(
+        encoding="utf-8"
+    )
+    ratios = re.search(
+        r"struct\s+PaneLayoutRatios\s*\{(?P<body>.*?)\n\}",
+        pane_layout_state,
+        re.DOTALL,
+    )
+    if ratios is None or re.search(
+        r"^\s*pub(?:\([^)]*\))?\s+(?:horizontal|vertical)\s*:",
+        ratios.group("body"),
+        re.MULTILINE,
+    ):
+        errors.append("PaneLayoutRatios must keep its individual values private")
 
     if errors:
         print("Terminal architecture guard failed:", file=sys.stderr)

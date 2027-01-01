@@ -320,9 +320,13 @@ pub(super) fn handle_author_mouse(
     };
     let direction = pane_direction(active_area.width as usize);
     let ratio = if direction == Direction::Horizontal {
-        state.horizontal_split_ratio
+        state
+            .pane_layout_ratios
+            .for_orientation(pane_layout::Orientation::Horizontal)
     } else {
-        state.vertical_split_ratio
+        state
+            .pane_layout_ratios
+            .for_orientation(pane_layout::Orientation::Vertical)
     };
     let list_area = Layout::default()
         .direction(direction)

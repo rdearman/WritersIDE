@@ -79,9 +79,11 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
     let content_ratio = if s.workspace == Workspace::Analytics || focused_scene_metadata {
         100
     } else if pane_direction(active_workspace_area.width as usize) == Direction::Vertical {
-        s.vertical_split_ratio
+        s.pane_layout_ratios
+            .for_orientation(pane_layout::Orientation::Vertical)
     } else {
-        s.horizontal_split_ratio
+        s.pane_layout_ratios
+            .for_orientation(pane_layout::Orientation::Horizontal)
     };
     let body = if pane_direction(active_workspace_area.width as usize) == Direction::Vertical {
         Layout::default()
