@@ -1655,3 +1655,18 @@ terminal cargo check passed in 13.10 seconds. Existing regressions
 and `tests::analytics::terminal_chronology_settings_and_scene_time_are_optional_and_persistent`
 passed 1/1 each; test compilation took 2m09s and executions took 0.71s and
 0.70s. No full T4 run or UAT package was started.
+
+### Write or Die configuration and recovery persistence extraction
+
+Challenge settings validation/save/load, isolated recovery-draft enumeration,
+identity validation, safe removal and draft listing now live beside challenge
+lifecycle in `writing_challenge.rs`. Existing project-managed-directory and
+atomic persistence protections are reused. Runtime challenge state, UI flows,
+recovery choices and record formats are unchanged.
+
+`main.rs` is 44,058 lines and `writing_challenge.rs` is 874 lines. Serial
+terminal cargo check passed in 7.60 seconds. Existing persistence regressions
+`tests::project_lifecycle::isolated_challenge_draft_is_recoverable_after_project_reopen`
+and `project_persistence_tests::save_key_checkpoints_active_challenge_without_saving_project`
+passed 1/1 each; test compilation took 1m33s and executions took 0.75s and
+1.61s. No full T4 run or UAT package was started.

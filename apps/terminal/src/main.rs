@@ -201,6 +201,10 @@ use timeline_workspace::{
 use timeline_workspace::{format_story_tick, timeline_scene_order, timeline_workspace_rows};
 use workspace_rendering::{draw_workspace, multiline_editor_context_label};
 use writing_challenge::{
+    challenge_draft_path, list_challenge_drafts, load_challenge_config, read_challenge_draft,
+    remove_challenge_draft, save_challenge_config,
+};
+use writing_challenge::{
     draw_challenge_draft_picker_overlay, draw_challenge_draft_save_overlay,
     draw_challenge_setup_overlay,
 };
@@ -36893,163 +36897,6 @@ fn save_coverage_config(
     temporary.persist(&path)?;
     fs::File::open(directory)?.sync_all()?;
     Ok(())
-}
-
-fn challenge_config_path(root: &Path) -> std::path::PathBuf {
-    root.join(".writers-ide/challenge.toml")
-}
-
-fn challenge_draft_path(directory: &Path, id: &str) -> std::path::PathBuf {
-    directory.join(format!("challenge-{id}.json"))
-}
-
-fn remove_challenge_draft(root: &Path, id: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let root = root.canonicalize()?;
-    let directory = root.join(".writers-ide/recovery");
-    ensure_project_managed_directory(&root, &directory)?;
-    let path = challenge_draft_path(&directory, id);
-    let metadata = fs::symlink_metadata(&path)?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err("challenge recovery record must be a regular project file".into());
-    }
-    fs::remove_file(path)?;
-    fs::File::open(directory)?.sync_all()?;
-    Ok(())
-}
-
-fn read_challenge_draft(
-    root: &Path,
-    id: &str,
-) -> Result<ChallengeDraftFile, Box<dyn std::error::Error>> {
-    let id = uuid::Uuid::parse_str(id)?.to_string();
-    let root = root.canonicalize()?;
-    let directory = root.join(".writers-ide/recovery");
-    ensure_project_managed_directory(&root, &directory)?;
-    let path = challenge_draft_path(&directory, &id);
-    let metadata = fs::symlink_metadata(&path)?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err("challenge recovery record must be a regular project file".into());
-    }
-    let draft: ChallengeDraftFile = serde_json::from_slice(&fs::read(path)?)?;
-    if draft.version != 1
-        || draft.challenge_id != id
-        || draft.target_words == 0
-        || draft.duration_seconds == 0
-        || !matches!(draft.mode.as_str(), "steady" | "pressure" | "kamikaze")
-    {
-        return Err("challenge recovery record identity or version mismatch".into());
-    }
-    Ok(draft)
-}
-
-fn list_challenge_drafts(
-    root: &Path,
-    policy_for_scene: impl Fn(Option<SceneId>) -> story_core::WordCountPolicy,
-) -> Result<String, Box<dyn std::error::Error>> {
-    let drafts = load_challenge_draft_files(root)?;
-    if drafts.is_empty() {
-        return Ok("No recoverable challenge drafts".into());
-    }
-    Ok(drafts
-        .iter()
-        .map(|draft| {
-            format!(
-                "Recovered challenge · {} words · {} · {} words lost · {} pauses · open Tools → Review Challenge Drafts… to save or discard",
-                story_core::count_words_with_policy(
-                    &draft.text,
-                    policy_for_scene(draft.destination_scene),
-                ),
-                draft.mode,
-                draft.words_deleted,
-                draft.pauses_consumed,
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n"))
-}
-
-fn load_challenge_draft_files(
-    root: &Path,
-) -> Result<Vec<ChallengeDraftFile>, Box<dyn std::error::Error>> {
-    let root = root.canonicalize()?;
-    let directory = root.join(".writers-ide/recovery");
-    if fs::symlink_metadata(&directory).is_ok() {
-        ensure_project_managed_directory(&root, &directory)?;
-    }
-    let entries = match fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error.into()),
-    };
-    let mut drafts = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(id) = name
-            .strip_prefix("challenge-")
-            .and_then(|name| name.strip_suffix(".json"))
-        else {
-            continue;
-        };
-        match read_challenge_draft(&root, id) {
-            Ok(draft) => drafts.push(draft),
-            Err(error) => {
-                return Err(format!("challenge recovery record {id} is invalid: {error}").into());
-            }
-        }
-    }
-    drafts.sort_by_key(|draft| (draft.started_at, draft.updated_at));
-    Ok(drafts)
-}
-
-fn load_challenge_config(root: &Path) -> Result<ChallengeConfig, Box<dyn std::error::Error>> {
-    match fs::read_to_string(challenge_config_path(root)) {
-        Ok(source) => {
-            let config: ChallengeConfig = toml::from_str(&source)?;
-            if config.version != 1
-                || !(1..=3600).contains(&config.kamikaze_idle_seconds)
-                || config.grace_pauses > 20
-                || !(1..=100).contains(&config.deletion_words_per_penalty)
-                || !valid_challenge_taunt(&config.failure_taunt)
-            {
-                return Err("invalid challenge configuration version or idle threshold".into());
-            }
-            Ok(config)
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(ChallengeConfig::default()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn save_challenge_config(
-    root: &Path,
-    config: &ChallengeConfig,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if config.version != 1
-        || !(1..=3600).contains(&config.kamikaze_idle_seconds)
-        || config.grace_pauses > 20
-        || !(1..=100).contains(&config.deletion_words_per_penalty)
-        || !valid_challenge_taunt(&config.failure_taunt)
-    {
-        return Err("invalid challenge configuration version or idle threshold".into());
-    }
-    let directory = root.join(".writers-ide");
-    fs::create_dir_all(&directory)?;
-    let bytes = toml::to_string_pretty(config)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
-    use std::io::Write;
-    temporary.write_all(bytes.as_bytes())?;
-    temporary.as_file().sync_all()?;
-    temporary.persist(challenge_config_path(root))?;
-    fs::File::open(directory)?.sync_all()?;
-    Ok(())
-}
-
-fn valid_challenge_taunt(taunt: &str) -> bool {
-    !taunt.trim().is_empty()
-        && taunt.len() <= 200
-        && !taunt.chars().any(char::is_control)
-        && taunt.contains("{words}")
 }
 
 fn coverage_report_rows(root: &Path, scenes: &[story_analysis::SceneAnalysisInput]) -> Vec<String> {
