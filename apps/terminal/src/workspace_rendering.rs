@@ -1160,7 +1160,9 @@ pub(super) fn draw_workspace(f: &mut ratatui::Frame<'_>, s: &mut AppState) {
         draw_recent_project_picker_overlay(f, s);
     }
     if s.pane_navigation.has_layout_picker() {
-        draw_window_layout_picker_overlay(f, s);
+        if let Some(picker) = s.pane_navigation.layout_picker() {
+            draw_window_layout_picker_overlay(f, diagnostics::workspace_area(f.area()), picker);
+        }
     }
     if s.pending_reading_removal.is_some() {
         draw_reading_removal_overlay(f, s);

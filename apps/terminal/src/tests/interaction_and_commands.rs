@@ -3031,9 +3031,21 @@ fn window_prefix_p_opens_a_selectable_layout_dialog_and_enter_loads_it() {
     )
     .unwrap();
     assert_eq!(
-        state.pane_navigation.layout_picker().unwrap().names,
+        state.pane_navigation.layout_picker().unwrap().names(),
         ["Split", "Writing"]
     );
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+    terminal.draw(|frame| draw(frame, &mut state)).unwrap();
+    let rendered = terminal
+        .backend()
+        .buffer()
+        .content()
+        .chunks(120)
+        .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(rendered.contains("Workspace Layouts"), "{rendered}");
+    assert!(rendered.contains("Writing"), "{rendered}");
     state.pane_navigation.move_layout_selection(1);
     handle(
         &mut state,

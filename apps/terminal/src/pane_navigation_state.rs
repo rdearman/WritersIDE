@@ -1,11 +1,29 @@
 //! State and narrow operations for pane-navigation chords and layout choice.
 
-use super::WindowLayoutPickerState;
-
 #[derive(Default)]
 pub(super) struct PaneNavigationState {
     prefix_active: bool,
     layout_picker: Option<WindowLayoutPickerState>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct WindowLayoutPickerState {
+    names: Vec<String>,
+    selected: usize,
+}
+
+impl WindowLayoutPickerState {
+    pub(super) fn new(names: Vec<String>) -> Self {
+        Self { names, selected: 0 }
+    }
+
+    pub(super) fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    pub(super) fn selected(&self) -> usize {
+        self.selected
+    }
 }
 
 impl PaneNavigationState {

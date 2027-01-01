@@ -3344,7 +3344,7 @@ full T4 run or UAT package was started.
 
 The terminal root was 16,502 lines before the subsequent menu-context and
 editor-history extractions; it was 16,370 lines before the application-startup
-extraction; it is now 16,020 lines. `terminal_runtime.rs`
+extraction; it is now 16,014 lines. `terminal_runtime.rs`
 (1,124 lines),
 `command_input_workflow.rs` (1,113 lines), `menu_workflow.rs` (1,438 lines),
 `editor_preferences.rs` (485 lines), `outline_dialog_rendering.rs` (211
@@ -3420,11 +3420,15 @@ Routing, rendering, diagnostic reporting and test fixtures now use that typed
 boundary. This is intentionally a small ownership slice: pane
 registry, layout geometry and buffer identity remain owned by their existing
 types and were not mirrored into the new state. Serial `cargo check` passed in
-9.00 s. Focused window-prefix tests passed (4 unit/state tests plus 2 PTY
-checks, 15.19 s for the PTY cases); pane-prefix tests passed (2 state tests and
-the production diagnostic PTY test, 5.71 s). The initial test compile exposed
-one fixture that attempted direct mutation; it was changed to use the owner
-method, not to weaken the assertion. No full T4 run or UAT package was started.
+9.28 s. The layout picker workflow passed (1/1, 0.73 s); all six diagnostics
+unit tests passed (0.68 s). Prefix state tests passed (4/4), and the startup
+prefix PTY case passed. The layout picker test also verifies the rendered
+overlay title and a saved layout name. The nested screen PTY case most recently
+failed before the WIDE workflow because the sandbox denied binding its screen
+socket; an earlier run of that case passed. This is recorded as an
+environment-limited test, not as a clean repeated pass. The pane-prefix state
+tests and production diagnostic PTY passed in the earlier run. No full T4 run
+or UAT package was started.
 
 ### AppState ownership boundary — active architectural work
 
@@ -3443,11 +3447,13 @@ The first two fields now have an explicit owner record:
 | AppState field | Owner and lifecycle | Readers | Writers | Cross-subsystem consumers |
 | --- | --- | --- | --- | --- |
 | `window_prefix_active` | `PaneNavigationState`; active only while a pane command chord is pending | event routing, status/footer rendering, diagnostics | pane prefix command dispatch and prefix handler completion/cancel | workspace routing and diagnostics query a boolean, never the stored field |
-| `window_layout_picker` | `PaneNavigationState`; present only while saved-layout selection is open | layout overlay, key handler, diagnostic modal projection | pane layout workflow opens it; picker handler clears it on cancel/selection | renderer reads an immutable picker reference; handler uses a scoped mutable reference |
+| `window_layout_picker` | `PaneNavigationState`; present only while saved-layout selection is open | layout overlay, key handler, diagnostic modal projection | pane layout workflow opens it; picker handler moves or closes selection through owner methods | renderer receives an immutable projection; handler receives next/take/close operations |
 
 This is a narrow first slice, not the completed 145-field audit. The remaining
 fields still need their actual owner/read/write/lifecycle classification as
 they are migrated; source reference counts alone do not provide that evidence.
+The layout overlay no longer accepts `AppState`; it receives the computed
+workspace rectangle and immutable picker projection directly.
 
 The migration will be incremental and behavior-preserving:
 

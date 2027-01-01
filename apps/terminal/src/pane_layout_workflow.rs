@@ -104,7 +104,7 @@ impl AppState {
             }
             Ok(names) => {
                 self.pane_navigation
-                    .set_layout_picker(Some(WindowLayoutPickerState { names, selected: 0 }));
+                    .set_layout_picker(Some(WindowLayoutPickerState::new(names)));
                 self.message = "Choose a saved workspace layout · Enter loads · Esc cancels".into();
             }
             Err(error) => {

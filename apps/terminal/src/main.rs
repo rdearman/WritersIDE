@@ -259,7 +259,7 @@ mod pane_layout_rendering;
 mod pane_layout_workflow;
 use pane_layout_rendering::draw_window_layout_picker_overlay;
 mod pane_navigation_state;
-use pane_navigation_state::PaneNavigationState;
+use pane_navigation_state::{PaneNavigationState, WindowLayoutPickerState};
 mod pane_management;
 mod planning_board_interaction;
 #[cfg(test)]
@@ -1610,12 +1610,6 @@ struct NamedWindowPane {
     pane_id: u64,
     source_key: String,
     source_occurrence: usize,
-}
-
-#[derive(Clone, Debug)]
-struct WindowLayoutPickerState {
-    names: Vec<String>,
-    selected: usize,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
