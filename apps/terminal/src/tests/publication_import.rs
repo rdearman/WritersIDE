@@ -2347,48 +2347,6 @@ fn blank_project_open_or_import_action_starts_with_open_project() {
 }
 
 #[test]
-fn lexical_diversity_mattr_and_mtld_match_published_reference_examples() {
-    let repeating_cycle = (0..90)
-        .map(|index| ["red", "blue", "green"][index % 3].to_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(mean_textual_lexical_diversity(&repeating_cycle, 0.72), 5.0);
-
-    let unique = (0..100)
-        .map(|index| format!("word{index}"))
-        .collect::<Vec<_>>();
-    assert_eq!(moving_average_type_token_ratio(&unique, 100), Some(1.0));
-    assert_eq!(mean_textual_lexical_diversity(&unique, 0.72), 100.0);
-
-    let alternating = (0..101)
-        .map(|index| if index % 2 == 0 { "a" } else { "b" }.to_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        moving_average_type_token_ratio(&alternating, 100),
-        Some(0.02)
-    );
-    assert_eq!(
-        moving_average_type_token_ratio(&alternating[..99], 100),
-        None
-    );
-
-    let two_types = (0..42)
-        .map(|index| if index % 2 == 0 { "red" } else { "blue" }.to_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        hypergeometric_distribution_diversity(&two_types, 42),
-        Some(2.0 / 42.0)
-    );
-    assert_eq!(
-        hypergeometric_distribution_diversity(&unique[..41], 42),
-        None
-    );
-    assert_eq!(
-        hypergeometric_distribution_diversity(&unique[..42], 42),
-        Some(1.0)
-    );
-}
-
-#[test]
 fn compile_format_command_uses_book_default_and_can_create_docx() {
     let directory = tempfile::tempdir().unwrap();
     let project_path = directory.path().join("Novel");

@@ -96,7 +96,7 @@ interrupted and is not a qualification result.
 
 | Measurement | Baseline | Evidence / qualification |
 | --- | ---: | --- |
-| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 84,672 lines / 3,528,475 bytes now | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
+| Terminal `main.rs` | 141,620 lines / 5,795,807 bytes before; 84,153 lines / 3,508,960 bytes at the latest checkpoint | `wc -lc apps/terminal/src/main.rs`. The reduction includes moved tests and extracted production responsibilities; it does not mean those responsibilities disappeared. |
 | Embedded root tests | 50,813 lines / 805 tests before; 10 subsystem modules under `apps/terminal/src/tests/` at the checkpoint | Test IDs and assertion-macro counts were compared with `HEAD`; separate inline and PTY tests remain. |
 | Terminal PTY source | 20,259 lines / 778,340 bytes | Includes roughly 302 `#[test]` cases in `pty_smoke.rs`; test source is also a large module. |
 | Other largest crate files | storage 34,623 lines; app 20,030; document 8,364; import 6,578; plugin host 4,941 | Source inventory via `wc` and file-size listing. These need their own justified plans, not automatic splitting. |
@@ -105,7 +105,7 @@ interrupted and is not a qualification result.
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. The preserved partial log is `/tmp/wide-critical-39-audit.log`; it is not a pass. |
 | Targeted unit verification | Full terminal binary unit command executed serially at the first test-extraction checkpoint: 908 total, 887 passed, 17 failed, 4 ignored; 928.49 s | `/tmp/wide-terminal-unit-extraction.log`. The failing tests are not yet proven pre-existing because a clean pre-extraction run was not captured. Three isolated key-sequence tests were added and passed afterwards. |
 | Focused verification | 33 proofreading tests passed; story-document spelling tests 3/3 passed; key-sequence tests 3/3 passed; seven existing keybinding/configuration workflows passed after `keymap.rs` extraction; command taxonomy test 1/1 passed; menu renderer tests 2/2 passed; pane, buffer-recovery and editor-search representative tests each passed 1/1 after test repartition; selected real-PTY startup/menu/resize/exit test 1/1 passed; command registry lookup 1/1 passed; print failure workflow 1/1 passed | Exact commands and full outputs are retained in task logs. These are focused results, not complete qualification. |
-| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.94 s / 175,436 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
+| Formatter after extraction | Latest `cargo fmt --all -- --check`: 3.96 s / 174,848 KiB peak RSS; rustfmt write-mode on touched terminal files: 1.20 s / 170,120 KiB | Measured with `/usr/bin/time -v`; check completed successfully on this worktree. Both are far below the prior OOM observation. |
 | Compilation | terminal crate `cargo check --locked --offline -p writers-ide-terminal` passed after the process and registry extractions; observed incremental check was about 10.55 s | Environment-local incremental result, not a clean build baseline. Test binary builds took about 51–103 s in observed focused runs. |
 | Full regression | no complete result for the current tree | The prior 39-workflow production gate was interrupted at workflow 14. `/tmp/wide-critical-39-audit.log` is preserved and is not a pass. |
 
@@ -192,6 +192,14 @@ The first checkpoint made the following behavior-preserving moves:
   shortcuts, then calls the renderer. Two renderer tests cover highlighted
   mnemonics/active state and narrow-terminal fallback. One existing production
   PTY test that opens a menu, resizes and exits passed after this extraction.
+- Linguistic metrics and report projections now live in
+  `crates/story-analysis/src/linguistic.rs`. This moves Unicode lexical
+  diversity, English/Swedish/Spanish readability measures and their report-row
+  projection out of terminal `main.rs`; the terminal retains activity routing,
+  document collection and drill-down navigation. The reference-example test
+  `lexical_diversity_mattr_and_mtld_match_published_reference_examples` moved
+  with its assertions into the analysis crate. The module can now be tested
+  without compiling or initializing terminal UI state.
 - The 172-test pane/buffer block was repartitioned without changing any test
   body into `pane_identity.rs` (90 tests, 6,427 lines),
   `document_buffers.rs` (41 tests, 2,380 lines), and `editor_in_panes.rs` (41
@@ -199,7 +207,7 @@ The first checkpoint made the following behavior-preserving moves:
   identifiers remain unique and each body is byte-identical apart from
   trailing whitespace. One representative test in each new module passed.
 
-The terminal root fell from 141,620 lines to 84,672 lines. The tests remain
+The terminal root fell from 141,620 lines to 84,153 lines at this checkpoint. The tests remain
 part of the same crate, as intended; extraction improves ownership and review
 boundaries but does not by itself reduce total code or prove independent test
 execution. The module-sized source still has shared fixtures/private-state
@@ -210,13 +218,15 @@ The serial terminal unit run completed all 908 cases, with 887 passing, 17
 failing and 4 ignored in 928.49 seconds. No test was removed or weakened. The
 failures are preserved in `/tmp/wide-terminal-unit-extraction.log`; because a
 complete pre-move baseline was not captured, they are not asserted to be
-pre-existing. The 39-workflow production gate stopped before completion and
-remains unqualified. Focused pass results are recorded in the measurement
-table. No UAT package was built during this architecture checkpoint.
+pre-existing. The 39-workflow production gate stopped before completion and remains
+unqualified. Focused pass results are recorded below. No UAT package was built
+during this architecture checkpoint.
 
 The next extraction should continue with a cohesive boundary where state can be
 owned without borrowing the whole `AppState`, likely a pure editor/rendering or
-diagnostic projection. Stateful work should follow only after a request/result
+diagnostic projection. The linguistic report projection is now independently
+owned by `story-analysis`; do not move terminal activity routing or drill-down
+state into that domain crate. Stateful work should follow only after a request/result
 boundary can replace direct mutation; creating another `Application`-sized
 module is not an acceptable outcome.
 
@@ -251,3 +261,25 @@ drift because `file.print` is present; narrow persistent menu rendering omits
 the Plugins root; and a scene menu workflow renders Outline actions while the
 active menu is Characters. These need separate root-cause work and should not
 be folded into a behavior-preserving taxonomy extraction.
+
+
+### Subsequent linguistic analysis extraction
+
+At the latest checkpoint, `main.rs` is 84,153 lines / 3,508,960 bytes and
+`story-analysis/src/linguistic.rs` is 577 lines. The extraction moves the pure
+measures and report-row projection (about 519 production lines) into a domain
+crate without terminal dependencies. The same author-visible report strings
+remain covered by terminal tests.
+
+The 39-workflow production gate stopped before completion and remains
+unqualified. The linguistic extraction then passed the full `story-analysis`
+unit target (38 passed, 1 ignored) with loopback permission for the two local
+LanguageTool mock-server tests. Five focused terminal linguistic/report tests
+passed, and the production PTY workflow
+`production_pty_analysis_compares_document_readability_and_drills_down` passed
+(25.90 s). The broader terminal `readability` filter also surfaced
+`selected_passage_readability_is_a_labeled_snapshot_and_groups_in_linguistics`,
+which fails at the same assertion in the preserved earlier full run; this is a
+known unrelated failure, not evidence against the pure-metric move. The latest
+formatter check completed in 3.96 s with 174,848 KiB peak RSS. No UAT package
+was built during this architecture checkpoint.

@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use story_core::{ParticipationRole, TimeOrdering};
 use unicode_segmentation::UnicodeSegmentation;
 
+pub mod linguistic;
 pub mod report_builder;
 
 /// A locally loaded MyThes-compatible dictionary. The parser accepts the
