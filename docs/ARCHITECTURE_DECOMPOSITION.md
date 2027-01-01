@@ -2442,3 +2442,16 @@ passed (1/1, 1.45 seconds; test-target compilation 1m11s). The production PTY
 (1/1, 37.77 seconds). The separately documented reproducible search-lesson
 progression assertion remains unresolved. Formatting and scoped diff checks
 passed; no full T4 run or UAT package was started.
+
+### Series dialogue rendering extraction
+
+Book-type selection, series-book removal confirmation and the series form
+renderer now live in `series_dialog_rendering.rs`. Series command handling,
+choice filtering and persistence remain in `series_workflow.rs`; this keeps
+the extracted module on the presentation side of that boundary.
+
+Focused unit `series_menu_commands_create_select_and_open_a_new_book` passed
+(1/1, 1.42 seconds; test-target compilation 1m09s). Formatting and scoped diff
+checks passed. No dedicated production PTY case currently covers series-form
+entry; the existing production command path is covered by the unit journey.
+No full T4 run or UAT package was started.
