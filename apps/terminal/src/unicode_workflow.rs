@@ -562,9 +562,7 @@ impl AppState {
             self.queue_background_grammar_check(scene)?;
         }
         self.record_tutorial_action("save");
-        if self.writing_stats_enabled {
-            self.successful_saves = self.successful_saves.saturating_add(1);
-        }
+        self.writing_activity.record_save();
         if let Some(pane) = self.pane_states.get_mut(review_pane_id)
             && let Some(review) = pane.unicode.as_mut()
         {

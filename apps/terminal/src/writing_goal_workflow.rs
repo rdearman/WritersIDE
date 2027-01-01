@@ -8,7 +8,7 @@ pub(super) fn handle(state: &mut AppState, cmd: &str) -> Result<bool, Box<dyn st
     if let Some(value) = cmd.strip_prefix("writing-stats ") {
         match value.trim() {
             "on" => {
-                if state.writing_session.is_none() {
+                if state.writing_activity.active().is_none() {
                     let scene_id = if state
                         .focused_registered_buffer_identity()
                         .is_some_and(|id| id.starts_with("content-unit:"))
@@ -19,40 +19,39 @@ pub(super) fn handle(state: &mut AppState, cmd: &str) -> Result<bool, Box<dyn st
                     };
                     let initial_words = state.current_writing_words(scene_id)?;
                     let id = state.app.start_writing_session(scene_id, initial_words)?;
-                    state.writing_session = Some(ActiveWritingSession { id, scene_id });
+                    state
+                        .writing_activity
+                        .start(ActiveWritingSession { id, scene_id });
                 }
-                state.writing_stats_enabled = true;
                 state.message =
                     "Local writing session started; manuscript text is never logged".into();
             }
             "off" => {
-                if let Some(session) = state.writing_session.as_ref() {
+                if let Some(session) = state.writing_activity.active() {
                     let end_words = state.current_writing_words(session.scene_id)?;
                     state
                         .app
                         .finish_writing_session(&session.id, end_words, false)?;
-                    state.writing_session = None;
                 }
-                state.writing_stats_enabled = false;
+                state.writing_activity.finish();
                 state.message = "Writing statistics disabled; session words recorded".into();
             }
             "report" => {
+                let (typed, pasted, saves) = state.writing_activity.counters();
                 state.message = format!(
                     "{} · {} typed chars · {} pasted chars · {} saves",
-                    if state.writing_stats_enabled {
+                    if state.writing_activity.is_enabled() {
                         "enabled"
                     } else {
                         "disabled"
                     },
-                    state.typed_characters,
-                    state.pasted_characters,
-                    state.successful_saves
+                    typed,
+                    pasted,
+                    saves
                 );
             }
             "reset" => {
-                state.typed_characters = 0;
-                state.pasted_characters = 0;
-                state.successful_saves = 0;
+                state.writing_activity.reset_counters();
                 state.message = "Local aggregate writing counts reset".into();
             }
             _ => return Err("use writing-stats on|off|report|reset".into()),

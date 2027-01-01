@@ -19,6 +19,7 @@ OWNER_HINTS = {
     "editor": "DocumentBuffers",
     "pane_navigation": "PaneNavigationState",
     "pane_states": "PaneStates",
+    "writing_activity": "WritingActivityState",
 }
 MUTATING_METHODS = re.compile(
     r"^\s*\.\s*(?:append|clear|drain|extend|insert|pop|push|remove|retain|"

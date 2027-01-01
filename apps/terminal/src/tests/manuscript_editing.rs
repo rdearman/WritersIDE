@@ -1315,11 +1315,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         editor_focus_mode: false,
         horizontal_split_ratio: default_split_ratio(),
         vertical_split_ratio: default_split_ratio(),
-        writing_stats_enabled: false,
-        typed_characters: 0,
-        pasted_characters: 0,
-        successful_saves: 0,
-        writing_session: None,
+        writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
         pending_content_unit_removal: None,
@@ -1538,13 +1534,12 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
         .unwrap();
     state.insert('é');
     state.paste_text("α\nβ");
-    assert_eq!(state.typed_characters, 1);
-    assert_eq!(state.pasted_characters, 3);
+    assert_eq!(state.writing_activity.counters(), (1, 3, 0));
     state
         .execute_legacy_palette_command("writing-stats off")
         .unwrap();
     state.insert('x');
-    assert_eq!(state.typed_characters, 1);
+    assert_eq!(state.writing_activity.counters().0, 1);
     state.workspace = Workspace::Editor;
     state.editor_focus_mode = true;
     state.horizontal_split_ratio = 55;
@@ -1555,8 +1550,7 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     state.scroll = 0;
     state.horizontal_split_ratio = default_split_ratio();
     state.vertical_split_ratio = default_split_ratio();
-    state.typed_characters = 0;
-    state.pasted_characters = 0;
+    state.writing_activity.reset_counters();
     state.restore_session().unwrap();
     assert_eq!(state.workspace, Workspace::Editor);
     assert!(state.editor_focus_mode);
@@ -1576,9 +1570,8 @@ fn editor_slash_is_text_and_menu_invocation_preserves_edit_state() {
     .unwrap();
     assert_eq!(state.horizontal_split_ratio, 60);
     assert_eq!(state.vertical_split_ratio, 70);
-    assert!(!state.writing_stats_enabled);
-    assert_eq!(state.typed_characters, 1);
-    assert_eq!(state.pasted_characters, 3);
+    assert!(!state.writing_activity.is_enabled());
+    assert_eq!(state.writing_activity.counters(), (1, 3, 0));
     let mut stale =
         serde_json::from_slice::<SessionSnapshot>(&fs::read(state.session_path()).unwrap())
             .unwrap();
@@ -4417,11 +4410,7 @@ fn editor_selection_copy_cut_and_paste_preserve_multiline_text() {
         editor_focus_mode: false,
         horizontal_split_ratio: default_split_ratio(),
         vertical_split_ratio: default_split_ratio(),
-        writing_stats_enabled: false,
-        typed_characters: 0,
-        pasted_characters: 0,
-        successful_saves: 0,
-        writing_session: None,
+        writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
         pending_content_unit_removal: None,
@@ -4601,11 +4590,7 @@ fn editor_shift_arrows_extend_and_plain_arrows_clear_selection() {
         editor_focus_mode: false,
         horizontal_split_ratio: default_split_ratio(),
         vertical_split_ratio: default_split_ratio(),
-        writing_stats_enabled: false,
-        typed_characters: 0,
-        pasted_characters: 0,
-        successful_saves: 0,
-        writing_session: None,
+        writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
         pending_content_unit_removal: None,

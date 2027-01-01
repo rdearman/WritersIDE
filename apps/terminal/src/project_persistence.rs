@@ -206,9 +206,7 @@ impl AppState {
                                 .get_buffer_mut(&buffer_key)
                                 .ok_or("assembly draft buffer was unloaded during save")?
                                 .dirty = false;
-                            if self.writing_stats_enabled {
-                                self.successful_saves = self.successful_saves.saturating_add(1);
-                            }
+                            self.writing_activity.record_save();
                             self.message =
                                 "Saved all assembly scene files through journaled writes".into();
                             self.refresh()?;
@@ -253,9 +251,7 @@ impl AppState {
                 Ok(()) => {
                     self.queue_background_grammar_check(id)?;
                     self.record_tutorial_action("save");
-                    if self.writing_stats_enabled {
-                        self.successful_saves = self.successful_saves.saturating_add(1);
-                    }
+                    self.writing_activity.record_save();
                     self.message = manual_save_confirmation();
                     if self.app.should_prompt_for_missing_scene_time(id)? {
                         self.message =
@@ -269,9 +265,7 @@ impl AppState {
         if let Some(id) = focused_content_unit {
             match self.persist_manuscript_buffer(&format!("content-unit:{id}")) {
                 Ok(()) => {
-                    if self.writing_stats_enabled {
-                        self.successful_saves = self.successful_saves.saturating_add(1);
-                    }
+                    self.writing_activity.record_save();
                     self.message = manual_save_confirmation();
                 }
                 Err(error) => self.message = format!("Save conflict/error: {error}"),
@@ -391,9 +385,7 @@ impl AppState {
                         let _ = self.queue_background_grammar_check(SceneId(identity));
                     }
                     saved_any = true;
-                    if self.writing_stats_enabled {
-                        self.successful_saves = self.successful_saves.saturating_add(1);
-                    }
+                    self.writing_activity.record_save();
                 }
                 Err(error) => failures.push(format!("{buffer_id}: {error}")),
             }

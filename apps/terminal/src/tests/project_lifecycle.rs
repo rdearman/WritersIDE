@@ -2126,14 +2126,14 @@ fn writing_session_remains_active_when_final_word_count_fails() {
             .execute_legacy_palette_command("writing-stats off")
             .is_err()
     );
-    assert!(state.writing_session.is_some());
-    assert!(state.writing_stats_enabled);
+    assert!(state.writing_activity.active().is_some());
+    assert!(state.writing_activity.is_enabled());
     fs::write(path, bytes).unwrap();
     state
         .execute_legacy_palette_command("writing-stats off")
         .unwrap();
-    assert!(state.writing_session.is_none());
-    assert!(!state.writing_stats_enabled);
+    assert!(state.writing_activity.active().is_none());
+    assert!(!state.writing_activity.is_enabled());
     assert_eq!(
         state.app.list_writing_sessions().unwrap()[0].status,
         "completed"
@@ -4393,11 +4393,7 @@ fn stale_save_keeps_dirty_text_and_exposes_conflict() {
         editor_focus_mode: false,
         horizontal_split_ratio: default_split_ratio(),
         vertical_split_ratio: default_split_ratio(),
-        writing_stats_enabled: false,
-        typed_characters: 0,
-        pasted_characters: 0,
-        successful_saves: 0,
-        writing_session: None,
+        writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
         pending_content_unit_removal: None,
@@ -5406,11 +5402,7 @@ fn saved_query_is_a_dynamic_virtual_collection_and_opens_by_id() {
         editor_focus_mode: false,
         horizontal_split_ratio: default_split_ratio(),
         vertical_split_ratio: default_split_ratio(),
-        writing_stats_enabled: false,
-        typed_characters: 0,
-        pasted_characters: 0,
-        successful_saves: 0,
-        writing_session: None,
+        writing_activity: WritingActivityState::default(),
         pending_reading_removal: None,
         pending_scene_removal: None,
         pending_content_unit_removal: None,

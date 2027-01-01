@@ -404,11 +404,8 @@ impl AppState {
             return;
         }
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-        if self.writing_stats_enabled {
-            self.pasted_characters = self
-                .pasted_characters
-                .saturating_add(normalized.chars().count() as u64);
-        }
+        self.writing_activity
+            .record_pasted(normalized.chars().count());
         for ch in normalized.chars() {
             if ch == '\n' {
                 self.split_line()
@@ -764,11 +761,8 @@ impl AppState {
             ch.to_string()
         };
         self.record_macro_op(story_core::EditMacroOp::Insert(insertion.clone()));
-        if self.writing_stats_enabled {
-            self.typed_characters = self
-                .typed_characters
-                .saturating_add(insertion.chars().count() as u64);
-        }
+        self.writing_activity
+            .record_typed(insertion.chars().count());
         for character in insertion.chars() {
             self.insert_text_char(character);
         }

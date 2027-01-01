@@ -148,6 +148,9 @@ indicate a credible data-integrity risk. Do not weaken tests.
   owner, readers, writers, persistence obligations and cross-subsystem
   consumers. Migrate related fields into cohesive owner state when ownership
   is real; do not add mirrored or duplicate state.
+- Keep subsystem-owned collections and lifecycle state behind typed owner
+  APIs; callers may inspect immutable projections or request focused mutations,
+  but must not take over the owner's collection bookkeeping or invariants.
 - Replace cross-subsystem direct field access progressively with narrow typed
   operations or immutable projections. The composition root coordinates these
   owners; it does not make their business decisions.

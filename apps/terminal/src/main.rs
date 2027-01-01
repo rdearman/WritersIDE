@@ -236,12 +236,14 @@ mod scene_metadata_workflow;
 mod tutorial_content;
 mod tutorial_interaction;
 mod tutorial_workflow;
+mod writing_activity_state;
 mod writing_goal_workflow;
 use tutorial_content::{TUTORIAL_NAVIGATION_ACTIONS, tutorial_panel_at, tutorial_required_actions};
 use tutorial_interaction::{
     tutorial_expected_action_hint, tutorial_footer_status, tutorial_key_is_expected,
     tutorial_lesson_complete, tutorial_next_action, tutorial_next_action_for_progress,
 };
+use writing_activity_state::{ActiveWritingSession, WritingActivityState};
 mod outline_cache;
 mod outline_dialog_rendering;
 mod outline_inspector;
@@ -1164,11 +1166,7 @@ struct AppState {
     editor_focus_mode: bool,
     horizontal_split_ratio: u16,
     vertical_split_ratio: u16,
-    writing_stats_enabled: bool,
-    typed_characters: u64,
-    pasted_characters: u64,
-    successful_saves: u64,
-    writing_session: Option<ActiveWritingSession>,
+    writing_activity: WritingActivityState,
     pending_reading_removal: Option<ReadingRemovalDialog>,
     pending_scene_removal: Option<SceneRemovalDialog>,
     pending_content_unit_removal: Option<ContentUnitRemovalDialog>,
@@ -1497,12 +1495,6 @@ struct ChallengeDraftFile {
     destination_scene: Option<SceneId>,
     started_at: i64,
     updated_at: i64,
-}
-
-#[derive(Clone, Debug)]
-struct ActiveWritingSession {
-    id: String,
-    scene_id: Option<SceneId>,
 }
 
 #[derive(Clone, Debug)]
@@ -5503,11 +5495,7 @@ impl AppState {
             editor_focus_mode: true,
             horizontal_split_ratio: default_split_ratio(),
             vertical_split_ratio: default_split_ratio(),
-            writing_stats_enabled: writing_session.is_some(),
-            typed_characters: 0,
-            pasted_characters: 0,
-            successful_saves: 0,
-            writing_session,
+            writing_activity: WritingActivityState::from_active(writing_session),
             pending_reading_removal: None,
             pending_scene_removal: None,
             pending_content_unit_removal: None,

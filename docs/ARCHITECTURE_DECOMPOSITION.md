@@ -3441,9 +3441,24 @@ across 21), custom metadata (193 across 12), and project lifecycle (177 across
 read/write analysis. They identify the first candidates for field-level
 ownership work; the counts also show why moving more functions alone would be
 insufficient.
-The pane-navigation extraction now groups its two fields behind one typed
-owner, so `AppState` has 144 fields; the original 145-field counts above remain
-the baseline inventory and will be regenerated as ownership slices move.
+The pane-navigation extraction grouped its two fields behind one typed owner.
+The next ownership slice moved five terminal-local writing activity fields
+(active-session handle, enabled flag, and three counters) into
+`WritingActivityState`, reducing the flat `AppState` field count from 144 to
+140. `WriterApp` remains canonical owner of persisted writing-session records;
+the terminal state owns only the active handle and counters needed for the
+current interaction. Typing, paste and successful-save paths call focused
+counter methods; the workflow reads a counter projection, resets counters, or
+starts/finishes the active handle. Session snapshot serialization keeps its
+existing field format and restores enablement only when an active session
+exists. The state type has focused tests that do not construct `AppState`, and
+existing writing-session lifecycle tests passed. This does not yet establish
+an ownership boundary for the broader writing-goal/report subsystem.
+
+The current terminal root is 16,002 lines after this slice (down from the
+16,502-line decomposition ratchet baseline). The field count is now 140; the
+original 145-field access concentrations remain historical baseline data and
+will be regenerated as further ownership slices move.
 
 The first two fields now have an explicit owner record:
 
@@ -3483,7 +3498,7 @@ The migration will be incremental and behavior-preserving:
    oversized crates after the terminal ownership inventory establishes their
    actual boundary problems.
 
-The first practical extraction is pane navigation state, paired with diagnostic
+The initial practical extraction was pane navigation state, paired with diagnostic
 input rules: pure prefix parsing and label rules now have standalone tests. The remaining
 diagnostic dispatch probe and snapshot still inspect broad `AppState`; they are
 not claimed to be independent. No wholesale struct rewrite or duplicate state

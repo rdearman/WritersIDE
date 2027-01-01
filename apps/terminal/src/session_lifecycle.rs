@@ -140,10 +140,10 @@ impl AppState {
             planning_board_id: None,
             planning_board_view: None,
             collapsed_outline_nodes: Vec::new(),
-            writing_stats_enabled: self.writing_stats_enabled,
-            typed_characters: self.typed_characters,
-            pasted_characters: self.pasted_characters,
-            successful_saves: self.successful_saves,
+            writing_stats_enabled: self.writing_activity.is_enabled(),
+            typed_characters: self.writing_activity.counters().0,
+            pasted_characters: self.writing_activity.counters().1,
+            successful_saves: self.writing_activity.counters().2,
             reference_scene: None,
             reference_scroll: 0,
             reference_scenes: Vec::new(),
@@ -701,11 +701,12 @@ impl AppState {
         };
         self.horizontal_split_ratio = snapshot.horizontal_split_ratio.clamp(20, 80);
         self.vertical_split_ratio = snapshot.vertical_split_ratio.clamp(20, 80);
-        self.writing_stats_enabled =
-            snapshot.writing_stats_enabled && self.writing_session.is_some();
-        self.typed_characters = snapshot.typed_characters;
-        self.pasted_characters = snapshot.pasted_characters;
-        self.successful_saves = snapshot.successful_saves;
+        self.writing_activity.restore_counters(
+            snapshot.writing_stats_enabled,
+            snapshot.typed_characters,
+            snapshot.pasted_characters,
+            snapshot.successful_saves,
+        );
         let legacy_reference_snapshot = snapshot.pane_view_states.is_empty();
         let mut saved_references = if legacy_reference_snapshot {
             if snapshot.reference_sources.is_empty() {
