@@ -2615,6 +2615,20 @@ Focused test `manuscript_mouse_position_is_resolved_for_any_focused_pane`
 passed (1/1, 0.73 seconds; serial test-target compilation 2m06s). Formatting
 and non-test compilation are checked. No full T4 run or UAT package was started.
 
+### Destructive-action dialogue routing
+
+The confirm/cancel key transitions for removing or restoring series books,
+structural nodes, prose documents, scenes and references now live in
+`destructive_action_dialogs.rs`. The central dispatcher retains event priority
+and delegates only after applying its existing confirmation-key normalization.
+Persistence and recovery remain in their established services.
+
+Focused tests `chapter_removal_dialog_previews_compile_impact_and_actions_at_80x24`
+and `empty_chapter_removal_and_restoration_are_visible_and_recoverable` passed
+(1/1 each; 0.69 and 0.74 seconds; terminal test-target compilation 1m20s,
+serial). Formatting and non-test compilation are checked. No full T4 run or UAT
+package was started.
+
 ## Current measured checkpoint
 
 At pushed revision `86dbc6a8`, the terminal root is 30,732 lines / 1,304,551
