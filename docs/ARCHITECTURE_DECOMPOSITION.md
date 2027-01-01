@@ -2377,3 +2377,19 @@ does not establish a renderer regression; the menu/command-path discrepancy
 remains unresolved and is recorded rather than hidden. The PTY test source has
 pre-existing author modifications and was not changed or staged. No full T4
 run or UAT package was started.
+
+### Planning-board interaction extraction
+
+Planning-board viewport bounds, canvas/world coordinate transforms, pan/zoom
+updates and mouse selection/drag persistence now live together in
+`planning_board_interaction.rs`. Rendering remains in `workspace_rendering.rs`
+and board persistence continues through `WriterApp`; the extraction creates a
+clear interaction boundary without a second storage path.
+
+Serial focused unit tests `planning_board_mouse_click_and_drag_move_only_the_selected_card`
+and `planning_board_mouse_wheel_pans_and_control_wheel_zooms` passed (2/2,
+1.54 seconds; test-binary compilation 1m43s). Serial terminal crate check
+passed in 17.80 seconds. Formatting and scoped diff checks passed. No
+production PTY case currently exercises planning-board pointer operations, so
+author-visible pointer handling has unit coverage but lacks an end-to-end PTY
+journey. No full T4 run or UAT package was started.
