@@ -1684,3 +1684,17 @@ terminal cargo check passed in 26.61 seconds. Existing interaction regression
 `tests::interaction_and_commands::command_palette_searches_aliases_and_preserves_argument_prompts`
 passed 1/1; test compilation took 1m38s and execution took 0.69s. No full T4
 run or UAT package was started.
+
+### Window-prefix keyboard routing extraction
+
+The global multi-pane prefix handler now lives in `pane_management.rs` with
+focus, split, close, maximise and layout operations. The root key loop continues
+to identify the prefix and delegate its next keystroke to the same handler;
+shortcut IDs, actions, status text and cancellation paths are unchanged.
+
+`main.rs` is 43,705 lines and `pane_management.rs` is 2,174 lines. Serial
+terminal cargo check passed in 11.88 seconds. Existing key-routing regressions
+`tests::pane_identity::window_prefix_activates_from_every_nonmodal_workspace`
+and `tests::interaction_and_commands::window_prefix_p_opens_a_selectable_layout_dialog_and_enter_loads_it`
+passed 1/1 each; test compilation took 2m00s and executions took 1.15s and
+0.91s. No full T4 run or UAT package was started.

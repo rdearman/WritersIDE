@@ -304,6 +304,7 @@ use outline_projection::{
 };
 #[cfg(test)]
 use outline_projection::{compare_custom_field_sort_values, scene_card_rows};
+use pane_management::handle_window_prefix_key;
 use pane_registry::{
     AnalyticsSelectionSnapshot, AnalyticsSelectionSourceSpan, DocumentBuffer, DocumentBuffers,
     OutlinerColumn, PaneOwnership, PaneState, PaneStates, ProofreadingHighlight,
@@ -37190,105 +37191,6 @@ fn open_find_panel(s: &mut AppState, replacing: bool) {
     }
     s.mode = None;
     s.prompt.clear();
-}
-
-fn handle_window_prefix_key(
-    state: &mut AppState,
-    key: KeyEvent,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let command = match key.code {
-        KeyCode::Tab => "window.next",
-        KeyCode::BackTab => "window.previous",
-        KeyCode::Char('1'..='4') => "window.focus-number",
-        KeyCode::Char('h' | 'H') => "window.split-top-bottom",
-        KeyCode::Char('v' | 'V') => "window.split-side-by-side",
-        KeyCode::Char('x' | 'X') => "window.close",
-        KeyCode::Char('m' | 'M') => "window.maximize",
-        KeyCode::Char('p' | 'P') => "window.layouts",
-        KeyCode::Char('g' | 'G') => "window.grow",
-        KeyCode::Char('r' | 'R') => "window.shrink",
-        KeyCode::Char('?') => "window.help",
-        KeyCode::Esc => "window.cancel-prefix",
-        _ => "window.unsupported",
-    };
-    diagnostics::command(
-        command,
-        "global-window-prefix-handler",
-        "handle_window_prefix_key",
-    );
-    diagnostics::handler("global-window-prefix-handler", "handle_window_prefix_key");
-    state.window_prefix_active = false;
-    if key.code == KeyCode::Esc && key.modifiers.is_empty() {
-        state.message = "Window command cancelled · no pane or manuscript changes".into();
-        return Ok(());
-    }
-
-    let action_result = match key.code {
-        KeyCode::Char(number @ '1'..='4') if key.modifiers.is_empty() => {
-            state.focus_window_number(number as u8 - b'0')
-        }
-        KeyCode::Tab | KeyCode::BackTab
-            if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT =>
-        {
-            state.focus_window_next(
-                key.code == KeyCode::BackTab || key.modifiers == KeyModifiers::SHIFT,
-            )
-        }
-        KeyCode::Char(character)
-            if key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT =>
-        {
-            match character.to_ascii_lowercase() {
-                'h' => state.split_focused_window(pane_layout::Orientation::Horizontal),
-                'v' => state.split_focused_window(pane_layout::Orientation::Vertical),
-                'x' => state.close_focused_window(),
-                'm' => state.dispatch_registered_command_id("window.maximize"),
-                'p' => {
-                    state.open_window_layout_picker();
-                    Ok(())
-                }
-                'g' => state.dispatch_registered_command_id("window.grow"),
-                'r' => state.dispatch_registered_command_id("window.shrink"),
-                '?' => {
-                    state.help_panel = Some(HelpPanel {
-                        title: "Window Management".into(),
-                        lines: vec![
-                            r"Prefix: Ctrl+\ (Control and Backslash together; terminal byte 0x1C)".into(),
-                            r"After the prefix: Tab cycles panes; 1–4 focuses a numbered pane".into(),
-                            "1–4 focuses the pane with that stable number".into(),
-                            "Tab / Shift+Tab focuses the next / previous pane".into(),
-                            "H / V splits horizontally / vertically".into(),
-                            "X closes the focused pane · M maximises/restores it".into(),
-                            "G grows and R reduces the focused pane".into(),
-                            "P selects a saved workspace layout · Esc cancels the prefix".into(),
-                            "Click a pane to focus it; pane numbers remain stable while open".into(),
-                            "On conventional terminals Ctrl+\\ arrives as Ctrl+4; those two physical chords share byte 0x1C".into(),
-                        ],
-                        scroll: 0,
-                    });
-                    state.message = "Window shortcuts · Esc closes this help".into();
-                    Ok(())
-                }
-                _ => Err("unsupported window command".into()),
-            }
-        }
-        _ => Err("unsupported window command".into()),
-    };
-    if let Err(error) = action_result {
-        diagnostics::rejected(if error.to_string() == "unsupported window command" {
-            "unsupported window command"
-        } else {
-            "window command failed; see application status"
-        });
-        state.message = if error.to_string() == "unsupported window command" {
-            format!(
-                "Window command not recognised (received {}) · no action taken",
-                format_key_event(key)
-            )
-        } else {
-            format!("Window command could not be completed: {error}")
-        };
-    }
-    Ok(())
 }
 
 fn handle_backup_failure_key(state: &mut AppState, key: KeyEvent) -> bool {
