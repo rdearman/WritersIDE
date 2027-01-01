@@ -11,8 +11,7 @@ use super::{
     editor_position_byte, editor_position_from_byte, editor_position_from_lines,
     external_reference_render_lines, formatting_line_marker, grapheme_count,
     highlighted_review_lines, is_editable_buffer_key, ordered_editor_positions, pane_frame,
-    pane_text_buffer, push_coalesced_editor_span, replace_preview_match_ranges,
-    replace_preview_proposed_range,
+    pane_text_buffer, replace_preview_match_ranges, replace_preview_proposed_range,
 };
 use ratatui::{
     layout::Rect,
@@ -22,6 +21,21 @@ use ratatui::{
 };
 use std::time::Instant;
 use unicode_segmentation::UnicodeSegmentation;
+
+pub(super) fn push_coalesced_editor_span(spans: &mut Vec<Span<'static>>, text: &str, style: Style) {
+    if text.is_empty() {
+        return;
+    }
+
+    if let Some(last) = spans.last_mut()
+        && last.style == style
+    {
+        last.content.to_mut().push_str(text);
+        return;
+    }
+
+    spans.push(Span::styled(text.to_owned(), style));
+}
 
 /// Builds only a presentation projection. Every text row is copied from its
 /// stable shared source buffer; rendered rows are never registered, edited,

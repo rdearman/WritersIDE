@@ -2426,3 +2426,19 @@ That behavior remains unresolved. Production PTY
 `first_run_tutorial_navigation_and_resume_work_through_a_real_pty` passed
 (1/1, 37.72 seconds; target compilation 35.95 seconds). No full T4 run or UAT
 package was started.
+
+### Tutorial input and progress-query extraction
+
+Tutorial progress queries, contextual hints, key recognition and expected-key
+validation now live in `tutorial_interaction.rs`, separate from the static
+lesson content module. The input dispatcher continues to call the same
+helpers; the editor span coalescing helper remains owned by
+`editor_workspace.rs` after the boundary review identified it as editor
+rendering behavior.
+
+Focused unit `tutorial_shows_one_actionable_task_and_only_offers_next_when_complete`
+passed (1/1, 1.45 seconds; test-target compilation 1m11s). The production PTY
+`first_run_tutorial_navigation_and_resume_work_through_a_real_pty` passed
+(1/1, 37.77 seconds). The separately documented reproducible search-lesson
+progression assertion remains unresolved. Formatting and scoped diff checks
+passed; no full T4 run or UAT package was started.
