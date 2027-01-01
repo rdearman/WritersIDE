@@ -1011,6 +1011,20 @@ off-thread checks, stale generation rejection and dirty-buffer rejection. The
 production PTY for a grammar activity preserving an unfocused Outline
 selection passed 1/1 in 29.50 s. No full T4 run was started.
 
+### Character dossier editing workflow extraction
+
+Character profile field editing, multiline dossier saves, structured role/
+plotline/gender choices and persistence now live in
+`character_detail_workflow.rs`. Character identity and custom-field values
+continue through the existing character projection and `WriterApp` APIs; the
+module adds no parallel dossier model. The module is 358 lines and `main.rs`
+is 53,322 lines.
+
+Serial terminal check passed. The focused shared custom-metadata editor unit
+test passed 1/1. The production PTY authoring workflow for creating, editing
+and persisting a character profile passed 1/1 in 60.61 s. This is targeted
+workflow evidence, not human acceptance. No full T4 run was started.
+
 ### Semantic table editing extraction
 
 Markdown table parsing, cursor-to-cell/table context resolution, table-row
