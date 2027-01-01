@@ -178,6 +178,70 @@ pub(super) fn analytics_report_rows(
     rows
 }
 
+pub(super) fn custom_analytics_report_rows(
+    state: &AppState,
+    definition: &story_analysis::report_builder::ReportDefinition,
+) -> Vec<String> {
+    let data = match state.analysis_data_for_report(definition) {
+        Ok(data) => data,
+        Err(error) => return vec![format!("Custom report unavailable: {error}")],
+    };
+    let reports = match story_analysis::report_builder::run_report(definition, &data) {
+        Ok(rows) => rows,
+        Err(error) => return vec![format!("Custom report unavailable: {error}")],
+    };
+    let titles = state
+        .app
+        .list_scenes(false)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|record| (record.scene.id.to_string(), record.scene.title))
+        .collect::<BTreeMap<_, _>>();
+    let measure = report_measure_label(definition.measure);
+    let grouping = definition.cross_tab_by.map_or_else(
+        || report_dimension_label(definition.group_by).to_owned(),
+        |cross_tab_by| {
+            format!(
+                "{} × {}",
+                report_dimension_label(definition.group_by),
+                report_dimension_label(cross_tab_by)
+            )
+        },
+    );
+    let mut rows = vec![
+        format!("Custom report · {}", definition.name),
+        format!("Group by · {grouping}"),
+        format!("Measure · {measure}"),
+    ];
+    for result in reports {
+        let percent = result
+            .percent
+            .map(|value| format!(" · {value}%"))
+            .unwrap_or_else(|| " · percentage unavailable (zero denominator)".into());
+        let overlap = if result.overlapping {
+            " · associations overlap; totals may exceed 100%"
+        } else {
+            ""
+        };
+        let label = result.cross_tab_label.as_ref().map_or_else(
+            || result.label.clone(),
+            |cross_label| format!("{} × {cross_label}", result.label),
+        );
+        rows.push(format!(
+            "{} · {}/{} {measure}{percent}{overlap}",
+            label, result.value, result.denominator
+        ));
+        for scene_id in result.scene_ids {
+            let title = titles
+                .get(&scene_id)
+                .map(String::as_str)
+                .unwrap_or("Missing scene");
+            rows.push(format!("Custom report Scene · {scene_id} · {title}"));
+        }
+    }
+    rows
+}
+
 pub(super) fn analytics_workspace_items(s: &AppState, pane: Option<&PaneState>) -> Vec<String> {
     if let Some(report) = pane.and_then(|pane| pane.custom_analytics_report.as_ref()) {
         return custom_analytics_report_rows(s, &report.definition);

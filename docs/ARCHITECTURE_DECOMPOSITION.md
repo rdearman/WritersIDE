@@ -1428,6 +1428,20 @@ does not create an alternate timeline data source.
 passed 1/1 in 110.98 seconds, excluding its 54.77-second test binary build.
 No full T4 run or UAT package was started.
 
+### Custom analytics report projection extraction
+
+Custom report execution, denominator/overlap wording and scene drill-down row
+projection now live in `analytics_workspace.rs` beside the standard report
+assembly. The report definition, analysis service call and stable scene IDs
+are unchanged; the terminal root no longer owns this report workflow.
+
+`main.rs` is 41,854 lines and `analytics_workspace.rs` is 601 lines. Serial
+terminal `cargo check` passed in 4.13 seconds. Saved report filtering and
+scene-identity drill-down passed (0.99 seconds), and exported report label,
+denominator and overlap assertions passed (0.00 seconds); test compilation
+took 36.89 seconds. Formatting check passed. No full T4 run or UAT package
+was started.
+
 ### Assembly buffer and test-module extraction
 
 The assembly scene marker formatter/parser now lives in
